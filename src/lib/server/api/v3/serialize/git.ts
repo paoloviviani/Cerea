@@ -86,8 +86,9 @@ export function diffItem(diff: GitDiffResult): GitDiffItem {
 }
 
 /** For a file the computer will not compare because it is too large. */
-export function largeDiff(path: string, staged: boolean): GitDiffItem {
+export function largeDiff(path: string, staged: boolean, reason: string): GitDiffItem {
 	return {
+		reason,
 		path,
 		staged,
 		comparedWith: staged ? "head" : "index",

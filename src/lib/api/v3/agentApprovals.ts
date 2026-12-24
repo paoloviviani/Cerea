@@ -7,6 +7,7 @@ import { answerValue, approvalCardShape } from "./approvals.ts";
 import { codeId, computerId, COMPUTER_CALL_ERRORS } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
+import { webOnly } from "./replyEvents.ts";
 import { openEnum } from "./schema.ts";
 
 const agentId = codeId.max(200).describe("The session, from `GET /agents`.");
@@ -30,6 +31,7 @@ export const agentApprovalSchema = z
 			.describe(
 				"Set when an `always` is offered: the most it may let through from now on in this session and its sub-agents (commands, files or patterns). Show it before the user chooses; the action's `help` says the same."
 			),
+		web: webOnly,
 	})
 	.meta({ id: "AgentApproval" });
 
@@ -41,10 +43,10 @@ export const listAgentApprovalsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents/approvals",
 	summary:
-		"What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. Texts are in the user's language.",
+		"What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. When `complete` is false the computer could not list all its sessions: an ask missing from the pages is not known to be gone. Texts are in the user's language.",
 	query: z.object({ computerId, ...pageQuery() }),
 	errors: [...COMPUTER_CALL_ERRORS, "invalid_cursor"],
-	response: pageOf(agentApprovalSchema),
+	response: pageOf(agentApprovalSchema).extend({ complete: z.boolean() }),
 });
 
 export const answerAgentApprovalEndpoint = defineEndpoint({

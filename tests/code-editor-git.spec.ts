@@ -67,7 +67,7 @@ test.describe("the /code editor and git panel", () => {
 		await expect(page.getByRole("combobox")).toBeEnabled({ timeout: 30_000 });
 
 		// The live stream is up once its first response arrives.
-		const streaming = page.waitForResponse((r) => r.url().includes("/files-events"), {
+		const streaming = page.waitForResponse((r) => r.url().includes("/workspaces/files/events"), {
 			timeout: 60_000,
 		});
 		await (await paneButton(page, "Files", false)).click();

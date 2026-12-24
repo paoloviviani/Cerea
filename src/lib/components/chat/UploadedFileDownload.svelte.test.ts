@@ -47,6 +47,18 @@ describe("the Download control in a file overlay", () => {
 		);
 	});
 
+	it("takes the address from a surface that names files its own way", async () => {
+		await render(UploadedFile, {
+			file: { type: "hash", value: "imgsha", mime: "image/png", name: "chart.png" },
+			canClose: false,
+			fileBaseUrl: (sha: string) => `/files?agentId=a1&fileId=${sha}`,
+		});
+		await browserPage.getByRole("button").first().click();
+		await expect
+			.element(browserPage.getByTestId("file-download"))
+			.toHaveAttribute("href", "/files?agentId=a1&fileId=imgsha");
+	});
+
 	it("is in the text overlay", async () => {
 		await openAndCheck(
 			{ type: "hash", value: "txtsha", mime: "text/plain", name: "notes.txt" },

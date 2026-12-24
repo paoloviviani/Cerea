@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's `/` menu, hermetically: the /code endpoints are stubbed at
  * the network layer, so the client code paths are the real ones — the same
@@ -18,13 +19,24 @@
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import {
+	onCommand,
+	onCompact,
+	onMessage,
+	onRevert,
+	onSetting,
+	onUnrevert,
+	routeAgent,
+	routeAgents,
+	routeCommands,
+	routeModels,
+	routeModes,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const MODES = [
 	{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
@@ -81,140 +93,82 @@ async function installStubs(page: Page): Promise<Harness> {
 		},
 	};
 
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [
-					{
-						id: DEVICE,
-						name: "e2e box",
-						status: "paired",
-						// The `/` menu's capability gates read these: compact and
-						// revert must be reported or their commands never list.
-						backends: [
-							{
-								id: "opencode",
-								version: "1.18.32",
-								capabilities: {
-									diff: true,
-									children: true,
-									usage: true,
-									compact: true,
-									images: true,
-									files: true,
-									worktrees: false,
-									questions: true,
-									revert: true,
-									revertFiles: true,
-									efforts: true,
-								},
-							},
-						],
+	await routeComputers(page, () => [
+		{
+			id: DEVICE,
+			name: "e2e box",
+			status: "paired",
+			// The `/` menu's capability gates read these: compact and
+			// revert must be reported or their commands never list.
+			backends: [
+				{
+					id: "opencode",
+					version: "1.18.32",
+					capabilities: {
+						diff: true,
+						children: true,
+						usage: true,
+						compact: true,
+						images: true,
+						files: true,
+						worktrees: false,
+						questions: true,
+						revert: true,
+						revertFiles: true,
+						efforts: true,
 					},
-				],
+				},
+			],
+		},
+	]);
+	await routeAgent(page, AGENT, () => ({ agent: h.agent, cwd: "/repo" }));
+	await page.route("**/api/v3/workspaces?*", (route) =>
+		route.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({
+				items: [{ id: WS, name: "repo", path: "/repo", isGitRepo: true }],
+				nextCursor: null,
 			}),
 		})
 	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) => {
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agent: h.agent, cwd: "/repo" }),
-		});
-	});
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo", isGitRepo: true }],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ modes: MODES }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ models: MODELS }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({ modes: MODES }));
+	await routeModels(page, () => ({ models: MODELS }));
 
 	// The menu's backend half: empty by default so the panel-only tests stay
 	// quiet; a test overrides `h.commandList` before navigating. The
 	// forwarder answers `{commands: [...]}` (never the raw list — the
 	// client reads `result.commands`, so a bare array would poison the
 	// menu's own derived with undefined on every keystroke).
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/commands?*`, (route) =>
-		route.fulfill({
-			status: commandListStub.status,
-			contentType: "application/json",
-			body:
-				commandListStub.status === 200
-					? superjsonBody({ commands: commandListStub.body })
-					: JSON.stringify({ message: commandListStub.body }),
-		})
+	await routeCommands(page, AGENT, () => ({ commands: commandListStub.body as never }));
+	await page.route("**/api/v3/agents/commands?*", (route) =>
+		commandListStub.status === 200
+			? route.fallback()
+			: route.fulfill({
+					status: commandListStub.status,
+					contentType: "application/problem+json",
+					body: JSON.stringify({ code: "not_found", detail: commandListStub.body }),
+				})
 	);
 
-	// The transcript stream. The same server-side cursor the stop spec uses:
-	// each response carries only frames the browser has not seen yet.
-	let served = 0;
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, async (route) => {
-		// The bridge ends its first replay with a historyDone marker (the
-		// agent view shows the transcript only after it); a mock that never
-		// sends one leaves the view on its loading skeleton.
-		const first = served === 0;
-		const body =
-			"retry: 250\n\n" +
-			h.frames
-				.slice(served)
-				.map(
-					(update, i) => `id: ${served + i + 1}\nevent: update\ndata: ${JSON.stringify(update)}\n\n`
-				)
-				.join("") +
-			(first ? `event: update\ndata: ${JSON.stringify({ type: "historyDone" })}\n\n` : "");
-		served = h.frames.length;
-		await route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
+	await routeStream(page, AGENT, () => h.frames);
 
 	// The command routes: record, answer ok.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/compact?*`, async (route) => {
-		h.compactBodies.push(route.request().postDataJSON());
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
+	await onCompact(page, AGENT, (body) => void h.compactBodies.push(body));
+	await onRevert(page, AGENT, (body) => void h.revertBodies.push(body));
+	await onUnrevert(page, AGENT, (body) => void h.unrevertBodies.push(body));
+	await onSetting(page, AGENT, "mode", ({ mode }) => {
+		h.modeBodies.push({ modeId: mode as string });
+		h.agent = { ...h.agent, modeId: mode as string };
 	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/revert?*`, async (route) => {
-		h.revertBodies.push(route.request().postDataJSON());
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
+	await onSetting(page, AGENT, "model", ({ model }) => {
+		h.modelBodies.push({ modelId: model as string });
+		h.agent = { ...h.agent, modelId: model as string };
 	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/unrevert?*`, async (route) => {
-		h.unrevertBodies.push(route.request().postDataJSON());
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
-	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/mode?*`, async (route) => {
-		const body = route.request().postDataJSON() as { modeId: string };
-		h.modeBodies.push(body);
-		h.agent = { ...h.agent, modeId: body.modeId };
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true, notice: null }),
-		});
-	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/model?*`, async (route) => {
-		const body = route.request().postDataJSON() as { modelId: string };
-		h.modelBodies.push(body);
-		h.agent = { ...h.agent, modelId: body.modelId };
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
-	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/command?*`, async (route) => {
-		h.commandBodies.push(route.request().postDataJSON());
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
-	});
+	await onCommand(page, AGENT, (body) => void h.commandBodies.push(body));
 
 	// The ordinary send: an unknown `/foo` must land here, as text.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/messages?*`, async (route) => {
-		h.messageBodies.push(route.request().postDataJSON());
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
-	});
+	await onMessage(page, AGENT, (body) => void h.messageBodies.push(body));
 
 	return h;
 }
@@ -225,7 +179,7 @@ const goto = async (page: Page) => {
 	// answers instantly — this only synchronizes the fetch.
 	const devices = page.waitForResponse(
 		(response) =>
-			response.url().includes("/api/v2/code/devices") && response.request().method() === "GET"
+			response.url().includes("/api/v3/computers") && response.request().method() === "GET"
 	);
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 	await devices;
@@ -514,15 +468,11 @@ test.describe("backend commands", () => {
 	test("a changed template answers 409 and the toast names the review", async ({ page }) => {
 		const h = await installStubs(page);
 		h.commandList.body = [BACKEND_COMMANDS[1]];
-		await page.route(`**/api/v2/code/v1/agents/${AGENT}/command?*`, (route) =>
-			route.fulfill({
-				status: 409,
-				contentType: "application/json",
-				body: JSON.stringify({
-					message: "This command changed on the computer; review it again.",
-				}),
-			})
-		);
+		await onCommand(page, AGENT, () => ({
+			status: 409,
+			code: "conflict",
+			detail: "This command changed on the computer; review it again.",
+		}));
 		await goto(page);
 
 		await typeDraft(page, "/whoami");

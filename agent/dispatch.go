@@ -1541,11 +1541,12 @@ func (mc *machine) opPermissionsPending(ctx context.Context) (any, *link.OpError
 		workspaceID string
 	}
 	known := map[string]listed{}
+	// A folder that cannot be listed costs its sessions' titles, and any ask not
+	// yet tracked: the answer says it is not whole.
+	complete := true
 	for _, w := range mc.workspaces.List(false) {
-		sessList, err := mc.back.ListSessions(ctx, w.Path)
-		if err != nil {
-			return nil, backendErr(err)
-		}
+		sessList, whole, err := mc.listSessions(ctx, w.Path)
+		complete = complete && whole && err == nil
 		for _, s := range sessList {
 			mc.trackSession(w, s)
 			known[s.ID] = listed{title: s.Title, workspaceID: w.ID}
@@ -1584,7 +1585,11 @@ func (mc *machine) opPermissionsPending(ctx context.Context) (any, *link.OpError
 			})
 		}
 	}
-	return map[string]any{"permissions": orEmpty(permissions), "questions": orEmpty(questions)}, nil
+	res := map[string]any{"permissions": orEmpty(permissions), "questions": orEmpty(questions)}
+	if !complete {
+		res["complete"] = false
+	}
+	return res, nil
 }
 
 func (mc *machine) opBackendModes(ctx context.Context, args json.RawMessage) (any, *link.OpError) {

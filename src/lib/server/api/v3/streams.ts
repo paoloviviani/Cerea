@@ -12,6 +12,8 @@ import { ApiProblem } from "./problem.ts";
 
 export const MAX_STREAMS_PER_USER = 24;
 export const MAX_STREAMS_PER_SIGN_IN = 8;
+/** What the web follows without showing it (the sessions that wait): counted apart. */
+export const MAX_BACKGROUND_STREAMS_PER_USER = 10;
 /** How often an app's stream asks whether the background grant it stands on is still there. */
 export const GRANT_CHECK_MS = 30_000;
 
@@ -27,9 +29,10 @@ function add(key: string, by: number) {
  * Takes a place for one stream, or refuses with `rate_limited`. Returns the function that gives
  * the place back; calling it twice gives back one.
  */
-export function takeStreamSlot(locals: App.Locals): () => void {
+export function takeStreamSlot(locals: App.Locals, background = false): () => void {
+	const who = locals.user ? `u:${locals.user._id}` : `s:${locals.sessionId}`;
 	const limits: [string, number][] = [
-		[locals.user ? `u:${locals.user._id}` : `s:${locals.sessionId}`, MAX_STREAMS_PER_USER],
+		background ? [`b:${who}`, MAX_BACKGROUND_STREAMS_PER_USER] : [who, MAX_STREAMS_PER_USER],
 		...(locals.appSignIn
 			? ([[`a:${locals.appSignIn.id}`, MAX_STREAMS_PER_SIGN_IN]] as [string, number][])
 			: []),

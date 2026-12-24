@@ -1,3 +1,4 @@
+import { routeComputers, type DeviceStub } from "./computersStub";
 /**
  * The /code dialogs on the operator's phone, hermetically: the /code
  * endpoints are stubbed at the network layer, so the client code paths are
@@ -15,41 +16,31 @@
  */
 import { test, expect, E2E_APP_URL, E2E_APP_ORIGIN, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgents, routeEngines } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const WORKSPACE_PATH = "/home/ubuntu/workspace";
 
-const superjsonBody = (data: unknown) => superjson.stringify(data);
-
 /** The paired-device rows the tree and the panel read; tests mutate this. */
-let deviceRows: Array<Record<string, unknown>> = [];
+let deviceRows: DeviceStub[] = [];
 
 async function stubCodePanel(page: Page) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ devices: deviceRows }) })
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await routeComputers(page, () => deviceRows);
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: WORKSPACE_PATH }],
+			body: JSON.stringify({
+				items: [{ id: WS, name: "repo", path: WORKSPACE_PATH }],
+				nextCursor: null,
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 	// The new-agent dialog reads the daemon's provider list on mount; the
 	// stub answers before the dialog is measured, so no failure banner can
 	// reflow the footer between two bounding-box reads.
-	await page.route("**/api/v2/code/v1/providers?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ providers: [{ id: "opencode", available: true }] }),
-		})
-	);
+	await routeEngines(page, () => ({ providers: [{ id: "opencode", available: true }] }));
 }
 
 /** Open the Agents panel (the mobile drawer) and then the new-agent dialog.
@@ -157,12 +148,12 @@ test.describe("the new-agent dialog after a failed create", () => {
 		// on a short viewport that growth pushes past the shell's
 		// `max-height`, and a non-sticky footer scrolls out of reach with
 		// no cue that scrolling the dialog itself would reveal it.
-		await page.route("**/api/v2/code/v1/agents?*", async (route) => {
+		await page.route("**/api/v3/agents", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			await route.fulfill({
 				status: 500,
-				contentType: "application/json",
-				body: JSON.stringify({ message: "The daemon refused the request." }),
+				contentType: "application/problem+json",
+				body: JSON.stringify({ code: "internal", detail: "The daemon refused the request." }),
 			});
 		});
 		await page.setViewportSize({ width: 264, height: 568 });

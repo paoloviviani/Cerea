@@ -1,19 +1,24 @@
 /**
- * The browser's side of the cloud environments API (ADR 0130): plain JSON under
- * `/api/v2/code/cloud`, every per-environment call named by the environment's id. The server
- * checks each id against the signed-in user, so an id is never a credential.
+ * The browser's side of the cloud environments (ADR 0130): `/api/v3/cloud-environments`, every
+ * per-environment call named by the environment's id. The server checks each id against the
+ * signed-in user, so an id is never a credential.
  */
-import { base } from "#lib/utils/base.ts";
+import type { CloudEnvironmentItem, CloudEnvironmentList } from "#lib/api/v3/cloudEnvironments.ts";
+import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
 import type { Availability, EnvironmentView } from "#lib/types/CloudEnvironment.ts";
 
 export type { Availability, EnvironmentView };
 
-const root = () => `${base}/api/v2/code/cloud`;
+/** What one read of the list says: the environments, and what the server allows this user. */
+export type CloudList = Omit<Availability, "manager">;
+
+const PATH = "/cloud-environments";
 const TIMEOUT_MS = 20_000;
 /** A create waits for the manager (an image may have to be pulled): give it room. */
 const CREATE_TIMEOUT_MS = 10 * 60_000;
 
-/** An error answer: the server's code (`limit`, `sign_in_again`, `capacity`, …) and message. */
+/** An error answer: the server's code (`limit_reached`, `sign_in_again`, …) and message. */
 export class CloudApiError extends Error {
 	constructor(
 		message: string,
@@ -25,65 +30,62 @@ export class CloudApiError extends Error {
 	}
 }
 
-async function unwrap<T>(response: Response): Promise<T> {
-	const text = await response.text();
-	let data: unknown = null;
+async function call<T>(path: string, options: ApiV3Options, timeoutMs: number): Promise<T> {
 	try {
-		data = text ? JSON.parse(text) : null;
-	} catch {
-		/* not JSON */
-	}
-	if (!response.ok) {
-		const error = (data as { error?: { code?: string; message?: string } } | null)?.error;
+		return await apiV3<T>(path, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+	} catch (err) {
+		if (!(err instanceof ApiV3Error)) throw err;
+		if (err.code === "reauth_required") flagCodeReauth();
+		// One code of the API covers several causes: the panel tells them apart by the reason.
+		const reason = err.details?.reason;
 		throw new CloudApiError(
-			error?.message ?? `The request failed with status ${response.status}.`,
-			response.status,
-			error?.code ?? "error"
+			err.code ? err.message : `The request failed with status ${err.status}.`,
+			err.status,
+			typeof reason === "string" ? reason : (err.code ?? "error")
 		);
 	}
-	return data as T;
 }
 
-const json = { "content-type": "application/json" };
-
-/** Whether cloud environments are on for this user, how many they have of how many, and the environments. */
-export async function loadAvailability(): Promise<Availability> {
-	return unwrap(await fetch(`${root()}/availability`, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
+function view({ computerId, machine, ...item }: CloudEnvironmentItem): EnvironmentView {
+	return {
+		...(item as Omit<EnvironmentView, "deviceId" | "machine">),
+		deviceId: computerId,
+		machine: (machine ?? null) as EnvironmentView["machine"],
+	};
 }
 
-/** The user's environments with the manager's live view (disk, who stopped it), in one call. */
-export async function listEnvironments(): Promise<{
-	environments: EnvironmentView[];
-	limit: number;
-	used: number;
-}> {
-	return unwrap(await fetch(root(), { signal: AbortSignal.timeout(TIMEOUT_MS) }));
+/** Whether cloud environments are on for this user, and the environments with their live state. */
+export async function loadCloud(): Promise<CloudList> {
+	const list = await call<CloudEnvironmentList>(PATH, {}, TIMEOUT_MS);
+	// An answer of another shape is passed on as it is: the store checks before it uses one.
+	const environments = Array.isArray(list?.environments)
+		? list.environments.map(view)
+		: (undefined as unknown as EnvironmentView[]);
+	return { ...(list as unknown as CloudList), environments };
 }
 
 export async function createEnvironment(name?: string): Promise<EnvironmentView> {
-	const body = await unwrap<{ environment: EnvironmentView }>(
-		await fetch(root(), {
-			method: "POST",
-			headers: json,
-			body: JSON.stringify(name === undefined ? {} : { name }),
-			signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
-		})
+	const item = await call<CloudEnvironmentItem>(
+		PATH,
+		{ method: "POST", body: name === undefined ? {} : { name } },
+		CREATE_TIMEOUT_MS
 	);
-	return body.environment;
+	return view(item);
 }
 
-async function act(id: string, path: string, init: RequestInit): Promise<EnvironmentView | null> {
-	const body = await unwrap<{ environment?: EnvironmentView } | null>(
-		await fetch(`${root()}/${encodeURIComponent(id)}${path}`, {
-			...init,
-			signal: AbortSignal.timeout(init.method === "POST" ? CREATE_TIMEOUT_MS : TIMEOUT_MS),
-		})
-	);
-	return body?.environment ?? null;
+async function act(environmentId: string, path: "/start" | "/stop") {
+	const options: ApiV3Options = { method: "POST", body: { environmentId } };
+	return view(await call<CloudEnvironmentItem>(`${PATH}${path}`, options, CREATE_TIMEOUT_MS));
 }
 
-export const stopEnvironment = (id: string) => act(id, "/stop", { method: "POST" });
-export const startEnvironment = (id: string) => act(id, "/start", { method: "POST" });
-export const renameEnvironment = (id: string, name: string) =>
-	act(id, "", { method: "PATCH", headers: json, body: JSON.stringify({ name }) });
-export const deleteEnvironment = (id: string) => act(id, "", { method: "DELETE" });
+export const stopEnvironment = (id: string) => act(id, "/stop");
+export const startEnvironment = (id: string) => act(id, "/start");
+
+export async function renameEnvironment(environmentId: string, name: string) {
+	const options: ApiV3Options = { method: "PATCH", body: { environmentId, name } };
+	return view(await call<CloudEnvironmentItem>(PATH, options, TIMEOUT_MS));
+}
+
+export async function deleteEnvironment(id: string): Promise<void> {
+	await call(`${PATH}?environmentId=${encodeURIComponent(id)}`, { method: "DELETE" }, TIMEOUT_MS);
+}

@@ -260,6 +260,19 @@ describe("the list", () => {
 		expect(item.actions[1].help).toContain("Always allow this?");
 	});
 
+	it("gives the web's cards the ask as the computer sent it, and an app not", async () => {
+		const c = await computers.machine(owner);
+		const rows = [permission(c.sessionId, "p1")];
+		waiting(c, rows, [question(c.sessionId, "q1")]);
+		const forWeb = (await api(approvals.GET, { computerId: c.deviceId }, web())).body.items;
+		expect(forWeb.map((i: { web?: { request: { id: string } } }) => i.web?.request.id)).toEqual([
+			"p1",
+			"q1",
+		]);
+		expect(forWeb[0].web.request).toEqual(rows[0].request);
+		for (const item of await list(c)) expect(item.web).toBeUndefined();
+	});
+
 	it("says who asks for a sub-agent, and hides what a reviewer is still deciding", async () => {
 		const c = await computers.machine(owner);
 		const child = { ...permission("child", "per2"), rootId: c.sessionId };
@@ -368,6 +381,17 @@ describe("the list", () => {
 // -- answering ----------------------------------------------------------------------------------
 
 describe("answering", () => {
+	it("does not call an ask gone when the computer could not list everything", async () => {
+		const c = await computers.machine(owner);
+		c.m.onOp("permissions.pending", () => ({ permissions: [], questions: [], complete: false }));
+		const read = await api(approvals.GET, { computerId: c.deviceId }, token);
+		expect(read.body).toMatchObject({ items: [], complete: false });
+		expect(code(await answer(c, "per1", "decline"))).toEqual([502, "upstream_error"]);
+		waiting(c);
+		expect((await api(approvals.GET, { computerId: c.deviceId }, token)).body.complete).toBe(true);
+		expect(code(await answer(c, "per1", "decline"))).toEqual([409, "already_answered"]);
+	});
+
 	it.each([
 		["accept", "once", "once"],
 		["accept", "always", "always"],

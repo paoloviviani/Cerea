@@ -1,5 +1,6 @@
 /** Workspaces and the files in them, from a page. */
 
+import type { z } from "zod";
 import type {
 	FileEntry,
 	FilesFindResult,
@@ -8,36 +9,42 @@ import type {
 	FilesReadResult,
 	FilesStatusResult,
 } from "#lib/types/machineProtocol.ts";
-import superjson from "superjson";
-import {
-	filesContent,
-	filesDelete,
-	filesDownload,
-	filesFind,
-	filesGrep,
-	filesList,
-	filesRaw,
-	filesStat,
-	filesStatus,
-	filesUploadAbort,
-	filesUploadBegin,
-	filesUploadChunk,
-	filesUploadCommit,
-	filesWrite,
-	filesZip,
-	workspacesArchive,
-	workspacesCreate,
-	workspacesList,
-	workspacesSuggest,
-	workspacesTitle,
-} from "#lib/codeContract.ts";
+import type {
+	listWorkspacesEndpoint,
+	suggestWorkspaceFoldersEndpoint,
+} from "#lib/api/v3/workspaces.ts";
+import type {
+	getWorkspaceFileContentEndpoint,
+	getWorkspaceFileEndpoint,
+	getWorkspaceFileStatusEndpoint,
+	listWorkspaceFilesEndpoint,
+	saveWorkspaceFileContentEndpoint,
+	searchWorkspaceFilesEndpoint,
+	startWorkspaceUploadEndpoint,
+	finishWorkspaceUploadEndpoint,
+} from "#lib/api/v3/workspaceFiles.ts";
+import { MAX_FILE_GLOB_CHARS } from "#lib/codeContract.ts";
 import { UPLOAD_CHUNK_BYTES } from "#lib/constants/transfer.ts";
 import type { CodeDirectory, CodeWorkspace } from "#lib/types/CodeAgent.ts";
-import { CodeApiError, call, request, root, unwrap, urlFor } from "#lib/code/client.ts";
+import { CodeApiError } from "#lib/code/client.ts";
+import { codeError, codeV3, where } from "#lib/code/v3.ts";
+import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+import { m } from "#lib/paraglide/messages.js";
+import { base } from "#lib/utils/base.ts";
+
+type Page = z.output<typeof listWorkspacesEndpoint.response>;
+type Answer<E extends { response: z.ZodType }> = z.output<E["response"]>;
 
 /** Working directories the daemon serves agents from. */
 export async function listWorkspaces(deviceId: string): Promise<{ workspaces: CodeWorkspace[] }> {
-	return call(workspacesList, { query: { device: deviceId } });
+	const workspaces: CodeWorkspace[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await codeV3<Page>(`/workspaces?${where(deviceId, { limit: "200", cursor })}`);
+		workspaces.push(...page.items);
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor);
+	return { workspaces };
 }
 
 /** Directory autocomplete for the "Add workspace" dialog's path field, as
@@ -46,7 +53,10 @@ export async function suggestWorkspaceDirectories(
 	deviceId: string,
 	prefix: string
 ): Promise<{ directories: CodeDirectory[] }> {
-	return call(workspacesSuggest, { query: { prefix, device: deviceId } });
+	const { items } = await codeV3<z.output<typeof suggestWorkspaceFoldersEndpoint.response>>(
+		`/workspaces/folders?${where(deviceId, { prefix })}`
+	);
+	return { directories: items };
 }
 
 /** A workspace backed by an existing directory on the daemon's machine, or
@@ -54,11 +64,35 @@ export async function suggestWorkspaceDirectories(
 export async function createWorkspace(
 	deviceId: string,
 	input:
-		| { path: string; title?: string }
-		| { worktree: { from: string; branch: string; base?: string }; title?: string }
+		{ path: string; title?: string } | { worktree: { from: string; branch: string; base?: string } }
 ): Promise<{ workspace: CodeWorkspace }> {
-	return call(workspacesCreate, { query: { device: deviceId }, body: input });
+	try {
+		const workspace = await apiV3<CodeWorkspace>("/workspaces", {
+			method: "POST",
+			body: { computerId: deviceId, ...input },
+		});
+		return { workspace };
+	} catch (err) {
+		throw codeError(err, badWorkspace(err));
+	}
 }
+
+/** What the user typed wrong, by the field refused. */
+function badWorkspace(err: unknown): string {
+	const fields = err instanceof ApiV3Error ? err.fields : [];
+	if (fields.includes("body.path")) return m["code.workspace_dialog.not_a_folder_path"]();
+	if (fields.some((f) => f === "body.worktree.branch" || f === "body.worktree.base")) {
+		return m["code.git.not_a_branch_name"]();
+	}
+	return m["code.workspace_dialog.could_not"]();
+}
+
+const files = (path: string, computerId: string, rest: Record<string, string | undefined>) =>
+	`/workspaces/files${path}?${where(computerId, rest)}`;
+
+/** A save or delete the file's revision refused. */
+const changedOnDisk = (err: unknown): err is ApiV3Error =>
+	err instanceof ApiV3Error && (err.code === "file_changed" || err.code === "conflict");
 
 /** One directory of a workspace, read-only (the /code explorer, ADR 0090). */
 export async function listWorkspaceFiles(
@@ -66,7 +100,10 @@ export async function listWorkspaceFiles(
 	workspaceId: string,
 	path: string
 ): Promise<FilesListResult> {
-	return call(filesList, { params: { id: workspaceId }, query: { device: deviceId, path } });
+	const folder = await codeV3<Answer<typeof listWorkspaceFilesEndpoint>>(
+		files("", deviceId, { workspaceId, path })
+	);
+	return folder as FilesListResult;
 }
 
 /** A range of one file; an image's bytes come from `workspaceFileRawUrl`. */
@@ -76,10 +113,10 @@ export async function readWorkspaceFile(
 	path: string,
 	offset = 0
 ): Promise<FilesReadResult> {
-	return call(filesContent, {
-		params: { id: workspaceId },
-		query: { device: deviceId, path, offset: String(offset) },
-	});
+	const read = await codeV3<Answer<typeof getWorkspaceFileContentEndpoint>>(
+		files("/content", deviceId, { workspaceId, path, offset: String(offset) })
+	);
+	return read as FilesReadResult;
 }
 
 /** files.write's conflict (409): the file changed on disk since it was read
@@ -105,24 +142,29 @@ export async function writeWorkspaceFile(
 	content: string,
 	baseRevision: string | null
 ): Promise<{ entry: FileEntry }> {
-	const response = await request(filesWrite, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: { path, content, encoding: "utf-8", baseRevision },
-	});
-	if (response.status === 409) {
-		let body: { message?: string; revision?: string | null } = {};
-		try {
-			body = superjson.parse(await response.text()) ?? {};
-		} catch {
-			/* not ours: the generic conflict below */
-		}
-		throw new FileConflictError(
-			body.message ?? "The file changed on disk.",
-			typeof body.revision === "string" ? body.revision : null
+	try {
+		const saved = await apiV3<Answer<typeof saveWorkspaceFileContentEndpoint>>(
+			"/workspaces/files/content",
+			{
+				method: "PUT",
+				body: {
+					computerId: deviceId,
+					workspaceId,
+					path,
+					content,
+					encoding: "utf-8",
+					baseRevision,
+				},
+			}
 		);
+		return saved as { entry: FileEntry };
+	} catch (err) {
+		if (changedOnDisk(err)) {
+			const { revision } = err.details;
+			throw new FileConflictError(err.message, typeof revision === "string" ? revision : null);
+		}
+		throw codeError(err, "Expected { path, content, encoding?, baseRevision }.");
 	}
-	return unwrap(response);
 }
 
 /**
@@ -146,57 +188,83 @@ export async function uploadWorkspaceFile(
 		onProgress?: (sent: number, total: number) => void;
 	} = {}
 ): Promise<{ entry: FileEntry }> {
-	const params = { id: workspaceId };
-	const query = { device: deviceId };
-	const begin = await request(
-		filesUploadBegin,
-		{
-			params,
-			query,
-			body: {
-				dir,
-				path: relPath,
-				size: file.size,
-				overwrite: opts.overwrite === true,
-				mkdirs: opts.mkdirs === true,
-			},
-		},
-		{ signal: opts.signal }
-	);
-	if (begin.status === 409) throw new FileConflictError("The file already exists.", null);
-	const { uploadId } = await unwrap<{ uploadId: string }>(begin);
+	const ids = { computerId: deviceId, workspaceId };
+	const failed = (err: unknown) =>
+		changedOnDisk(err) ? new FileConflictError("The file already exists.", null) : codeError(err);
+	let uploadId: string;
+	try {
+		({ uploadId } = await apiV3<Answer<typeof startWorkspaceUploadEndpoint>>(
+			"/workspaces/uploads",
+			{
+				method: "POST",
+				body: {
+					...ids,
+					dir,
+					path: relPath,
+					size: file.size,
+					overwrite: opts.overwrite === true,
+					mkdirs: opts.mkdirs === true,
+				},
+				signal: opts.signal,
+			}
+		));
+	} catch (err) {
+		throw failed(err);
+	}
 	try {
 		let sent = 0;
 		opts.onProgress?.(0, file.size);
 		while (sent < file.size) {
 			const end = Math.min(sent + UPLOAD_CHUNK_BYTES, file.size);
-			const res = await request(
-				filesUploadChunk,
-				{ params, query: { ...query, uploadId, offset: String(sent) } },
-				{ signal: opts.signal, bytes: file.slice(sent, end) }
-			);
-			await unwrap(res);
+			const query = where(deviceId, { workspaceId, uploadId, offset: String(sent) });
+			// A refused piece says why itself: only a start or a finish finds the file there.
+			await sendPiece(query, file.slice(sent, end), opts.signal).catch((err) => {
+				throw codeError(err);
+			});
 			sent = end;
 			opts.onProgress?.(sent, file.size);
 		}
-		const commit = await request(
-			filesUploadCommit,
-			{ params, query, body: { uploadId, path: relPath } },
-			{ signal: opts.signal }
+		const { entry } = await apiV3<Answer<typeof finishWorkspaceUploadEndpoint>>(
+			"/workspaces/uploads/finish",
+			{ method: "POST", body: { ...ids, uploadId }, signal: opts.signal }
 		);
-		if (commit.status === 409) throw new FileConflictError("The file already exists.", null);
-		return await unwrap<{ entry: FileEntry }>(commit);
+		return { entry: entry as FileEntry };
 	} catch (err) {
 		// Best effort, and never cancelled by the signal that stopped us.
-		void request(filesUploadAbort, { params, query, body: { uploadId } }).catch(() => undefined);
-		throw err;
+		void apiV3(`/workspaces/uploads?${where(deviceId, { workspaceId, uploadId })}`, {
+			method: "DELETE",
+		}).catch(() => undefined);
+		throw failed(err);
 	}
+}
+
+/** The one call whose body is not JSON. */
+async function sendPiece(query: URLSearchParams, bytes: Blob, signal?: AbortSignal): Promise<void> {
+	const response = await fetch(`${base}/api/v3/workspaces/uploads?${query}`, {
+		method: "PATCH",
+		headers: { "Content-Type": "application/octet-stream" },
+		body: bytes,
+		...(signal ? { signal } : {}),
+	});
+	if (response.ok) return;
+	const problem = await response.json().catch(() => null);
+	throw new ApiV3Error(response.status, problem, response.statusText);
+}
+
+/** The address of a file's bytes, for a link or an `<img>`: the cookie signs it in. */
+function bytesUrl(
+	computerId: string,
+	workspaceId: string,
+	path: string,
+	as: "file" | "zip" | "image"
+): string {
+	return `${base}/api/v3${files("/download", computerId, { workspaceId, path, as })}`;
 }
 
 /** A folder as a zip (files.zip.*, §9.3): an attachment, streamed. Use as an
  * `<a href download>`. */
 export function workspaceFileZipUrl(deviceId: string, workspaceId: string, path: string): string {
-	return urlFor(filesZip, { params: { id: workspaceId }, query: { device: deviceId, path } });
+	return bytesUrl(deviceId, workspaceId, path, "zip");
 }
 
 /** The workspace's git status, for the tree's badges. */
@@ -204,7 +272,10 @@ export async function workspaceFileStatus(
 	deviceId: string,
 	workspaceId: string
 ): Promise<FilesStatusResult> {
-	return call(filesStatus, { params: { id: workspaceId }, query: { device: deviceId } });
+	const status = await codeV3<Answer<typeof getWorkspaceFileStatusEndpoint>>(
+		files("/status", deviceId, { workspaceId })
+	);
+	return status as FilesStatusResult;
 }
 
 /** One file's entry (its `revision` among it): what the editor compares to
@@ -214,22 +285,27 @@ export async function statWorkspaceFile(
 	workspaceId: string,
 	path: string
 ): Promise<{ entry: FileEntry }> {
-	return call(filesStat, { params: { id: workspaceId }, query: { device: deviceId, path } });
+	const found = await codeV3<Answer<typeof getWorkspaceFileEndpoint>>(
+		files("/detail", deviceId, { workspaceId, path })
+	);
+	return found as { entry: FileEntry };
 }
 
+const QUERY_TEXT = "Expected ?q= with 1 to 1000 characters.";
+
 /** Quick open (files.find, ADR 0135): paths best match first. A galopin that
- * predates `fileSearch` answers 403 (`CodeApiError.status`). */
+ * predates `fileSearch` is refused (`not_supported_by_computer`). */
 export async function findWorkspaceFiles(
 	deviceId: string,
 	workspaceId: string,
 	query: string,
 	signal?: AbortSignal
 ): Promise<FilesFindResult> {
-	return call(
-		filesFind,
-		{ params: { id: workspaceId }, query: { device: deviceId, q: query } },
-		{ signal }
+	const found = await codeV3<Answer<typeof searchWorkspaceFilesEndpoint>>(
+		files("/search", deviceId, { workspaceId, in: "names", q: query }),
+		{ signal, badInput: QUERY_TEXT }
 	);
+	return { paths: found.paths ?? [], truncated: found.truncated };
 }
 
 export interface GrepOptions {
@@ -247,33 +323,38 @@ export async function grepWorkspaceFiles(
 	options: GrepOptions = {},
 	signal?: AbortSignal
 ): Promise<FilesGrepResult> {
-	return call(
-		filesGrep,
+	const found = await codeV3<Answer<typeof searchWorkspaceFilesEndpoint>>(
+		files("/search", deviceId, {
+			workspaceId,
+			in: "contents",
+			q: query,
+			regex: options.regex ? "true" : undefined,
+			caseSensitive: options.caseSensitive ? "true" : undefined,
+			glob: options.glob || undefined,
+		}),
 		{
-			params: { id: workspaceId },
-			query: {
-				device: deviceId,
-				q: query,
-				regex: options.regex ? "true" : undefined,
-				case: options.caseSensitive ? "true" : undefined,
-				glob: options.glob || undefined,
-			},
-		},
-		{ signal }
+			signal,
+			badInput:
+				(options.glob?.length ?? 0) > MAX_FILE_GLOB_CHARS ? "That glob is too long." : QUERY_TEXT,
+		}
 	);
+	return {
+		matches: found.matches ?? [],
+		truncated: found.truncated,
+		engine: found.engine as FilesGrepResult["engine"],
+	};
 }
 
 /** The live-refresh stream (ADR 0135): server-sent `changed` events naming
- * the paths that changed under the folders of `paths`. Not `filesUrl`: its
- * own route, since it is a stream, not a request. */
+ * the paths that changed under the folders of `paths`. */
 export function workspaceFilesEventsUrl(
 	deviceId: string,
 	workspaceId: string,
 	paths: string[]
 ): string {
-	const query = new URLSearchParams({ device: deviceId });
+	const query = where(deviceId, { workspaceId });
 	for (const p of paths) query.append("path", p);
-	return `${root()}/workspaces/${encodeURIComponent(workspaceId)}/files-events?${query}`;
+	return `${base}/api/v3/workspaces/files/events?${query}`;
 }
 
 /** Deletes a file against the revision read (files.delete, §9.3): the change review's revert of a
@@ -284,20 +365,19 @@ export async function deleteWorkspaceFile(
 	path: string,
 	baseRevision: string
 ): Promise<void> {
-	const response = await request(filesDelete, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: { path, baseRevision },
-	});
-	if (response.status === 409) {
-		throw new FileConflictError("The file changed on disk.", null);
+	try {
+		await apiV3(files("/content", deviceId, { workspaceId, path, baseRevision }), {
+			method: "DELETE",
+		});
+	} catch (err) {
+		if (changedOnDisk(err)) throw new FileConflictError("The file changed on disk.", null);
+		throw codeError(err);
 	}
-	await unwrap(response);
 }
 
 /** An image served as itself (raster types only, sandboxed). */
 export function workspaceFileRawUrl(deviceId: string, workspaceId: string, path: string): string {
-	return urlFor(filesRaw, { params: { id: workspaceId }, query: { device: deviceId, path } });
+	return bytesUrl(deviceId, workspaceId, path, "image");
 }
 
 /** A file as a download (files.download, §9.3): any type, served as an
@@ -307,7 +387,7 @@ export function workspaceFileDownloadUrl(
 	workspaceId: string,
 	path: string
 ): string {
-	return urlFor(filesDownload, { params: { id: workspaceId }, query: { device: deviceId, path } });
+	return bytesUrl(deviceId, workspaceId, path, "file");
 }
 
 /** Delete (archive) a workspace: its sessions go with it, local files stay.
@@ -319,11 +399,21 @@ export async function archiveWorkspace(
 	workspaceId: string,
 	options?: { removeWorktree?: boolean; force?: boolean }
 ): Promise<{ ok: boolean }> {
-	return call(workspacesArchive, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: options ?? {},
+	const query = where(deviceId, {
+		workspaceId,
+		removeWorktree: options?.removeWorktree ? "true" : undefined,
+		force: options?.force ? "true" : undefined,
 	});
+	try {
+		await apiV3(`/workspaces?${query}`, { method: "DELETE" });
+	} catch (err) {
+		// git's own words for why it kept the worktree, not the API's note for an app's author.
+		if (err instanceof ApiV3Error && typeof err.details.output === "string") {
+			throw new CodeApiError(err.details.output, err.status, err.code);
+		}
+		throw codeError(err);
+	}
+	return { ok: true };
 }
 
 /** Rename a workspace: the daemon's setWorkspaceTitle, answering the title
@@ -333,9 +423,12 @@ export async function renameWorkspace(
 	workspaceId: string,
 	title: string | null
 ): Promise<{ title: string | null }> {
-	return call(workspacesTitle, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: { title },
+	// No name to record: the daemon is not asked.
+	if (!title) return { title: null };
+	const workspace = await codeV3<CodeWorkspace>("/workspaces", {
+		method: "PATCH",
+		body: { computerId: deviceId, workspaceId, name: title },
+		badInput: "Expected { title: string | null }.",
 	});
+	return { title: workspace.name };
 }

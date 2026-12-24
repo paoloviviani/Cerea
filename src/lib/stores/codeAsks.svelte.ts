@@ -22,6 +22,7 @@ import {
 	type PendingQuestion,
 } from "#lib/codeApi.ts";
 import { codeAgentStream } from "#lib/codeAgentStream.ts";
+import { CodeApiError } from "#lib/code/client.ts";
 import type { ElicitationAction, ElicitationValue } from "#lib/types/McpElicitation.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
@@ -47,6 +48,10 @@ export type CodeQuestionAsk = CodeAskBase & {
 export type CodeAsk = CodePermissionAsk | CodeQuestionAsk;
 
 const POLL_MS = 8000;
+/** A user has a limited number of streams: the other waiting sessions rely on the poll. */
+const MAX_TAILS = 2;
+/** How many reads in a row may miss an ask, on a computer whose list is not whole, before it goes. */
+const MISSED_READS = 3;
 
 export const codeAsks = $state<{
 	items: CodeAsk[];
@@ -64,7 +69,7 @@ export function isAskOf(ask: CodeAsk, deviceId: string, sessionId: string): bool
 let users = 0;
 let stopAll: (() => void) | null = null;
 let fetchSeq = 0;
-/** One tail stream per waiting session (`device:session` → its abort). */
+/** The tail streams of waiting sessions (`device:session` → its abort). */
 const tails = new Map<string, AbortController>();
 /** Sessions another surface already streams (the side panel): no second tail for them. */
 const streamedElsewhere = new SvelteMap<string, number>();
@@ -86,6 +91,8 @@ export function isAnsweredInPanel(
 /** Asks answered here or seen answered, by the newest read that had started by then: that read
  * and any older one may still list them. */
 const answered = new Map<string, number>();
+/** Asks kept although a list that was not whole missed them: how many times in a row. */
+const missed = new Map<string, number>();
 
 /** Paired computers that could answer: pending rows and offline ones have nothing to ask. */
 function eligibleDevices() {
@@ -121,14 +128,27 @@ function toItems(
 	];
 }
 
+/** The read under way, and when it began. */
+let reading: { seq: number; since: number } | null = null;
+/** A slow computer's answer is waited for this long before the next poll replaces the read. */
+const READ_MS = 40_000;
+
+/** A poll: a read under way goes on, or a computer slower than the poll would never be heard. */
+function pollCodeAsks(): void {
+	if (reading && Date.now() - reading.since < READ_MS) return;
+	void refreshCodeAsks();
+}
+
 export async function refreshCodeAsks(): Promise<void> {
 	// A hidden tab asks nothing; the visibility handler re-reads on return.
 	if (!browser || document.hidden || users === 0) return;
 	const seq = ++fetchSeq;
+	reading = { seq, since: Date.now() };
 	const devices = untrack(eligibleDevices);
 	const settled = await Promise.allSettled(
 		devices.map(async (d) => ({ device: d, pending: await listPendingApprovals(d.id) }))
 	);
+	if (reading?.seq === seq) reading = null;
 	if (seq !== fetchSeq) return;
 	for (const [key, at] of answered) if (at < seq) answered.delete(key);
 	const next: CodeAsk[] = [];
@@ -136,7 +156,20 @@ export async function refreshCodeAsks(): Promise<void> {
 		// An unreachable computer reads as "nothing pending", never a failure:
 		// the next tick re-asks.
 		if (result.status !== "fulfilled") continue;
-		next.push(...toItems(result.value.device.id, result.value.device.name, result.value.pending));
+		const { device, pending } = result.value;
+		const listed = toItems(device.id, device.name, pending);
+		next.push(...listed);
+		const keys = new Set(listed.map((item) => item.key));
+		for (const item of untrack(() => codeAsks.items)) {
+			if (item.deviceId !== device.id) continue;
+			const times = keys.has(item.key) ? 0 : (missed.get(item.key) ?? 0) + 1;
+			if (times === 0 || pending.complete !== false || times > MISSED_READS) {
+				missed.delete(item.key);
+			} else {
+				missed.set(item.key, times);
+				next.push(item);
+			}
+		}
 	}
 	// Stable order: a poll tick must not reshuffle the cards someone is reading.
 	next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -181,14 +214,21 @@ export function dismissCodeAsk(key: string) {
 	syncTails();
 }
 
+/** An ask answered here: the list is read again at once. The read starts first, so that the
+ * dismissal also covers what it may still list. */
+function settle(key: string) {
+	void refreshCodeAsks();
+	dismissCodeAsk(key);
+}
+
 /**
- * Tail each waiting session's own stream: a replied/resolved frame for a listed ask
- * dismisses it the moment it is answered anywhere, and a `reset` (the computer's process
- * restarted) re-reads rather than trusting stale ids.
+ * Tail a waiting session's own stream, for a few of them while the tab is shown: a
+ * replied/resolved frame for a listed ask dismisses it the moment it is answered anywhere, and a
+ * `reset` (the computer's process restarted) re-reads rather than trusting stale ids.
  */
 function syncTails() {
 	const wanted = new Map<string, CodeAsk>();
-	for (const item of untrack(() => codeAsks.items)) {
+	for (const item of document.hidden ? [] : untrack(() => codeAsks.items)) {
 		const streamed = [item.sessionId, item.rootId].some(
 			(id) => id && untrack(() => streamedElsewhere.has(`${item.deviceId}:${id}`))
 		);
@@ -202,6 +242,7 @@ function syncTails() {
 		}
 	}
 	for (const [tailKey, item] of wanted) {
+		if (tails.size >= MAX_TAILS) break;
 		if (tails.has(tailKey)) continue;
 		const abort = new AbortController();
 		tails.set(tailKey, abort);
@@ -209,25 +250,32 @@ function syncTails() {
 	}
 }
 
-/** A resolved frame from any stream of a session dismisses the ask it answers. */
+/** The asks a frame carries: asked or settled. */
+const asksOf = (update: AgentStreamUpdate) =>
+	update.type === "transcript"
+		? (update.asks ?? [])
+		: update.type === MessageUpdateType.Elicitation
+			? [update]
+			: [];
+
+/** A resolved ask from any stream of a session dismisses the one it answers. */
 function noteFrame(deviceId: string, sessionId: string, update: AgentStreamUpdate) {
-	if (
-		update.type !== MessageUpdateType.Elicitation ||
-		update.subtype !== MessageElicitationUpdateType.Resolved
-	) {
-		return;
+	for (const ask of asksOf(update)) {
+		if (ask.subtype !== MessageElicitationUpdateType.Resolved) continue;
+		const found = untrack(() =>
+			codeAsks.items.find(
+				(item) => isAskOf(item, deviceId, sessionId) && item.request.id === ask.elicitationId
+			)
+		);
+		if (found) dismissCodeAsk(found.key);
 	}
-	const found = untrack(() =>
-		codeAsks.items.find(
-			(item) => isAskOf(item, deviceId, sessionId) && item.request.id === update.elicitationId
-		)
-	);
-	if (found) dismissCodeAsk(found.key);
 }
 
 async function tailSession(deviceId: string, sessionId: string, signal: AbortSignal) {
 	try {
-		for await (const update of codeAgentStream(deviceId, sessionId, signal)) {
+		for await (const update of codeAgentStream(deviceId, sessionId, signal, {
+			background: true,
+		})) {
 			if (signal.aborted) return;
 			if (update.type === "reset") {
 				// Followed again if the re-read still lists its ask.
@@ -275,11 +323,10 @@ export async function* watchCodeAsks(
 				const ids = new SvelteSet(received);
 				panel = ids;
 				untrack(() => answersHere.set(key, { owner, ids }));
-			} else if (
-				update.type === MessageUpdateType.Elicitation &&
-				update.subtype === MessageElicitationUpdateType.Request
-			) {
-				const id = update.request.elicitationId;
+			}
+			for (const ask of asksOf(update)) {
+				if (ask.subtype !== MessageElicitationUpdateType.Request) continue;
+				const id = ask.request.elicitationId;
 				received.add(id);
 				untrack(() => panel?.add(id));
 				// A new ask: listed now rather than at the next tick.
@@ -319,8 +366,14 @@ export function useCodeAsks(): () => void {
 				void eligible;
 				untrack(() => void refreshCodeAsks());
 			});
+			// A hidden tab holds no streams.
+			document.addEventListener("visibilitychange", syncTails);
 			// Stops while the tab is hidden; re-reads the moment it is shown again.
-			return visibleInterval(() => void refreshCodeAsks(), POLL_MS);
+			const stopPoll = visibleInterval(pollCodeAsks, POLL_MS);
+			return () => {
+				document.removeEventListener("visibilitychange", syncTails);
+				stopPoll();
+			};
 		});
 	}
 	let released = false;
@@ -332,13 +385,20 @@ export function useCodeAsks(): () => void {
 		stopAll?.();
 		stopAll = null;
 		fetchSeq += 1;
+		reading = null;
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();
 		answered.clear();
+		missed.clear();
 		codeAsks.items = [];
 		codeAsks.loaded = false;
 		codeAsks.rootModes = {};
 	};
+}
+
+/** An ask that changed under the answer is read again, to be shown as it now is. */
+function rereadIfChanged(err: unknown): void {
+	if (err instanceof CodeApiError && err.code === "approval_changed") void refreshCodeAsks();
 }
 
 /**
@@ -355,7 +415,14 @@ export async function answerCodePermission(
 		const decision = action === "accept" ? (scope === "always" ? "always" : "once") : "reject";
 		const ticket = (item.request.metadata?.relay as { ticket?: string } | undefined)?.ticket;
 		const child = item.rootId && item.rootId !== item.sessionId ? item.sessionId : undefined;
-		const rest: [string?, string?] = ticket ? [child, ticket] : child ? [child] : [];
+		const { shown } = item.request as { shown?: string };
+		const rest: [string?, string?, string?] = shown
+			? [child, ticket, shown]
+			: ticket
+				? [child, ticket]
+				: child
+					? [child]
+					: [];
 		await respondPermission(
 			item.deviceId,
 			child && item.rootId ? item.rootId : item.sessionId,
@@ -363,11 +430,12 @@ export async function answerCodePermission(
 			decision,
 			...rest
 		);
-		dismissCodeAsk(item.key);
+		settle(item.key);
 		return { ok: true };
 	} catch (err) {
 		const outcome = replyOutcome(err, m["code.inbox.could_not_answer"]());
 		if (outcome.ok) dismissCodeAsk(item.key);
+		else rereadIfChanged(err);
 		return outcome;
 	}
 }
@@ -388,21 +456,21 @@ export async function answerCodeQuestion(
 					})
 			: undefined;
 		const decision = action === "accept" ? "accept" : "decline";
-		if (item.rootId && item.rootId !== item.sessionId) {
-			await respondQuestion(
-				item.deviceId,
-				item.rootId,
-				item.request.id,
-				decision,
-				answers,
-				item.sessionId
-			);
-		} else {
-			await respondQuestion(item.deviceId, item.sessionId, item.request.id, decision, answers);
-		}
-		dismissCodeAsk(item.key);
+		const { shown } = item.request as { shown?: string };
+		const child = item.rootId && item.rootId !== item.sessionId ? item.sessionId : undefined;
+		const rest: [string?, string?] = shown ? [child, shown] : child ? [child] : [];
+		await respondQuestion(
+			item.deviceId,
+			child && item.rootId ? item.rootId : item.sessionId,
+			item.request.id,
+			decision,
+			answers,
+			...rest
+		);
+		settle(item.key);
 		return { ok: true };
 	} catch (err) {
+		rereadIfChanged(err);
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : m["code.inbox.could_not_answer_question"](),

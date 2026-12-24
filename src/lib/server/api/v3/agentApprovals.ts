@@ -7,7 +7,6 @@
  * Every wire field of a pending ask is used here or left out by name, so that a new one fails
  * `npm run check`.
  */
-import { createHash } from "node:crypto";
 import type { AgentApprovalItem, agentRulesSchema } from "#lib/api/v3/agentApprovals.ts";
 import { m } from "#lib/paraglide/messages.js";
 import {
@@ -18,6 +17,7 @@ import {
 } from "#lib/server/code/panel/approvals.ts";
 import { resolveReplyTarget } from "#lib/server/code/panel/lookup.ts";
 import { panelRefusal } from "#lib/server/code/panel/refusal.ts";
+import { permissionDigest, questionsDigest } from "#lib/server/code/panel/shownDigest.ts";
 import { findTicket } from "#lib/server/code/relay/tickets.ts";
 import { serializedFor } from "#lib/server/code/relay/limits.ts";
 import { isAskHeld } from "#lib/server/review/wording.ts";
@@ -29,7 +29,6 @@ import type { RelayCardView } from "#lib/types/CodeRelay.ts";
 import type {
 	PendingPermission,
 	PendingQuestion,
-	PermissionRequest,
 	PermissionRulesResult,
 	Question,
 } from "#lib/types/machineProtocol.ts";
@@ -144,46 +143,6 @@ export function alwaysCovers(request: PendingPermission["request"]): string[] {
 const relayOf = (request: PendingPermission["request"]) => {
 	const relay = request.metadata?.relay;
 	return relay && typeof relay === "object" ? (relay as RelayCardView) : undefined;
-};
-
-/**
- * What an accept is bound to: a hash of the ask's own content, keys in a fixed order. An id says
- * which ask, not what it asks: an engine may use one again for something else.
- */
-const digest = (content: unknown) =>
-	createHash("sha256")
-		.update(
-			JSON.stringify(content, (_key, value) =>
-				value && typeof value === "object" && !Array.isArray(value)
-					? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-					: value
-			)
-		)
-		.digest("base64url");
-
-/** Everything of a tool ask that the user decides on: what it does and what the item says of it. */
-const permissionDigest = (request: PendingPermission["request"]) => {
-	// `reviewNote` is Cerea's own addition (`withReviewNote`), not a field the computer sends.
-	const {
-		tool,
-		class: kind,
-		metadata,
-		patterns,
-		always,
-		reviewNote,
-	} = request as PermissionRequest;
-	return digest({
-		tool,
-		class: kind,
-		metadata,
-		patterns,
-		always,
-		reviewNote,
-		readOnly: request.readOnly === true,
-		// A computer may send one that is not there as null or leave it out.
-		secretKey: request.secretKey ?? undefined,
-		secretFile: request.secretFile ?? undefined,
-	});
 };
 
 /**
@@ -308,7 +267,7 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 export function questionItem(row: PendingQuestion, computerId: string): AgentApprovalItem {
 	const card = questionToElicitation(row.request.id, row.request.questions);
 	const words = questionWords(card);
-	const shown = digest(row.request.questions);
+	const shown = questionsDigest(row.request.questions);
 	return {
 		...base(row, computerId),
 		id: row.request.id,
@@ -455,7 +414,7 @@ export function answerAsk(ctx: AskContext, answer: Answer): Promise<void> {
 				if (Object.keys(answer.content ?? {}).length) throw notListed();
 			} else {
 				const { shown, ...fields } = answer.content ?? {};
-				if (shown !== digest(question.request.questions)) throw changed();
+				if (shown !== questionsDigest(question.request.questions)) throw changed();
 				answers = answersOf(question.request.questions, fields);
 			}
 			await forwarded(() =>
@@ -473,6 +432,12 @@ export function answerAsk(ctx: AskContext, answer: Answer): Promise<void> {
 		);
 		if (elsewhere || isAskHeld(answer.id)) {
 			throw new ApiProblem("not_found", "Nothing like this waits for your answer.");
+		}
+		if (pending.complete === false) {
+			throw new ApiProblem(
+				"upstream_error",
+				"The computer could not list all its sessions, so it is not known whether this still waits. Try again."
+			);
 		}
 		throw answered();
 	});

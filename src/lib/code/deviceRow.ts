@@ -1,0 +1,56 @@
+/**
+ * A computer of `GET /api/v3/computers?include=agents` as the panel's screens read it (the shape
+ * they had from the old device list).
+ */
+import type { ComputerItem } from "#lib/api/v3/computers.ts";
+import type { CodeDeviceView } from "#lib/server/codeDevices.ts";
+
+type Detail = NonNullable<ComputerItem["agents"]["detail"]>;
+export type AgentComputer = ComputerItem & { agents: { detail: Detail } };
+
+export const runsAgents = (computer: ComputerItem): computer is AgentComputer =>
+	computer.agents.detail !== undefined;
+
+export function deviceRow(computer: AgentComputer): CodeDeviceView {
+	const { detail } = computer.agents;
+	const web = detail.web;
+	const run = computer.galopin?.upgrade.run;
+	const reenroll = (computer.enrollAgain ?? undefined) as CodeDeviceView["reenroll"];
+	return {
+		id: computer.id,
+		machineId: computer.machineId,
+		name: computer.name,
+		status: reenroll === "revoked" ? "revoked" : computer.pending ? "pending" : "paired",
+		backends: detail.engines as unknown as CodeDeviceView["backends"],
+		machine: { capabilities: detail.capabilities } as unknown as CodeDeviceView["machine"],
+		...(computer.galopin?.version ? { agentVersion: computer.galopin.version } : {}),
+		...(web?.agentContainer ? { agentContainer: true } : {}),
+		...(web?.agentUpgrade ? { agentUpgrade: web.agentUpgrade } : {}),
+		...(web?.agentRunMode ? { agentRunMode: web.agentRunMode } : {}),
+		...(run
+			? {
+					upgrade: {
+						state: run.state,
+						targetVersion: run.targetVersion,
+						startedAt: new Date(run.startedAt),
+						...(web?.upgradedVersion ? { version: web.upgradedVersion } : {}),
+					} as NonNullable<CodeDeviceView["upgrade"]>,
+				}
+			: {}),
+		policy: {
+			files: detail.policy.files,
+			fileWrite: detail.policy.fileWrite,
+			terminal: detail.policy.terminal,
+			agentTools: detail.policy.agentTools,
+			permission: { max: detail.policy.permissionCeiling },
+			workspaceRoots: web?.workspaceRoots ?? [],
+		} as unknown as CodeDeviceView["policy"],
+		credentialState: detail.credential as CodeDeviceView["credentialState"],
+		online: computer.online,
+		createdAt: new Date(computer.createdAt),
+		...(computer.lastSeenAt ? { lastSeenAt: new Date(computer.lastSeenAt) } : {}),
+		...(reenroll ? { reenroll } : {}),
+		...(computer.agents.neverReview ? { neverReview: true } : {}),
+		...(detail.cloudEnvironmentId ? { cloudEnvironmentId: detail.cloudEnvironmentId } : {}),
+	};
+}

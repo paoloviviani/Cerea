@@ -62,6 +62,9 @@ for each event:
 stream ends or is silent for 15 s -> open again
 ```
 
+Opening can take most of a minute: the server reads the session from the computer before it
+answers. Allow 90 s for the headers, and count the 15 s of silence from them.
+
 Only `reset`, `ready` and the last event made of one of the computer's events have an `id`, so a
 connection cut anywhere else resumes from before what it cut. Applying an event twice is harmless
 except `partDelta`, which is why an id is never given in the middle.
@@ -104,9 +107,14 @@ same: show none.
 | `src/lib/api/v3/agentTimeline.ts`                  | Schemas and endpoints                             |
 | `src/lib/server/code/timelineBridge.ts`            | Sync, replay-or-reset and live tail, both streams |
 | `src/lib/server/api/v3/serialize/agentTimeline.ts` | The bridge's frames to messages and events        |
+| `src/lib/code/agentTimeline.ts`                    | The web's reading of them into its own messages   |
 
 The panel's stream and this one are one bridge: a change to when a replay is safe changes both.
 The messages take two things the panel's stream does not (`published`): only the text's own order
 ends a thinking block, in live frames and in a loaded message alike, and an approval or question
 waiting at a resume takes a reset. `agentTimelineFuzz.spec.ts` holds a followed transcript against
 a loaded one; raise its `SEEDS` after a change to either.
+
+The web's signed-in session also gets fields under `web` that an app does not: what an approval card
+draws (and, on a waiting one, the digest its `accept` names), the request behind a listed approval,
+on `ready` that the computer cannot page, and on a page of the newest messages the turn's state.

@@ -17,6 +17,8 @@ export class CodeApiError extends Error {
 	}
 }
 
+export const STALE_SIGN_IN = "Your sign-in is older than 7 days. Sign in again.";
+
 /** Whether a 401's body is the /code guard's `reauth_required` (a superjson
  * body, like every other answer from these routes). */
 function isReauthBody(text: string): boolean {
@@ -33,7 +35,7 @@ export async function unwrap<T>(response: Response): Promise<T> {
 	// drops what it holds and shows the one card, whichever call noticed first.
 	if (response.status === 401 && isReauthBody(text)) {
 		flagCodeReauth();
-		throw new CodeApiError("Your sign-in is older than 7 days. Sign in again.", 401);
+		throw new CodeApiError(STALE_SIGN_IN, 401);
 	}
 	if (!response.ok) {
 		let message = text || `The request failed with status ${response.status}.`;
@@ -68,8 +70,6 @@ type CallInput<E extends CodeEndpoint> =
 
 interface CallOptions {
 	signal?: AbortSignal;
-	/** The raw bytes of an upload chunk. */
-	bytes?: Blob;
 }
 
 /** The URL of an endpoint for these inputs, under this app's base. */
@@ -92,11 +92,8 @@ export function request<E extends CodeEndpoint>(
 		return options.signal ? fetch(url, { signal: options.signal }) : fetch(url);
 	const init: RequestInit = { method: entry.method };
 	if (entry.method === "POST") {
-		init.headers = {
-			"content-type": entry.raw ? "application/octet-stream" : "application/json",
-		};
-		if (entry.raw) init.body = options.bytes;
-		else if (input.body !== undefined) init.body = JSON.stringify(input.body);
+		init.headers = { "content-type": "application/json" };
+		if (input.body !== undefined) init.body = JSON.stringify(input.body);
 	}
 	if (options.signal) init.signal = options.signal;
 	return fetch(url, init);

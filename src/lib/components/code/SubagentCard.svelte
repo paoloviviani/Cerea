@@ -27,6 +27,7 @@
 		AgentStreamUpdate,
 		CodeSubagentAnchor,
 		CodeSubagentStatus,
+		SubagentPages,
 	} from "#lib/types/CodeAgent.ts";
 	import type { Message } from "#lib/types/Message.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
@@ -60,6 +61,8 @@
 	let transcript = $state<Message[] | null>(null);
 	let fetchedFor: { id: string; updatedAt: string } | null = null;
 	let lastFetchAt = 0;
+	/** The pages read so far: a refresh reads only the newest again. */
+	const pages: SubagentPages = {};
 
 	let title = $derived(
 		anchor.subagent?.title || anchor.fallbackTitle || m["code.subagent.fallback_title"]()
@@ -106,7 +109,7 @@
 		working = true;
 		failure = null;
 		try {
-			const updates = await anchor.load();
+			const updates = await anchor.load(pages);
 			const folded: Message[] = [];
 			await consumeAgentUpdates(replay(updates), folded, {
 				isAborted: () => false,
@@ -114,7 +117,8 @@
 				onTurnEvent: () => {},
 			});
 			transcript = folded;
-			fetchedFor = { id: current.id, updatedAt: current.updatedAt };
+			// Short of its older pages: asked again, also once settled.
+			fetchedFor = pages.before ? null : { id: current.id, updatedAt: current.updatedAt };
 			await tick();
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.subagent.could_not_load"]();
@@ -191,7 +195,7 @@
 		<div class="mt-1.5 ml-4 min-w-0 border-l border-line pl-3">
 			{#if working && !transcript}
 				<p class="py-1 text-xs text-ink-faint">{m["code.subagent.loading"]()}</p>
-			{:else if failure}
+			{:else if failure && !transcript}
 				<p class="py-1 text-xs text-danger">{failure}</p>
 			{:else if transcript && transcript.length > 0}
 				<div

@@ -158,6 +158,9 @@ of that list. As with everything about a link, this is right only in the process
 `server/api/v3/streams.ts` is for any long-lived response under `/api/v3`:
 
 - `takeStreamSlot(locals)` allows 24 streams per user and 8 per app sign-in in one process, and
-  answers `rate_limited` beyond that. Call the returned function when the stream closes.
+  answers `rate_limited` beyond that. Call the returned function when the stream closes. With
+  `background` (the web's `?background=true` on an agent's stream) it counts against 10 places of
+  its own, so that what a tab follows out of sight never refuses what is on screen. The web holds
+  two such streams a tab, and none in a hidden one.
 - `onAccessEnded(locals, close)` closes an app's stream when its sign-in is removed or lapses
   (`onAppSignInEnded`), or, checked every 30 seconds, when its background grant is lost.

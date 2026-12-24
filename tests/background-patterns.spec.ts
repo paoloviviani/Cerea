@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Background patterns (Settings → Appearance): answers have no surface of their own.
  *
@@ -13,7 +14,7 @@ import { test, expect, seedConversation, E2E_APP_BASE } from "./fixtures.ts";
 import type { Locator, Page } from "playwright/test";
 import type { Db } from "mongodb";
 import sharp from "sharp";
-import superjson from "superjson";
+import { routeAgent, routeAgents, routeSubagents, routeStream } from "./agentsStub";
 
 const PATTERNS = ["glow", "bold", "starlight"] as const;
 const MODES = ["light", "dark"] as const;
@@ -52,61 +53,42 @@ async function filledAncestors(text: Locator): Promise<string[]> {
 }
 
 async function openAgentSession(page: Page) {
-	const json = (data: unknown) => ({
-		contentType: "application/json",
-		body: superjson.stringify(data),
-	});
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill(json({ devices: [{ id: "dev", name: "e2e box", status: "paired" }] }))
+	await routeComputers(page, () => [{ id: "dev", name: "e2e box", status: "paired" }]);
+	await routeAgent(page, "agent1", () => ({
+		agent: {
+			id: "agent1",
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: "ws",
+		},
+	}));
+	await page.route("**/api/v3/workspaces?*", (route) =>
+		route.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({
+				items: [{ id: "ws", name: "repo", path: "/repo" }],
+				nextCursor: null,
+			}),
+		})
 	);
-	await page.route("**/api/v2/code/v1/agents/agent1?*", (route) =>
-		route.fulfill(
-			json({
-				agent: {
-					id: "agent1",
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: "ws",
-				},
-			})
-		)
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill(json({ workspaces: [{ id: "ws", name: "repo", path: "/repo" }] }))
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) => route.fulfill(json({ agents: [] })));
-	await page.route("**/api/v2/code/v1/agents/agent1/subagents?*", (route) =>
-		route.fulfill(json({ subagents: [] }))
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeSubagents(page, "agent1", () => ({ subagents: [] }));
 	const call = { name: "bash", parameters: { command: "npm ci" } };
-	let sent = false;
-	await page.route("**/api/v2/code/agents/agent1/stream?*", (route) => {
-		const updates = [
-			{ type: "turnState", state: "running", serverNow: Date.now() },
-			{ type: "user", text: "Install the dependencies" },
-			{ type: "tool", subtype: "call", uuid: "t1", call },
-			{
-				type: "tool",
-				subtype: "result",
-				uuid: "t1",
-				result: { status: "success", call, outputs: [{ text: "done" }], display: true },
-			},
-			{ type: "stream", token: ANSWER },
-			{ type: "turnState", state: "done", serverNow: Date.now() },
-		];
-		const body = sent
-			? ""
-			: updates.map((u) => `event: update\ndata: ${JSON.stringify(u)}\n\n`).join("") +
-				"event: end\ndata: {}\n\n";
-		sent = true;
-		return route.fulfill({
-			status: 200,
-			contentType: "text/event-stream",
-			body: `retry: 250\n\n${body}`,
-		});
-	});
+	await routeStream(page, "agent1", () => [
+		{ type: "turnState", state: "running", serverNow: Date.now() },
+		{ type: "user", text: "Install the dependencies" },
+		{ type: "tool", subtype: "call", uuid: "t1", call },
+		{
+			type: "tool",
+			subtype: "result",
+			uuid: "t1",
+			result: { status: "success", call, outputs: [{ text: "done" }], display: true },
+		},
+		{ type: "stream", token: ANSWER },
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 	await page.goto(`${E2E_APP_BASE}/code?device=dev&ws=ws&agent=agent1`);
 }
 

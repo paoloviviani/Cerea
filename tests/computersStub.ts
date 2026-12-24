@@ -1,0 +1,71 @@
+import type { Page } from "playwright/test";
+
+/** A computer's row as a spec writes it: only what its screens need to differ. */
+export interface DeviceStub {
+	id: string;
+	name: string;
+	status?: string;
+	online?: boolean;
+	machineId?: string;
+	backends?: unknown[];
+	machine?: { capabilities?: Record<string, boolean> };
+	policy?: { permission?: { max?: Record<string, string> } } & Record<string, unknown>;
+	credentialState?: string;
+	agentVersion?: string;
+	createdAt?: Date | string;
+	lastSeenAt?: Date | string;
+	[more: string]: unknown;
+}
+
+const iso = (at: Date | string | undefined) => new Date(at ?? "2026-01-01T00:00:00Z").toISOString();
+
+/** The row as `GET /api/v3/computers?include=agents` lists it. */
+function computer(row: DeviceStub) {
+	const { permission, workspaceRoots, ...policy } = row.policy ?? {};
+	return {
+		id: row.id,
+		name: row.name,
+		machineId: row.machineId ?? row.id,
+		kind: "computer",
+		pending: row.status === "pending",
+		enrollAgain: null,
+		online: row.online !== false,
+		lastSeenAt: row.lastSeenAt ? iso(row.lastSeenAt) : null,
+		createdAt: iso(row.createdAt),
+		updatedAt: iso(row.createdAt),
+		...(row.agentVersion
+			? { galopin: { version: row.agentVersion, upgrade: { available: false } } }
+			: {}),
+		agents: {
+			used: true,
+			neverReview: false,
+			detail: {
+				machineId: row.machineId ?? row.id,
+				engines: row.backends ?? [],
+				capabilities: row.machine?.capabilities ?? {},
+				policy: { ...policy, permissionCeiling: permission?.max ?? {} },
+				credential: row.credentialState ?? "ok",
+				web: {
+					workspaceRoots: workspaceRoots ?? [],
+					agentRunMode: row.agentRunMode,
+					agentContainer: row.agentContainer,
+					agentUpgrade: row.agentUpgrade,
+					upgradedVersion: row.upgradedVersion,
+				},
+			},
+		},
+	};
+}
+
+/** Answers the panel's list of computers. */
+export async function routeComputers(page: Page, rows: DeviceStub[] | (() => DeviceStub[])) {
+	await page.route("**/api/v3/computers?*", (route) =>
+		route.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({
+				items: (typeof rows === "function" ? rows() : rows).map(computer),
+				nextCursor: null,
+			}),
+		})
+	);
+}

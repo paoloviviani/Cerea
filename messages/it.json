@@ -370,6 +370,9 @@
 	"code.git.could_not_load": "Impossibile leggere il repository. Riprova.",
 	"code.git.could_not_load_diff": "Impossibile caricare le differenze. Riprova.",
 	"code.git.action_failed": "Qualcosa è andato storto. Riprova.",
+	"code.git.not_a_branch_name": "Questo non è il nome di un branch.",
+	"code.git.message_too_long": "Il messaggio del commit è troppo lungo.",
+	"code.git.diff_not_shown": "Impossibile mostrare le modifiche di questo file.",
 	"code.git.committed": "Commit {id} creato.",
 	"code.git.back": "Indietro",
 	"code.git.open_file": "Apri il file",
@@ -971,6 +974,7 @@
 	"code.terminals.refresh_label": "Aggiorna i terminali",
 	"code.terminals.restart": "Riavvia",
 	"code.view.already_answered": "Già risposto",
+	"code.view.approval_changed": "Questa richiesta è cambiata dopo essere stata mostrata. Ricarica la pagina per vederla com’è ora.",
 	"code.view.bg_running": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1066,6 +1070,7 @@
 	"code.workspace_dialog.failed": "Workspace non riuscito",
 	"code.workspace_dialog.hint": "Percorso completo sul computer, non sul dispositivo da cui stai navigando.",
 	"code.workspace_dialog.leads_to_allowed": "porta a una cartella consentita",
+	"code.workspace_dialog.not_a_folder_path": "Inserisci il percorso completo di una cartella sul computer.",
 	"code.workspace_dialog.matching": "Directory corrispondenti",
 	"code.workspace_dialog.subtitle": "Una directory su questo computer in cui gli agenti possono lavorare.",
 	"code.workspace_dialog.title": "Aggiungi un workspace",
@@ -1876,7 +1881,6 @@
 	"chat.errors.timeout": "il codice non è terminato entro {seconds} s ed è stato fermato. Tutto ciò che teneva in memoria è andato perso; i tuoi file allegati sono di nuovo disponibili",
 	"chat.errors.unexpected_message": "il codice si è fermato in modo imprevisto",
 	"chat.errors.unknown": "Errore sconosciuto",
-	"chat.errors.upload_failed": "Caricamento non riuscito ({status})",
 	"chat.exec_files.button_title": "Rendi disponibili al codice i file della conoscenza",
 	"chat.exec_files.heading": "File della conoscenza per il codice",
 	"chat.exec_files.list_failed": "impossibile caricare i file della conoscenza",

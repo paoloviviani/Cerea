@@ -1,3 +1,4 @@
+import { routeComputers, type DeviceStub } from "./computersStub";
 /**
  * A real-WebKit check for the "New session" dialog, run outside `playwright test`
  * because this host has no local WebKit binary — only a remote Playwright
@@ -28,7 +29,7 @@ import type { Page, BrowserContext } from "playwright";
 import { MongoClient } from "mongodb";
 import { randomUUID, createHash } from "node:crypto";
 import { strict as assert } from "node:assert";
-import superjson from "superjson";
+import { routeAgents, routeEngines } from "./agentsStub";
 
 const WEBKIT_WS = process.env.WEBKIT_WS ?? "ws://172.18.0.6:3000/";
 const APP_BASE_URL = process.env.APP_BASE_URL ?? "http://172.18.0.1:5202";
@@ -39,8 +40,6 @@ const COOKIE_NAME = process.env.COOKIE_NAME ?? "hf-chat";
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const WORKSPACE_PATH = "/home/ubuntu/workspace";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 function sessionIdFromSecret(secret: string): string {
 	return createHash("sha256").update(secret).digest("hex");
@@ -61,30 +60,25 @@ async function seedSession(mongo: MongoClient): Promise<string> {
 }
 
 async function stubCodePanel(page: Page, opts: { createBehavior: "success" | "fail" | "hang" }) {
-	const deviceRows: Array<Record<string, unknown>> = [
-		{ id: DEVICE, name: "e2e box", status: "paired" },
-	];
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ devices: deviceRows }) })
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	const deviceRows: DeviceStub[] = [{ id: DEVICE, name: "e2e box", status: "paired" }];
+	await routeComputers(page, deviceRows);
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: [{ id: WS, name: "repo", path: WORKSPACE_PATH }] }),
+			body: JSON.stringify({
+				items: [{ id: WS, name: "repo", path: WORKSPACE_PATH }],
+				nextCursor: null,
+			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", async (route) => {
-		if (route.request().method() !== "POST") {
-			return route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ agents: [] }),
-			});
-		}
+	await routeAgents(page, () => ({ agents: [] }));
+	await page.route("**/api/v3/agents", async (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
 		if (opts.createBehavior === "fail") {
 			return route.fulfill({
 				status: 500,
-				contentType: "application/json",
-				body: JSON.stringify({ message: "The daemon refused the request." }),
+				contentType: "application/problem+json",
+				body: JSON.stringify({ code: "internal", detail: "The daemon refused the request." }),
 			});
 		}
 		if (opts.createBehavior === "hang") {
@@ -95,17 +89,12 @@ async function stubCodePanel(page: Page, opts: { createBehavior: "success" | "fa
 		}
 		return route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				agent: { id: "agent_new", provider: "opencode", posture: "plan", title: "New agent" },
+			body: JSON.stringify({
+				agent: { id: "agent_new", engineId: "opencode", title: "New agent" },
 			}),
 		});
 	});
-	await page.route("**/api/v2/code/v1/providers?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ providers: [{ id: "opencode", available: true }] }),
-		})
-	);
+	await routeEngines(page, () => ({ providers: [{ id: "opencode", available: true }] }));
 }
 
 async function openAgentDialog(page: Page) {

@@ -38,7 +38,11 @@ export const firstTurnHint = (): string => m["chat.approval.first_turn_hint"]();
 
 /** How many user messages a transcript holds: a child starts with one. */
 export function userTurns(updates: AgentStreamUpdate[]): number {
-	return updates.filter((update) => update.type === "user").length;
+	return updates.reduce((turns, update) => {
+		if (update.type === "user") return turns + 1;
+		if (update.type !== "transcript") return turns;
+		return turns + update.messages.filter(({ message }) => message.from === "user").length;
+	}, 0);
 }
 
 /** A transcript with at most the starting prompt: the subagent has not yet had

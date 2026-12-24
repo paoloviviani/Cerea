@@ -294,6 +294,10 @@ export async function fileEventStream(
 			}
 			sse.send("ready", padded({}));
 		},
-		{ lifetimeMs: watchTimings.lifetimeMs, cacheControl: "no-store", closeOnReturn: false }
+		{
+			lifetimeMs: watchTimings.lifetimeMs,
+			cacheControl: "no-store, no-transform",
+			closeOnReturn: false,
+		}
 	);
 }

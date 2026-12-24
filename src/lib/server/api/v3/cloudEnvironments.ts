@@ -17,6 +17,7 @@ import {
 } from "#lib/server/code/cloud/environments.ts";
 import type { EnvironmentView } from "#lib/types/CloudEnvironment.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 const CODES: Record<CloudErrorCode, ErrorCode> = {
 	login_required: "unauthenticated",
@@ -40,7 +41,8 @@ const CODES: Record<CloudErrorCode, ErrorCode> = {
 	refused: "forbidden",
 };
 
-// Where the old sentence or code speaks of how the server is built, what an app's user reads.
+// Where the server's own sentence speaks of how it is built, what an app's user reads. The web
+// interface keeps the sentence its users know.
 const DETAILS: Partial<Record<CloudErrorCode, string>> = {
 	not_configured: "Cloud environments are not fully set up on this server.",
 	runsc_unavailable: "Cloud environments cannot run safely on this server right now.",
@@ -53,9 +55,9 @@ const REASONS: Partial<Record<CloudErrorCode, string>> = {
 	manager_unavailable: "host_unavailable",
 };
 
-function problem(err: CloudError): ApiProblem {
+function problem(err: CloudError, web: boolean): ApiProblem {
 	const code = CODES[err.code];
-	return new ApiProblem(code, DETAILS[err.code] ?? err.message, {
+	return new ApiProblem(code, (!web && DETAILS[err.code]) || err.message, {
 		...(code === "invalid_request" ? { fields: ["body.name"] } : {}),
 		// One code for several causes: an app that treats them apart reads which.
 		...(code === "conflict" || code === "unavailable"
@@ -64,11 +66,11 @@ function problem(err: CloudError): ApiProblem {
 	});
 }
 
-async function translated<T>(work: Promise<T>): Promise<T> {
+async function translated<T>(locals: App.Locals, work: Promise<T>): Promise<T> {
 	try {
 		return await work;
 	} catch (err) {
-		throw err instanceof CloudError ? problem(err) : err;
+		throw err instanceof CloudError ? problem(err, isWebSession(locals)) : err;
 	}
 }
 
@@ -84,17 +86,22 @@ export type MachineIsMapped = AssertNever<
 	>
 >;
 
-function toItem({ deviceId, machine, error, ...view }: EnvironmentView): CloudEnvironmentItem {
+function toItem(
+	locals: App.Locals,
+	{ deviceId, machine, error, ...view }: EnvironmentView
+): CloudEnvironmentItem {
 	return {
 		...view,
 		// Only a delete that did not finish leaves one.
-		error: error && "Deleting this environment did not finish. Delete it again.",
+		error:
+			error &&
+			(isWebSession(locals) ? error : "Deleting this environment did not finish. Delete it again."),
 		computerId: deviceId,
 		...(machine ? { machine } : {}),
 	};
 }
 
-/** Signed out is refused before this; only an instance without sign-in has no user here. */
+/** A request with no user is refused before this: every endpoint here needs a recent sign-in. */
 function userIdOf(locals: App.Locals) {
 	if (!locals.user) throw new ApiProblem("forbidden", "Login required");
 	return locals.user._id;
@@ -102,6 +109,7 @@ function userIdOf(locals: App.Locals) {
 
 export async function listCloudEnvironments(locals: App.Locals): Promise<CloudEnvironmentList> {
 	const { enabled, reason, manager, gatewayAccess, limit, used, environments } = await translated(
+		locals,
 		availabilityFor(userIdOf(locals), { live: true })
 	);
 	return {
@@ -112,25 +120,25 @@ export async function listCloudEnvironments(locals: App.Locals): Promise<CloudEn
 		gatewayAccess,
 		limit,
 		used,
-		environments: environments.map(toItem),
+		environments: environments.map((view) => toItem(locals, view)),
 	};
 }
 
 export const createCloudEnvironment = async (locals: App.Locals, name?: string) =>
-	toItem(await translated(createFor(userIdOf(locals), name)));
+	toItem(locals, await translated(locals, createFor(userIdOf(locals), name)));
 
 export async function renameCloudEnvironment(locals: App.Locals, id: string, name: string) {
 	const userId = userIdOf(locals);
-	await translated(renameFor(userId, id, name));
+	await translated(locals, renameFor(userId, id, name));
 	// The old route answers without asking the host; an app shows the state it is given.
-	return toItem(await translated(statusFor(userId, id, { timeoutMs: 5_000 })));
+	return toItem(locals, await translated(locals, statusFor(userId, id, { timeoutMs: 5_000 })));
 }
 
 export const startCloudEnvironment = async (locals: App.Locals, id: string) =>
-	toItem(await translated(startFor(userIdOf(locals), id)));
+	toItem(locals, await translated(locals, startFor(userIdOf(locals), id)));
 
 export const stopCloudEnvironment = async (locals: App.Locals, id: string) =>
-	toItem(await translated(stopFor(userIdOf(locals), id)));
+	toItem(locals, await translated(locals, stopFor(userIdOf(locals), id)));
 
 export const deleteCloudEnvironment = (locals: App.Locals, id: string) =>
-	translated(deleteFor(userIdOf(locals), id));
+	translated(locals, deleteFor(userIdOf(locals), id));

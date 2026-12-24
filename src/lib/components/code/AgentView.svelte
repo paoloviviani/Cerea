@@ -69,6 +69,7 @@
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
 	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { where } from "#lib/code/v3.ts";
 	import { resolveActiveModel } from "#lib/utils/activeModel.ts";
 	import { onAppResume } from "#lib/utils/appResume.ts";
 	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
@@ -91,6 +92,7 @@
 		listWorkspaces,
 		respondPermission,
 		respondQuestion,
+		messageArrived,
 		sendFollowUp,
 		revertAgent,
 	} from "#lib/codeApi.ts";
@@ -104,7 +106,10 @@
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
-	import { uploadComposerFiles } from "#lib/utils/composerFiles.ts";
+	import { uploadAttachments } from "#lib/utils/apiSend.ts";
+	import { removeUploads, uploadsSent } from "#lib/utils/apiUpload.ts";
+	import { mayHaveArrived } from "#lib/code/agentCall.ts";
+	import { codeError } from "#lib/code/v3.ts";
 	import { keepReportedUsage } from "#lib/utils/agentUsage.ts";
 	import {
 		dropTranscript,
@@ -247,6 +252,8 @@
 	let messages = $state<Message[]>([]);
 	let pending = $state(false);
 	let failure = $state<string | null>(null);
+	/** Why the stream is waiting, while it is. */
+	let streamNotice = $state<string | null>(null);
 	/** The machine's whole transcript is still replaying into `messages`
 	 * (a fresh subscription's history, or a rollback's re-replay): the
 	 * transcript area shows a loading state instead of the turns, and the
@@ -610,12 +617,11 @@
 		return Boolean(caps?.revertFiles) && workspace?.isGitRepo === true;
 	});
 
-	/** The session's slot in the attachment store (owner key
-	 * `code:<device>:<session>`): where the composer uploads, and where the
-	 * transcript's user files are served from. */
-	let attachmentsUrl = $derived(
-		`${base}/api/v2/code/attachments/${encodeURIComponent(`code:${deviceId}:${agentId}`)}`
-	);
+	/** Where the transcript's user files are served from: the session's own store. */
+	let attachmentUrl = $derived.by(() => {
+		const session = `${base}/api/v3/agents/attachments/content?${where(deviceId, { agentId })}`;
+		return (sha: string) => `${session}&fileId=${encodeURIComponent(sha)}`;
+	});
 
 	// The mobile top bar names the screen it is on; chats get their title
 	// from the conversations store, and an agent is not one — it reports
@@ -847,7 +853,8 @@
 	// A new subagent's first turn asks whatever the setting is: the card says so,
 	// reading the asking subagent's own transcript once per ask.
 	const firstTurnTracker = new FirstTurnTracker(
-		async (childId) => (await fetchSubagentTimeline(deviceId, agentId, childId)).updates
+		async (childId) =>
+			(await fetchSubagentTimeline(deviceId, agentId, childId, { turnsOnly: true })).updates
 	);
 	setContext(FIRST_TURN_SUBAGENT, firstTurnTracker);
 	// The chip draws only on an Allow root. Viewed agent first (a parent's own
@@ -935,6 +942,7 @@
 		}
 		historyFetching = false;
 		historyError = null;
+		streamNotice = null;
 		pagingEpoch += 1;
 		const abort = new AbortController();
 		// The array the fold appends to: `messages` itself on a cold open,
@@ -976,15 +984,20 @@
 			(async () => {
 				try {
 					const stream = codeAgentStream(deviceId, agentId, abort.signal);
-					// Beside a chat, its answers clear the chat's cards at once.
-					const updates = embedded ? watchCodeAsks(deviceId, agentId, stream) : stream;
+					// Its answers clear the cards at once, and no second stream follows the session.
+					const updates = watchCodeAsks(deviceId, agentId, stream);
 					await consumeAgentUpdates(updates, target, {
 						isAborted: () => abort.signal.aborted,
 						onAbort: () => abort.abort(),
 						onTurnEvent: () => (pending = false),
 						onUsage: (u) => (usage = keepReportedUsage(usage, u)),
-						onQueued: (q) => (queued = q),
+						onQueued: (q) => {
+							queued = q;
+							for (const entry of q) arrived(entry.id);
+						},
+						onUserMessage: arrived,
 						onCompaction: (c) => (lastCompaction = c),
+						onStreamNotice: (message) => (streamNotice = message ?? null),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
 							rebuilding = false;
@@ -1487,8 +1500,10 @@
 			subagent,
 			fallbackTitle: description ?? subagent?.description ?? "",
 			load: subagent
-				? () =>
-						fetchSubagentTimeline(deviceId, agentId, subagent.id).then((result) => result.updates)
+				? (held) =>
+						fetchSubagentTimeline(deviceId, agentId, subagent.id, { held }).then(
+							(result) => result.updates
+						)
 				: null,
 		};
 	}
@@ -1587,12 +1602,7 @@
 		// The send is the request to see the exchange — same contract as chat.
 		column?.notifySend();
 		try {
-			// Files go up first, under the id the prompt then carries: the server
-			// finds them by it, hands them to the machine, and the transcript
-			// renders them from the store after the machine echoes the id back.
-			const messageId = crypto.randomUUID();
-			if (files.length) await uploadComposerFiles(attachmentsUrl, messageId, files);
-			await sendFollowUp(deviceId, agentId, text, messageId, pasted);
+			await deliver(text, files, pasted);
 		} catch (err) {
 			pending = false;
 			// A 401 here is the forwarder's own word that the daemon's
@@ -1604,6 +1614,75 @@
 			failure = err instanceof Error ? err.message : m["code.view.could_not_send"]();
 			// Tell the composer it did not land, so it keeps the draft.
 			throw err;
+		}
+	}
+
+	/** A message whose answer was lost and which the session did not show: sending the same again
+	 * uses the same id, so that it is never sent twice. */
+	let unanswered: { key: string; messageId: string } | null = null;
+
+	/** The messages being sent, and whether the session has shown each: it may, before the send
+	 * itself fails. */
+	const sending = new Map<string, boolean>();
+
+	/** The session shows it: the same words sent later are a message of their own. */
+	function arrived(messageId: string) {
+		if (unanswered?.messageId === messageId) unanswered = null;
+		if (sending.has(messageId)) sending.set(messageId, true);
+	}
+
+	async function deliver(text: string, files: File[], pasted?: boolean) {
+		const [computer, session] = [deviceId, agentId];
+		const key = JSON.stringify([
+			computer,
+			session,
+			text,
+			files.map((file) => [file.name, file.size, file.lastModified]),
+		]);
+		const again = unanswered?.key === key ? unanswered.messageId : null;
+		// It may have turned up since: waiting for the running turn, or in the transcript.
+		if (
+			again &&
+			(queued.some((entry) => entry.id === again) ||
+				(await messageArrived(computer, session, again)))
+		) {
+			unanswered = null;
+			pending = false;
+			return;
+		}
+		const messageId = again ?? crypto.randomUUID();
+		let uploads: string[] = [];
+		sending.set(messageId, false);
+		try {
+			// Files go up first; the message takes them.
+			if (files.length) uploads = await uploadFiles(files);
+			await sendFollowUp(computer, session, text, messageId, uploads, pasted);
+			uploadsSent(uploads);
+			unanswered = null;
+		} catch (err) {
+			if (mayHaveArrived(err)) {
+				if (sending.get(messageId)) {
+					uploadsSent(uploads);
+					unanswered = null;
+					pending = false;
+					return;
+				}
+				unanswered = { key, messageId };
+			} else {
+				unanswered = null;
+				removeUploads(uploads);
+			}
+			throw err;
+		} finally {
+			sending.delete(messageId);
+		}
+	}
+
+	async function uploadFiles(files: File[]): Promise<string[]> {
+		try {
+			return await uploadAttachments(files, new AbortController().signal);
+		} catch (err) {
+			throw codeError(err);
 		}
 	}
 
@@ -1632,10 +1711,12 @@
 	 * of scope. A subagent's card (labelled with its session by the bridge)
 	 * answers through the same call with the child's session, so the reply
 	 * reaches the child's own waiting request. */
-	/** The trailing `ticket` argument of `respondPermission`, only for a relay card that has one. */
-	function relayTicketArg(relay: unknown): [string] | [] {
-		const ticket = (relay as { ticket?: string } | undefined)?.ticket;
-		return ticket ? [ticket] : [];
+	/** The trailing arguments of `respondPermission`: a relay card's ticket, and the digest of the
+	 * ask as this card shows it. */
+	function shownArgs(request: ElicitationRequestPayload): [string?, string?] {
+		const relay = request.toolApproval?.args?.relay as { ticket?: string } | undefined;
+		if (request.shown) return [relay?.ticket, request.shown];
+		return relay?.ticket ? [relay.ticket] : [];
 	}
 
 	async function answerPermission(
@@ -1659,9 +1740,8 @@
 				request.elicitationId,
 				action === "accept" ? (scope === "always" ? "always" : "once") : "reject",
 				request.childSessionId,
-				// A relay card's ticket binds the answer to the card as shown (ADR 0121); other
-				// cards pass nothing extra.
-				...relayTicketArg(request.toolApproval?.args?.relay)
+				// What binds the answer to the card as shown (ADR 0121).
+				...shownArgs(request)
 			);
 			permissionsKey += 1;
 			if (reply?.alreadyResolved) return { ok: true, note: m["code.view.already_answered"]() };
@@ -1698,14 +1778,19 @@
 							return (Array.isArray(value) ? value : [value]).map(String);
 						})
 				: undefined;
-			await respondQuestion(
+			const { shown } = askQuestion.request;
+			const reply = await respondQuestion(
 				deviceId,
 				agentId,
 				requestId,
 				action === "accept" ? "accept" : "decline",
 				answers,
-				askQuestion.request.childSessionId
+				askQuestion.request.childSessionId,
+				...(shown ? [shown] : [])
 			);
+			if (reply?.alreadyResolved) {
+				return { ok: false, error: m["code.view.already_answered"]() };
+			}
 			return { ok: true };
 		} catch (err) {
 			return {
@@ -1892,8 +1977,8 @@
 		>
 			{m["code.view.offline"]()}
 		</div>
-	{:else if failure}
-		<div class="pointer-events-auto {s.ERROR} mx-4 mb-2">{failure}</div>
+	{:else if failure || streamNotice}
+		<div class="pointer-events-auto {s.ERROR} mx-4 mb-2">{failure ?? streamNotice}</div>
 	{/if}
 	{#if agent?.staleDeny}
 		<!-- An earlier Deny is stuck in this session's stored rules (opencode
@@ -1932,7 +2017,7 @@
 			{showPlaceholder}
 			conversationKey="{deviceId}:{agentId}"
 			conversationId={agentId}
-			fileBaseUrl={attachmentsUrl}
+			fileBaseUrl={attachmentUrl}
 			onanswerElicitation={answerPermission}
 			onScrollNearTop={requestPreviousPage}
 			onretry={revertSupported &&

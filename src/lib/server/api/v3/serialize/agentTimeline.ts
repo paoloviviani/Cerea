@@ -104,7 +104,7 @@ export class AgentTranscript {
 	private partOwner = new Map<string, string>();
 	private toolOwner = new Map<string, string>();
 	/** Approvals sent that belong to no message. */
-	private loose = new Map<string, string>();
+	private loose = new Map<string, { said: string; web: AgentUpdate["web"] }>();
 	private createdAt = new Map<string, string>();
 
 	private readonly sessionId: string;
@@ -306,7 +306,16 @@ export class AgentTranscript {
 			}
 		}
 		const paging = this.paging ?? (this.snapshot ? { hasMore: false } : undefined);
-		this.send({ event: "ready", data: { hasMore: paging?.hasMore, before: paging?.before } });
+		// The web says where a whole history starts only for a computer that pages.
+		const unpaged = this.web && this.snapshot && !this.paging;
+		this.send({
+			event: "ready",
+			data: {
+				hasMore: paging?.hasMore,
+				before: paging?.before,
+				...(unpaged ? { web: { unpaged: true } } : {}),
+			},
+		});
 		if (!this.caughtUp) {
 			this.caughtUp = true;
 			this.send({ event: "caughtUp", data: {} });
@@ -540,7 +549,8 @@ export class AgentTranscript {
 		const key = `approval:${id}`;
 		const holder = this.find((entry) => entry.updates.has(key));
 		const loose = this.loose.get(id);
-		const before = holder?.updates.get(key)?.approval ?? (loose ? JSON.parse(loose) : undefined);
+		const before =
+			holder?.updates.get(key)?.approval ?? (loose ? JSON.parse(loose.said) : undefined);
 		// A card is sent again when the reviewer notes something: one answered stays answered.
 		if (asked && before?.state === "closed") return;
 		const ref: AgentApprovalRef = asked
@@ -559,6 +569,12 @@ export class AgentTranscript {
 				};
 		const fields: Record<string, unknown> = { ...update };
 		delete fields.type;
+		// A closed one replaces the request: the web still draws the card it answered.
+		if (!asked) {
+			const card = holder?.updates.get(key)?.web ?? loose?.web;
+			const request = card?.request ?? card?.asked;
+			if (request) fields.asked = request;
+		}
 		const published: AgentUpdate = {
 			type: "approval",
 			id,
@@ -578,8 +594,9 @@ export class AgentTranscript {
 		if (entry) return this.put(entry, key, published);
 		if (this.seeding) return;
 		const said = JSON.stringify(ref);
-		if (loose === said) return;
-		this.loose.set(id, said);
+		if (loose?.said === said) return;
+		// Its request is kept, for the card when it is answered.
+		this.loose.set(id, { said, web: published.web ?? loose?.web });
 		this.send({ event: "approval", data: published });
 	}
 }

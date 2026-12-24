@@ -8,7 +8,7 @@ import { z } from "zod";
 import { codeId, computerId, COMPUTER_CALL_ERRORS } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
 import { messageSchema } from "./messages.ts";
-import { streamEvents, UPDATE_KINDS, updateSchema } from "./replyEvents.ts";
+import { streamEvents, UPDATE_KINDS, updateSchema, webOnly } from "./replyEvents.ts";
 import { openEnum } from "./schema.ts";
 
 const agentId = codeId
@@ -183,6 +183,7 @@ export const agentStreamEvents = {
 					"After a `reset`: whether there are older messages (`GET /agents/messages?before`). Absent on a resume: keep what you had."
 				),
 			before: z.string().optional().describe("The `before` for them."),
+			web: webOnly,
 		})
 		.describe("What you hold is now whole. Show it."),
 	caughtUp: streamEvents.caughtUp.describe(
@@ -209,7 +210,16 @@ export const agentEventsEndpoint = defineEndpoint({
 	path: "/api/v3/agents/events",
 	summary:
 		"Follow a session as server-sent events. On connect again send `Last-Event-ID`: the last `id` you got, as it is; most events have none. It answers what you missed, or `reset` and the newest messages. Events before `ready` rebuild what you hold; show it then. While there is nothing to send, a comment line `: heartbeat` comes every 2 seconds or sooner; after 15 seconds without a byte, connect again. A connection closes after 30 minutes, and when the computer connects again. Data may carry a `pad` field: ignore it.",
-	query: z.object({ computerId, agentId }),
+	query: z.object({
+		computerId,
+		agentId,
+		background: z
+			.enum(["true", "false"])
+			.optional()
+			.describe(
+				"For the web's signed-in session, ignored from others: a stream nobody reads on screen. It counts apart, so that it never refuses one that is."
+			),
+	}),
 	response: z.undefined(),
 	errors: [...COMPUTER_CALL_ERRORS, "rate_limited"],
 	events: agentStreamEvents,
@@ -232,6 +242,7 @@ export const listAgentMessagesEndpoint = defineEndpoint({
 		items: z.array(agentMessageSchema),
 		hasMore: z.boolean().describe("Whether there are older messages."),
 		before: z.string().optional().describe("Set when there are: the `before` for them."),
+		web: webOnly,
 	}),
 	errors: COMPUTER_CALL_ERRORS,
 });

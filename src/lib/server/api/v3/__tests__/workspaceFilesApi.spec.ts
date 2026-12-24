@@ -896,7 +896,8 @@ describe("file events", () => {
 	it("says ready, then what changed, padded, and releases the lease", async () => {
 		const { m, deviceId } = await machine();
 		const ops = watching(m);
-		const { reader } = await watch(deviceId);
+		const { res, reader } = await watch(deviceId);
+		expect(res.headers.get("cache-control")).toBe("no-store, no-transform");
 		const first = await reader.next();
 		expect(first).toMatchObject({ event: "ready" });
 		expect(ops[0]).toEqual(["watch", { workspaceId: "ws1", paths: ["a", "b"] }]);

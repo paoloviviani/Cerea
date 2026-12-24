@@ -369,8 +369,8 @@ does not cover) see `docs/agent-permissions.md`, "Secrets and `.env` files".
 `files.find` / `files.grep` (quick open and search in files) and `files.watch` /
 `files.unwatch` (+ `files.changed` notices) are machine ops like the rest of
 `files.*` (`agent/internal/files/search.go`, `watch.go`; PROTOCOL §9.3, §9.5).
-Cerea's side: `files/find` and `files/grep` on the forwarder, and one SSE route,
-`routes/api/v2/code/workspaces/[id]/files-events`, which holds the lease and
+Cerea's side: `GET /api/v3/workspaces/files/search` (`in=names` or `contents`), and one SSE route,
+`routes/api/v3/workspaces/files/events`, which holds the lease and
 relays `files.changed` (`subscribeWorkspaceNotices` in `machines.ts`). The
 notices are lossy and unsequenced (§9.5), so this stream has no epoch/seq cursor,
 unlike the agent stream: a reconnect re-lists. In the UI, `CodeFileSearch.svelte`

@@ -1,10 +1,10 @@
 import type { ObjectId } from "mongodb";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
-import type { MessageFile } from "#lib/types/Message.ts";
+import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { GalopinUpgradeCapability, UpgradeRun } from "#lib/galopinUpgrade.ts";
 import type { Backend, CredentialState, Machine, Policy } from "#lib/types/machineProtocol.ts";
 import {
-	MessageUpdateType,
 	type MessageBackgroundTaskUpdate,
 	type MessageElicitationRequestUpdate,
 	type MessageElicitationResolvedUpdate,
@@ -208,7 +208,34 @@ export interface AgentQueuedUpdate {
 	queued: Array<{ id: string; text: string; files?: number }>;
 }
 
+/**
+ * Made by the page from `/api/v3`'s messages (`code/agentTimeline.ts`), never sent over a wire:
+ * messages as they now are, to add or to put in the place of the ones with the same id.
+ */
+export interface AgentTranscriptUpdate {
+	type: "transcript";
+	messages: Array<{
+		message: Message;
+		/** The message it follows, when it is new; absent for the first. */
+		after?: string;
+		/** Of a user message: the id it was sent with. */
+		messageId?: string;
+	}>;
+	/** Approvals and questions asked or settled by this change. */
+	asks?: Array<MessageElicitationRequestUpdate | MessageElicitationResolvedUpdate>;
+	/** The turn's state was told: whatever waited for the first sign of it can stop. */
+	turn?: boolean;
+}
+
+/** A sentence to show while the stream cannot be had; none once it is back. */
+export interface AgentStreamNoticeUpdate {
+	type: "streamNotice";
+	message?: string;
+}
+
 export type AgentStreamUpdate =
+	| AgentTranscriptUpdate
+	| AgentStreamNoticeUpdate
 	| AgentUserMessageUpdate
 	| AgentResetUpdate
 	| AgentUsageUpdate
@@ -227,35 +254,6 @@ export type AgentStreamUpdate =
 	| MessageElicitationRequestUpdate
 	| MessageElicitationResolvedUpdate
 	| MessageTurnStateUpdate;
-
-/**
- * Every frame `type` the bridge may emit. A Record over the union's own `type` keys, so a frame
- * type added to `AgentStreamUpdate` without being listed here fails the type check: the list is
- * the client's backstop and silently drops anything it lacks (the `queued` frame once was, so a
- * message sent mid-turn never showed as waiting).
- */
-const AGENT_STREAM_UPDATE_TYPE_SET: Record<AgentStreamUpdate["type"], true> = {
-	user: true,
-	reset: true,
-	usage: true,
-	queued: true,
-	compaction: true,
-	messageBoundary: true,
-	childActivity: true,
-	historyDone: true,
-	historyMeta: true,
-	[MessageUpdateType.Stream]: true,
-	[MessageUpdateType.Tool]: true,
-	[MessageUpdateType.BackgroundTask]: true,
-	[MessageUpdateType.Plan]: true,
-	[MessageUpdateType.Elicitation]: true,
-	[MessageUpdateType.TurnState]: true,
-};
-
-/** Frame `type` values the bridge may emit, for the client's backstop check. */
-export const AGENT_STREAM_UPDATE_TYPES: readonly string[] = Object.keys(
-	AGENT_STREAM_UPDATE_TYPE_SET
-);
 
 export type CodeTurnState = "idle" | "running" | "waiting-permission" | "done" | "error";
 
@@ -287,6 +285,14 @@ export interface CodeSubagent {
 
 export type CodeSubagentStatus = "running" | "completed" | "failed" | "canceled";
 
+/** What has been read of a sub-agent's transcript, kept between refreshes: older pages do not
+ * change. */
+export interface SubagentPages {
+	items?: AgentMessage[];
+	/** Set while there is more above `items`: the `before` for it. */
+	before?: string;
+}
+
 /**
  * What the transcript's subagent card renders from, at the Task tool call it
  * anchors. Built by the view (`AgentView`) when it merges the polled roster
@@ -306,7 +312,7 @@ export interface CodeSubagentAnchor {
 	 * fold. Null while `subagent` is — without an id there is nothing to
 	 * fetch, so the card offers no expansion yet.
 	 */
-	load: (() => Promise<AgentStreamUpdate[]>) | null;
+	load: ((held: SubagentPages) => Promise<AgentStreamUpdate[]>) | null;
 }
 
 /**

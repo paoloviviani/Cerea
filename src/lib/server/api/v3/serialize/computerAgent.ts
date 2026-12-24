@@ -82,7 +82,19 @@ function engine({ id, version, capabilities: c }: Backend): Detail["engines"][nu
 	};
 }
 
-export function agentDetail(device: CodeDevice): Detail {
+/** What the web's pages show and an app has no use for, the folders of the computer among it. */
+function webDetail(device: CodeDevice): NonNullable<Detail["web"]> {
+	const upgraded = device.upgradeRun?.version;
+	return {
+		workspaceRoots: device.policy?.workspaceRoots ?? [],
+		...(device.agentContainer ? { agentContainer: true } : {}),
+		...(device.agentUpgrade ? { agentUpgrade: device.agentUpgrade } : {}),
+		...(device.agentRunMode ? { agentRunMode: device.agentRunMode } : {}),
+		...(upgraded ? { upgradedVersion: upgraded } : {}),
+	};
+}
+
+export function agentDetail(device: CodeDevice, { web = false } = {}): Detail {
 	const c = device.machine?.capabilities ?? {};
 	const policy = device.policy;
 	const runMode = displayRunMode(device);
@@ -110,10 +122,12 @@ export function agentDetail(device: CodeDevice): Detail {
 			agentTools: policy?.agentTools ?? "allowed",
 			permissionCeiling: ceilingOfPolicy(policy),
 		},
-		credential: device.credentialState,
+		// A row without a state, written by hand or by an old version, must not fail the whole list.
+		credential: device.credentialState ?? "ok",
 		...(runMode ? { runMode } : {}),
 		...(device.cloudEnvironmentId
 			? { cloudEnvironmentId: device.cloudEnvironmentId.toString() }
 			: {}),
+		...(web ? { web: webDetail(device) } : {}),
 	};
 }

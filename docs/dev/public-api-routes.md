@@ -60,7 +60,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
-- `/api/v2/code/terminal`: a terminal. Step 3.
+- `/api/v2/code/terminal`: a terminal. Step 3. The web interface uses it only when the new
+  address cannot be opened, for one release.
 - `/api/v3/terminals/connect`: the same for apps and the web
   ([public-api-terminals.md](public-api-terminals.md)). Step 3.
 - `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
@@ -186,7 +187,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
 | `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
 | `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
-| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats     | 3                                     |
+| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                     |
 | `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only             |
 | `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only             |
 | `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                     |
@@ -309,91 +310,91 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Agents
 
-| Route                                                                         | Methods     | For                                | Place |
-| ----------------------------------------------------------------------------- | ----------- | ---------------------------------- | ----- |
-| `/api/v2/code/status`                                                         | GET         | may this user use agents now       | 3     |
-| `/api/v2/code/[...path]`                                                      | any         | unknown agent paths                | 3     |
-| `/api/v2/code/local-agents`                                                   | GET PUT     | connectors agents may use          | 3     |
-| `/api/v2/code/connectors`                                                     | GET PUT     | connectors of one session          | 3     |
-| `/api/v2/code/auto-approval`                                                  | GET         | what the composer shows for Auto   | 3     |
-| `/api/v2/code/auto-approval/settings`                                         | GET PUT     | the user's auto-approval settings  | 3     |
-| `/api/v2/code/auto-approval/test`                                             | POST        | try the reviewer on standard cases | 3     |
-| `/api/v2/code/review-log`                                                     | GET         | the reviewer's decisions           | 3     |
-| `/api/v2/code/session-chats`                                                  | GET         | which chat started each session    | 3     |
-| `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline               | 3     |
-| `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage          | 3     |
-| `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments        | 3     |
-| `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one                       | 3     |
-| `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files              | 3     |
-| `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting                  | 3     |
-| `/api/v2/code/v1/profiles`                                                    | GET POST    | a computer's delegate profiles     | 3     |
-| `/api/v2/code/v1/providers`                                                   | GET         | providers on a computer            | 3     |
-| `/api/v2/code/v1/providers/[...provider]/models`                              | GET         | their models                       | 3     |
-| `/api/v2/code/v1/providers/[...provider]/modes`                               | GET         | their modes                        | 3     |
-| `/api/v2/code/v1/agents`                                                      | GET POST    | list and start sessions            | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]`                                          | GET DELETE  | read, delete                       | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/archive`                                  | POST        | archive                            | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/attachments/[sha=sha256]`                 | GET         | a picture from the timeline        | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/cancel`                                   | POST        | stop the turn                      | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/changes`                                  | GET         | files changed by a turn or session | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/command`                                  | POST        | run a slash command                | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/commands`                                 | GET         | list slash commands                | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/compact`                                  | POST        | compact the context                | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/dequeue`                                  | POST        | withdraw a queued message          | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/diff`                                     | GET         | uncommitted changes                | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/effort`                                   | POST        | set reasoning effort               | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/handoff`                                  | POST        | hand over to a new session         | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/history`                                  | GET         | older timeline                     | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/messages`                                 | POST        | send a message                     | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/mode`                                     | POST        | set the mode                       | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/model`                                    | POST        | set the model                      | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/name`                                     | POST        | rename                             | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/permission-approvals/[approvalId=codeId]` | DELETE      | forget an "Always allow"           | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/permission-mode`                          | POST        | set how approvals work             | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/permission-rules`                         | GET         | rules in force                     | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/permissions/[requestId=codeId]`           | POST        | answer an approval                 | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/questions/[requestId=codeId]`             | POST        | answer a question                  | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/revert`                                   | POST        | revert to a message                | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/review-marks`                             | GET POST    | keep or revert marks               | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/subagents`                                | GET         | list sub-agents                    | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/subagents/[subId=codeId]/timeline`        | GET         | a sub-agent's timeline             | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/unrevert`                                 | POST        | undo the revert                    | 3     |
+| Route                                                                         | Methods     | For                                  | Place |
+| ----------------------------------------------------------------------------- | ----------- | ------------------------------------ | ----- |
+| `/api/v2/code/status`                                                         | GET         | may this user use agents now †       | 3     |
+| `/api/v2/code/[...path]`                                                      | any         | unknown agent paths                  | 3     |
+| `/api/v2/code/local-agents`                                                   | GET PUT     | connectors agents may use †          | 3     |
+| `/api/v2/code/connectors`                                                     | GET PUT     | connectors of one session †          | 3     |
+| `/api/v2/code/auto-approval`                                                  | GET         | what the composer shows for Auto †   | 3     |
+| `/api/v2/code/auto-approval/settings`                                         | GET PUT     | the user's auto-approval settings †  | 3     |
+| `/api/v2/code/auto-approval/test`                                             | POST        | try the reviewer on standard cases † | 3     |
+| `/api/v2/code/review-log`                                                     | GET         | the reviewer's decisions †           | 3     |
+| `/api/v2/code/session-chats`                                                  | GET         | which chat started each session      | 3     |
+| `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline †               | 3     |
+| `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage †          | 3     |
+| `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |
+| `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one †                       | 3     |
+| `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files †              | 3     |
+| `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting †                  | 3     |
+| `/api/v2/code/v1/profiles`                                                    | GET POST    | a computer's delegate profiles †     | 3     |
+| `/api/v2/code/v1/providers`                                                   | GET         | providers on a computer †            | 3     |
+| `/api/v2/code/v1/providers/[...provider]/models`                              | GET         | their models †                       | 3     |
+| `/api/v2/code/v1/providers/[...provider]/modes`                               | GET         | their modes †                        | 3     |
+| `/api/v2/code/v1/agents`                                                      | GET POST    | list and start sessions †            | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]`                                          | GET DELETE  | read, delete †                       | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/archive`                                  | POST        | archive †                            | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/attachments/[sha=sha256]`                 | GET         | a picture from the timeline †        | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/cancel`                                   | POST        | stop the turn †                      | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/changes`                                  | GET         | files changed by a turn or session † | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/command`                                  | POST        | run a slash command †                | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/commands`                                 | GET         | list slash commands †                | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/compact`                                  | POST        | compact the context †                | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/dequeue`                                  | POST        | withdraw a queued message †          | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/diff`                                     | GET         | uncommitted changes †                | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/effort`                                   | POST        | set reasoning effort †               | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/handoff`                                  | POST        | hand over to a new session †         | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/history`                                  | GET         | older timeline †                     | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/messages`                                 | POST        | send a message †                     | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/mode`                                     | POST        | set the mode †                       | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/model`                                    | POST        | set the model †                      | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/name`                                     | POST        | rename †                             | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/permission-approvals/[approvalId=codeId]` | DELETE      | forget an "Always allow" †           | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/permission-mode`                          | POST        | set how approvals work †             | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/permission-rules`                         | GET         | rules in force †                     | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/permissions/[requestId=codeId]`           | POST        | answer an approval †                 | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/questions/[requestId=codeId]`             | POST        | answer a question †                  | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/revert`                                   | POST        | revert to a message †                | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/review-marks`                             | GET POST    | keep or revert marks †               | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/subagents`                                | GET         | list sub-agents †                    | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/subagents/[subId=codeId]/timeline`        | GET         | a sub-agent's timeline †             | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/unrevert`                                 | POST        | undo the revert †                    | 3     |
 
 ### Workspaces, files, git and terminals
 
-| Route                                                        | Methods  | For                          | Place |
-| ------------------------------------------------------------ | -------- | ---------------------------- | ----- |
-| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open                   | 3     |
-| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one                     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive                      | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file         | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder            | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/branch`          | POST     | switch or create a branch    | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/branches`        | GET      | list branches                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/commit`          | POST     | commit                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/diff`            | GET      | diff                         | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/stage`           | POST     | stage                        | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/status`          | GET      | status                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/unstage`         | POST     | unstage                      | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/terminals`           | GET POST | list and open terminals      | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]`                      | DELETE   | close                        | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]/name`                 | POST     | rename                       | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]/ticket`               | POST     | single-use ticket to connect | 3     |
+| Route                                                        | Methods  | For                            | Place |
+| ------------------------------------------------------------ | -------- | ------------------------------ | ----- |
+| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open †                   | 3     |
+| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions †           | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one †                     | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions †                 | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive †                      | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder †                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file †         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file †              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name †                 | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents †              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview †     | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details †           | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files †                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload †              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece †                 | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder †            | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/branch`          | POST     | switch or create a branch †    | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/branches`        | GET      | list branches †                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/commit`          | POST     | commit †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/diff`            | GET      | diff †                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/stage`           | POST     | stage †                        | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/status`          | GET      | status †                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/unstage`         | POST     | unstage †                      | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/terminals`           | GET POST | list and open terminals †      | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]`                      | DELETE   | close †                        | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]/name`                 | POST     | rename †                       | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]/ticket`               | POST     | single-use ticket to connect † | 3     |
 
 ### Cloud environments and schedules
 
@@ -402,19 +403,19 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/cloud-environments`       | GET POST PATCH DELETE | the user's environments: list, create, rename, delete | 3                |
 | `/api/v3/cloud-environments/start` | POST                  | start                                                 | 3                |
 | `/api/v3/cloud-environments/stop`  | POST                  | stop                                                  | 3                |
-| `/api/v2/code/cloud`               | GET POST              | list, create                                          | 3                |
-| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete                                | 3                |
-| `/api/v2/code/cloud/[id]/start`    | POST                  | start                                                 | 3                |
-| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop                                                  | 3                |
-| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy                               | 3                |
+| `/api/v2/code/cloud`               | GET POST              | list, create †                                        | 3                |
+| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete †                              | 3                |
+| `/api/v2/code/cloud/[id]/start`    | POST                  | start †                                               | 3                |
+| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop †                                                | 3                |
+| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy †                             | 3                |
 | `/api/v2/code/cloud/enrol`         | POST                  | environment enrols                                    | outside: galopin |
 | `/api/v2/code/cloud/token`         | POST                  | environment refreshes its token                       | outside: galopin |
 | `/api/v2/code/cloud/revoke`        | POST                  | environment revokes its token                         | outside: galopin |
-| `/api/v2/code/schedules`           | GET POST              | list, create                                          | 3                |
-| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete                                  | 3                |
-| `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                               | 3                |
-| `/api/v2/code/schedules/[id]/runs` | GET                   | history                                               | 3                |
-| `/api/v2/code/schedules/preview`   | POST                  | next run times                                        | 3                |
+| `/api/v2/code/schedules`           | GET POST              | list, create †                                        | 3                |
+| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete †                                | 3                |
+| `/api/v2/code/schedules/[id]/run`  | POST                  | run now †                                             | 3                |
+| `/api/v2/code/schedules/[id]/runs` | GET                   | history †                                             | 3                |
+| `/api/v2/code/schedules/preview`   | POST                  | next run times †                                      | 3                |
 | `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete                 | 3                |
 | `/api/v3/schedules/detail`         | GET                   | one schedule                                          | 3                |
 | `/api/v3/schedules/run`            | POST                  | run now                                               | 3                |

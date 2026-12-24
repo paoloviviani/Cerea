@@ -95,6 +95,8 @@ for (const { name, viewport } of [
 		// The permission step and its shield sit on one row, whole, in the narrow column.
 		await expect(pane.getByTestId("permission-mode")).toBeVisible();
 		await expect(pane.getByTestId("permission-details")).toBeVisible();
+		// Until the models are read a third pill stands in the row, which then may wrap.
+		await expect(pane.getByText("Model: ")).toBeVisible();
 		// Measured in one go: the row still moves up when the model's line arrives below it.
 		const row = await pane.evaluate((el) => {
 			const box = (selector: string) => el.querySelector(selector)?.getBoundingClientRect();
@@ -195,7 +197,7 @@ test("a card that follows a long message in the panel has its buttons in view", 
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
 	// An event pushed before the panel's stream is open would be lost.
 	const live = page.waitForResponse(
-		(r) => r.url().includes(`/agents/${sessionId}/stream`) && r.status() === 200
+		(r) => r.url().includes(`/agents/events?`) && r.url().includes(sessionId) && r.status() === 200
 	);
 	await page.getByRole("button", { name: `Follow ${own?.title} here` }).click();
 	await live;

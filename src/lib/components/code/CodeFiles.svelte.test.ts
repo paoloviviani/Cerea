@@ -58,11 +58,11 @@ vi.mock("#lib/codeApi.ts", () => ({
 	grepWorkspaceFiles: vi.fn(),
 	workspaceFilesEventsUrl: () => "",
 	workspaceFileDownloadUrl: (_d: string, _w: string, path: string) =>
-		`/api/v2/code/v1/workspaces/ws/files/download?device=d&path=${encodeURIComponent(path)}`,
+		`/api/v3/workspaces/files/download?computerId=d&path=${encodeURIComponent(path)}&as=file`,
 	workspaceFileZipUrl: (_d: string, _w: string, path: string) =>
-		`/api/v2/code/v1/workspaces/ws/files/zip?device=d&path=${encodeURIComponent(path)}`,
+		`/api/v3/workspaces/files/download?computerId=d&path=${encodeURIComponent(path)}&as=zip`,
 	workspaceFileRawUrl: (_deviceId: string, _workspaceId: string, path: string) =>
-		`/api/v2/code/v1/workspaces/ws/files/raw?device=d&path=${encodeURIComponent(path)}`,
+		`/api/v3/workspaces/files/download?computerId=d&path=${encodeURIComponent(path)}&as=image`,
 }));
 
 function fileEntry(name: string): FileEntry {
@@ -144,7 +144,7 @@ describe("CodeFiles image view", () => {
 		await open(screen, "plot.png");
 		const img = screen.getByRole("img", { name: "plot.png" });
 		await expect.element(img).toBeVisible();
-		expect(img.element().getAttribute("src")).toContain("/files/raw");
+		expect(img.element().getAttribute("src")).toContain("as=image");
 		// The CodeMirror viewer owns text files only.
 		expect(screen.baseElement.querySelector('[data-testid="file-viewer"]')).toBeNull();
 	});
@@ -596,10 +596,10 @@ describe("CodeFiles folder download", () => {
 		const on = await mountZip(true);
 		await expect
 			.element(on.getByTestId("folder-zip-row"))
-			.toHaveAttribute("href", expect.stringContaining("/files/zip?device=d&path=src"));
+			.toHaveAttribute("href", expect.stringContaining("path=src&as=zip"));
 		await expect
 			.element(on.getByTestId("folder-zip"))
-			.toHaveAttribute("href", expect.stringContaining("/files/zip?device=d&path=."));
+			.toHaveAttribute("href", expect.stringContaining("path=.&as=zip"));
 	});
 });
 
@@ -624,7 +624,7 @@ describe("CodeFiles download", () => {
 		await expect.element(link).toHaveAttribute("download", "a.bin");
 		await expect
 			.element(link)
-			.toHaveAttribute("href", expect.stringContaining("/files/download?device=d&path=a.bin"));
+			.toHaveAttribute("href", expect.stringContaining("path=a.bin&as=file"));
 	});
 
 	it("has a Download button in the open-file view too", async () => {

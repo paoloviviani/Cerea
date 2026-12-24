@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Workspace directory suggestions and git worktrees (M8), hermetically: the
  * /code endpoints are stubbed at the network layer (the sidebar-restore/
@@ -7,13 +8,11 @@
  */
 import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e_repo";
 const REPO_PATH = "/home/ubuntu/repo";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 /** The workspace rows the tree reads; tests mutate this between a create
  * call and the reload it triggers, the same pattern code-dialogs-mobile's
@@ -21,22 +20,15 @@ const superjsonBody = (data: unknown) => superjson.stringify(data);
 let workspaceRows: Array<Record<string, unknown>> = [];
 
 async function stubCodePanel(page: Page) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [{ id: DEVICE, name: "e2e box", status: "paired" }] }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) => {
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
+	await page.route("**/api/v3/workspaces?*", (route) => {
 		if (route.request().method() !== "GET") return route.fallback();
 		return route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: workspaceRows }),
+			body: JSON.stringify({ items: workspaceRows, nextCursor: null }),
 		});
 	});
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 }
 
 test.beforeEach(() => {
@@ -48,13 +40,13 @@ test.describe("path suggestions in the Add workspace dialog", () => {
 		await stubCodePanel(page);
 
 		let lastPrefix: string | null = null;
-		await page.route("**/api/v2/code/v1/workspaces/suggest?*", (route) => {
+		await page.route("**/api/v3/workspaces/folders?*", (route) => {
 			const url = new URL(route.request().url());
 			lastPrefix = url.searchParams.get("prefix");
 			return route.fulfill({
 				contentType: "application/json",
-				body: superjsonBody({
-					directories: [
+				body: JSON.stringify({
+					items: [
 						{ path: "/home/ubuntu/projA", name: "projA", isGitRepo: true },
 						{ path: "/home/ubuntu/projB", name: "projB", isGitRepo: false },
 					],
@@ -89,7 +81,7 @@ test.describe("creating a worktree workspace", () => {
 		await stubCodePanel(page);
 
 		let createBody: Record<string, unknown> | null = null;
-		await page.route("**/api/v2/code/v1/workspaces?*", async (route) => {
+		await page.route("**/api/v3/workspaces", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			createBody = route.request().postDataJSON() as Record<string, unknown>;
 			const worktree = createBody.worktree as { from: string; branch: string };
@@ -104,7 +96,8 @@ test.describe("creating a worktree workspace", () => {
 			workspaceRows = [...workspaceRows, workspace];
 			return route.fulfill({
 				contentType: "application/json",
-				body: superjsonBody({ workspace }),
+				status: 201,
+				body: JSON.stringify(workspace),
 			});
 		});
 
@@ -121,7 +114,10 @@ test.describe("creating a worktree workspace", () => {
 		await dialog.getByRole("button", { name: "Create worktree" }).click();
 
 		await expect(dialog).not.toBeVisible();
-		expect(createBody).toEqual({ worktree: { from: WS, branch: "feature/x" } });
+		expect(createBody).toEqual({
+			computerId: DEVICE,
+			worktree: { from: WS, branch: "feature/x" },
+		});
 
 		// The tree redraws from the daemon's answer, and shows the new
 		// workspace's branch badge beside its name (the row's own name is

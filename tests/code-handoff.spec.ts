@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The fork handoff (parity plan §4.2(a)), hermetically: the /code endpoints
  * are stubbed at the network layer, so the client code paths — the "Hand
@@ -5,14 +6,20 @@
  * navigation — are the real ones, without a paired machine.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import {
+	onHandoff,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeSubagents,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 const NEW_AGENT = "agent_e2e_handoff";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const MODES = [
 	{ id: "plan", label: "Plan" },
@@ -29,96 +36,67 @@ let handoffBodies: unknown[] = [];
 test.beforeEach(async ({ page }) => {
 	handoffBodies = [];
 
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired", online: true }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
+	]);
 
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					workspaceId: WS,
-					modeId: "plan",
-					modelId: "pystino/coder-large",
-					updatedAt: new Date().toISOString(),
-				},
-				cwd: "/repo",
-			}),
-		})
-	);
-	await page.route(`**/api/v2/code/v1/agents/${NEW_AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: NEW_AGENT,
-					title: "Fork: e2e agent",
-					provider: "opencode",
-					state: "idle",
-					workspaceId: WS,
-					modeId: "plan",
-					modelId: "pystino/coder-large",
-					updatedAt: new Date().toISOString(),
-				},
-				cwd: "/repo",
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			workspaceId: WS,
+			modeId: "plan",
+			modelId: "pystino/coder-large",
+			updatedAt: new Date().toISOString(),
+		},
+		cwd: "/repo",
+	}));
+	await routeAgent(page, NEW_AGENT, () => ({
+		agent: {
+			id: NEW_AGENT,
+			title: "Fork: e2e agent",
+			provider: "opencode",
+			state: "idle",
+			workspaceId: WS,
+			modeId: "plan",
+			modelId: "pystino/coder-large",
+			updatedAt: new Date().toISOString(),
+		},
+		cwd: "/repo",
+	}));
 
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents?*`, (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ subagents: [] }) })
-	);
-	await page.route(`**/api/v2/code/v1/agents/${NEW_AGENT}/subagents?*`, (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ subagents: [] }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeSubagents(page, AGENT, () => ({ subagents: [] }));
+	await routeSubagents(page, NEW_AGENT, () => ({ subagents: [] }));
 
 	// The dialog's own live lists — read for whichever device is currently
 	// selected as the target, the source by default.
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ modes: MODES }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ models: MODELS }) })
-	);
+	await routeModes(page, () => ({ modes: MODES }));
+	await routeModels(page, () => ({ models: MODELS }));
 
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/handoff?*`, async (route) => {
-		const body = route.request().postDataJSON();
+	await onHandoff(page, AGENT, (body) => {
 		handoffBodies.push(body);
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: NEW_AGENT,
-					title: "Fork: e2e agent",
-					provider: "opencode",
-					state: "idle",
-					workspaceId: WS,
-					modeId: "plan",
-					modelId: "pystino/coder-large",
-					updatedAt: new Date().toISOString(),
-				},
-				deviceId: DEVICE,
-			}),
-		});
+		return {
+			agent: {
+				id: NEW_AGENT,
+				title: "Fork: e2e agent",
+				provider: "opencode",
+				state: "idle",
+				workspaceId: WS,
+				modeId: "plan",
+				modelId: "pystino/coder-large",
+				updatedAt: new Date().toISOString(),
+			},
+			deviceId: DEVICE,
+		};
 	});
 
 	// One completed turn, with a boundary marker on each side (spec §7's
@@ -130,22 +108,9 @@ test.beforeEach(async ({ page }) => {
 		{ type: "messageBoundary", role: "assistant", messageId: "wire-a1" },
 		{ type: "stream", token: "Sure thing." },
 		{ type: "turnState", state: "done", serverNow: Date.now() },
-		// The bridge ends its replay with this marker; the agent view shows
-		// the transcript only after it.
-		{ type: "historyDone" },
 	];
-	let served = 0;
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) => {
-		const pending = frames.slice(served);
-		served = frames.length;
-		const body =
-			"retry: 250\n\n" +
-			pending.map((update) => `event: update\ndata: ${JSON.stringify(update)}\n\n`).join("");
-		return route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
-	await page.route(`**/api/v2/code/agents/${NEW_AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 250\n\n" })
-	);
+	await routeStream(page, AGENT, () => frames);
+	await routeStream(page, NEW_AGENT);
 });
 
 test("hands off a completed reply to a new session, carrying the history up to it", async ({

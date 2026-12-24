@@ -377,7 +377,7 @@
 					target,
 				};
 				const saved = editing
-					? await updateSchedule(editing.id, input)
+					? await updateSchedule(editing.id, { ...input, kind: "chat" })
 					: await createSchedule({ ...input, kind: "chat" });
 				onsaved(saved.schedule);
 				return;
@@ -418,7 +418,9 @@
 				maxOccurrences: capRaw === "" ? null : Number(capRaw),
 				target,
 			};
-			const saved = editing ? await updateSchedule(editing.id, input) : await createSchedule(input);
+			const saved = editing
+				? await updateSchedule(editing.id, { ...input, kind: "agent" })
+				: await createSchedule(input);
 			onsaved(saved.schedule);
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.schedule_editor.could_not_save"]();

@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Credential health and keeping the sidebar's device/agent lists live without
  * a reload.
@@ -19,14 +20,12 @@
  */
 import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgent, routeAgents, routeModels, routeModes, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const DEVICE2 = "srv_e2e_device_2";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 /** The sidebar defaults to the chat list; `CodeNavTree` only mounts once the
  * rail's own "Agents" switch is on — the same click a person makes, not a
@@ -64,59 +63,33 @@ function deviceRow(overrides: Record<string, unknown> = {}) {
  * Each scenario supplies its own `devices` route so it can vary
  * `credentialState`/`online`. */
 async function installBaseStubs(page: Page, agentEnrollmentExpired = false) {
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
+	await routeAgent(page, AGENT, () => ({
+		agent: AGENT_SNAPSHOT,
+		cwd: "/repo",
+		enrollmentExpired: agentEnrollmentExpired,
+	}));
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				agent: AGENT_SNAPSHOT,
-				cwd: "/repo",
-				enrollmentExpired: agentEnrollmentExpired,
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ modes: [{ id: "plan", label: "Plan" }] }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({ modes: [{ id: "plan", label: "Plan" }] }));
+	await routeModels(page, () => ({
+		models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
+	}));
 	// A settled stream: the agent view mounts, folds the snapshot's turn
 	// state, and nothing more — no live turn is under test here.
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: "text/event-stream",
-			body: `id: e1:1\nevent: update\ndata: ${JSON.stringify({ type: "turnState", state: "done", serverNow: Date.now() })}\n\n`,
-		})
-	);
+	await routeStream(page, AGENT, () => [
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 }
 
 test.describe("a machine reporting an expired credential", () => {
 	test.beforeEach(async ({ page }) => {
 		await installBaseStubs(page, true);
-		await page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ devices: [deviceRow({ credentialState: "expired" })] }),
-			})
-		);
+		await routeComputers(page, () => [deviceRow({ credentialState: "expired" })]);
 	});
 
 	test("shows a credential-expired pill and refuses the send before any message", async ({
@@ -149,19 +122,14 @@ test("an offline device never reads as a dead credential, and its tree is never 
 }) => {
 	let workspacesRequested = false;
 	await installBaseStubs(page);
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [deviceRow({ online: false })] }),
-		})
-	);
+	await routeComputers(page, () => [deviceRow({ online: false })]);
 	// Overrides installBaseStubs' handler: this scenario asserts the tree
 	// never calls it at all for an offline device (X4).
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) => {
+	await page.route("**/api/v3/workspaces?*", (route) => {
 		workspacesRequested = true;
 		return route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: [] }),
+			body: JSON.stringify({ items: [], nextCursor: null }),
 		});
 	});
 
@@ -181,20 +149,10 @@ test.describe("live lists", () => {
 		page,
 	}) => {
 		await installBaseStubs(page);
-		await page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ devices: [deviceRow()] }),
-			})
-		);
+		await routeComputers(page, () => [deviceRow()]);
 
 		let revealed = false;
-		await page.route("**/api/v2/code/v1/agents?*", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ agents: revealed ? [AGENT_SNAPSHOT] : [] }),
-			})
-		);
+		await routeAgents(page, () => ({ agents: revealed ? [AGENT_SNAPSHOT] : [] }));
 
 		await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}`);
 		await openAgentsPanel(page);
@@ -208,30 +166,27 @@ test.describe("live lists", () => {
 		revealed = true;
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-		await expect(page.getByText("e2e agent")).toBeVisible({ timeout: 10_000 });
+		// The tree's row: the sidebar's list names a session no chat started too.
+		await expect(page.getByTestId("device-rail").getByText("e2e agent")).toBeVisible({
+			timeout: 10_000,
+		});
 	});
 
 	test("a device paired elsewhere appears in the Agents panel without a reload", async ({
 		page,
 	}) => {
 		let paired = false;
-		await page.route("**/api/v2/code/devices", (route) =>
+		await routeComputers(page, () => [
+			deviceRow(),
+			...(paired ? [deviceRow({ id: DEVICE2, name: "second box" })] : []),
+		]);
+		await page.route("**/api/v3/workspaces?*", (route) =>
 			route.fulfill({
 				contentType: "application/json",
-				body: superjsonBody({
-					devices: [
-						deviceRow(),
-						...(paired ? [deviceRow({ id: DEVICE2, name: "second box" })] : []),
-					],
-				}),
+				body: JSON.stringify({ items: [], nextCursor: null }),
 			})
 		);
-		await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ workspaces: [] }) })
-		);
-		await page.route("**/api/v2/code/v1/agents?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-		);
+		await routeAgents(page, () => ({ agents: [] }));
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openAgentsPanel(page);

@@ -29,6 +29,7 @@ import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { pageOfArray } from "./arrayPage.ts";
 import { ApiProblem, type ApiProblem as Problem } from "./problem.ts";
 import { agentDetail } from "./serialize/computerAgent.ts";
+import { isWebSession } from "./serialize/web.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 
 const none = () => new ApiProblem("not_found", "No such computer.");
@@ -96,13 +97,21 @@ function galopinOf(device: CodeDevice, online: boolean): ComputerItem["galopin"]
 	};
 }
 
-async function item(device: CodeDevice, caller: Caller, detail = false): Promise<ComputerItem> {
+async function item(
+	device: CodeDevice,
+	caller: Caller,
+	detail: { web: boolean } | null = null
+): Promise<ComputerItem> {
 	const { rights } = caller;
 	const id = device._id.toString();
 	const online = isMachineOnline(id);
 	const agentsView = rights.agents && inAgentsList(device);
+	// A session screen reads this often, and its connectors are not what it is there for: no
+	// computer is kept waiting for them.
 	const local =
-		rights.connectors && inConnectorsList(device) ? await machineView(device, rights.agents) : null;
+		rights.connectors && inConnectorsList(device)
+			? await machineView(device, rights.agents, { stored: detail !== null })
+			: null;
 	const reason = agentsReason(device, caller);
 	const reenroll = deviceView(device, online).reenroll;
 	return {
@@ -128,7 +137,9 @@ async function item(device: CodeDevice, caller: Caller, detail = false): Promise
 			switchable: reason === null,
 			reason,
 			neverReview: rights.agents && device.neverReview === true,
-			...(detail && agentsView && !isBrowser(device) ? { detail: agentDetail(device) } : {}),
+			...(detail && agentsView && !isBrowser(device)
+				? { detail: agentDetail(device, detail) }
+				: {}),
 		},
 		connectors: {
 			servers: (local?.servers ?? []).map((server) => ({
@@ -158,7 +169,7 @@ export async function apiComputers(
 	);
 	// Only the page's computers are asked for their servers.
 	const { items, nextCursor } = pageOfArray("computers", rows, (d) => d._id.toString(), page);
-	const detail = page.include === "agents";
+	const detail = page.include === "agents" ? { web: isWebSession(locals) } : null;
 	return {
 		items: await Promise.all(items.map((device) => item(device, caller, detail))),
 		nextCursor,

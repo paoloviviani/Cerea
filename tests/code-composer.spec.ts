@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Reproduction harness for the agent screen's composer freeze: the operator
  * reported that after interacting with the transcript (posture toggle, tool
@@ -9,51 +10,33 @@
  * forwarder URLs, so the client code paths are the real ones).
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import { routeAgent, routeModels, routeModes, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 
-const superjsonBody = (data: unknown) => superjson.stringify(data);
-
 test.beforeEach(async ({ page }) => {
 	// The devices list the sidebar asks for (paired, so the tree renders).
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	// The strip's pills and the pane's fallbacks.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+		},
+	}));
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-				},
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo" }],
-			}),
-		})
-	);
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, AGENT);
 });
 
 test("typing into the agent composer stays responsive after a busy transcript", async ({
@@ -129,33 +112,22 @@ async function stubModelPicker(
 	agentId: string,
 	modelId: string | null
 ) {
-	await page.route(`**/api/v2/code/v1/agents/${agentId}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: agentId,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-					modeId: null,
-					modelId,
-				},
-				cwd: "/repo",
-			}),
-		})
-	);
-	await page.route(`**/api/v2/code/agents/${agentId}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ modes: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ models: MODELS }) })
-	);
+	await routeAgent(page, agentId, () => ({
+		agent: {
+			id: agentId,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+			modeId: null,
+			modelId,
+		},
+		cwd: "/repo",
+	}));
+	await routeStream(page, agentId);
+	await routeModes(page, () => ({ modes: [] }));
+	await routeModels(page, () => ({ models: MODELS }));
 }
 
 /**

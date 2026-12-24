@@ -1,4 +1,3 @@
-import { m } from "#lib/paraglide/messages.js";
 /**
  * The composer's attachment machinery, shared by chat and any agent surface
  * (plan milestone M2a): what a paste turns into, and — for a surface that
@@ -11,9 +10,6 @@ import { m } from "#lib/paraglide/messages.js";
  * MIME allowlist and, to upload, its endpoint.
  */
 
-import superjson from "superjson";
-
-import type { MessageFile } from "#lib/types/Message.ts";
 import { fileMatchesAllowlist } from "#lib/utils/mimeMatch.ts";
 
 /**
@@ -74,31 +70,4 @@ export function pastedAttachments(
 		);
 	}
 	return result;
-}
-
-/**
- * Store a message's files at the surface's own upload endpoint before the
- * message is sent, and return the `MessageFile` references to send and keep.
- *
- * The endpoint takes a multipart form of `messageId` plus one `files` entry
- * per file, and answers `{ files: MessageFile[] }` as superjson — the shape
- * of `/api/v2/code/attachments/[key]`. Throws with the server's message on
- * refusal (size, type, ownership), so the composer can show it.
- */
-export async function uploadComposerFiles(
-	endpoint: string,
-	messageId: string,
-	files: readonly File[],
-	fetchImpl: typeof fetch = fetch
-): Promise<MessageFile[]> {
-	if (files.length === 0) return [];
-	const form = new FormData();
-	form.set("messageId", messageId);
-	for (const file of files) form.append("files", file);
-	const res = await fetchImpl(endpoint, { method: "POST", body: form });
-	if (!res.ok) {
-		const body = await res.json().catch(() => null);
-		throw new Error(body?.message ?? m["chat.errors.upload_failed"]({ status: res.status }));
-	}
-	return superjson.parse<{ files: MessageFile[] }>(await res.text()).files;
 }

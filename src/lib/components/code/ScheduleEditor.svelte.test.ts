@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import superjson from "superjson";
 import { renderWithApp, setPage } from "#lib/components/__tests__/renderWithApp.ts";
 import ScheduleEditor from "./ScheduleEditor.svelte";
 import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
@@ -598,8 +597,7 @@ describe("ScheduleEditor for a chat", () => {
 
 	it("says up front when the sign-in gave no background access, and how to get it", async () => {
 		const stub = vi.fn(
-			async () =>
-				new Response(superjson.stringify({ required: true, granted: false, chatSchedules: 0 }))
+			async () => new Response(JSON.stringify({ required: true, granted: false, chatSchedules: 0 }))
 		);
 		vi.stubGlobal("fetch", stub);
 		try {
@@ -623,8 +621,7 @@ describe("ScheduleEditor for a chat", () => {
 
 	it("says nothing about background access when it is there, or not needed", async () => {
 		const stub = vi.fn(
-			async () =>
-				new Response(superjson.stringify({ required: true, granted: true, chatSchedules: 1 }))
+			async () => new Response(JSON.stringify({ required: true, granted: true, chatSchedules: 1 }))
 		);
 		vi.stubGlobal("fetch", stub);
 		try {

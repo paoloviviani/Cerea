@@ -36,7 +36,7 @@ const set = <T extends object>(value: T): T =>
 const date = (value: string | undefined) => (value === undefined ? undefined : new Date(value));
 
 /** An update as it is stored, from its published form. `text`: what a final answer says. */
-function storedUpdate(update: Update, text: () => string): MessageUpdate {
+export function storedUpdate(update: Update, text: () => string): MessageUpdate {
 	const { type, subtype, web } = update;
 	const fields: Fields = { ...((update as Fields)[type] as Fields | undefined), ...web };
 	// With `web`, what was cut is whole again.
@@ -50,7 +50,7 @@ function storedUpdate(update: Update, text: () => string): MessageUpdate {
 	return set({ type, subtype, ...fields }) as unknown as MessageUpdate;
 }
 
-function storedFile(file: ApiMessage["files"][number]): MessageFile {
+export function storedFile(file: ApiMessage["files"][number]): MessageFile {
 	const { extractionError, extractionReason, durationSeconds, language } = file;
 	const audio = set({ durationSeconds, language });
 	return set({

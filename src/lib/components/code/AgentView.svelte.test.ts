@@ -11,6 +11,8 @@ import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/Mess
 import { permissionToElicitation } from "#lib/utils/codeInboxCards.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import type { PlanStep } from "#lib/types/Plan.ts";
+import { AgentTimeline } from "#lib/code/agentTimeline.ts";
+import { isAnsweredInPanel } from "#lib/stores/codeAsks.svelte.ts";
 import {
 	clearTranscripts,
 	getTranscript,
@@ -52,6 +54,11 @@ const fake = vi.hoisted(() => ({
 	/** Calls the rollback test expects the view to make. */
 	reverts: [] as string[],
 	sends: [] as string[],
+	sendIds: [] as string[],
+	/** How many sends get no answer before one does. */
+	sendsLost: 0,
+	/** Runs before a send gets no answer. */
+	beforeLoss: null as null | ((messageId: string) => Promise<void>),
 	/** What each send said of pasted text. */
 	sendsPasted: [] as Array<boolean | undefined>,
 	/** Every `respondPermission` call's arguments, as the view made it. */
@@ -149,15 +156,22 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 		fake.replies.push(args);
 		return { ok: true };
 	},
+	messageArrived: async () => false,
 	sendFollowUp: async (
 		_device: string,
 		_agent: string,
 		text: string,
-		_messageId?: string,
+		messageId: string,
+		_uploads?: string[],
 		pasted?: boolean
 	) => {
 		fake.sends.push(text);
+		fake.sendIds.push(messageId);
 		fake.sendsPasted.push(pasted);
+		if (fake.sendsLost-- > 0) {
+			await fake.beforeLoss?.(messageId);
+			throw new TypeError("offline");
+		}
 		return { ok: true };
 	},
 	listWorkspaces: async () => ({ workspaces: [] }),
@@ -236,6 +250,9 @@ beforeEach(() => {
 	fake.wake = null;
 	fake.reverts = [];
 	fake.sends = [];
+	fake.sendIds = [];
+	fake.sendsLost = 0;
+	fake.beforeLoss = null;
 	fake.sendsPasted = [];
 	fake.modelLists = [[]];
 	fake.snapshotFailures = 0;
@@ -617,6 +634,105 @@ describe("AgentView background banner", () => {
 		await expect
 			.element(screen.getByText("A subagent is still running in the background."))
 			.not.toBeInTheDocument();
+	});
+});
+
+describe("AgentView stream", () => {
+	it("is the one the waiting cards listen on, also outside a chat", async () => {
+		await browserPage.viewport(1200, 800);
+		await mount();
+		await arrive([]);
+		await vi.waitFor(() => expect(isAnsweredInPanel("d1", "a1")).toBe(true));
+	});
+});
+
+describe("AgentView send with no answer", () => {
+	it("keeps the draft, and sends the same message under the same id", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.sendsLost = 1;
+		const screen = await mount();
+		await arrive([]);
+		await expect.element(screen.getByPlaceholder("Follow up with the agent…")).toBeInTheDocument();
+		// As in the permission selector's test: this harness has no shell that takes the pointer.
+		const box = screen
+			.getByPlaceholder("Follow up with the agent…")
+			.element() as HTMLTextAreaElement;
+		box.value = "do it";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toEqual(["do it"]));
+		await vi.waitFor(() => expect(box.value).toBe("do it"));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(2));
+		expect(fake.sendIds[0]).toMatch(/^[0-9a-f-]{36}$/);
+		expect(fake.sendIds[1]).toBe(fake.sendIds[0]);
+	});
+
+	it("sends the same words as a new message once the session showed the first", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.sendsLost = 1;
+		const screen = await mount();
+		const field = screen.getByPlaceholder("Follow up with the agent…");
+		await arrive([]);
+		await expect.element(field).toBeInTheDocument();
+		const box = field.element() as HTMLTextAreaElement;
+		box.value = "continue";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(1));
+		await vi.waitFor(() => expect(box.value).toBe("continue"));
+		shows(fake.sendIds[0]);
+		await expect.element(screen.getByText("continue").first()).toBeVisible();
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(2));
+		expect(fake.sendIds[1]).not.toBe(fake.sendIds[0]);
+	});
+
+	/** The frames a session makes once it holds the message sent as `messageId`. */
+	function shows(messageId: string) {
+		const timeline = new AgentTimeline();
+		timeline.apply("message", {
+			message: {
+				id: "m1",
+				role: "user",
+				messageId,
+				createdAt: "2026-09-30T00:00:00Z",
+				files: [],
+				updates: [],
+				parts: [{ id: "m1-p", type: "text", text: "continue", complete: true }],
+			},
+		});
+		for (const frame of timeline.flush()) push(frame);
+	}
+
+	it.each([
+		["in the transcript", (id: string) => shows(id)],
+		["as waiting", (id: string) => push({ type: "queued", queued: [{ id, text: "continue" }] })],
+	])("takes a message as sent when it showed %s before the send failed", async (_, show) => {
+		await browserPage.viewport(1200, 800);
+		fake.sendsLost = 1;
+		fake.beforeLoss = async (id) => {
+			show(id);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		};
+		const screen = await mount();
+		const field = screen.getByPlaceholder("Follow up with the agent…");
+		await arrive([]);
+		await expect.element(field).toBeInTheDocument();
+		const box = field.element() as HTMLTextAreaElement;
+		box.value = "continue";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(1));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		// No draft kept, and nothing said to have failed.
+		expect(box.value).toBe("");
+		expect(screen.baseElement.textContent).not.toContain("offline");
 	});
 });
 

@@ -927,6 +927,7 @@ export class MachineLink {
 	permissionsPending(): Promise<{
 		permissions: import("#lib/types/machineProtocol.ts").PendingPermission[];
 		questions: import("#lib/types/machineProtocol.ts").PendingQuestion[];
+		complete?: boolean;
 	}> {
 		return this.call("permissions.pending", {});
 	}

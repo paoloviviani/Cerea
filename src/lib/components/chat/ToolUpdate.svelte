@@ -224,14 +224,14 @@
 		return maybeText;
 	};
 
-	// A `url` is loaded only if it is EXACTLY what toolImageUrl builds: the
-	// forwarder's attachment route for one 64-hex image of a device. Any other
+	// A `url` is loaded only if it is EXACTLY what agentImageUrl builds: the
+	// image route for one 64-hex image of a computer's session. Any other
 	// path — same-origin or not — is refused, because a tool result from a
 	// remote MCP connector is also rendered here and must not be able to make
 	// the browser send a cookie-bearing request to an endpoint of its choosing.
 	const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const attachmentUrl = new RegExp(
-		`^${escapedBase}/api/v2/code/v1/agents/[A-Za-z0-9_.~%-]+/attachments/[0-9a-f]{64}\\?device=[0-9a-f]{24}$`
+		`^${escapedBase}/api/v3/agents/images\\?computerId=[0-9a-f]{24}&agentId=[A-Za-z0-9_.~!*'()%-]+&sha256=[0-9a-f]{64}$`
 	);
 	const isAttachmentUrl = (url: string): boolean => attachmentUrl.test(url);
 

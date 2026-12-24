@@ -374,6 +374,9 @@
 	"code.git.could_not_load": "[Ćóúľď ńóť ŕéáď ťȟé ŕéþóśíťóŕý. Ťŕý áǧáíń.]",
 	"code.git.could_not_load_diff": "[Ćóúľď ńóť ľóáď ťȟé ďíƒƒéŕéńćéś. Ťŕý áǧáíń.]",
 	"code.git.action_failed": "[Śóḿéťȟíńǧ ŵéńť ŵŕóńǧ. Ťŕý áǧáíń.]",
+	"code.git.not_a_branch_name": "[Ťȟáť íś ńóť á ƀŕáńćȟ ńáḿé.]",
+	"code.git.message_too_long": "[Ťȟáť ćóḿḿíť ḿéśśáǧé íś ťóó ľóńǧ.]",
+	"code.git.diff_not_shown": "[Ťȟé ćȟáńǧéś íń ťȟíś ƒíľé ćáńńóť ƀé śȟóŵń.]",
 	"code.git.committed": "[Ćóḿḿíťťéď {id}.]",
 	"code.git.back": "[Ɓáćķ]",
 	"code.git.open_file": "[Óþéń ƒíľé]",
@@ -999,6 +1002,7 @@
 	"code.terminals.refresh_label": "[Ŕéƒŕéśȟ ťéŕḿíńáľś]",
 	"code.terminals.restart": "[Ŕéśťáŕť]",
 	"code.view.already_answered": "[Áľŕéáďý áńśŵéŕéď]",
+	"code.view.approval_changed": "[Ťȟíś ŕéǫúéśť ćȟáńǧéď áƒťéŕ íť ŵáś śȟóŵń. Ŕéľóáď ťȟé þáǧé ťó śéé íť áś íť íś ńóŵ.]",
 	"code.view.bg_running": [
 		{
 			"declarations": [
@@ -1102,6 +1106,7 @@
 	"code.workspace_dialog.failed": "[Ŵóŕķśþáćé ƒáíľéď]",
 	"code.workspace_dialog.hint": "[Ƒúľľ þáťȟ óń ťȟé ćóḿþúťéŕ, ńóť óń ťȟé ďéǚíćé ýóú áŕé ƀŕóŵśíńǧ ƒŕóḿ.]",
 	"code.workspace_dialog.leads_to_allowed": "[ľéáďś ťó áń áľľóŵéď ƒóľďéŕ]",
+	"code.workspace_dialog.not_a_folder_path": "[Éńťéŕ ťȟé ƒúľľ þáťȟ óƒ á ƒóľďéŕ óń ťȟé ćóḿþúťéŕ.]",
 	"code.workspace_dialog.matching": "[Ḿáťćȟíńǧ ďíŕéćťóŕíéś]",
 	"code.workspace_dialog.subtitle": "[Á ďíŕéćťóŕý óń ťȟíś ćóḿþúťéŕ ŵȟéŕé áǧéńťś ćáń ŵóŕķ.]",
 	"code.workspace_dialog.title": "[Áďď á ŵóŕķśþáćé]",
@@ -1938,7 +1943,6 @@
 	"chat.errors.timeout": "[ťȟé ćóďé ďíď ńóť ƒíńíśȟ ŵíťȟíń {seconds} ś áńď ŵáś śťóþþéď. Áńýťȟíńǧ íť ķéþť íń ḿéḿóŕý íś ǧóńé; ýóúŕ áťťáćȟéď ƒíľéś áŕé áǚáíľáƀľé áǧáíń]",
 	"chat.errors.unexpected_message": "[ťȟé ćóďé śťóþþéď úńéẋþéćťéďľý]",
 	"chat.errors.unknown": "[Úńķńóŵń éŕŕóŕ]",
-	"chat.errors.upload_failed": "[Úþľóáď ƒáíľéď ({status})]",
 	"chat.exec_files.button_title": "[Ḿáķé ķńóŵľéďǧé ƒíľéś áǚáíľáƀľé ťó ťȟé ćóďé]",
 	"chat.exec_files.heading": "[Ķńóŵľéďǧé ƒíľéś ƒóŕ ťȟé ćóďé]",
 	"chat.exec_files.list_failed": "[ćóúľď ńóť ľóáď ťȟé ķńóŵľéďǧé ƒíľéś]",

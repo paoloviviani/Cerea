@@ -598,6 +598,7 @@ type (
 			RootID       string                  `json:"rootId,omitempty"`
 			Request      backend.QuestionRequest `json:"request"`
 		} `json:"questions"`
+		Complete *bool `json:"complete,omitempty"`
 	}
 	fxRulesResult struct {
 		Agent          string                  `json:"agent"`

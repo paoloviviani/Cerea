@@ -23,8 +23,7 @@ const api = vi.hoisted(() => ({
 	getPermissionRules: vi.fn(),
 	getDelegateProfiles: vi.fn(),
 	listProviderModels: vi.fn(),
-	loadAvailability: vi.fn(),
-	listEnvironments: vi.fn(),
+	loadCloud: vi.fn(),
 	createEnvironment: vi.fn(),
 	stopEnvironment: vi.fn(),
 	startEnvironment: vi.fn(),
@@ -51,8 +50,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 }));
 vi.mock("#lib/cloudApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/cloudApi.ts")>()),
-	loadAvailability: api.loadAvailability,
-	listEnvironments: api.listEnvironments,
+	loadCloud: api.loadCloud,
 	createEnvironment: api.createEnvironment,
 	stopEnvironment: api.stopEnvironment,
 	startEnvironment: api.startEnvironment,
@@ -110,16 +108,9 @@ const cloudDevice = (over: Record<string, unknown> = {}) => ({
 
 const laptop = () => ({ id: "d-laptop", name: "Laptop", status: "paired", online: true });
 
-/** The server's view: what both reads answer. */
+/** The server's view: what the list answers. */
 function server(a: Partial<Availability>, environments: EnvironmentView[] = a.environments ?? []) {
-	api.loadAvailability.mockResolvedValue(
-		availability({ ...a, used: environments.length, environments })
-	);
-	api.listEnvironments.mockResolvedValue({
-		environments,
-		limit: a.limit ?? 3,
-		used: environments.length,
-	});
+	api.loadCloud.mockResolvedValue(availability({ ...a, used: environments.length, environments }));
 }
 /** The machines the fake server lists: tests change this list as galopin connects. */
 let machines: unknown[] = [];
@@ -154,25 +145,24 @@ describe("the button", () => {
 		server({ enabled: false, reason: "not_deployed" });
 		const screen = await mount([laptop()]);
 		await expect.element(screen.getByText("Laptop")).toBeVisible();
-		await vi.waitFor(() => expect(api.loadAvailability).toHaveBeenCalled());
+		await vi.waitFor(() => expect(api.loadCloud).toHaveBeenCalled());
 		expect(screen.baseElement.querySelector('[data-testid="cloud-create"]')).toBeNull();
 	});
 
 	it("is not there, and the tree still draws, when the answer is not an availability answer at all", async () => {
-		api.loadAvailability.mockResolvedValue({ conversations: [] } as never);
-		api.listEnvironments.mockResolvedValue({} as never);
+		api.loadCloud.mockResolvedValue({ conversations: [] } as never);
 		const screen = await mount([laptop()]);
 		await expect.element(screen.getByText("Laptop")).toBeVisible();
-		await vi.waitFor(() => expect(api.loadAvailability).toHaveBeenCalled());
+		await vi.waitFor(() => expect(api.loadCloud).toHaveBeenCalled());
 		expect(screen.baseElement.querySelector('[data-testid="cloud-create"]')).toBeNull();
 		await expect.element(screen.getByText("Laptop")).toBeVisible();
 	});
 
 	it("is not there when the availability call is refused (no coding agents for this account)", async () => {
-		api.loadAvailability.mockRejectedValue(new CloudApiError("no", 404, "not_available"));
+		api.loadCloud.mockRejectedValue(new CloudApiError("no", 404, "not_available"));
 		const screen = await mount([laptop()]);
 		await expect.element(screen.getByText("Laptop")).toBeVisible();
-		await vi.waitFor(() => expect(api.loadAvailability).toHaveBeenCalled());
+		await vi.waitFor(() => expect(api.loadCloud).toHaveBeenCalled());
 		expect(screen.baseElement.querySelector('[data-testid="cloud-create"]')).toBeNull();
 	});
 

@@ -4,6 +4,9 @@
  */
 import { ObjectId } from "mongodb";
 import type { RequestHandler } from "@sveltejs/kit";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
+import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
+import type { Message } from "#lib/types/Message.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ access: true }));
@@ -30,6 +33,9 @@ const { apiRouteEntry } = await import("../route.ts");
 const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
 const { appToken, call, twoUsers } = await import("./apiHarness.ts");
 const harness = await import("./agentStreamHarness.ts");
+const { AgentTimeline, pageFrames } = await import("#lib/code/agentTimeline.ts");
+const { AgentTranscript } = await import("../serialize/agentTimeline.ts");
+const { consumeAgentUpdates } = await import("#lib/utils/consumeAgentUpdates.ts");
 
 const events = await import("../../../../../routes/api/v3/agents/events/+server.ts");
 const messages = await import("../../../../../routes/api/v3/agents/messages/+server.ts");
@@ -47,6 +53,7 @@ const { setBusForTests } = await import("#lib/server/bus/index.ts");
 const subagents = await import("../../../../../routes/api/v3/agents/subagents/+server.ts");
 const content = await import("../../../../../routes/api/v3/agents/attachments/content/+server.ts");
 const images = await import("../../../../../routes/api/v3/agents/images/+server.ts");
+const approvals = await import("../../../../../routes/api/v3/agents/approvals/+server.ts");
 const old = await import("../../../../../routes/api/v2/code/agents/[id]/stream/+server.ts");
 
 type Users = Awaited<ReturnType<typeof twoUsers>>;
@@ -273,6 +280,237 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 			expect(harness.view(client), `after ${half}`).toEqual(expected);
 		}
 		expect(replayed).toBeGreaterThan(0);
+	}, 120_000);
+});
+
+/** The panel's own reader of this stream (`code/agentTimeline.ts`), folded event by event. */
+function panelReader() {
+	const timeline = new AgentTimeline();
+	const messages: Message[] = [];
+	const fold = async (frames: AgentStreamUpdate[]) => {
+		await consumeAgentUpdates(
+			(async function* () {
+				yield* frames;
+			})(),
+			messages,
+			{ isAborted: () => false, onAbort: () => {}, onTurnEvent: () => {} }
+		);
+	};
+	return {
+		messages,
+		async apply({ event, data }: { event: string; data: Record<string, unknown> }) {
+			await fold(timeline.apply(event, structuredClone(data)));
+			await fold(timeline.flush());
+		},
+	};
+}
+
+const connectWeb = (at: { deviceId: string; agentId: string }, lastEventId = "") =>
+	harness.openStream(events.GET, {
+		path: `/api/v3/agents/events?${query(at)}`,
+		routeId: "/api/v3/agents/events" as never,
+		headers: { cookie: owner.cookie, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
+	});
+
+const shownOf = (messages: Message[]) => ({
+	turns: harness.turnsOfOld(messages),
+	bubbles: messages.map((x) => [x.from, x.machineMessageId ?? null]),
+});
+
+describe("what the web is told besides", () => {
+	const asked = harness.APPROVALS_AND_SUBAGENTS.findIndex(
+		(step) => "kind" in step && step.kind === "permission.asked"
+	);
+	const digests = (messages: Message[]) =>
+		messages
+			.flatMap((message) => message.updates ?? [])
+			.flatMap((u) =>
+				u.type === "elicitation" && u.subtype === "request" ? [u.request.shown] : []
+			);
+
+	it("puts on each waiting card the digest the list's accept names", async () => {
+		const s = await start();
+		const { request } = harness.APPROVALS_AND_SUBAGENTS[asked] as unknown as { request: object };
+		s.machine.onOp("permissions.pending", () => ({
+			permissions: [{ sessionId: s.agentId, workspaceId: "ws", sessionTitle: "T", request }],
+			questions: [],
+		}));
+		for (const step of harness.APPROVALS_AND_SUBAGENTS.slice(0, asked + 1)) s.emit(step);
+		// An ask a reviewer is still looking at is not listed yet, and may gain its note.
+		const shown = await vi.waitFor(
+			async () => {
+				const listed = await call(approvals.GET, owner, {
+					query: new URLSearchParams({ computerId: s.deviceId }).toString(),
+				});
+				const digest = (
+					listed.body as { items: { actions: { content?: { shown?: string } }[] }[] }
+				).items.map((item) => item.actions.find((a) => a.content?.shown)?.content?.shown);
+				expect(digest).toHaveLength(1);
+				return digest;
+			},
+			{ timeout: 5000 }
+		);
+		const reader = panelReader();
+		const stream = await connectWeb(s);
+		for (;;) {
+			const event = await stream.next();
+			if (!event) throw new Error("the stream ended early");
+			await reader.apply(event);
+			if (ready(event)) break;
+		}
+		stream.cancel();
+		expect(digests(reader.messages)).toEqual(shown);
+	});
+
+	it("says a whole history's start only for a computer that pages", async () => {
+		for (const historyPaging of [true, false]) {
+			const s = await start({ backends: [paging(historyPaging)] });
+			const stream = await connectWeb(s);
+			const seen: { event: string; data: Record<string, unknown> }[] = [];
+			while (!seen.some(ready)) {
+				const event = await stream.next();
+				if (!event) throw new Error("the stream ended early");
+				seen.push(event);
+			}
+			stream.cancel();
+			expect(seen.find(ready)?.data.web).toEqual(historyPaging ? undefined : { unpaged: true });
+		}
+	});
+
+	it("gives a page of the newest messages the turn's state, to the web only", async () => {
+		const s = await start();
+		s.emit({ kind: "status", status: "busy" });
+		const forWeb = await call(messages.GET, owner, { query: query(s) });
+		expect(forWeb.body.web).toMatchObject({ turn: { state: "running" } });
+		expect((await call(messages.GET, token, { query: query(s) })).body.web).toBeUndefined();
+	});
+});
+
+describe.each(RECORDINGS)("the panel's reader, on %s", (_name, steps) => {
+	async function panelFold(updates: never[]) {
+		return shownOf(await harness.oldFold(updates));
+	}
+
+	it("shows what the panel's stream shows, live, resumed, loaded and paged", async () => {
+		const s = await start();
+		const panel = await connectOld(s);
+		const updates: never[] = [];
+		const until = async (test: (update: { type: string }) => boolean) => {
+			for (;;) {
+				const event = await panel.next();
+				if (!event) throw new Error("the panel's stream ended");
+				updates.push(event.data as never);
+				if (test(event.data as { type: string })) return;
+			}
+		};
+		await until((u) => u.type === "historyDone");
+
+		const reader = panelReader();
+		const client = harness.v3Client();
+		let stream = await connectWeb(s);
+		const take = async (test: (e: { event: string }) => boolean) => {
+			for (;;) {
+				const event = await stream.next();
+				if (!event) throw new Error("the stream ended early");
+				client.apply(event);
+				await reader.apply(event);
+				if (test(event)) return;
+			}
+		};
+		await take(ready);
+		const half = Math.ceil(steps.length / 2);
+		for (const step of steps.slice(0, half)) s.emit(step);
+		mark(s);
+		await take(marked as never);
+		stream.cancel();
+		stream = await connectWeb(s, client.lastEventId);
+		await take(ready);
+		for (const step of steps.slice(half)) s.emit(step);
+		mark(s);
+		await take(marked as never);
+		stream.cancel();
+		let marks = 0;
+		await until(
+			(u) =>
+				u.type === "usage" &&
+				(u as never as { usage: { used: number } }).usage.used === MARK &&
+				++marks === 2
+		);
+		panel.cancel();
+		const expected = await panelFold(updates);
+		expect(shownOf(reader.messages).turns).toEqual(expected.turns);
+		expect(new Set(reader.messages.map((x) => x.id)).size).toBe(reader.messages.length);
+
+		const loaded = panelReader();
+		const again = await connectWeb(s);
+		for (;;) {
+			const event = await again.next();
+			if (!event) throw new Error("the stream ended early");
+			await loaded.apply(event);
+			if (ready(event)) break;
+		}
+		again.cancel();
+		const snapshot: never[] = [];
+		const reopened = await connectOld(s);
+		for (;;) {
+			const event = await reopened.next();
+			if (!event) throw new Error("the panel's stream ended");
+			snapshot.push(event.data as never);
+			if ((event.data as { type: string }).type === "historyDone") break;
+		}
+		reopened.cancel();
+		expect(shownOf(loaded.messages)).toEqual(await panelFold(snapshot));
+
+		const page = await call(messages.GET, owner, { query: query(s) });
+		const paged: Message[] = [];
+		await consumeAgentUpdates(
+			(async function* () {
+				yield* pageFrames((page.body as { items: AgentMessage[] }).items);
+			})(),
+			paged,
+			{ isAborted: () => false, onAbort: () => {}, onTurnEvent: () => {} }
+		);
+		expect(shownOf(paged).turns).toEqual((await panelFold(snapshot)).turns);
+	});
+
+	it("loses and doubles nothing wherever its stream is cut", async () => {
+		const first = await start();
+		const run = async (at: Session & typeof first, cut?: number) => {
+			const reader = panelReader();
+			const client = harness.v3Client();
+			let stream = await connectWeb(at);
+			let count = 0;
+			const take = async (test: (e: { event: string }) => boolean) => {
+				for (;;) {
+					const event = await stream.next();
+					if (!event) throw new Error("the stream ended early");
+					client.apply(event);
+					await reader.apply(event);
+					count++;
+					if (test(event)) return;
+				}
+			};
+			await take(ready);
+			const opened = count;
+			for (const step of steps) at.emit(step);
+			mark(at);
+			if (cut === undefined) await take(marked as never);
+			else {
+				if (cut > 0) await take(() => count - opened === cut);
+				stream.cancel();
+				stream = await connectWeb(at, client.lastEventId);
+				await take(ready);
+			}
+			stream.cancel();
+			// Answered asks are not history: one answered while away is not shown again.
+			const turns = shownOf(reader.messages).turns.map((turn) => ({ ...turn, approvals: {} }));
+			return { turns, events: count - opened };
+		};
+		const whole = await run(first);
+		for (let cut = 0; cut < whole.events; cut++) {
+			const at = { ...first, ...first.another(`${first.agentId}-${cut}`) };
+			expect((await run(at, cut)).turns, `cut ${cut}`).toEqual(whole.turns);
+		}
 	}, 120_000);
 });
 
@@ -594,6 +832,13 @@ describe("bytes", () => {
 		expect(await database.collections.codeAudit.countDocuments({ action: "attachment.raw" })).toBe(
 			1
 		);
+		// An `<img>` of the panel sends its cookie and no origin.
+		const drawn = await testRequest(images.GET, {
+			path: `/api/v3/agents/images?${query(s, { sha256: sha(png) })}`,
+			routeId: "/api/v3/agents/images" as never,
+			headers: { cookie: owner.cookie },
+		});
+		expect(drawn.status).toBe(200);
 		bytes = Buffer.from("<svg/>");
 		const refused = await read(sha(bytes));
 		expect((await refused.json()).code).toBe("unsupported_file_type");
@@ -1447,5 +1692,24 @@ describe("a tool call with nothing cut", () => {
 		expect(JSON.stringify((await pages(s)).items)).not.toContain(long);
 		const res = await whole(s, "a1", "child-1");
 		expect(JSON.stringify(res.body.updates)).toContain(long);
+	});
+});
+
+describe("an ask that belongs to no message", () => {
+	it("is sent answered with the request it was, so that its card can still be drawn", async () => {
+		const transcript = new AgentTranscript({ sessionId: "s1", web: true });
+		const sent = async (update: Record<string, unknown>) =>
+			(await transcript.apply([{ update: update as never }])).flatMap((e) =>
+				e.event === "approval" ? [e.data.web] : []
+			);
+		const request = { elicitationId: "perm-9", childSessionId: "child", message: "Run it?" };
+		await sent({ type: "elicitation", subtype: "request", request });
+		const [web] = await sent({
+			type: "elicitation",
+			subtype: "resolved",
+			elicitationId: "perm-9",
+			action: "accept",
+		});
+		expect(web).toMatchObject({ subtype: "resolved", asked: request });
 	});
 });

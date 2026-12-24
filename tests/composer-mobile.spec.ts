@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's one-row mobile toolbar (/code and chat), hermetically: the
  * /code endpoints are stubbed at the network layer (the pills/answer specs'
@@ -18,13 +19,18 @@
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Locator, Page } from "playwright/test";
-import superjson from "superjson";
+import {
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeRules,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const BACKEND = {
 	id: "opencode",
@@ -42,9 +48,6 @@ const BACKEND = {
 	},
 };
 
-/** One SSE frame in the bridge's wire shape, as `code-context-meter.spec.ts` uses it. */
-const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
-
 async function installStubs(
 	page: Page,
 	options: {
@@ -52,92 +55,63 @@ async function installStubs(
 		ceiling?: Record<string, "ask" | "deny">;
 	} = {}
 ) {
-	await page.route("**/api/v2/code/devices", (route) =>
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", backends: [BACKEND] },
+	]);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+			modeId: "build",
+			modelId: "pystino/coder-large",
+			effort: "high",
+			permissionMode: options.permissionMode ?? "ask",
+		},
+		cwd: "/repo",
+	}));
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired", backends: [BACKEND] }],
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-					modeId: "build",
-					modelId: "pystino/coder-large",
-					effort: "high",
-					permissionMode: options.permissionMode ?? "ask",
-				},
-				cwd: "/repo",
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				modes: [
-					{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
-					{ id: "build", label: "Build", description: "May edit files." },
-				],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [
-					{
-						id: "pystino/coder-large",
-						label: "Coder Large With A Rather Long Name",
-						isDefault: true,
-						efforts: ["low", "medium", "high"],
-					},
-				],
-			}),
-		})
-	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-rules?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				mode: options.permissionMode ?? "ask",
-				rules: [],
-				savedApprovals: [],
-				ceiling: options.ceiling ?? {},
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({
+		modes: [
+			{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
+			{ id: "build", label: "Build", description: "May edit files." },
+		],
+	}));
+	await routeModels(page, () => ({
+		models: [
+			{
+				id: "pystino/coder-large",
+				label: "Coder Large With A Rather Long Name",
+				isDefault: true,
+				efforts: ["low", "medium", "high"],
+			},
+		],
+	}));
+	await routeRules(page, AGENT, () => ({
+		mode: options.permissionMode ?? "ask",
+		rules: [],
+		savedApprovals: [],
+		ceiling: options.ceiling ?? {},
+	}));
 
 	// No `max`: a raw token count, "20.2k" — the brief's own repro number.
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{
 			type: "usage",
 			usage: { used: 20200, input: 18000, output: 1500, cacheRead: 700, reasoning: 0 },
-		}),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		},
+	];
+	await routeStream(page, AGENT, () => stream);
 }
 
 const goto = (page: Page) =>

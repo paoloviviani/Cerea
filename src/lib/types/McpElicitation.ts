@@ -115,6 +115,9 @@ export interface ElicitationRequestPayload {
 	readOnly?: boolean | null;
 	/** The call carries the value of this key from this local file (names only, C73): the card says so. */
 	secretValue?: { key: string; file: string };
+	/** An agent's card from the web's own stream: what it was drawn from, to answer it with
+	 * (`/api/v3/agents/approvals`). */
+	shown?: string;
 }
 
 /** What a browse approval card shows. Server-authored text, never markup. */

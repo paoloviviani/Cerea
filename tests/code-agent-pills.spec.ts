@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's mode and model pills, hermetically: the /code endpoints are
  * stubbed at the network layer, so the client code paths are the real ones.
@@ -14,13 +15,18 @@
  * after the model, since the two composers now share it.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import {
+	onSetting,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const MODES = [
 	{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
@@ -41,14 +47,7 @@ test.beforeEach(async ({ page }) => {
 	modelBodies = [];
 
 	// The devices list the sidebar asks for (paired, so the tree renders).
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 
 	// The agent snapshot — mutable, so a switch's refetch answers with the
 	// state the daemon would report after applying it.
@@ -62,57 +61,32 @@ test.beforeEach(async ({ page }) => {
 		modeId: "plan",
 		modelId: "pystino/coder-large",
 	};
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agent, cwd: "/repo" }),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({ agent, cwd: "/repo" }));
 
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo" }],
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 
 	// The two live option lists the pills read.
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ modes: MODES }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ models: MODELS }) })
-	);
+	await routeModes(page, () => ({ modes: MODES }));
+	await routeModels(page, () => ({ models: MODELS }));
 
 	// The switches: record the body, then answer as the daemon would, so the
 	// refetch the apply triggers reports the applied state.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/mode?*`, async (route) => {
-		const body = route.request().postDataJSON() as { modeId: string };
-		modeBodies.push(body);
-		agent = { ...agent, modeId: body.modeId };
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true, notice: null }),
-		});
+	await onSetting(page, AGENT, "mode", (body) => {
+		modeBodies.push({ modeId: body.mode });
+		agent = { ...agent, modeId: body.mode as string };
 	});
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/model?*`, async (route) => {
-		const body = route.request().postDataJSON() as { modelId: string };
-		modelBodies.push(body);
-		agent = { ...agent, modelId: body.modelId };
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
+	await onSetting(page, AGENT, "model", (body) => {
+		modelBodies.push({ modelId: body.model });
+		agent = { ...agent, modelId: body.model as string };
 	});
 
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, AGENT);
 });
 
 test("the pills show the snapshot's values and apply a mode switch live", async ({ page }) => {

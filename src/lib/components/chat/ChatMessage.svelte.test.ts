@@ -357,8 +357,8 @@ describe("a failed turn says why, on the turn itself", () => {
 });
 
 describe("a tool call that took a screenshot", () => {
-	// Exactly the forwarder's attachment route, the only image URL a tool card loads.
-	const SHOT = `/api/v2/code/v1/agents/ses_1/attachments/${"a".repeat(64)}?device=${"b".repeat(24)}`;
+	// Exactly the agent image route, the only image URL a tool card loads.
+	const SHOT = `/api/v3/agents/images?computerId=${"b".repeat(24)}&agentId=ses_1&sha256=${"a".repeat(64)}`;
 	const tool = (uuid: string, name: string, outputs: unknown[]) => [
 		{ type: "tool", subtype: "call", uuid, call: { name, parameters: {} } },
 		{

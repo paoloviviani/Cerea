@@ -369,6 +369,9 @@
 	"code.git.could_not_load": "Could not read the repository. Try again.",
 	"code.git.could_not_load_diff": "Could not load the differences. Try again.",
 	"code.git.action_failed": "Something went wrong. Try again.",
+	"code.git.not_a_branch_name": "That is not a branch name.",
+	"code.git.message_too_long": "That commit message is too long.",
+	"code.git.diff_not_shown": "The changes in this file cannot be shown.",
 	"code.git.committed": "Committed {id}.",
 	"code.git.back": "Back",
 	"code.git.open_file": "Open file",
@@ -964,6 +967,7 @@
 	"code.terminals.refresh_label": "Refresh terminals",
 	"code.terminals.restart": "Restart",
 	"code.view.already_answered": "Already answered",
+	"code.view.approval_changed": "This request changed after it was shown. Reload the page to see it as it is now.",
 	"code.view.bg_running": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1057,6 +1061,7 @@
 	"code.workspace_dialog.failed": "Workspace failed",
 	"code.workspace_dialog.hint": "Full path on the computer, not on the device you are browsing from.",
 	"code.workspace_dialog.leads_to_allowed": "leads to an allowed folder",
+	"code.workspace_dialog.not_a_folder_path": "Enter the full path of a folder on the computer.",
 	"code.workspace_dialog.matching": "Matching directories",
 	"code.workspace_dialog.subtitle": "A directory on this computer where agents can work.",
 	"code.workspace_dialog.title": "Add a workspace",
@@ -1862,7 +1867,6 @@
 	"chat.errors.timeout": "the code did not finish within {seconds} s and was stopped. Anything it kept in memory is gone; your attached files are available again",
 	"chat.errors.unexpected_message": "the code stopped unexpectedly",
 	"chat.errors.unknown": "Unknown error",
-	"chat.errors.upload_failed": "Upload failed ({status})",
 	"chat.exec_files.button_title": "Make knowledge files available to the code",
 	"chat.exec_files.heading": "Knowledge files for the code",
 	"chat.exec_files.list_failed": "could not load the knowledge files",

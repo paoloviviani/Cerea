@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The stop control and the permission selector, hermetically: the /code
  * endpoints are stubbed at the network layer, so the client code paths are
@@ -29,13 +30,21 @@
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import {
+	onSetting,
+	onStop,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeRules,
+	routeStream,
+	routeApprovals,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const running = () => ({ type: "turnState", state: "running", serverNow: Date.now() });
 const done = (reason?: string) => ({
@@ -86,132 +95,55 @@ async function installStubs(
 		permissionMode: "ask",
 	};
 
-	await page.route("**/api/v2/code/devices", (route) =>
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
+	await routeAgent(page, AGENT, () => ({ agent, cwd: agent.cwd as string }));
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agent, cwd: agent.cwd }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo" }],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				modes: [
-					{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
-					{ id: "build", label: "Build", description: "May edit files." },
-				],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({
+		modes: [
+			{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
+			{ id: "build", label: "Build", description: "May edit files." },
+		],
+	}));
+	await routeModels(page, () => ({
+		models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
+	}));
 
 	// What the machine says is in force: the session's mode and its ceiling.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-rules?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				mode: agent.permissionMode,
-				rules: [],
-				savedApprovals: [],
-				ceiling: options.ceiling ?? {},
-			}),
-		})
-	);
+	await routeRules(page, AGENT, () => ({
+		mode: agent.permissionMode,
+		rules: [],
+		savedApprovals: [],
+		ceiling: options.ceiling ?? {},
+	}));
 
 	// The selector's write: record the body, then answer as the machine would
 	// (and, once it has, report the new word in the snapshot a re-read gets).
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-mode?*`, async (route) => {
-		const body = route.request().postDataJSON() as { mode: string };
-		modeBodies.push(body);
-		if (options.modeFails) {
-			await route.fulfill({
-				status: 400,
-				contentType: "application/json",
-				body: JSON.stringify({ message: "a subagent follows its root" }),
-			});
-			return;
-		}
-		agent.permissionMode = body.mode;
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
+	await onSetting(page, AGENT, "permissions", ({ permissions }) => {
+		modeBodies.push({ mode: permissions as string });
+		if (options.modeFails) return { status: 400, detail: "a subagent follows its root" };
+		agent.permissionMode = permissions as string;
 	});
 
 	// The approval card: record the decision the daemon's own vocabulary
 	// carries verbatim (once / always / reject), answer ok. The card settles
 	// from the stream's own resolved frame, never from this response.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permissions/*?*`, async (route) => {
-		permissionBodies.push(route.request().postDataJSON());
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
-	});
+	await routeApprovals(
+		page,
+		() => [],
+		(body) => void permissionBodies.push(body)
+	);
 
 	// The stop: record the body, answer ok. The turn's end travels on the
 	// stream, never on this response.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/cancel?*`, async (route) => {
-		cancelBodies.push(route.request().postDataJSON());
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
-	});
+	await onStop(page, AGENT, (body) => void cancelBodies.push(body));
 
-	// The transcript stream. A stubbed SSE endpoint cannot hold a response
-	// open, so the stub mimics the bridge's own replay contract instead —
-	// with one harness-mandated difference: Playwright-fulfilled responses
-	// do not persist lastEventId across the synthetic reconnect (a bare
-	// EventSource replays the full list every 250ms and never sends
-	// Last-Event-ID — verified with a bare-source probe), so the resume
-	// cursor lives server-side here: each response carries only frames the
-	// browser has not seen yet. The fold reads one iterator across all of
-	// it, exactly as it does across a real bridge's reconnects.
-	let served = 0;
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, async (route) => {
-		// The bridge ends its first replay with a historyDone marker (the
-		// agent view shows the transcript only after it); a mock that never
-		// sends one leaves the view on its loading skeleton.
-		const first = served === 0;
-		const body =
-			"retry: 250\n\n" +
-			frames
-				.slice(served)
-				.map(
-					(update, i) => `id: ${served + i + 1}\nevent: update\ndata: ${JSON.stringify(update)}\n\n`
-				)
-				.join("") +
-			(first ? `event: update\ndata: ${JSON.stringify({ type: "historyDone" })}\n\n` : "");
-		served = frames.length;
-		await route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
+	await routeStream(page, AGENT, () => frames);
 
 	return { frames, cancelBodies, modeBodies, permissionBodies, agent };
 }
@@ -247,7 +179,7 @@ test.describe("the stop control", () => {
 		await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
 	});
 
-	test("Allow once posts { decision: 'once' }", async ({ page }) => {
+	test("Allow once accepts for this once", async ({ page }) => {
 		const h = await installStubs(page);
 		h.frames.push({ type: "user", text: "Clean the build" }, running(), PERMISSION_REQUEST);
 		await goto(page);
@@ -255,7 +187,7 @@ test.describe("the stop control", () => {
 		await page.getByRole("button", { name: "Allow once" }).click();
 		await expect
 			.poll(() => h.permissionBodies, { timeout: 10_000 })
-			.toEqual([{ decision: "once" }]);
+			.toMatchObject([{ id: "perm_e2e_1", action: "accept", content: { scope: "once" } }]);
 
 		h.frames.push(
 			{
@@ -270,7 +202,7 @@ test.describe("the stop control", () => {
 		await expect(page.getByText("Allowed")).toBeVisible({ timeout: 10_000 });
 	});
 
-	test("Always allow posts { decision: 'always' }", async ({ page }) => {
+	test("Always allow accepts for the session", async ({ page }) => {
 		const h = await installStubs(page);
 		h.frames.push({ type: "user", text: "Clean the build" }, running(), PERMISSION_REQUEST);
 		await goto(page);
@@ -279,7 +211,7 @@ test.describe("the stop control", () => {
 		await page.getByRole("button", { name: "Always allow (this session)" }).click();
 		await expect
 			.poll(() => h.permissionBodies, { timeout: 10_000 })
-			.toEqual([{ decision: "always" }]);
+			.toMatchObject([{ id: "perm_e2e_1", action: "accept", content: { scope: "always" } }]);
 
 		h.frames.push(
 			{
@@ -294,7 +226,7 @@ test.describe("the stop control", () => {
 		await expect(page.getByText("Allowed")).toBeVisible({ timeout: 10_000 });
 	});
 
-	test("Deny posts { decision: 'reject' }", async ({ page }) => {
+	test("Deny declines", async ({ page }) => {
 		const h = await installStubs(page);
 		h.frames.push({ type: "user", text: "Clean the build" }, running(), PERMISSION_REQUEST);
 		await goto(page);
@@ -302,7 +234,7 @@ test.describe("the stop control", () => {
 		await page.getByRole("button", { name: "Deny" }).click();
 		await expect
 			.poll(() => h.permissionBodies, { timeout: 10_000 })
-			.toEqual([{ decision: "reject" }]);
+			.toMatchObject([{ id: "perm_e2e_1", action: "decline" }]);
 
 		h.frames.push(permissionDenied(), done());
 		await expect(page.getByText("Denied")).toBeVisible({ timeout: 10_000 });

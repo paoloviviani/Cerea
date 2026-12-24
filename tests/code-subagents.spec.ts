@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Reproduction harness for subagent tracking: a turn whose provider spawns
  * a subagent (opencode's Task tool) must show the subagent anchored at its
@@ -9,14 +10,18 @@
  * turn boundaries); the subagent timeline is served on expansion.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import {
+	routeAgent,
+	routeAgents,
+	routeSubagents,
+	routeStream,
+	routeTranscript,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 const SUB = "ses_sub1";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const taskCall = {
 	type: "tool",
@@ -37,86 +42,50 @@ const taskResult = {
 };
 
 test.beforeEach(async ({ page }) => {
-	await page.route("**/api/v2/code/devices", (route) =>
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+		},
+	}));
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-				},
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo" }],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agents: [] }),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 	// The roster, polled on turn boundaries: one completed subagent
 	// anchored at the Task tool call below.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				subagents: [
-					{
-						id: SUB,
-						parentAgentId: AGENT,
-						parentSubagentId: null,
-						provider: "opencode",
-						title: "explore",
-						description: "Explore the repo layout",
-						status: "completed",
-						createdAt: "2026-09-23T08:46:20.823Z",
-						updatedAt: "2026-09-23T08:46:58.240Z",
-						toolCallId: "call_task1",
-						cwd: "/repo",
-						subtitle: "explore · test-model · 1.0k tokens",
-					},
-				],
-			}),
-		})
-	);
+	await routeSubagents(page, AGENT, () => ({
+		subagents: [
+			{
+				id: SUB,
+				parentAgentId: AGENT,
+				parentSubagentId: null,
+				provider: "opencode",
+				title: "explore",
+				description: "Explore the repo layout",
+				status: "completed",
+				createdAt: "2026-09-23T08:46:20.823Z",
+				updatedAt: "2026-09-23T08:46:58.240Z",
+				toolCallId: "call_task1",
+				cwd: "/repo",
+			},
+		],
+	}));
 	// The subagent's own transcript, fetched on expansion.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents/${SUB}/timeline?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				updates: [
-					{ type: "user", text: "explore the repo" },
-					{ type: "stream", token: "The repo has three packages." },
-					{ type: "turnState", state: "done", serverNow: Date.now() },
-				],
-			}),
-		})
-	);
+	await routeTranscript(page, SUB, () => [
+		{ type: "user", text: "explore the repo" },
+		{ type: "stream", token: "The repo has three packages." },
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 
-	// Server-side cursor (see code-stop-permission.spec.ts): Playwright-fulfilled
-	// SSE responses do not persist lastEventId across synthetic reconnects,
-	// so each response carries only frames not yet sent.
-	let served = 0;
 	const frames = [
 		{ type: "turnState", state: "done", serverNow: Date.now() },
 		{ type: "turnState", state: "running", serverNow: Date.now() },
@@ -125,20 +94,8 @@ test.beforeEach(async ({ page }) => {
 		{ type: "stream", token: "On it." },
 		taskResult,
 		{ type: "turnState", state: "done", serverNow: Date.now() },
-		"event: end\ndata: {}\n\n",
 	];
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) => {
-		const pending = frames.slice(served);
-		served = frames.length;
-		const body =
-			"retry: 250\n\n" +
-			pending
-				.map((update) =>
-					typeof update === "string" ? update : `event: update\ndata: ${JSON.stringify(update)}\n\n`
-				)
-				.join("");
-		return route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
+	await routeStream(page, AGENT, () => frames);
 });
 
 test("a spawned subagent anchors at its task call with an expandable transcript", async ({
@@ -147,9 +104,8 @@ test("a spawned subagent anchors at its task call with an expandable transcript"
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 
 	// The roster pairs the Task call: the card carries the subagent's title
-	// and subtitle instead of the generic tool row.
+	// instead of the generic tool row.
 	await expect(page.getByText("explore", { exact: true }).first()).toBeVisible();
-	await expect(page.getByText(/1\.0k tokens/)).toBeVisible();
 
 	// Expanding fetches the subagent timeline once and folds it through the
 	// same consumer — the nested transcript reads like the parent's.

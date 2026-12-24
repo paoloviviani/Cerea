@@ -81,7 +81,8 @@ it: an app has none, even when its user is an administrator.
   `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
   `pyodidePyPiInstallEnabled` (Python in the browser).
 - **`me.recentSignInUntil`** is when what asks for a recent sign-in stops answering; with
-  `features.agents` it is what the web's `/api/v2/code/status` says.
+  `features.agents` it is what the web reads to draw the Agents panel or ask for a new sign-in
+  (`loadCodeStatus`, `code/agents.ts`).
 - **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
   model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
 - **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
@@ -173,12 +174,13 @@ enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the add
 - **`GET /computers?include=agents`** adds `agents.detail`: what the web's session screens read of
   `/api/v2/code/devices` (engines, capabilities, policy, credential, machine id, run mode, cloud
   environment), mapped in `serialize/computerAgent.ts`. Each wire field is sent or named there as
-  left out. It needs a recent sign-in, as that route does.
+  left out. It needs a recent sign-in, as that route does. It asks no computer for its connectors
+  (they are what each last said): a session screen reads it every few seconds. The web's cookie
+  session also gets `agents.detail.web` (the shared folders, how galopin runs and is upgraded).
 - **The web interface** draws Resources > Connectors from this list (`localConnectorsApi.ts`):
   the computers with `connectors.offered`, newest `updatedAt` first. Both its screens change a
-  computer here. The Agents panel still lists from `/api/v2/code/devices`, whose rows carry what an
-  agent session needs (backends, the machine's capabilities and policy, its credential), and a
-  cloud environment's computer is still removed there.
+  computer here. The Agents panel lists from `?include=agents` (`code/deviceRow.ts`); only a cloud
+  environment's computer is still removed at `/api/v2/code/devices`.
 - **What only the web's cookie session gets**: `next` on a computer's sign-in, as for any other
   connector. An app's sign-in ends on `/mcp/signed-in`.
 - The `computer` event is not filtered by the two rights: the shared reader would have to ask the
@@ -299,7 +301,9 @@ resuming are [public-api-terminals.md](public-api-terminals.md).
   tool, class, read-only flag, metadata, patterns, always, reviewer's note and secret fields, or the
   questions), compared with the ask as it is when answered. An accept of a changed ask, or without
   its digest, is `approval_changed`; a decline needs none. A relay ask also carries its
-  ticket hash, and is approvable only while Cerea holds that unanswered ticket. An ask a reviewer is
+  ticket hash, and is approvable only while Cerea holds that unanswered ticket. When galopin could
+  not list every folder, `GET /agents/approvals` says `complete: false`, and an answer to an ask
+  that is not in the list is `upstream_error`, never `already_answered`. An ask a reviewer is
   deciding is not listed, so it cannot be answered. Answers to one ask run one at a time. This is stricter than the web's route, which forwards
   what it is given.
 - **`alwaysCovers`** is everything galopin could scope an "always" to (`agent/permissions.go`,

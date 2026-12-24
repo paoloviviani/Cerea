@@ -23,7 +23,7 @@ const HEARTBEAT = { afterMs: 1_750, checkEveryMs: 250 };
 
 export const GET = agentRoute(
 	agentEventsEndpoint,
-	async ({ event, locals, device, deviceId, query: { agentId } }) => {
+	async ({ event, locals, device, deviceId, query: { agentId, background } }) => {
 		// Nothing reads the body of a HEAD: hold nothing for it.
 		if (event.request.method === "HEAD") {
 			return new Response(null, {
@@ -32,7 +32,7 @@ export const GET = agentRoute(
 		}
 		const transcript = new AgentTranscript({ sessionId: agentId, web: isWebSession(locals) });
 		const imageUrl = agentImageUrl(deviceId, agentId);
-		const release = takeStreamSlot(locals);
+		const release = takeStreamSlot(locals, background === "true" && isWebSession(locals));
 		// Watched from before the sync: the stream ends with the link it was opened on.
 		let relinked = false;
 		let end: () => void = () => (relinked = true);

@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Opening an agent view straight at an offline device — a bookmark, a stale
  * tab, or the machine going offline mid-session — must never ask the daemon
@@ -10,13 +11,10 @@
  */
 import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 async function openAgentsPanel(page: Page) {
 	await openComputers(page);
@@ -39,19 +37,14 @@ function deviceRow(overrides: Record<string, unknown> = {}) {
 test("@smoke an offline device's open agent shows a clean offline state and asks the daemon for nothing", async ({
 	page,
 }) => {
-	await page.route("**/api/v2/code/devices*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [deviceRow()] }),
-		})
-	);
+	await routeComputers(page, () => [deviceRow()]);
 
 	const machineCalls: string[] = [];
 	for (const pattern of [
-		`**/api/v2/code/v1/agents/${AGENT}?*`,
-		"**/api/v2/code/v1/workspaces?*",
-		`**/api/v2/code/v1/agents/${AGENT}/subagents?*`,
-		`**/api/v2/code/agents/${AGENT}/stream?*`,
+		"**/api/v3/agents/detail?*",
+		"**/api/v3/workspaces?*",
+		"**/api/v3/agents/subagents?*",
+		"**/api/v3/agents/events?*",
 	]) {
 		await page.route(pattern, (route) => {
 			machineCalls.push(route.request().url());

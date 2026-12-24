@@ -2,8 +2,7 @@ import {
 	CloudApiError,
 	createEnvironment,
 	deleteEnvironment,
-	listEnvironments,
-	loadAvailability,
+	loadCloud,
 	renameEnvironment,
 	startEnvironment,
 	stopEnvironment,
@@ -69,6 +68,9 @@ let refCount = 0;
 let ticks = 0;
 let epoch = 0;
 let pendingSeq = 0;
+/** Reads not answered yet. A newer read discards an older one's answer, so a timer must not start
+ * one over another: a slow host would then never be heard. */
+let reading = 0;
 
 onCodeReauth(clearCloud);
 
@@ -108,27 +110,23 @@ function apply(env: EnvironmentView[] | undefined, limit: number | undefined) {
 export async function refreshCloud(opts: { availability?: boolean } = {}): Promise<void> {
 	if (codeReauth.required) return;
 	const mine = ++epoch;
+	reading += 1;
 	try {
-		if (opts.availability || !cloud.loaded) {
-			const a = await loadAvailability();
-			if (mine !== epoch) return;
-			// Not an availability answer at all: leave the feature hidden.
-			if (typeof a?.enabled !== "boolean") return;
-			cloud.enabled = a.enabled;
-			cloud.reason = a.reason;
-			cloud.gatewayAccess = a.gatewayAccess;
-			cloud.signInAgain = a.enabled && a.gatewayAccess.reason === "sign_in_again";
-			if (!cloud.signInAgain) cloud.signInAsked = false;
-			cloud.limit = a.limit;
-			cloud.used = a.used;
-			if (!a.enabled) {
-				apply(a.environments, a.limit);
-				return;
-			}
-		}
-		if (!cloud.enabled) return;
-		const list = await listEnvironments();
+		const full = opts.availability || !cloud.loaded;
+		if (!full && !cloud.enabled) return;
+		const list = await loadCloud();
 		if (mine !== epoch) return;
+		if (full) {
+			// Not an availability answer at all: leave the feature hidden.
+			if (typeof list?.enabled !== "boolean") return;
+			cloud.enabled = list.enabled;
+			cloud.reason = list.reason;
+			cloud.gatewayAccess = list.gatewayAccess;
+			cloud.signInAgain = list.enabled && list.gatewayAccess.reason === "sign_in_again";
+			if (!cloud.signInAgain) cloud.signInAsked = false;
+			cloud.limit = list.limit;
+			cloud.used = list.used;
+		}
 		apply(list.environments, list.limit);
 	} catch (err) {
 		// A refusal (the feature is off for this account, or no coding agents): hide it quietly.
@@ -140,6 +138,7 @@ export async function refreshCloud(opts: { availability?: boolean } = {}): Promi
 		}
 		// Anything else is transient: keep what is shown; the next tick asks again.
 	} finally {
+		reading -= 1;
 		if (mine === epoch) cloud.loaded = true;
 	}
 }
@@ -151,6 +150,7 @@ export function useCloudPoll(): () => void {
 		void refreshCloud({ availability: true });
 		ticks = 0;
 		stopPoll = visibleInterval(() => {
+			if (reading) return;
 			ticks += 1;
 			if (!cloud.enabled) {
 				if (ticks % SLOW_EVERY === 0) void refreshCloud({ availability: true });
@@ -201,7 +201,9 @@ export async function createCloud(name?: string): Promise<EnvironmentView | null
 	cloud.pending = [...cloud.pending, { key, name: name ?? cloudDefaultName(slot) }];
 	// The server inserts the row before it asks the manager: poll while the create is waiting, so
 	// the card moves on from "creating" the moment the container is up.
-	const poll = setInterval(() => void refreshCloud(), FAST_MS);
+	const poll = setInterval(() => {
+		if (!reading) void refreshCloud();
+	}, FAST_MS);
 	try {
 		const env = await createEnvironment(name);
 		await refreshCloud({ availability: true });

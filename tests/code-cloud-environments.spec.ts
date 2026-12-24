@@ -127,9 +127,11 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 		expect(names).toEqual(["Research box", "Cloud environment 2", "Cloud environment 3"]);
 
 		// the limit is the server's too: a create that skips the button is refused
-		const refused = await page.request.post(`${E2E_APP_BASE}/api/v2/code/cloud`, { data: {} });
+		const refused = await page.request.post(`${E2E_APP_BASE}/api/v3/cloud-environments`, {
+			data: {},
+		});
 		expect(refused.status()).toBe(409);
-		expect((await refused.json()).error.code).toBe("limit");
+		expect((await refused.json()).code).toBe("limit_reached");
 
 		// creating: Stop and Delete are greyed out with the reason, and the server refuses them too
 		const cards = page.getByTestId("cloud-card");
@@ -144,13 +146,17 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 			.find({ userId, name: { $ne: "Research box" } })
 			.toArray();
 		for (const c of creating) {
-			const base = `${E2E_APP_BASE}/api/v2/code/cloud/${c._id.toHexString()}`;
+			const environmentId = c._id.toHexString();
+			const api = `${E2E_APP_BASE}/api/v3/cloud-environments`;
 			for (const res of [
-				await page.request.post(`${base}/stop`),
-				await page.request.delete(base),
+				await page.request.post(`${api}/stop`, { data: { environmentId } }),
+				await page.request.delete(`${api}?environmentId=${environmentId}`),
 			]) {
 				expect(res.status()).toBe(409);
-				expect((await res.json()).error.code).toBe("environment_busy");
+				expect(await res.json()).toMatchObject({
+					code: "conflict",
+					details: { reason: "environment_busy" },
+				});
 			}
 		}
 		expect(await db.collection("cloudEnvironments").countDocuments({ userId })).toBe(3);
@@ -297,9 +303,9 @@ test("a user whose background sign-in is gone is told to sign in again, with the
 		/login\?reauth=1/
 	);
 	// the server refuses a create too, with its own code (never a raw error in the panel)
-	const r = await page.request.post(`${E2E_APP_BASE}/api/v2/code/cloud`, { data: {} });
+	const r = await page.request.post(`${E2E_APP_BASE}/api/v3/cloud-environments`, { data: {} });
 	expect(r.status()).toBe(409);
-	expect((await r.json()).error.code).toBe("sign_in_again");
+	expect((await r.json()).details.reason).toBe("sign_in_again");
 });
 
 test("one user cannot see or act on another user's environment", async ({ page, db, session }) => {
@@ -327,12 +333,15 @@ test("one user cannot see or act on another user's environment", async ({ page, 
 	await openPanel(page);
 	await expect(createButton(page)).toBeEnabled();
 	await expect(page.getByText("Not yours")).toHaveCount(0);
-	const base = `${E2E_APP_BASE}/api/v2/code/cloud/${id}`;
-	expect((await page.request.get(base)).status()).toBe(404);
-	expect((await page.request.patch(base, { data: { name: "mine now" } })).status()).toBe(404);
-	expect((await page.request.post(`${base}/stop`)).status()).toBe(404);
-	expect((await page.request.post(`${base}/start`)).status()).toBe(404);
-	expect((await page.request.delete(base)).status()).toBe(404);
+	const api = `${E2E_APP_BASE}/api/v3/cloud-environments`;
+	const data = { environmentId: id };
+	expect((await (await page.request.get(api)).json()).environments).toEqual([]);
+	expect((await page.request.patch(api, { data: { ...data, name: "mine now" } })).status()).toBe(
+		404
+	);
+	expect((await page.request.post(`${api}/stop`, { data })).status()).toBe(404);
+	expect((await page.request.post(`${api}/start`, { data })).status()).toBe(404);
+	expect((await page.request.delete(`${api}?environmentId=${id}`)).status()).toBe(404);
 	expect((await db.collection("cloudEnvironments").findOne({ _id: env.insertedId }))?.name).toBe(
 		"Not yours"
 	);

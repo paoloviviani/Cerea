@@ -48,6 +48,7 @@ export async function pendingAsks(
 				request: withReviewNote(p.request),
 			})),
 		questions: pending.questions ?? [],
+		...(pending.complete === false ? { complete: false } : {}),
 	};
 }
 

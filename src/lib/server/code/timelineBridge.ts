@@ -50,6 +50,7 @@ import {
 	transcriptAtCursor,
 	permissionRequestToUpdate,
 	questionRequestedToUpdate,
+	withReviewNote,
 	snapshotToUpdates,
 	userMessageIdsOf,
 	commandMarkersOf,
@@ -60,9 +61,14 @@ import {
 	OpError,
 	type Envelope,
 	type PermissionRequest,
+	type Question,
 	type Transcript,
 } from "#lib/types/machineProtocol.ts";
-import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageElicitationUpdateType,
+	MessageUpdateType,
+	type MessageElicitationRequestUpdate,
+} from "#lib/types/MessageUpdate.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { SseWriter } from "#lib/server/sse.ts";
 import {
@@ -77,6 +83,7 @@ import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { findAttachments } from "#lib/server/files/attachmentStore.ts";
 import { freshUntil } from "#lib/server/code/stepUp.ts";
 import { onReverted, revertMark } from "#lib/server/code/reverted.ts";
+import { permissionDigest, questionsDigest } from "#lib/server/code/panel/shownDigest.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 
@@ -313,11 +320,27 @@ async function subscribeAndSync(
 		const ask = liveAsks.get(id);
 		const note = reviewNoteFor(id);
 		// An allowed ask is settled by the machine's reply, not by a fresh card.
-		if (!ask || note?.allowed) return update;
+		if (!ask || note?.allowed) return shownOn(update, questionShown.get(id));
 		ask.held = isAskHeld(id);
 		ask.note = note?.text;
-		return permissionRequestToUpdate(ask.request, ask.child);
+		return shownOn(
+			permissionRequestToUpdate(ask.request, ask.child),
+			published ? permissionDigest(withReviewNote(ask.request)) : undefined
+		);
 	};
+	/**
+	 * The web answers a card with what it was drawn from (`shown`, `/api/v3/agents/approvals`),
+	 * so that an ask changed since is not allowed. The panel's own stream is left as it was.
+	 */
+	const questionShown = new Map<string, string>();
+	const noteQuestion = (id: string, questions: Question[]) => {
+		if (published) questionShown.set(id, questionsDigest(questions));
+	};
+	const shownOn = (
+		update: MessageElicitationRequestUpdate,
+		shown: string | undefined
+	): MessageElicitationRequestUpdate =>
+		shown ? { ...update, request: { ...update.request, shown } } : update;
 	/** Where the client stands once it has everything up to `seq`: what a resume starts from. */
 	const cursor = (epoch: string, seq: number): string => {
 		// A delta still waiting for its part is not on the client, and what went
@@ -421,6 +444,9 @@ async function subscribeAndSync(
 			else if (event.kind === "delta") has(event.messageId);
 		}
 		let childAsk = false;
+		if (event.kind === "question.asked") {
+			noteQuestion(event.request.id, event.request.questions);
+		}
 		if (event.kind === "permission.asked") {
 			noteApproval(event.request, child);
 			childAsk = !own;
@@ -453,6 +479,7 @@ async function subscribeAndSync(
 		commandMarkers = commandMarkersOf(sync.snapshot);
 		for (const { message } of sync.snapshot.messages ?? []) has(message.id);
 		for (const permission of sync.snapshot.permissions ?? []) noteApproval(permission);
+		for (const { id, questions } of sync.snapshot.questions ?? []) noteQuestion(id, questions);
 		// The snapshot's paging facts, delivered while the first paint is
 		// still gated: hasMore says whether older pages exist behind the
 		// snapshot, before is the cursor they continue from (the snapshot's
@@ -502,6 +529,7 @@ async function subscribeAndSync(
 					if (seenChildAsks.has(id)) continue;
 					seenChildAsks.add(id);
 					childCards.add(id);
+					noteQuestion(id, questions);
 					cards.push(
 						questionRequestedToUpdate({ requestId: id, questions }, { childId, childTitle: title })
 					);
@@ -714,6 +742,9 @@ async function subscribeAndSync(
 				newest = undefined;
 				for (const { message } of fresh.snapshot.messages ?? []) has(message.id);
 				for (const permission of fresh.snapshot.permissions ?? []) noteApproval(permission);
+				for (const { id, questions } of fresh.snapshot.questions ?? []) {
+					noteQuestion(id, questions);
+				}
 				updates.push(...(await seedChildAsks()));
 				const framed: AgentStreamUpdate[] = [];
 				for (const update of updates) framed.push(await withFiles(update));

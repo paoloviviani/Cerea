@@ -92,7 +92,7 @@
 		/** The coding-agent panel's card for a file its agent showed the user (see ChatMessage). */
 		presentedCard?: Snippet<[PresentedFile]>;
 		/** Where the person's attachments are served from, threaded to ChatMessage (see it). */
-		fileBaseUrl?: string;
+		fileBaseUrl?: string | ((sha: string) => string);
 		/** Rendered right after a message in the transcript (the chat's cards for the user's own document edits). */
 		afterMessage?: Snippet<[Message]>;
 		/** Extra per-message actions in the assistant footer, threaded to ChatMessage (see it). */

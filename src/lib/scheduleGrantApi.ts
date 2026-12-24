@@ -1,24 +1,22 @@
-import superjson from "superjson";
-import { base } from "#lib/utils/base.ts";
+import type { z } from "zod";
+import type { getScheduleAccessEndpoint } from "#lib/api/v3/schedules.ts";
+import { apiV3 } from "#lib/utils/apiV3.ts";
 
-/** `/api/v2/user/schedule-grant`: the person's background access for scheduled chats. */
-export interface ScheduleGrantStatus {
-	/** False off a gateway: nothing to grant. */
-	required: boolean;
-	granted: boolean;
-	/** Whether scheduled chats are using it now (stopped in Settings: false until a schedule is turned on again). */
-	active: boolean;
-	chatSchedules: number;
-}
+/** `/api/v3/schedules/access`: the user's background access for scheduled chats. */
+export type ScheduleGrantStatus = z.output<typeof getScheduleAccessEndpoint.response>;
 
 export async function getScheduleGrant(): Promise<ScheduleGrantStatus> {
-	const res = await fetch(`${base}/api/v2/user/schedule-grant`);
-	if (!res.ok) throw new Error("Could not read the background access.");
-	return superjson.parse<ScheduleGrantStatus>(await res.text());
+	try {
+		return await apiV3<ScheduleGrantStatus>("/schedules/access");
+	} catch {
+		throw new Error("Could not read the background access.");
+	}
 }
 
 export async function stopScheduleGrant(): Promise<{ disabled: number }> {
-	const res = await fetch(`${base}/api/v2/user/schedule-grant`, { method: "DELETE" });
-	if (!res.ok) throw new Error("Could not stop the background access.");
-	return superjson.parse<{ disabled: number }>(await res.text());
+	try {
+		return await apiV3<{ disabled: number }>("/schedules/access", { method: "DELETE" });
+	} catch {
+		throw new Error("Could not stop the background access.");
+	}
 }

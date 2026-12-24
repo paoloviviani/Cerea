@@ -805,7 +805,7 @@
 		"/api/v3/agents/approvals": {
 			"get": {
 				"operationId": "listAgentApprovals",
-				"summary": "What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. Texts are in the user's language.",
+				"summary": "What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. When `complete` is false the computer could not list all its sessions: an ask missing from the pages is not known to be gone. Texts are in the user's language.",
 				"tags": [
 					"agents"
 				],
@@ -869,11 +869,15 @@
 												"string",
 												"null"
 											]
+										},
+										"complete": {
+											"type": "boolean"
 										}
 									},
 									"required": [
 										"items",
-										"nextCursor"
+										"nextCursor",
+										"complete"
 									]
 								}
 							}
@@ -3650,6 +3654,19 @@
 							"pattern": "^[A-Za-z0-9_.:~-]+$",
 							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
 						}
+					},
+					{
+						"name": "background",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "For the web's signed-in session, ignored from others: a stream nobody reads on screen. It counts apart, so that it never refuses one that is.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						}
 					}
 				],
 				"responses": {
@@ -4721,6 +4738,14 @@
 										"before": {
 											"description": "Set when there are: the `before` for them.",
 											"type": "string"
+										},
+										"web": {
+											"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+											"type": "object",
+											"propertyNames": {
+												"type": "string"
+											},
+											"additionalProperties": {}
 										}
 									},
 									"required": [
@@ -9246,7 +9271,7 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days.",
+							"description": "`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days. The computers are not asked for their connectors: `connectors` is what each last said.",
 							"type": "string",
 							"enum": [
 								"agents"
@@ -26522,6 +26547,14 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -28711,6 +28744,45 @@
 					},
 					"cloudEnvironmentId": {
 						"type": "string"
+					},
+					"web": {
+						"description": "Only for the web interface's own session. No part of the contract.",
+						"type": "object",
+						"properties": {
+							"workspaceRoots": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"agentContainer": {
+								"type": "boolean"
+							},
+							"agentUpgrade": {
+								"type": "object",
+								"properties": {
+									"inPlace": {
+										"type": "boolean"
+									},
+									"reason": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"inPlace",
+									"reason"
+								]
+							},
+							"agentRunMode": {
+								"type": "string"
+							},
+							"upgradedVersion": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"workspaceRoots"
+						]
 					}
 				},
 				"required": [
@@ -31290,6 +31362,14 @@
 					"before": {
 						"description": "The `before` for them.",
 						"type": "string"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"description": "What you hold is now whole. Show it."
@@ -32585,6 +32665,10 @@
 					"large": {
 						"type": "boolean",
 						"description": "A side is over 1 MiB, so neither is sent, and `binary`, `newFile` and `deleted` are false whatever the file is."
+					},
+					"reason": {
+						"description": "When `large`: what the computer said.",
+						"type": "string"
 					}
 				},
 				"required": [
@@ -33491,7 +33575,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `worktree_has_changes`: `output`, what git said. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"

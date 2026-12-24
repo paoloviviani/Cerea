@@ -3,7 +3,7 @@ import { chatListBody } from "./__tests__/chatList.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
-import superjson from "superjson";
+import { meResponse } from "#lib/code/__tests__/me.ts";
 import { codeReauth, resetCodeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import { computersBranch } from "#lib/stores/codeComputers.svelte.ts";
@@ -26,6 +26,8 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	listAgents,
 	listSessionChats,
 	listWorkspaces: vi.fn(async () => ({ workspaces: [] })),
+	// Never answered: a test sets the attention count itself, which a read would overwrite.
+	listSchedules: () => new Promise(() => {}),
 }));
 
 /**
@@ -206,6 +208,9 @@ describe("NavMenu's foot", () => {
 	});
 });
 
+/** Every address the panel asks, `/api/v3` and what is still on the old routes. */
+const AGENT_PATHS = /\/api\/v2\/code|\/api\/v3\/(me|computers|agents|workspaces)/;
+
 describe("NavMenu's list", () => {
 	let host: HTMLElement;
 
@@ -320,7 +325,7 @@ describe("NavMenu's list", () => {
 
 	it("has no Computers branch and no New menu without agents, and asks nothing of /code", async () => {
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
-			String(input).includes("/api/v2/code")
+			AGENT_PATHS.test(String(input))
 				? Response.json({})
 				: Response.json({ items: [], nextCursor: null, data: [] })
 		);
@@ -329,9 +334,7 @@ describe("NavMenu's list", () => {
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(host.querySelector('a[href="/code"]')).toBeNull();
 		expect(host.querySelector('[data-testid="new-menu"]')).toBeNull();
-		expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes("/api/v2/code"))).toEqual(
-			[]
-		);
+		expect(fetchSpy.mock.calls.filter(([input]) => AGENT_PATHS.test(String(input)))).toEqual([]);
 		screen.unmount();
 	});
 });
@@ -368,8 +371,8 @@ describe("NavMenu's computers", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/code/status")
-					? new Response(superjson.stringify(status), { status: 200 })
+				String(input).includes("/api/v3/me")
+					? meResponse(status)
 					: Response.json({ items: [], nextCursor: null, data: [] })
 			)
 		);

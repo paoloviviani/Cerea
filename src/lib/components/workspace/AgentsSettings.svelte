@@ -17,6 +17,8 @@
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
 	import { onMount, type Snippet } from "svelte";
 	import { base } from "#lib/utils/base.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { Popover } from "bits-ui";
 	import LucideInfo from "~icons/lucide/info";
 	import { m } from "#lib/paraglide/messages.js";
@@ -148,18 +150,14 @@
 		saved = snapshot();
 	}
 
-	async function problem(response: Response): Promise<string> {
-		const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-		return parsed?.message ?? m["workspace.agents.error_status"]({ status: response.status });
-	}
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, (status) => m["workspace.agents.error_status"]({ status }));
 
 	async function load() {
 		try {
-			const response = await fetch(`${base}/api/v2/code/auto-approval/settings`);
-			if (!response.ok) throw new Error(await problem(response));
-			apply(await response.json());
+			apply(await apiV3("/agents/auto-approval"));
 		} catch (err) {
-			loadFailure = err instanceof Error ? err.message : m["workspace.agents.read_failed"]();
+			loadFailure = sentence(err, m["workspace.agents.read_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -171,23 +169,20 @@
 		testFailure = null;
 		testReport = null;
 		try {
-			const response = await fetch(`${base}/api/v2/code/auto-approval/test`, {
+			testReport = await apiV3("/agents/auto-approval/test", {
 				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
+				body: {
 					decisionModelId: modelId,
 					threshold,
 					instructions: storedInstructions(),
-				}),
+				},
 			});
-			if (response.status === 501) {
+		} catch (err) {
+			if (err instanceof ApiV3Error && err.code === "unavailable") {
 				testFailure = m["workspace.agents.test.unavailable"]();
 				return;
 			}
-			if (!response.ok) throw new Error(await problem(response));
-			testReport = await response.json();
-		} catch (err) {
-			testFailure = err instanceof Error ? err.message : m["workspace.agents.test.failed"]();
+			testFailure = sentence(err, m["workspace.agents.test.failed"]());
 		} finally {
 			testing = false;
 		}
@@ -198,24 +193,24 @@
 		failure = null;
 		note = null;
 		try {
-			const response = await fetch(`${base}/api/v2/code/auto-approval/settings`, {
-				method: "PUT",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					enabled,
-					decisionModelId: modelId || null,
-					threshold,
-					instructions: storedInstructions(),
-					perClass,
-					sessionStartStep,
-					sessionStartModel: sessionStartModel || null,
-				}),
-			});
-			if (!response.ok) throw new Error(await problem(response));
-			apply(await response.json());
+			// Every field of the form is sent, so what is on screen is what gets stored.
+			apply(
+				await apiV3("/agents/auto-approval", {
+					method: "PATCH",
+					body: {
+						enabled,
+						decisionModelId: modelId || null,
+						threshold,
+						instructions: storedInstructions(),
+						perClass,
+						sessionStartStep,
+						sessionStartModel: sessionStartModel || null,
+					},
+				})
+			);
 			note = m["workspace.agents.saved"]();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["workspace.agents.save_failed"]();
+			failure = sentence(err, m["workspace.agents.save_failed"]());
 		} finally {
 			busy = false;
 		}
