@@ -22,11 +22,14 @@ const shown = (over: Partial<PresentedFile> = {}): PresentedFile => ({
 });
 
 const version = (sha: string, over: Record<string, unknown> = {}) => ({
+	id: `v-${sha}`,
+	callIds: [],
+	files: [],
 	sha256: sha,
 	size: 5,
-	mime: "text/markdown",
+	type: "text/markdown",
 	author: "agent" as const,
-	at: "2026-12-20T10:00:00Z",
+	createdAt: "2026-12-20T10:00:00Z",
 	revision: "r1",
 	shownRevision: "r1",
 	callId: "call_1",

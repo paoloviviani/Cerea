@@ -2,9 +2,11 @@ import { callMcpAppToolEndpoint } from "#lib/api/v3/artifacts.ts";
 import { noConversation, ownedConversationId } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import { collections } from "#lib/server/database.ts";
 import { callFromCard } from "#lib/server/mcp/apps/cardRoutes.ts";
 import type { PageCallOutcome } from "#lib/server/mcp/apps/pageCall.ts";
+import { requireSameOriginJson } from "#lib/server/mcp/apps/sameOrigin.ts";
 
 type Refused = Extract<PageCallOutcome, { ok: false }>;
 
@@ -35,6 +37,9 @@ function problem({ code, status, message, retryAfterMs = 0 }: Refused): ApiProbl
 }
 
 export const POST = apiRoute(callMcpAppToolEndpoint, async ({ event, locals, params, body }) => {
+	const web = isWebSession(locals);
+	// A cookie is sent by the browser on its own: it also has to come from this site's own page.
+	if (web) requireSameOriginJson(event.request, event.url);
 	const _id = await ownedConversationId(locals, params.id);
 	const conversation = await collections.conversations.findOne(
 		{ _id },
@@ -56,7 +61,9 @@ export const POST = apiRoute(callMcpAppToolEndpoint, async ({ event, locals, par
 		return { status: "approval_required" as const, approval: outcome.approval };
 	}
 	if (outcome.code === "denied") return { status: "denied" as const };
-	throw problem(outcome);
+	const refused = problem(outcome);
+	// The web page hands the page what the old route told it; an app gets the API's words alone.
+	throw web ? new ApiProblem(refused.code, outcome.message, { headers: refused.headers }) : refused;
 });
 
 export const fallback = apiMethodNotAllowed;

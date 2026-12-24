@@ -327,32 +327,32 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/conversation/[id]/euro-office`                            | POST     | configuration for the Office editor † | 4     |
 | `/conversation/[id]/euro-office/snapshot`                   | POST     | save a named version †                | 4     |
 | `/conversation/[id]/euro-office/status`                     | GET      | is the open editor current †          | 4     |
-| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page              | 4     |
-| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app             | 4     |
-| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed        | 4     |
-| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up         | 4     |
+| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page †            | 4     |
+| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app †           | 4     |
+| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed †      | 4     |
+| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up †       | 4     |
 
 ### Artifacts and sharing
 
-| Route                                  | Methods      | For                                | Place                       |
-| -------------------------------------- | ------------ | ---------------------------------- | --------------------------- |
-| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                           |
-| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                           |
-| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                           |
-| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                           |
-| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                           |
-| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                           |
-| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
-| `/api/v2/shares`                       | GET POST     | the user's public links †          | 4                           |
-| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link †          | 4                           |
-| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo †    | 4                           |
-| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF †                    | 4                           |
-| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint †             | 4                           |
-| `/api/v2/slides/print`                 | POST         | slides as a printable page         | outside: browser print page |
-| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel †                 | 4                           |
-| `/s/[token]`                           | GET          | public link's page                 | outside: public share page  |
-| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page  |
-| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page  |
+| Route                                  | Methods      | For                                  | Place                       |
+| -------------------------------------- | ------------ | ------------------------------------ | --------------------------- |
+| `/api/v2/artifacts`                    | GET          | list artifacts †                     | 4                           |
+| `/api/v2/artifacts/download`           | GET          | download a text artifact †           | 4                           |
+| `/api/v2/artifacts/versions`           | POST         | delete older versions †              | 4                           |
+| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files †         | 4                           |
+| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version †               | 4                           |
+| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer † | 4                           |
+| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions †              | 4                           |
+| `/api/v2/shares`                       | GET POST     | the user's public links †            | 4                           |
+| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link †            | 4                           |
+| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo †      | 4                           |
+| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF †                      | 4                           |
+| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint †               | 4                           |
+| `/api/v2/slides/print`                 | POST         | slides as a printable page           | outside: browser print page |
+| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel †                   | 4                           |
+| `/s/[token]`                           | GET          | public link's page                   | outside: public share page  |
+| `/s/[token]/doc`                       | GET          | the shared artifact's document       | outside: public share page  |
+| `/s/[token]/file/[...name]`            | GET          | download the shared file             | outside: public share page  |
 
 ### Computers, connectors and the browser
 

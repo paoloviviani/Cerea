@@ -5,11 +5,14 @@ import { fileSaveBlock } from "./codeFiles.ts";
 import type { AgentArtifact } from "./agentArtifactsApi.ts";
 
 const version = (over: Record<string, unknown> = {}) => ({
+	id: "v1",
+	callIds: [],
+	files: [],
 	sha256: "a".repeat(64),
 	size: 5,
-	mime: "text/markdown",
+	type: "text/markdown",
 	author: "agent" as const,
-	at: "2026-12-21T10:00:00Z",
+	createdAt: "2026-12-21T10:00:00Z",
 	revision: "r1",
 	changedSinceShown: false,
 	...over,

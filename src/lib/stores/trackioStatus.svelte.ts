@@ -1,5 +1,9 @@
+import type { z } from "zod";
+import type { getTrackioStatusEndpoint } from "#lib/api/v3/artifacts.ts";
 import type { TrackioSpaceStatus } from "#lib/server/trackioSpace.ts";
-import { base } from "#lib/utils/base.ts";
+import { apiV3 } from "#lib/utils/apiV3.ts";
+
+type Answer = z.output<typeof getTrackioStatusEndpoint.response>;
 
 /** Brisk while the Space is expected imminently... */
 const POLL_FAST_MS = 5_000;
@@ -56,17 +60,13 @@ class TrackioStatusStore {
 		const startedAt = Date.now();
 		const tick = async () => {
 			try {
-				const response = await fetch(
-					`${base}/api/v2/trackio/status?space=${encodeURIComponent(spaceId)}`
-				);
-				if (response.ok) {
-					const { json } = (await response.json()) as { json: { status: TrackioSpaceStatus } };
-					this.#byUrl = { ...this.#byUrl, [url]: json.status };
-					// Live and failed are terminal: nothing more to learn by asking.
-					if (json.status === "live" || json.status === "failed") {
-						this.#watchers.delete(url);
-						return this.#stopTimer(url);
-					}
+				const answer = await apiV3<Answer>(`/trackio?space=${encodeURIComponent(spaceId)}`);
+				const status = answer.status as TrackioSpaceStatus;
+				this.#byUrl = { ...this.#byUrl, [url]: status };
+				// Live and failed are terminal: nothing more to learn by asking.
+				if (status === "live" || status === "failed") {
+					this.#watchers.delete(url);
+					return this.#stopTimer(url);
 				}
 			} catch {
 				// Offline or a blip: the next tick tries again.

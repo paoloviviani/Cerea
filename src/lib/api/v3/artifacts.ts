@@ -51,6 +51,7 @@ const artifact = z
 				sessionTitle: z.string(),
 			})
 			.optional(),
+		web: webOnly,
 	})
 	.meta({ id: "Artifact" });
 
@@ -142,6 +143,7 @@ const agentVersion = z
 		files: z
 			.array(z.object({ path: z.string(), size: z.number().int() }))
 			.describe("The files kept with a page, beside the main one."),
+		web: webOnly,
 	})
 	.meta({ id: "AgentArtifactVersion" });
 
@@ -232,6 +234,8 @@ export const createAgentArtifactVersionEndpoint = defineEndpoint({
 	recentSignIn: true,
 	summary:
 		"Write your edit of a text file back to the computer. Refused with `file_changed` when the file moved on: nothing is overwritten.",
+	description:
+		"A `not_found` with `details.reason` `saving_off` means this instance does not save files.",
 	params: z.object({ id: z.string() }),
 	body: z.object({
 		baseVersionId: z
@@ -394,7 +398,7 @@ export const reportMcpAppErrorsEndpoint = defineEndpoint({
 	}),
 	status: 204,
 	response: z.undefined(),
-	errors: ["not_found"],
+	errors: ["not_found", "forbidden"],
 });
 
 export const getTrackioStatusEndpoint = defineEndpoint({

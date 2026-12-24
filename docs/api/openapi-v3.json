@@ -1716,6 +1716,7 @@
 			"post": {
 				"operationId": "createAgentArtifactVersion",
 				"summary": "Write your edit of a text file back to the computer. Refused with `file_changed` when the file moved on: nothing is overwritten.",
+				"description": "A `not_found` with `details.reason` `saving_off` means this instance does not save files.",
 				"tags": [
 					"agents"
 				],
@@ -16911,7 +16912,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden_origin.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -41637,6 +41638,14 @@
 							]
 						},
 						"description": "The files kept with a page, beside the main one."
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -42958,6 +42967,14 @@
 							"computerName",
 							"sessionTitle"
 						]
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [

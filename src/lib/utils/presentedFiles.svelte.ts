@@ -202,7 +202,7 @@ export class PresentedFilesStore {
 		const run = (async () => {
 			try {
 				const buffer = await fetchWithinCap(
-					agentVersionUrl(artifact.id, sha256),
+					agentVersionUrl(artifact.id, version.id),
 					PRESENTED_TEXT_MAX
 				);
 				// A text that is not valid UTF-8 is read lossily for the preview, and marked so that it is
@@ -221,7 +221,7 @@ export class PresentedFilesStore {
 					return;
 				}
 				this.texts[key] = { text, ...(lossy ? { lossy } : {}) };
-				const kept = new Map((version.files ?? []).map((f) => [f.relPath, f.size]));
+				const kept = new Map(version.files.map((f) => [f.path, f.size]));
 				const abort = new AbortController();
 				const timer = setTimeout(() => abort.abort(), PAGE_BUNDLE_MS);
 				try {
@@ -234,7 +234,7 @@ export class PresentedFilesStore {
 							if (size > remaining) throw new PageFileTooLarge();
 							return new Uint8Array(
 								await fetchWithinCap(
-									agentVersionUrl(artifact.id, sha256, path),
+									agentVersionUrl(artifact.id, version.id, path),
 									remaining,
 									abort.signal
 								)
@@ -266,44 +266,44 @@ export class PresentedFilesStore {
 	 * that text at the new revision (so the panel offers no second "current file" after the copies).
 	 * Throws `AgentEditRefused` when the write did not land; the caller keeps the user's changes.
 	 *
-	 * `baseSha256` is the copy the editing session started from, kept by the caller for every save
+	 * `baseVersionId` is the copy the editing session started from, kept by the caller for every save
 	 * of the session (the one each save answers is the next one's): never the newest copy at the
 	 * time of the save, which would let an edit of an old text overwrite a copy that arrived since.
-	 * Resolves with the digest the next save of the session is based on.
+	 * Resolves with the version the next save of the session is based on.
 	 */
 	async saveEdit(
 		path: string,
 		content: string,
 		session: string,
-		baseSha256: string
+		baseVersionId: string
 	): Promise<string> {
 		const artifact = this.copies[path];
 		if (!artifact) throw new AgentEditRefused("unsupported");
-		const answer = await saveAgentEdit(artifact.id, { baseSha256, content, session });
+		const answer = await saveAgentEdit(artifact.id, { baseVersionId, content, session });
 		if (!answer.saved) {
-			if ("unchanged" in answer) return baseSha256;
+			if ("unchanged" in answer) return baseVersionId;
 			throw new AgentEditRefused(answer.reason);
 		}
 		this.copies[path] = answer.artifact;
 		const made = answer.artifact.versions.at(-1);
-		if (!made) return baseSha256;
+		if (!made) return baseVersionId;
 		this.texts[copyKey(answer.artifact.id, made.sha256)] = { text: content };
 		if (made.revision) {
 			this.live[path] = { state: "ok", revision: made.revision, text: content };
 			this.#raw.set(path, { revision: made.revision, text: content });
 		}
-		return made.sha256;
+		return made.id;
 	}
 
 	/** "Delete older versions": keep the latest, drop the rest, then read the session's copies again. */
 	async deleteOlder(path: string): Promise<{ deleted: number; keptShared: number }> {
 		const artifact = this.copies[path];
 		if (!artifact) return { deleted: 0, keptShared: 0 };
-		const { deleted, keptShared, kept } = await pruneAgentArtifact(artifact.id);
+		const { deleted, keptShared, keptVersionIds } = await pruneAgentArtifact(artifact.id);
 		// Keep exactly what the server kept.
-		const left = artifact.versions.filter((v) => kept.includes(v.sha256));
+		const left = artifact.versions.filter((v) => keptVersionIds.includes(v.id));
 		this.copies[path] = left.length ? { ...artifact, versions: left } : undefined;
-		return { deleted, keptShared: keptShared ?? 0 };
+		return { deleted, keptShared };
 	}
 
 	/** Look up what a transcript names: one stat per distinct path, text for the most recent. */
@@ -590,7 +590,7 @@ export class PresentedFilesStore {
 		const copy = this.copies[path];
 		const latest = copy?.versions.at(-1);
 		const res = await fetch(
-			copy && latest ? agentVersionUrl(copy.id, latest.sha256) : this.#downloadUrl(path)
+			copy && latest ? agentVersionUrl(copy.id, latest.id) : this.#downloadUrl(path)
 		);
 		if (!res.ok) throw new CodeApiError(await res.text(), res.status);
 		return new Uint8Array(await res.arrayBuffer());

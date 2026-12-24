@@ -1135,7 +1135,7 @@
 	 * The editing session of a file an agent showed, from the moment its editor or grid opens to the
 	 * moment it closes. `base` is the copy the edit is of, taken then and never again: a copy that
 	 * arrives while the user types is a conflict at the write, not a base to overwrite. After each save
-	 * it is the digest that save answered, for the session's next one. The session also keeps the
+	 * it is the version that save answered, for the session's next one. The session also keeps the
 	 * editor where it is when the copy it started from stops being the newest (it is the user's draft).
 	 */
 	let agentSession = $state<{ kind: "markdown" | "csv"; base: string } | null>(null);
@@ -1148,7 +1148,7 @@
 	let gridRef = $state<ReturnType<typeof TableGrid>>();
 	function beginAgentSession(kind: "markdown" | "csv"): boolean {
 		if (!agentEdit || !version) return false;
-		const base = agentEdit.baseSha(version.identifier, displayVersionNumber);
+		const base = agentEdit.baseVersion(version.identifier, displayVersionNumber);
 		if (!base) return false;
 		agentSession = { kind, base };
 		return true;
