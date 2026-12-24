@@ -863,8 +863,14 @@ func (mc *machine) opSessionCancel(ctx context.Context, args json.RawMessage) (a
 	if mc.agentTools != nil {
 		mc.agentTools.noteStopped(a.SessionID) // a Stop is not a result (ADR 0099)
 	}
+	// The engine drops what the stopped turn was asking and may not say so. Listed before the
+	// cancel, so that an ask of a later turn is not closed with them.
+	asks := mc.mat.PendingPermissionRequests(a.SessionID)
 	if err := mc.back.Cancel(ctx, dir, a.SessionID); err != nil {
 		return nil, backendErr(err)
+	}
+	for _, req := range asks {
+		mc.mat.WithdrawPermission(a.SessionID, req.ID)
 	}
 	return map[string]any{}, nil
 }

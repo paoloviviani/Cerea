@@ -185,6 +185,53 @@ func TestGalopinAskIsWithdrawnWhenTheCallIsAborted(t *testing.T) {
 	}
 }
 
+// Stop ends the asks of that session alone, even when the engine never aborts the call: a late
+// "once" must not run it.
+func TestCancelRefusesTheHeldAsksOfItsSession(t *testing.T) {
+	b, _ := newTestBackendWith(t, true, true)
+	evs, _ := b.Subscribe(context.Background())
+	type res struct {
+		d   backend.Decision
+		err error
+	}
+	ask := func(sid string) (string, chan res) {
+		done := make(chan res, 1)
+		go func() {
+			d, _, err := b.Ask(context.Background(), "/w", sid, backend.PermissionRequest{Tool: "session_spawn"})
+			done <- res{d, err}
+		}()
+		select {
+		case e := <-evs:
+			return e.Event.Request.ID, done
+		case <-time.After(3 * time.Second):
+			t.Fatal("no ask")
+			return "", nil
+		}
+	}
+	id1, done1 := ask("s1")
+	id2, done2 := ask("s2")
+	if err := b.Cancel(context.Background(), "/w", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-done1:
+		if r.err != nil || r.d != backend.DecisionReject {
+			t.Errorf("answer after Stop = %+v, want reject", r)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the ask is still held after Stop")
+	}
+	if err := b.ReplyPermission(context.Background(), "/w", "s1", id1, backend.DecisionOnce, ""); !backend.IsNotFound(err) {
+		t.Errorf("late reply: %v, want not found", err)
+	}
+	if err := b.ReplyPermission(context.Background(), "/w", "s2", id2, backend.DecisionOnce, ""); err != nil {
+		t.Errorf("the other session's ask went too: %v", err)
+	}
+	if r := <-done2; r.d != backend.DecisionOnce {
+		t.Errorf("other session = %+v", r)
+	}
+}
+
 func TestPromptCarriesThePrefaceAndTheSender(t *testing.T) {
 	b, fa := newTestBackendWith(t, true, true)
 	s, err := b.CreateSession(context.Background(), "/w", backend.CreateSessionOptions{})

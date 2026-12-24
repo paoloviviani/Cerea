@@ -610,6 +610,8 @@ func (b *Backend) Cancel(ctx context.Context, workspaceDir, sessionID string) er
 			_ = conn.respond(p.jsonrpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil)
 		}
 	}
+	// galopin's own asks are answered here, not by the agent
+	b.dismissAsks(workspaceDir, sessionID)
 	// a question held for the person goes with the turn it was asked in
 	b.dismissQuestions(workspaceDir, sessionID)
 	// and so do the follow-ups waiting for that turn: Stop means stop
