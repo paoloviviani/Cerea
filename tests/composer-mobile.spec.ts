@@ -19,7 +19,14 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Locator, Page } from "playwright/test";
-import { routeAgent, routeAgents, routeModels, routeModes, routeRules } from "./agentsStub";
+import {
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeRules,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -40,9 +47,6 @@ const BACKEND = {
 		questions: true,
 	},
 };
-
-/** One SSE frame in the bridge's wire shape, as `code-context-meter.spec.ts` uses it. */
-const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
 
 async function installStubs(
 	page: Page,
@@ -101,15 +105,13 @@ async function installStubs(
 
 	// No `max`: a raw token count, "20.2k" — the brief's own repro number.
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{
 			type: "usage",
 			usage: { used: 20200, input: 18000, output: 1500, cacheRead: 700, reasoning: 0 },
-		}),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		},
+	];
+	await routeStream(page, AGENT, () => stream);
 }
 
 const goto = (page: Page) =>

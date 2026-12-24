@@ -13,6 +13,7 @@ import {
 	routeModels,
 	routeModes,
 	routeSubagents,
+	routeStream,
 } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
@@ -107,22 +108,9 @@ test.beforeEach(async ({ page }) => {
 		{ type: "messageBoundary", role: "assistant", messageId: "wire-a1" },
 		{ type: "stream", token: "Sure thing." },
 		{ type: "turnState", state: "done", serverNow: Date.now() },
-		// The bridge ends its replay with this marker; the agent view shows
-		// the transcript only after it.
-		{ type: "historyDone" },
 	];
-	let served = 0;
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) => {
-		const pending = frames.slice(served);
-		served = frames.length;
-		const body =
-			"retry: 250\n\n" +
-			pending.map((update) => `event: update\ndata: ${JSON.stringify(update)}\n\n`).join("");
-		return route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
-	await page.route(`**/api/v2/code/agents/${NEW_AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 250\n\n" })
-	);
+	await routeStream(page, AGENT, () => frames);
+	await routeStream(page, NEW_AGENT);
 });
 
 test("hands off a completed reply to a new session, carrying the history up to it", async ({

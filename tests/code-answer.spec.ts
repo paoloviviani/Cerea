@@ -11,14 +11,11 @@ import { routeComputers } from "./computersStub";
  * fresh mount receives (seq 1: the idle agent's settled turn state).
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import { routeAgent, routeAgents } from "./agentsStub";
+import { routeAgent, routeAgents, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-/** One SSE frame in the bridge's wire shape. */
-const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
 
 test.beforeEach(async ({ page }) => {
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
@@ -45,17 +42,14 @@ test.beforeEach(async ({ page }) => {
 	// note the running state arrives BEFORE the user echo, exactly as the
 	// daemon orders it.
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({ type: "turnState", state: "running", serverNow: Date.now() }),
-		frame({ type: "user", text: "hello agent" }),
-		frame({ type: "stream", token: "The " }),
-		frame({ type: "stream", token: "answer." }),
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		"event: end\ndata: {}\n\n",
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{ type: "turnState", state: "running", serverNow: Date.now() },
+		{ type: "user", text: "hello agent" },
+		{ type: "stream", token: "The " },
+		{ type: "stream", token: "answer." },
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	];
+	await routeStream(page, AGENT, () => stream);
 });
 
 test("the live turn's user echo and answer render without a remount", async ({ page }) => {

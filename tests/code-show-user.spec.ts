@@ -292,7 +292,8 @@ test.describe("an agent shows the user a page", () => {
 		// subscription is up. A stream *response* does: the bridge answers only after
 		// it subscribed and read the snapshot. Push the live events after that one.
 		const live = page.waitForResponse(
-			(r) => r.url().includes(`/agents/${sessionId}/stream`) && r.status() === 200
+			(r) =>
+				r.url().includes(`/agents/events?`) && r.url().includes(sessionId) && r.status() === 200
 		);
 		await page.goto(`${E2E_APP_BASE}/code?device=${deviceId}&agent=${sessionId}`);
 		await live;

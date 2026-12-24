@@ -20,7 +20,7 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import { routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
+import { routeAgent, routeAgents, routeModels, routeModes, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const DEVICE2 = "srv_e2e_device_2";
@@ -81,13 +81,9 @@ async function installBaseStubs(page: Page, agentEnrollmentExpired = false) {
 	}));
 	// A settled stream: the agent view mounts, folds the snapshot's turn
 	// state, and nothing more — no live turn is under test here.
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: "text/event-stream",
-			body: `id: e1:1\nevent: update\ndata: ${JSON.stringify({ type: "turnState", state: "done", serverNow: Date.now() })}\n\n`,
-		})
-	);
+	await routeStream(page, AGENT, () => [
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 }
 
 test.describe("a machine reporting an expired credential", () => {

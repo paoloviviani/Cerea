@@ -12,17 +12,20 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import superjson from "superjson";
-import { onCompact, routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
+import {
+	onCompact,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 
 const superjsonBody = (data: unknown) => superjson.stringify(data);
-
-/** One SSE frame in the bridge's wire shape — the client's own
- * `AgentStreamUpdate` JSON, exactly as `codeAgentStream.ts` parses it. */
-const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
 
 const BACKEND_WITH_USAGE = {
 	id: "opencode",
@@ -75,15 +78,13 @@ function routeCommon(page: import("playwright/test").Page, backends: unknown[]) 
 test("the meter shows a percentage and its popover carries the breakdown", async ({ page }) => {
 	await routeCommon(page, [BACKEND_WITH_USAGE]);
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{
 			type: "usage",
 			usage: { used: 400, max: 1000, input: 300, output: 80, cacheRead: 20, reasoning: 0 },
-		}),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		},
+	];
+	await routeStream(page, AGENT, () => stream);
 
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 
@@ -100,12 +101,10 @@ test("the meter shows a percentage and its popover carries the breakdown", async
 test("the meter shows a raw token count when no max is known", async ({ page }) => {
 	await routeCommon(page, [BACKEND_WITH_USAGE]);
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({ type: "usage", usage: { used: 1234, input: 1000, output: 234 } }),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{ type: "usage", usage: { used: 1234, input: 1000, output: 234 } },
+	];
+	await routeStream(page, AGENT, () => stream);
 
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 
@@ -118,13 +117,11 @@ test("Compact now calls the forwarder's compact route and the popover reflects i
 }) => {
 	await routeCommon(page, [BACKEND_WITH_USAGE]);
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({ type: "usage", usage: { used: 900, max: 1000 } }),
-		frame({ type: "compaction", auto: false }),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{ type: "usage", usage: { used: 900, max: 1000 } },
+		{ type: "compaction", auto: false },
+	];
+	await routeStream(page, AGENT, () => stream);
 
 	let compactCalls = 0;
 	await onCompact(page, AGENT, () => void (compactCalls += 1));
@@ -147,13 +144,11 @@ test("a new message that has not reported usage yet does not drop the meter to 0
 	// A finished turn at 40%, then the next turn starts: opencode's new assistant
 	// message carries zero tokens until its step ends.
 	const stream = [
-		frame({ type: "usage", usage: { used: 400, max: 1000 } }),
-		frame({ type: "turnState", state: "running", serverNow: Date.now() }),
-		frame({ type: "usage", usage: { used: 0, max: 1000, input: 0, output: 0 } }),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "usage", usage: { used: 400, max: 1000 } },
+		{ type: "turnState", state: "running", serverNow: Date.now() },
+		{ type: "usage", usage: { used: 0, max: 1000, input: 0, output: 0 } },
+	];
+	await routeStream(page, AGENT, () => stream);
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 	await expect(page.getByRole("button", { name: "40%" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "0%", exact: true })).toHaveCount(0);
@@ -164,12 +159,10 @@ test("the popup's Quotas section lists only entries with a limit, with a Setting
 }) => {
 	await routeCommon(page, [BACKEND_WITH_USAGE]);
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({ type: "usage", usage: { used: 400, max: 1000 } }),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{ type: "usage", usage: { used: 400, max: 1000 } },
+	];
+	await routeStream(page, AGENT, () => stream);
 	let usageCalls = 0;
 	await page.route("**/api/v2/usage", async (route) => {
 		usageCalls += 1;
@@ -213,12 +206,10 @@ test("the Quotas section shows a muted 'No quotas' line when the gateway reports
 }) => {
 	await routeCommon(page, [BACKEND_WITH_USAGE]);
 	const stream = [
-		frame({ type: "turnState", state: "done", serverNow: Date.now() }),
-		frame({ type: "usage", usage: { used: 400, max: 1000 } }),
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+		{ type: "usage", usage: { used: 400, max: 1000 } },
+	];
+	await routeStream(page, AGENT, () => stream);
 	await page.route("**/api/v2/usage", (route) =>
 		route.fulfill({ contentType: "application/json", body: superjsonBody({ sections: [] }) })
 	);
@@ -238,10 +229,8 @@ test("the Quotas section shows a muted 'No quotas' line when the gateway reports
 
 test("the meter is hidden when the backend has no usage capability", async ({ page }) => {
 	await routeCommon(page, [BACKEND_NO_USAGE]);
-	const stream = [frame({ type: "turnState", state: "done", serverNow: Date.now() })].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+	const stream = [{ type: "turnState", state: "done", serverNow: Date.now() }];
+	await routeStream(page, AGENT, () => stream);
 
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 

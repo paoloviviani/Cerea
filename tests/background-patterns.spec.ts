@@ -14,7 +14,7 @@ import { test, expect, seedConversation, E2E_APP_BASE } from "./fixtures.ts";
 import type { Locator, Page } from "playwright/test";
 import type { Db } from "mongodb";
 import sharp from "sharp";
-import { routeAgent, routeAgents, routeSubagents } from "./agentsStub";
+import { routeAgent, routeAgents, routeSubagents, routeStream } from "./agentsStub";
 
 const PATTERNS = ["glow", "bold", "starlight"] as const;
 const MODES = ["light", "dark"] as const;
@@ -76,32 +76,19 @@ async function openAgentSession(page: Page) {
 	await routeAgents(page, () => ({ agents: [] }));
 	await routeSubagents(page, "agent1", () => ({ subagents: [] }));
 	const call = { name: "bash", parameters: { command: "npm ci" } };
-	let sent = false;
-	await page.route("**/api/v2/code/agents/agent1/stream?*", (route) => {
-		const updates = [
-			{ type: "turnState", state: "running", serverNow: Date.now() },
-			{ type: "user", text: "Install the dependencies" },
-			{ type: "tool", subtype: "call", uuid: "t1", call },
-			{
-				type: "tool",
-				subtype: "result",
-				uuid: "t1",
-				result: { status: "success", call, outputs: [{ text: "done" }], display: true },
-			},
-			{ type: "stream", token: ANSWER },
-			{ type: "turnState", state: "done", serverNow: Date.now() },
-		];
-		const body = sent
-			? ""
-			: updates.map((u) => `event: update\ndata: ${JSON.stringify(u)}\n\n`).join("") +
-				"event: end\ndata: {}\n\n";
-		sent = true;
-		return route.fulfill({
-			status: 200,
-			contentType: "text/event-stream",
-			body: `retry: 250\n\n${body}`,
-		});
-	});
+	await routeStream(page, "agent1", () => [
+		{ type: "turnState", state: "running", serverNow: Date.now() },
+		{ type: "user", text: "Install the dependencies" },
+		{ type: "tool", subtype: "call", uuid: "t1", call },
+		{
+			type: "tool",
+			subtype: "result",
+			uuid: "t1",
+			result: { status: "success", call, outputs: [{ text: "done" }], display: true },
+		},
+		{ type: "stream", token: ANSWER },
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 	await page.goto(`${E2E_APP_BASE}/code?device=dev&ws=ws&agent=agent1`);
 }
 

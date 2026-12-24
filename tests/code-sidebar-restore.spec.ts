@@ -8,7 +8,7 @@ import { routeComputers } from "./computersStub";
  * use.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import { routeAgent, routeAgents } from "./agentsStub";
+import { routeAgent, routeAgents, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -48,13 +48,8 @@ test.beforeEach(async ({ page }) => {
 
 	// An idle-turn snapshot: the agent screen mounts without needing a live
 	// stream for this spec, which only cares about the sidebar's own switch.
-	const stream = [
-		`event: update\ndata: ${JSON.stringify({ type: "turnState", state: "done", serverNow: Date.now() })}\n\n`,
-		"event: end\ndata: {}\n\n",
-	].join("");
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: stream })
-	);
+	const stream = [{ type: "turnState", state: "done", serverNow: Date.now() }];
+	await routeStream(page, AGENT, () => stream);
 });
 
 test("@smoke loading an agent session URL directly opens the sidebar on Agents", async ({

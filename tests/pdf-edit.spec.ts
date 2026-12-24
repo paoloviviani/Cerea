@@ -4,7 +4,6 @@ import { routeComputers } from "./computersStub";
  * answered here: the bytes the page sends are read back with pdf.js and stored as the next
  * version, the way the server answers.
  */
-import superjson from "superjson";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Dialog, Locator, Page, Route } from "playwright/test";
@@ -27,7 +26,7 @@ import {
 	setUpdates,
 } from "./fileCardSeed.ts";
 import { minimalPdf, type MinimalPdfExtras } from "../src/lib/utils/minimalPdf.ts";
-import { routeAgents } from "./agentsStub";
+import { routeAgents, routeApprovals } from "./agentsStub";
 
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
@@ -986,14 +985,10 @@ async function watchBar(page: Page) {
 /** An agent on a computer that asks for something, and stops asking, when the test says so. */
 async function agentAsks(page: Page) {
 	const pending: unknown[] = [];
-	const answer = (data: unknown) => (route: Route) =>
-		route.fulfill({ contentType: "application/json", body: superjson.stringify(data) });
 	await routeComputers(page, () => [
 		{ id: "srv_e2e", name: "e2e box", status: "paired", online: true },
 	]);
-	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
-		answer({ permissions: pending, questions: [] })(route)
-	);
+	await routeApprovals(page, () => pending as Record<string, unknown>[]);
 	await routeAgents(page, () => ({ agents: [] }));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({

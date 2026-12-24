@@ -7,16 +7,14 @@ import { routeComputers } from "./computersStub";
  * (a stateful pending list, answered through the reply route), the conversation is a real stored
  * one carrying an `agentSession` update, so the chat page, its composer and the shell are real.
  */
-import superjson from "superjson";
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import { routeAgents } from "./agentsStub";
+import { routeAgents, routeStream, routeApprovals } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const MINE = "agent_from_chat";
 const OTHER = "agent_elsewhere";
 
-const body = (data: unknown) => superjson.stringify(data);
 const ask = (sessionId: string, id: string, title: string) => ({
 	sessionId,
 	workspaceId: WS,
@@ -41,19 +39,15 @@ test("asks show on every page, and on the card of the chat that started the sess
 	await routeComputers(page, () => [
 		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
 	]);
-	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: body({ permissions: pending, questions: [] }),
-		})
+	await routeApprovals(
+		page,
+		() => pending,
+		(body) => {
+			replies.push(body.id as string);
+			const at = pending.findIndex((p) => p.request.id === body.id);
+			if (at >= 0) pending.splice(at, 1);
+		}
 	);
-	await page.route("**/api/v2/code/v1/agents/*/permissions/*?*", (route) => {
-		const id = route.request().url().split("/permissions/")[1].split("?")[0];
-		replies.push(id);
-		const at = pending.findIndex((p) => p.request.id === id);
-		if (at >= 0) pending.splice(at, 1);
-		return route.fulfill({ contentType: "application/json", body: body({ ok: true }) });
-	});
 	await routeAgents(page, () => ({
 		agents: [{ id: MINE, workspaceId: WS, title: "chat-started", state: "idle", provider: "p" }],
 	}));
@@ -63,9 +57,7 @@ test("asks show on every page, and on the card of the chat that started the sess
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/agents/*/stream?*", (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: ": idle\n\n" })
-	);
+	await routeStream(page, "*");
 
 	const conversationId = await seedConversation({
 		title: "Chat with an agent",

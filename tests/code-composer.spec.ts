@@ -10,7 +10,7 @@ import { routeComputers } from "./computersStub";
  * forwarder URLs, so the client code paths are the real ones).
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import { routeAgent, routeModels, routeModes } from "./agentsStub";
+import { routeAgent, routeModels, routeModes, routeStream } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -36,9 +36,7 @@ test.beforeEach(async ({ page }) => {
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, AGENT);
 });
 
 test("typing into the agent composer stays responsive after a busy transcript", async ({
@@ -127,9 +125,7 @@ async function stubModelPicker(
 		},
 		cwd: "/repo",
 	}));
-	await page.route(`**/api/v2/code/agents/${agentId}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, agentId);
 	await routeModes(page, () => ({ modes: [] }));
 	await routeModels(page, () => ({ models: MODELS }));
 }

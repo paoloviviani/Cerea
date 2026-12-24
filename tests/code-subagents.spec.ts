@@ -10,15 +10,18 @@ import { routeComputers } from "./computersStub";
  * turn boundaries); the subagent timeline is served on expansion.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
-import { routeAgent, routeAgents, routeSubagents } from "./agentsStub";
+import {
+	routeAgent,
+	routeAgents,
+	routeSubagents,
+	routeStream,
+	routeTranscript,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 const SUB = "ses_sub1";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const taskCall = {
 	type: "tool",
@@ -77,23 +80,12 @@ test.beforeEach(async ({ page }) => {
 		],
 	}));
 	// The subagent's own transcript, fetched on expansion.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents/${SUB}/timeline?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				updates: [
-					{ type: "user", text: "explore the repo" },
-					{ type: "stream", token: "The repo has three packages." },
-					{ type: "turnState", state: "done", serverNow: Date.now() },
-				],
-			}),
-		})
-	);
+	await routeTranscript(page, SUB, () => [
+		{ type: "user", text: "explore the repo" },
+		{ type: "stream", token: "The repo has three packages." },
+		{ type: "turnState", state: "done", serverNow: Date.now() },
+	]);
 
-	// Server-side cursor (see code-stop-permission.spec.ts): Playwright-fulfilled
-	// SSE responses do not persist lastEventId across synthetic reconnects,
-	// so each response carries only frames not yet sent.
-	let served = 0;
 	const frames = [
 		{ type: "turnState", state: "done", serverNow: Date.now() },
 		{ type: "turnState", state: "running", serverNow: Date.now() },
@@ -102,20 +94,8 @@ test.beforeEach(async ({ page }) => {
 		{ type: "stream", token: "On it." },
 		taskResult,
 		{ type: "turnState", state: "done", serverNow: Date.now() },
-		"event: end\ndata: {}\n\n",
 	];
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) => {
-		const pending = frames.slice(served);
-		served = frames.length;
-		const body =
-			"retry: 250\n\n" +
-			pending
-				.map((update) =>
-					typeof update === "string" ? update : `event: update\ndata: ${JSON.stringify(update)}\n\n`
-				)
-				.join("");
-		return route.fulfill({ status: 200, contentType: "text/event-stream", body });
-	});
+	await routeStream(page, AGENT, () => frames);
 });
 
 test("a spawned subagent anchors at its task call with an expandable transcript", async ({

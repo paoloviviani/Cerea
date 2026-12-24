@@ -17,7 +17,7 @@ import { routeComputers } from "./computersStub";
 import { appendFileSync } from "node:fs";
 import type { Page } from "playwright/test";
 import { test, expect, E2E_APP_BASE, stubCodeStatus } from "./fixtures";
-import { routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
+import { routeAgent, routeAgents, routeModels, routeModes, routeStream } from "./agentsStub";
 
 const SECONDS = Number(process.env.ENERGY_SECONDS ?? 120);
 const OUT = process.env.ENERGY_OUT ?? "/var/tmp/energy-tmp/results.jsonl";
@@ -64,9 +64,7 @@ async function stubAgents(page: Page) {
 	await routeAgents(page, () => ({ agents: [agent] }));
 	await routeModes(page, () => ({ modes: [] }));
 	await routeModels(page, () => ({ models: [] }));
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (r) =>
-		r.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, AGENT);
 }
 
 const LONG = Array.from({ length: 60 }, (_, i) => [

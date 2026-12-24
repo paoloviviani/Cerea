@@ -44,7 +44,7 @@ test("@smoke an offline device's open agent shows a clean offline state and asks
 		"**/api/v3/agents/detail?*",
 		"**/api/v3/workspaces?*",
 		"**/api/v3/agents/subagents?*",
-		`**/api/v2/code/agents/${AGENT}/stream?*`,
+		"**/api/v3/agents/events?*",
 	]) {
 		await page.route(pattern, (route) => {
 			machineCalls.push(route.request().url());

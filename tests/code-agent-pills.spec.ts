@@ -15,7 +15,14 @@ import { routeComputers } from "./computersStub";
  * after the model, since the two composers now share it.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import { onSetting, routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
+import {
+	onSetting,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeStream,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -79,9 +86,7 @@ test.beforeEach(async ({ page }) => {
 		agent = { ...agent, modelId: body.model as string };
 	});
 
-	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
-		route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
-	);
+	await routeStream(page, AGENT);
 });
 
 test("the pills show the snapshot's values and apply a mode switch live", async ({ page }) => {
