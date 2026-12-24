@@ -270,13 +270,20 @@ not forced to. Environment only: `CHAT_SLIDES_DEFAULTS`, for example
 
 ### Model for titles
 
-A title is written by a model the chat's user can use, and billed to them. A chosen model wins over
-`TASK_MODEL` and `TITLE_MODEL`. **Automatic** (default) uses `TASK_MODEL` if set, else a model that does
-not reason: a hidden one first, else the chat's own, else another. If none of those will do, it uses the
-chat's model. A chosen model or `TASK_MODEL` that the user cannot use is skipped for them. A user's own
-model (on their own key) titles only chats that use it, unless you chose it or set it as `TASK_MODEL`.
-A chat on a user's own model that cannot be found (for example, the model list cannot be read) sends
-nothing to any model. If no title can be written, the chat takes its first words and tries again later.
+The model you choose writes the titles for every user who can use it, whatever their chat runs on. It
+wins over `TITLE_MODEL` and `TASK_MODEL`. Only for a user who cannot use it does the title come from
+another model they can use.
+
+With **Automatic** (default), `TASK_MODEL` writes the title if set and the user can use it. Otherwise a
+model that does not reason does: a hidden one first, else the chat's own, else another. If none will
+do, the chat's model writes it.
+
+A user's own model (on their own key) titles only chats that use it, unless you chose it or set it as
+`TASK_MODEL`. If a chat's own model cannot be found (for example, the model list cannot be read) and
+neither your choice nor `TASK_MODEL` applies, nothing is sent to any model.
+
+The title is billed to the chat's user. If none can be written, the chat takes its first words and
+tries again later.
 
 ### Models hidden from the chat picker { #hiding-a-model-from-the-chat-picker }
 

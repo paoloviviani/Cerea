@@ -24,8 +24,8 @@ const matches = (m: TitleModelCandidate, ref: string) => m.id === ref || m.name 
  * (`callableModels`): a title is sent as them, so nothing outside it is chosen.
  *
  *  1. The administrator's choice (Administration -> Assistant), when the user
- *     has it.
- *  2. `TASK_MODEL`, when set and the user has it.
+ *     has it, whatever the chat runs on.
+ *  2. `TASK_MODEL`, when set and the user has it, likewise.
  *  3. Automatic: a hidden model that does not reason (an administrator set it
  *     aside for internal tasks), else the conversation's own model when it does
  *     not reason, else the first listed model that does not, else the
@@ -37,9 +37,10 @@ const matches = (m: TitleModelCandidate, ref: string) => m.id === ref || m.name 
  * `convModel` is the conversation's model with a custom id already resolved to
  * its base: the gateway has never heard of the custom id.
  *
- * Undefined, so nothing is sent, when `convModel` is a user's own (`my/`) model
- * and `catalogue` does not have it (it could not be read, or the model is gone):
- * any other model would send that chat's text to another provider.
+ * Undefined, so nothing is sent, when neither 1 nor 2 applies and `convModel` is
+ * a user's own (`my/`) model that `catalogue` does not have (it could not be
+ * read, or the model is gone): an automatic pick would send that chat's text to
+ * a provider nobody chose.
  */
 export function pickTitleModel(args: {
 	stored: string | null;
@@ -48,7 +49,6 @@ export function pickTitleModel(args: {
 	catalogue: TitleModelCandidate[];
 }): string | undefined {
 	const { stored, env, convModel, catalogue } = args;
-	if (convModel.startsWith("my/") && !catalogue.some((m) => matches(m, convModel))) return;
 	if (stored) {
 		const chosen = catalogue.find((m) => matches(m, stored));
 		if (chosen) return chosen.id;
@@ -58,6 +58,7 @@ export function pickTitleModel(args: {
 		const task = catalogue.find((m) => matches(m, taskRef));
 		if (task) return task.id;
 	}
+	if (convModel.startsWith("my/") && !catalogue.some((m) => matches(m, convModel))) return;
 	const aside = catalogue.find((m) => m.unlisted && !m.supportsReasoning);
 	if (aside) return aside.id;
 	const own = catalogue.find((m) => matches(m, convModel));

@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **Chat titles are written by a model the user can use.** Automatic titles, a chosen title model and `TASK_MODEL` could pick a model the user was not granted, and the chat kept its first words as its title. They are now skipped for that user, and a chat on the user's own model is titled by a model they have, not by the server's default. No action needed on update.
+- **Chat titles are written by a model the user can use.** Automatic titles, a chosen title model and `TASK_MODEL` could pick a model the user was not granted, and the chat kept its first words as its title. Now the title model the administrator chose writes the titles for every user who can use it, whatever the chat runs on; other users get a title from another model they can use. No action needed on update.
 
 ## v0.98.0 — 2026-12-24
 

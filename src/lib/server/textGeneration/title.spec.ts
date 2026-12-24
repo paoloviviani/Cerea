@@ -397,11 +397,16 @@ describe("the models a title may run on", () => {
 		expect(await titledBy("reasoner")).toEqual(["reasoner"]);
 	});
 
-	it("sends nothing for an own model that cannot be found, not even to the task model", async () => {
+	it("sends nothing for an own model that cannot be found", async () => {
+		mocks.gatewayFetch.mockRejectedValue(new Error("down"));
+		expect(await titledBy("my/own")).toEqual([]);
+	});
+
+	it("uses the administrator's choice for an own model that cannot be found", async () => {
 		mocks.gatewayFetch.mockRejectedValue(new Error("down"));
 		mocks.saved = "plain";
 		mocks.config.TASK_MODEL = "test-model";
-		expect(await titledBy("my/own")).toEqual([]);
+		expect(await titledBy("my/own")).toEqual(["plain"]);
 	});
 
 	it("keeps the fallback title when choosing the model fails", async () => {

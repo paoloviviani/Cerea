@@ -28,6 +28,16 @@ describe("pickTitleModel", () => {
 			);
 		}
 	});
+	it("uses the administrator's choice, then TASK_MODEL, for an own model it cannot find", () => {
+		const convModel = "my/gone";
+		expect(pickTitleModel({ stored: "plain", env: "thinker", convModel, catalogue })).toBe("plain");
+		expect(pickTitleModel({ stored: null, env: "thinker", convModel, catalogue })).toBe("thinker");
+	});
+	it("picks nothing automatically for an own model it cannot find", () => {
+		expect(
+			pickTitleModel({ stored: null, env: "", convModel: "my/gone", catalogue })
+		).toBeUndefined();
+	});
 	it("skips a TASK_MODEL the user does not have", () => {
 		expect(pickTitleModel({ stored: null, env: "task", convModel: "thinker", catalogue })).toBe(
 			"plain"
