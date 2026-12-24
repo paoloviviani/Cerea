@@ -4,7 +4,7 @@
 
     Ways to reach Microsoft mail, calendar, files and documentation from Cerea. How connectors work in general: [Connectors](connectors.md); servers on your own computer: [Local connectors](local-connectors.md).
 
-Which one fits depends on the account:
+You don't need Microsoft's own server, Work IQ, or its billing: the community servers below use Microsoft's Graph API with your own account, and Cerea works with them as before. Which one fits depends on the account:
 
 | You have                                              | Use                                                                        | Needs                                                                                             |
 | ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

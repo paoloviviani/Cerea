@@ -181,7 +181,7 @@ Google's servers ask for approval themselves before sensitive actions, such as s
 
 In a scheduled chat there is nobody to answer. For those, you can add the server with `/mcp/v1self` at the end instead of `/mcp/v1`: it leaves out the tools that always need an answer. The People API has no such address.
 
-At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users. Some tools count as several requests ([quotas](https://developers.google.com/workspace/guides/quota-usage-tiers)).
+At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users. Some tools count as several requests: a mail search counts as 10. Beyond the limit, Google refuses requests until the next day and charges nothing. You pay only if you move the project to Google's **Scaled Tier**: from 1 April 2027, every Gmail, Drive and Calendar request there is billed, from the first one ([prices](https://developers.google.com/workspace/guides/quota-pricing)).
 
 Google Workspace administrators can restrict what agents may do in their organization, and those rules win over a user's approval.
 
@@ -217,7 +217,7 @@ Treat mail, documents and messages as untrusted: they can contain text written t
 [`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a community project, not Google's: one server with more than 120 tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script. It calls Google's APIs with your own OAuth client, set up as above with these differences: use the server's own callback address instead of Cerea's, leave **Use this client for an AI-powered agent** off, and enable the APIs that its [README](https://github.com/taylorwilsdon/google_workspace_mcp#readme) lists for your products. Tasks, Forms and Apps Script each need one that is not in the command above.
 
 - **Fewer tools:** `--tool-tier core`, `extended` or `complete`; `--tools gmail drive calendar` for some products only; `--read-only`.
-- **Google's rules:** from 1 February 2027, Google requires outside AI agents to use its own servers instead of its APIs. Use inside your own organization is exempt. Read Google's [usage tiers and terms](https://developers.google.com/workspace/guides/quota-usage-tiers) before you rely on this server.
+- **Google's rules from 1 February 2027:** Google's [AI tools terms](https://workspace.google.com/terms/ai-tools/) then require AI agents to use Google's own servers, and this one calls Google's APIs instead. As we read them, you can keep using it only inside your own Google Workspace organization, once a Workspace super administrator has certified the [internal-use exception](https://developers.google.com/workspace/guides/quota-dashboard#turn-on-internal). A personal Google account can't have that exception: use Google's servers above.
 
 ### On your own computer
 
