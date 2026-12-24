@@ -63,7 +63,7 @@
 	import type { EditFailure } from "#lib/utils/agentArtifactsApi.ts";
 	import { ArtifactEditLink } from "#lib/utils/artifactEditLink.svelte.ts";
 	import DocumentExportMenu from "./DocumentExportMenu.svelte";
-	import { showFileRefs, withoutUnplacedPictures } from "#lib/utils/documentFiles.ts";
+	import { showFileRefs } from "#lib/utils/documentFiles.ts";
 	import { UrlDependency } from "#lib/types/UrlDependency.ts";
 	import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
 	import { paneHistory } from "#lib/utils/paneHistory.svelte.ts";
@@ -1705,8 +1705,8 @@
 						<MarkdownRenderer
 							diagrams
 							content={conversationId
-								? showFileRefs(withoutUnplacedPictures(previewedContent), base, conversationId)
-								: withoutUnplacedPictures(previewedContent)}
+								? showFileRefs(previewedContent, base, conversationId)
+								: previewedContent}
 						/>
 					</div>
 				</div>

@@ -6,7 +6,6 @@ import {
 	parseFileRef,
 	showFileRefs,
 	withoutFileRefs,
-	withoutUnplacedPictures,
 } from "./documentFiles";
 
 const sha = "0123456789abcdef".repeat(4);
@@ -60,18 +59,9 @@ describe("document file references", () => {
 		expect(withoutFileRefs(md)).toBe("a [1]");
 	});
 
-	it("shows the alt text of a picture that only names a file, outside code", () => {
-		const kept = [
-			"```\n![x](chart.png)\n```",
-			"`![x](chart.png)`",
-			"![w](https://example.com/a.png) ![p](//example.com/a.png) ![d](data:image/png;base64,AA)",
-			`![r](cerea-file:${sha}) ![s](/static/a.png)`,
-		].join("\n\n");
-		expect(withoutUnplacedPictures(kept)).toBe(kept);
-		expect(
-			withoutUnplacedPictures(
-				'![Sales](chart.png) ![P](/mnt/data/my photo.jpg) [![L](<a b.png> "t")](u)'
-			)
-		).toBe("Sales P [L](u)");
+	it("takes a title with escaped quotes", () => {
+		const md = `![a](cerea-file:${sha} "say \\"hi\\"")`;
+		expect(showFileRefs(md, "", "c1")).toBe(`![a](/conversation/c1/output/${sha} "say \\"hi\\"")`);
+		expect(withoutFileRefs(md)).toBe("a");
 	});
 });

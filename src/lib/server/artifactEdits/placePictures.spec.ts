@@ -3,7 +3,7 @@
  * tool. Real Mongo and file stores.
  */
 import { createHash } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
 
@@ -19,11 +19,13 @@ const { downloadFile, storedSizes } = await import("#lib/server/files/downloadFi
 const { createArtifactTool } =
 	await import("#lib/server/textGeneration/builtinTools/artifactTool.ts");
 const { collectArtifacts } = await import("#lib/utils/artifacts.ts");
+const { withholdStoredFile } = await import("#lib/server/files/withholdRefusedImages.ts");
 
 beforeAll(async () => {
 	await ready;
 }, 30000);
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await cleanupTestData();
 	await collections.artifactEditors.deleteMany({});
 });
@@ -59,7 +61,11 @@ async function produce(
 }
 
 /** A chat whose user attached `files`, with the assistant answer `a1` being written. */
-async function chat(files: Array<[string, Buffer]> = [], extraMessages: unknown[] = []) {
+async function chat(
+	files: Array<[string, Buffer]> = [],
+	extraMessages: unknown[] = [],
+	answer: Record<string, unknown> = {}
+) {
 	const owner = await createTestUser();
 	const conversationId = new ObjectId();
 	const attached = [];
@@ -70,7 +76,7 @@ async function chat(files: Array<[string, Buffer]> = [], extraMessages: unknown[
 		messages: [
 			{ id: "u1", from: "user", content: "hi", files: attached, ancestors: [], createdAt: at },
 			...extraMessages,
-			{ id: "a1", from: "assistant", content: "", ancestors: ["u1"], createdAt: at },
+			{ id: "a1", from: "assistant", content: "", ancestors: ["u1"], createdAt: at, ...answer },
 		] as never,
 	});
 	return conversationId;
@@ -362,7 +368,8 @@ describe("limits", () => {
 describe("update", () => {
 	it("finds old_str written with the file's name, and places a picture in new_str", async () => {
 		const [one, two] = [png("one"), png("two")];
-		const id = await chat([["two.png", two]]);
+		// One version per turn: the newer chart takes the placed one's row.
+		const id = await chat([["two.png", two]], [], { oneVersionPerTurn: true });
 		await produce(id, "chart.png", one, { messageId: "a1" });
 		const t = tool(id);
 		await t.create("Intro\n\n![c](chart.png)\n\nEnd");
@@ -404,5 +411,202 @@ describe("update", () => {
 		});
 		expect(result.error).toMatch(/occurs 0 times/);
 		expect(await attachmentCount(id)).toBe(0);
+	});
+});
+
+describe("reading the Markdown as a parser does", () => {
+	const photo = png("parsed");
+	const shown = `![x](${ref(photo)})`;
+
+	async function created(markdown: string, name = "a.png") {
+		const id = await chat([[name, photo]]);
+		const t = tool(id);
+		const result = await t.create(markdown);
+		expect(result.error).toBeUndefined();
+		return { content: t.content(), result };
+	}
+
+	it("places a picture inside another picture's alt text, and both stay whole", async () => {
+		const [outer, inner] = [png("outer"), png("inner")];
+		const id = await chat([
+			["outer.png", outer],
+			["inner.png", inner],
+		]);
+		const t = tool(id);
+		await t.create("![a ![b](inner.png)](outer.png) end");
+		expect(t.content()).toBe(`![a ![b](${ref(inner)})](${ref(outer)}) end`);
+	});
+
+	it.each([
+		["a CRLF fence", "```\r\n![x](a.png)\r\n```\r\n\r\n![x](a.png)", 1],
+		["indented code", "Text\n\n    ![x](a.png)\n\n![x](a.png)", 1],
+		["an HTML comment", "<!--\n![x](a.png)\n-->\n\n![x](a.png)", 1],
+	])("leaves %s as it is", async (_what, markdown, placed) => {
+		const { content } = await created(markdown);
+		const last = markdown.lastIndexOf("a.png");
+		expect(placed).toBe(1);
+		expect(content).toBe(markdown.slice(0, last) + ref(photo) + markdown.slice(last + 5));
+	});
+
+	it.each([
+		["escaped quotes in a title", '![x](a.png "say \\"hi\\"")'],
+		["stray backticks in two list items", "- a ` tick\n- ![x](a.png) and ` another"],
+		["an unclosed fence in a quote", "> ```\n> code\n\n![x](a.png)"],
+		["backticks in two cells of a table", "| a | b | c |\n|-|-|-|\n| ` | ![x](a.png) | ` |"],
+		["an alt text over two lines", "![two\nlines](a.png)"],
+	])("places a picture after %s", async (_what, markdown) => {
+		const { content } = await created(markdown);
+		expect(content).toBe(markdown.replace("a.png", ref(photo)));
+	});
+
+	it("takes an address with escaped parentheses", async () => {
+		const { content } = await created("![x](chart\\(1\\).png)", "chart(1).png");
+		expect(content).toBe(shown);
+	});
+
+	it("writes a bracketed reference back bare", async () => {
+		const { content } = await created(`![x](<${ref(photo)}>)`);
+		expect(content).toBe(shown);
+	});
+
+	it("leaves prose that only looks like a picture alone", async () => {
+		const { content, result } = await created("Great![1](see page 4)");
+		expect(content).toBe("Great![1](see page 4)");
+		expect(result.resultText).not.toContain("no picture is shown");
+	});
+});
+
+describe("how much is read", () => {
+	const reads = () => vi.spyOn(collections.blobStore, "read");
+
+	it("does not count web pictures toward the 20", async () => {
+		const id = await chat([["a.png", png("a")]]);
+		const badges = Array.from({ length: 20 }, (_, i) => `![b](https://example.org/${i}.svg)`);
+		const result = await tool(id).create([...badges, "![x](a.png)"].join("\n"));
+		expect(result.error).toBeUndefined();
+	});
+
+	it("stops before reading the 21st of 40 pictures", async () => {
+		const files = Array.from({ length: 40 }, (_, i): [string, Buffer] => [`p${i}.png`, png(i)]);
+		const id = await chat(files);
+		const read = reads();
+		const result = await tool(id).create(files.map(([name]) => `![p](${name})`).join("\n"));
+		expect(result.error).toMatch(/at most 20 pictures/);
+		expect(read.mock.calls.length).toBeLessThanOrEqual(20);
+	});
+
+	it("does not read a picture that cannot fit beside the others", async () => {
+		const [a, b] = [png("a", 11_000_000), png("b", 11_000_000)];
+		const id = await chat([
+			["a.png", a],
+			["b.png", b],
+		]);
+		const read = reads();
+		const result = await tool(id).create("![a](a.png)\n![b](b.png)");
+		expect(result.error).toMatch(/20 MB together/);
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads a picture named 100 times once", async () => {
+		const id = await chat([["a.png", png("a")]]);
+		const read = reads();
+		const t = tool(id);
+		expect((await t.create("![x](a.png)\n".repeat(100))).error).toBeUndefined();
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(t.content()).toBe(`![x](${ref(png("a"))})\n`.repeat(100).trimEnd());
+	});
+
+	it("counts data pictures toward the 20", async () => {
+		const id = await chat([["a.png", png("a")]]);
+		const inline = Array.from(
+			{ length: 20 },
+			(_, i) => `![d](data:image/png;base64,${png(`d${i}`).toString("base64")})`
+		);
+		const result = await tool(id).create([...inline, "![x](a.png)"].join("\n"));
+		expect(result.error).toMatch(/at most 20 pictures/);
+	});
+
+	it("says so when a document is too tangled to look through, and keeps the text", async () => {
+		const id = await chat([["a.png", png("a")]]);
+		const text = `![x](a.png)\n${"[l](u) ".repeat(2500)}`;
+		const t = tool(id);
+		const result = await t.create(text);
+		expect(result.error).toBeUndefined();
+		expect(result.resultText).toContain("no picture was placed");
+		expect(t.content()?.trimEnd()).toBe(text.trimEnd());
+	});
+});
+
+describe("withheld content under another name", () => {
+	async function withheld(bytes: Buffer, type: string) {
+		const id = await chat();
+		await collections.conversations.updateOne(
+			{ _id: id, "messages.id": "u1" },
+			{ $set: { "messages.$.files": [await upload(id, "secret", bytes, type)] } }
+		);
+		await collections.conversations.updateOne(
+			{ _id: id },
+			{ $set: { "messages.0.files.0.withheld": { rule: "no-faces" } } }
+		);
+		return id;
+	}
+
+	it("refuses a produced file with a withheld attachment's bytes, AVIF before converting", async () => {
+		const avif = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: { r: 1, g: 2, b: 3 } },
+		})
+			.avif()
+			.toBuffer();
+		for (const [name, bytes, type] of [
+			["copy.png", png("same"), "image/png"],
+			["copy.avif", avif, "image/avif"],
+		] as const) {
+			const id = await withheld(bytes, type);
+			await produce(id, name, bytes, { messageId: "a1", mime: type });
+			const before = await attachmentCount(id);
+			const result = await tool(id).create(`![x](${name})`);
+			expect(result.error).toMatch(/withheld by the privacy rule 'no-faces'/);
+			expect(await attachmentCount(id)).toBe(before);
+		}
+	});
+
+	it("withholding an AVIF file reaches its converted copy", async () => {
+		const id = await chat();
+		const source = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: { r: 9, g: 8, b: 7 } },
+		})
+			.avif()
+			.toBuffer();
+		await collections.conversations.updateOne(
+			{ _id: id, "messages.id": "u1" },
+			{ $set: { "messages.$.files": [await upload(id, "me.avif", source, "image/avif")] } }
+		);
+		const t = tool(id);
+		await t.create("![p](me.avif)");
+		const copy = /cerea-file:([0-9a-f]{64})/.exec(t.content() ?? "")?.[1] ?? "";
+		await expect(downloadFile(copy, id, { raw: true })).resolves.toBeTruthy();
+		await withholdStoredFile(id, sha(source), { rule: "no-faces" });
+		await expect(downloadFile(copy, id, { raw: true })).rejects.toMatchObject({ status: 403 });
+	});
+});
+
+describe("a chart remade within the turn", () => {
+	it("is still found by name in old_str, under the hash it was placed with", async () => {
+		const [one, newer] = [png("first"), png("second")];
+		const id = await chat([], [], { oneVersionPerTurn: true });
+		await produce(id, "chart.png", one, { messageId: "a1" });
+		const t = tool(id);
+		await t.create("![c](chart.png)");
+		await produce(id, "chart.png", newer, { messageId: "a1" });
+		const row = await collections.codeExecutionOutputs.findOne({ conversationId: id });
+		expect(row?.earlierShas).toContain(sha(one));
+		const result = await t.call({
+			command: "update",
+			identifier: "doc",
+			old_str: "![c](chart.png)",
+			new_str: "![c](chart.png)",
+		});
+		expect(result.error).toBeUndefined();
+		expect(t.content()).toBe(`![c](${ref(newer)})`);
 	});
 });

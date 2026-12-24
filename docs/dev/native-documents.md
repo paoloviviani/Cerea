@@ -103,26 +103,40 @@ The assistant places a picture by naming a file of the chat: `![alt](chart.png)`
 `/mnt/data/<name>` or `/mnt/output/<name>` (`artifactEdits/placePictures.ts`, `markdown` only).
 Before the block is stored the address becomes the reference; alt text and title stay.
 
-- Lookup is `findConversationFile` (this chat, this branch, withheld files refused). The bytes
-  decide the type. A produced file is copied to the attachment store, because deliverables
-  expire.
+- **One finder**, server only: `documents/markdownPictures.ts`, used by the placement and by the
+  exports (`pictureReferences`, `rewritePictures`). It is `mdast-util-from-markdown` with GFM tables
+  (MIT), so code, HTML, quotes, lists, escapes and titles are read as they are drawn; only the
+  address changes, also for a picture inside another's alt text. Reference-style pictures are not
+  listed. For the assistant's text it also takes `![a](my chart.png)` (not CommonMark): only in plain
+  text, on one line, with a picture's extension. A reader sees such an address as text.
+- **Bounds**: emphasis is off (it decides no picture and its resolution is quadratic), long `data:`
+  payloads are swapped for a stand-in while parsing, and a text with more than 2000 `](`, quotes or
+  lists nested over 100 deep, or deeply nested pictures is not parsed. Then nothing is placed (the
+  tool result says so) and an export is refused.
+- Lookup is `findConversationFile` (this chat, this branch, withheld files refused). Bytes equal to
+  a withheld attachment are refused under any name. The bytes decide the type. A produced file is
+  copied to the attachment store, because deliverables expire. An accepted `<cerea-file:...>` is
+  written back without brackets.
 - AVIF is converted on placement, because the editor and the exports do not take it: JPEG
   (quality 90) when opaque, PNG when something shows through, orientation applied. The converted
   bytes give the hash, count against the limits and are what is stored; a damaged file is an
-  error. So an `old_str` that names an AVIF picture by file does not match: it has to quote the
-  reference.
+  error. The copy records `metadata.convertedFrom`, so `withholdStoredFile` of the original
+  withholds it too. An `old_str` that names an AVIF picture by file does not match: it has to quote
+  the reference.
 - Exports turn WebP into PNG; an opaque one whose PNG is over 2 MB becomes JPEG (quality 90), so
   that a photo does not fill the exports' 20 MB.
 - A sandbox path that does not resolve is an error. A bare name that is no file of the chat
   stays as written (a README's `logo.png`) and the result says so. Folder paths, web and
   `data:` addresses are never touched.
-- The exports' limits apply when a call adds a picture, so a document already over them can
-  still be edited.
-- In `update`, an `old_str` that names a picture by file also matches its reference.
+- The exports' limits (stored and `data:` pictures; web addresses do not count) apply when a call
+  adds a picture, so a document already over them can still be edited. Each name is resolved once,
+  and the call is refused before reading a file that the stored records say cannot fit.
+- In `update`, an `old_str` that names a picture by file also matches its reference, including the
+  hash a file had before it was remade in the same turn (`earlierShas`).
 - A later version of the file is picked up only when it is named again.
-- `findPictures` (`utils/documentFiles.ts`) skips code and also reads addresses with spaces.
-  The reading view shows the alt text of an address that only names a file
-  (`withoutUnplacedPictures`), which is what a streaming call shows.
+- The reading view shows the alt text of an address that only names a file (`safeLinkTarget`
+  refuses relative names and `/mnt/data/`, `/mnt/output/`). A name with spaces shows as typed until
+  the call has placed it.
 
 ## Tests
 
@@ -132,6 +146,8 @@ Before the block is stored the address becomes the reference; alt text and title
   its reference, the toolbar is named and operable from the keyboard.
 - `src/lib/server/artifactEdits/artifactEdits.spec.ts`, `documents/live/turnLock.spec.ts`:
   versions and the lock, real Mongo.
+- `artifactEdits/placePictures.spec.ts`, `documents/markdownPictures.spec.ts`: placing, limits,
+  withholding, and the finder with its timing bounds.
 - `src/lib/utils/editorLicences.spec.ts`: every package in the editor's dependency closure has
   an OSI-approved licence.
 - `tests/native-editor.spec.ts` (e2e, desktop and a phone viewport): edit, versions, lock,

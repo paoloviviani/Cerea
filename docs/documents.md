@@ -68,7 +68,7 @@ a photo you attached. It has to be a file in the chat, for example one you attac
 assistant made. If you later ask for a new version of the chart, ask for the document to be updated
 too: a picture stays as it was placed.
 
-A document takes at most 20 pictures, 20 MB together.
+Word and PDF files take at most 20 pictures, 20 MB together, and the assistant keeps to the same limit.
 
 ## Word and PDF
 
