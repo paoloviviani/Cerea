@@ -180,6 +180,8 @@ function apply(c: Computer, change: Change): boolean {
 			return setStatus(c, change.sessionId, change.root, change.status);
 		case "failed": {
 			const { sessionId } = change;
+			// The last words of a deleted session.
+			if (c.removed.has(sessionId)) return false;
 			const before = c.sessions.get(sessionId);
 			// Its state changes when it stops.
 			if (before) before.failed = true;
@@ -301,7 +303,11 @@ function pump(waited: boolean) {
 			void ask(c).catch((err) => {
 				logger.warn({ err, deviceId: c.deviceId }, "agent feed: failed");
 				c.log = null;
+				// What was wanted is forgotten by now: both again, later.
+				for (const q of QUESTIONS) if (!c.unsupported.has(q)) c.failed.add(q);
+				c.attempt++;
 				c.release?.();
+				if (computers.get(c.deviceId) === c) schedule(c);
 			});
 		};
 		if (waited) c.timer = setTimeout(start, Math.random() * SPREAD_MS);
@@ -442,10 +448,10 @@ function statesOf(c: Computer): Map<string, FeedAgent["state"]> {
 	return roots;
 }
 
-/** One root session as the feed has it; undefined when it has nothing to show. */
-export function agentFeedState(deviceId: string, agentId: string): FeedAgent["state"] | undefined {
+/** The root sessions of a computer that have something to show, as the feed has them. */
+export function agentFeedStates(deviceId: string): ReadonlyMap<string, FeedAgent["state"]> {
 	const c = computers.get(deviceId);
-	return c && statesOf(c).get(agentId);
+	return c ? statesOf(c) : new Map();
 }
 
 /** What is going on on the computers of one user, under any of their owner keys. */

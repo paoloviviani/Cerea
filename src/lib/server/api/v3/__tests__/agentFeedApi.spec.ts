@@ -5,6 +5,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
+const statesRead = vi.hoisted(() => ({ times: 0 }));
+vi.mock("#lib/server/code/agentFeed.ts", async (original) => {
+	const feed = await original<typeof import("#lib/server/code/agentFeed.ts")>();
+	return {
+		...feed,
+		agentFeedStates: (deviceId: string) => {
+			statesRead.times++;
+			return feed.agentFeedStates(deviceId);
+		},
+	};
+});
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
 	codeAgentsEnabled: () => true,
@@ -435,7 +446,11 @@ describe("agent sessions in the event feed", () => {
 			{ userId: owner.user._id },
 			{ $set: { authTime: new Date() } }
 		);
-		const listed = await api(sessionsRoute.GET, { computerId: c }, await appToken(owner));
+		const token = await appToken(owner);
+		statesRead.times = 0;
+		const listed = await api(sessionsRoute.GET, { computerId: c }, token);
+		// The computer's state is worked out once for the list, not once per session.
+		expect(statesRead.times).toBe(1);
 		const states = listed.body.items.map((a: { id: string; state: string; treeState?: string }) => [
 			a.id,
 			a.state,

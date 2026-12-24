@@ -285,4 +285,29 @@ describe("the agent feed's table", () => {
 		await settle();
 		expect(ids()).toEqual([]);
 	});
+
+	it("asks again after an answer that could not be taken in", async () => {
+		let broken = true;
+		const computer = link(async () => (broken ? { sessions: null } : { sessions: [session("a")] }));
+		openAgentFeed("d1", "me", computer);
+		await settle();
+		broken = false;
+		await vi.advanceTimersByTimeAsync(6_000);
+		expect(computer.sessionList).toHaveBeenCalledTimes(2);
+		expect(ids()).toEqual(["a"]);
+	});
+
+	it("takes no failure from a deleted session", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [] }))
+		);
+		await settle();
+		agentFeedEvent("d1", busy("a"));
+		agentFeedForget("d1", "a");
+		agentFeedEvent("d1", envelope("a", { kind: "error", message: "boom" }));
+		agentFeedEvent("d1", envelope("a", { kind: "status", status: "idle" }));
+		expect(ids()).toEqual([]);
+	});
 });
