@@ -77,7 +77,7 @@ The kit's proxy handles these. If you put your own in front:
 - Do not buffer `text/event-stream` answers on any other path either.
 - Speak HTTPS with HTTP/2 or later to browsers. Over HTTP/1.1 the web interface opens no live event
   stream, so lists of sessions and approvals update more slowly, and chats changed in another window
-  show so only on a reload.
+  show so only on a reload or when the user comes back to the window.
 - For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
   and `Last-Event-ID` headers.
 - Pass `/chat/api/v2/browser-extension/config`, `/chat/api/v2/browser-extension/download` and
