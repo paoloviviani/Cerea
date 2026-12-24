@@ -1476,7 +1476,7 @@
 	"chat.approval.title.loop": "Si ripete in un ciclo",
 	"chat.approval.title.get_picture": "Scarica un'immagine da {site}",
 	"chat.approval.title.read_page": "Leggi una pagina su {site}",
-	"chat.approval.web_reason": "Questo indirizzo esatto non è nei tuoi messaggi né nei risultati di ricerca di questa risposta.",
+	"chat.approval.web_reason": "Questo indirizzo esatto non è nei tuoi messaggi, né nei risultati di ricerca di questa chat, né tra le pagine già lette qui.",
 	"chat.approval.web_reason_not_picture": "Una pagina indicava questo indirizzo come immagine, ma è un'altra cosa.",
 	"chat.approval.title.tool": "Usa {tool}",
 	"chat.approval.title.connector": "{server} vuole {action}",

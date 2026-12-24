@@ -1,3 +1,4 @@
+import { rememberReadableAddresses } from "#lib/server/readableAddresses.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { artifactsModeForTurn, type ArtifactsMode } from "../artifacts";
@@ -394,6 +395,7 @@ export function getEnabledBuiltinTools(params: {
 				backend: params.searchBackend,
 				searchBackends: params.searchBackends,
 				allowedFetchUrls: params.allowedFetchUrls,
+				rememberAddresses: (addresses) => rememberReadableAddresses(params.conv._id, addresses),
 			})
 		);
 	}

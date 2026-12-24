@@ -17,6 +17,8 @@ import {
 } from "#lib/server/webFetchCache.ts";
 import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
+import { rememberReadableAddresses } from "#lib/server/readableAddresses.ts";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
 import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
 import type { WebFetchCacheEntry } from "#lib/types/WebFetchCache.ts";
 import type { BuiltinTool, BuiltinToolResult, PageReads } from "./types";
@@ -36,13 +38,6 @@ export const MAX_FETCH_RESULT_CHARS = 24_000;
 export const MAX_FETCHES_PER_TURN = 20;
 
 export { canonicalUrl, WEB_FETCH_TOOL_NAME };
-
-/** URLs a person supplied, before the model has had an opportunity to invent one. */
-export function urlsInUserText(text: string): string[] {
-	return [...text.matchAll(/https:\/\/[^\s<>"')\]]+/g)]
-		.map(([value]) => canonicalUrl(value))
-		.filter((value): value is string => value !== null);
-}
 
 export { readablePageText };
 
@@ -370,6 +365,11 @@ export async function performFetch(
 			// The same resource under its other spelling: reading on with it is no new fetch.
 			const other = page.note ? toggleTrailingSlash(url) : null;
 			if (other) options.cache?.set(fetchCacheKey(other, render), page);
+			// Read once with leave, it is read again or read on in later messages without asking. A
+			// picture cleared by its listing alone clears nothing.
+			if (options.persist && !options.pictureOnly) {
+				await rememberReadableAddresses(options.persist.conversationId, [url, page.finalUrl]);
+			}
 		}
 		return {
 			result: chunkOf(page, offset),
@@ -407,8 +407,8 @@ export interface WebFetchApprovalParams {
 
 /**
  * Whether a URL needs the tool-approval gate before `web_fetch` may read it:
- * only user-authored or search-surfaced URLs start trusted (`allowedUrls`), and a picture listed by a
- * page the conversation read is fetched as a picture only (`listedPictures`);
+ * only addresses the user wrote, a search of this conversation returned or it was already allowed to
+ * read start trusted (`allowedUrls`), and a picture listed by a page the conversation read is fetched as a picture only (`listedPictures`);
  * closing the gap is what the global policy is for. The dispatch loop
  * (`toolInvocation.ts`) calls this ahead of `execute` to decide, across the
  * whole round, which gated calls need a prompt this pass — it must match
@@ -419,7 +419,7 @@ export function webFetchNeedsApproval(
 	allowedUrls: Set<string>,
 	listedPictures?: ReadonlySet<string>
 ): boolean {
-	const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+	const requested = requestedAddress(args.url);
 	if (requested === null) return true;
 	// A listed picture is matched exactly: the page wrote that address, the model did not.
 	return !isAllowedUrl(allowedUrls, requested) && !listedPictures?.has(requested);
@@ -582,7 +582,10 @@ export function createWebFetchBuiltin(
 		if ("resultText" in result) {
 			failures.delete(key);
 			// A picture cleared by its listing clears nothing else, such as where it redirected to.
-			if (!pictureOnly) params.allowedUrls.add(finalUrl ?? requested);
+			if (!pictureOnly) {
+				params.allowedUrls.add(requested);
+				params.allowedUrls.add(finalUrl ?? requested);
+			}
 			for (const listed of pictures ?? []) {
 				const url = canonicalUrl(listed);
 				if (url && !notPictures.has(url)) params.listedPictures?.add(url);
@@ -619,7 +622,7 @@ export function createWebFetchBuiltin(
 			!params.approvedTools?.has(WEB_FETCH_TOOL_NAME) &&
 			webFetchNeedsApproval(args, params.allowedUrls, params.listedPictures),
 		reviewed: (args) => {
-			const url = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			const url = requestedAddress(args.url);
 			if (url) reviewedUrls.add(url);
 		},
 		usedUp: () => pageReads.used >= MAX_FETCHES_PER_TURN,
@@ -629,7 +632,7 @@ export function createWebFetchBuiltin(
 			failures: [...failures],
 		}),
 		async execute(args, ctx) {
-			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			const requested = requestedAddress(args.url);
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
 
 			let pictureOnly = false;

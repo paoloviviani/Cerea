@@ -59,6 +59,7 @@
 
 import { clearedToUse } from "#lib/server/approval/decide.ts";
 import { accessibilitySnapshotWithPlaywright } from "#lib/server/fetching/playwright.ts";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
 import { canonicalUrl } from "./fetchUrlUtils";
 import {
 	MAX_FETCH_RESULT_CHARS,
@@ -144,7 +145,7 @@ export function createWebFetchStructuredBuiltin(
 			}),
 		needsReview,
 		reviewed: (args) => {
-			const url = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			const url = requestedAddress(args.url);
 			if (url) reviewedUrls.add(url);
 		},
 		usedUp: () => pageReads.used >= limit,
@@ -173,7 +174,7 @@ export function createWebFetchStructuredBuiltin(
 			},
 		},
 		async execute(args, _ctx) {
-			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			const requested = requestedAddress(args.url);
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
 			const unreviewed = subRun !== undefined && needsReview() && !reviewedUrls.has(requested);
 			if (!isCleared(WEB_FETCH_STRUCTURED_TOOL_NAME, params) || unreviewed) {

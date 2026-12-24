@@ -24,6 +24,7 @@ import {
 	parseImageArgs,
 } from "#lib/server/imageGeneration.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, answerToToolResult } from "#lib/server/askUserQuestion.ts";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
 import {
 	WEB_FETCH_TOOL_NAME,
 	fetchedPictureUpdate,
@@ -308,7 +309,8 @@ async function runApprovedCall(
 				};
 	}
 	if (!call.mcp) {
-		const url = typeof call.args.url === "string" ? call.args.url : "";
+		const url =
+			requestedAddress(call.args.url) ?? (typeof call.args.url === "string" ? call.args.url : "");
 		const runner = NON_MCP_GATED_TOOLS[call.tool];
 		if (!runner) {
 			return {

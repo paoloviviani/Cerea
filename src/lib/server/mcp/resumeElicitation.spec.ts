@@ -474,6 +474,8 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 		// The page was read with the user's yes, so its pictures do not ask again (ADR 0075).
 		const kept = await collections.webFetchCache.findOne({ conversationId, url });
 		expect(kept?.pictures).toEqual(["https://cdn.test/a.jpg"]);
+		// Nor does reading on in it.
+		expect(conv?.readableAddresses).toEqual([url]);
 	});
 
 	it("keeps an approved picture as a file of the chat and lists it", async () => {

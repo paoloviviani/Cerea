@@ -92,7 +92,8 @@ describe("summarizeApproval", () => {
 	it("says what the assistant wants to get from the web, from where and why it asks", () => {
 		const ask = (tool: string, url: string) =>
 			summarizeApproval({ tool, args: { url }, chat: true });
-		const reason = "This exact address is not in your messages or in this reply's search results.";
+		const reason =
+			"This exact address is not in your messages, in this chat's search results or among the pages already read here.";
 		expect(ask("web_fetch", "https://upload.wikimedia.org/a/Pancake.JPG?w=800")).toEqual({
 			title: "Get a picture from upload.wikimedia.org",
 			tags: [],
@@ -119,7 +120,7 @@ describe("summarizeApproval", () => {
 			title: "Read a page on a.test",
 			reason: "A page listed this address as a picture, but it is something else.",
 		});
-		expect(ask("web_fetch", "http://a.test/page").reason).toBeUndefined();
+		expect(ask("web_fetch", "a.test/page").detail).toBe("https://a.test/page");
 		expect(ask("web_fetch", "not an address").title).toBe("Use web_fetch");
 		// A connector may name a tool like the built-in one.
 		expect(ask("Notes:web_fetch", "https://a.test/").title).toBe("Notes wants to web fetch");

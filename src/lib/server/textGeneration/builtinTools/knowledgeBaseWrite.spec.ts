@@ -653,11 +653,11 @@ describe("from_url, under web_fetch's rules", () => {
 		});
 		expect(result).toMatchObject({ error: expect.stringContaining("Blocked") });
 		expect(await rowsOf(world.mine)).toHaveLength(0);
-		// A plain-HTTP address never reaches the fetch.
+		// Only a web address reaches the fetch.
 		expect(
 			await run(ADD_KNOWLEDGE_FILE_TOOL_NAME, {
 				knowledge_base: "Field notes",
-				from_url: "http://example.org/x",
+				from_url: "ftp://example.org/x",
 			})
 		).toMatchObject({ error: expect.stringContaining("HTTPS") });
 	});

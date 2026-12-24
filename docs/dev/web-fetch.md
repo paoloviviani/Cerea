@@ -48,6 +48,11 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
   its target is not cleared for a fetch of its own.
 - A sub-agent's page reads follow the chat's rule. On Auto its loop puts to the reviewer what the chat's
   gate would (`BuiltinTool.needsReview`), and refuses what the reviewer does not allow: no card.
+- Also read without asking: addresses the user wrote, with or without `https://` (`webAddress.ts`; a bare
+  name that looks like a file, such as `notes.md`, is not one), results of this chat's searches, and pages
+  it was already allowed to read, so reading on in a long page never asks again. The last two are kept on
+  the conversation (`readableAddresses`, the latest 500), written by the tools from their own results. The
+  match is exact, but for the trailing slash. `http://` and bare addresses are read as `https://`.
 - The approval card names the site, shows the whole address and says why it asks (`approvalSummary.ts`,
   `webReadSummary`). "Picture" there is a guess from the address's ending.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`

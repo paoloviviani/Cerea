@@ -228,6 +228,8 @@ export function createGatewaySearchBuiltins(params: {
 	searchBackends?: SearchBackend[];
 	/** Search result URLs become safe fetch targets in a later tool round. */
 	allowedFetchUrls?: Set<string>;
+	/** Keeps the results' addresses for the conversation's later messages. */
+	rememberAddresses?: (addresses: string[]) => Promise<void>;
 }): BuiltinTool[] {
 	if (params.searchModelIds.length === 0) return [];
 	const offered = offeredSearchOptions(params.searchBackends ?? [], params.backend);
@@ -309,14 +311,17 @@ export function createGatewaySearchBuiltins(params: {
 								];
 							})
 						: [];
+					const found: string[] = [];
 					for (const result of results) {
 						try {
 							const url = new URL(result.url);
-							if (url.protocol === "https:") params.allowedFetchUrls?.add(url.href);
+							if (url.protocol === "https:") found.push(url.href);
 						} catch {
 							// A malformed vendor result is not a fetch capability.
 						}
 					}
+					for (const address of found) params.allowedFetchUrls?.add(address);
+					await params.rememberAddresses?.(found);
 					const notes: string[] = [];
 					if (Array.isArray(answer.warnings)) {
 						for (const warning of answer.warnings.slice(0, 5)) {

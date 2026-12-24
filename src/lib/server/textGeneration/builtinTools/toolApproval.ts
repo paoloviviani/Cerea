@@ -10,7 +10,8 @@ import type {
 } from "#lib/types/McpElicitation.ts";
 import type { ElicitationSink } from "#lib/server/mcp/elicitation.ts";
 import { knownNotAPicture } from "#lib/server/webFetchCache.ts";
-import { canonicalUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
+import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { getElicitationTimeoutMs } from "#lib/server/mcp/elicitationConfig.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
@@ -93,7 +94,7 @@ export async function openToolApprovalPrompt({
 
 	/** Only for the card's words: an address it cannot look up gets the usual ones. */
 	async function wasNotAPicture(): Promise<boolean> {
-		const url = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+		const url = requestedAddress(args.url);
 		if (!url) return false;
 		return knownNotAPicture(sink.conversationId, url).catch((err) => {
 			logger.warn({ err: String(err) }, "web_fetch_not_a_picture_lookup_failed");

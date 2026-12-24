@@ -16,7 +16,6 @@ const {
 	MAX_FETCHES_PER_TURN,
 	MAX_FETCH_RESULT_CHARS,
 	readablePageText,
-	urlsInUserText,
 	performFetch,
 	fetchCacheKey,
 	webFetchDefinition,
@@ -412,12 +411,6 @@ describe("web_fetch builtin", () => {
 		);
 		const viaResume = await performFetch(url, { offset: 50 });
 		expect(viaResume.result).toEqual(viaTool);
-	});
-
-	it("takes only HTTPS URLs from user text as initial fetch targets", () => {
-		expect(urlsInUserText("Read https://example.test/a and http://unsafe.test/b")).toEqual([
-			"https://example.test/a",
-		]);
 	});
 
 	it("keeps the article and drops navigation chrome", () => {

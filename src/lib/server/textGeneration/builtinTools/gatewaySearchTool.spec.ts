@@ -158,14 +158,21 @@ describe("createGatewaySearchBuiltins", () => {
 
 	it("registers result URLs as later fetch targets", async () => {
 		const allowedFetchUrls = new Set<string>();
+		const rememberAddresses = vi.fn(async () => {});
 		const [tool] = createGatewaySearchBuiltins({
 			token: "bearer-token",
 			searchModelIds: ["exa"],
 			allowedFetchUrls,
+			rememberAddresses,
 		}) as BuiltinTool[];
 
 		await tool.execute({ query: "anything" }, CTX);
 		expect(allowedFetchUrls).toEqual(new Set(["https://example.org/1", "https://example.org/2"]));
+		// Also for the conversation's later messages.
+		expect(rememberAddresses).toHaveBeenCalledWith([
+			"https://example.org/1",
+			"https://example.org/2",
+		]);
 	});
 });
 

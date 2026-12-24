@@ -1,3 +1,4 @@
+import { requestedAddress } from "./webAddress";
 import { m } from "#lib/paraglide/messages.js";
 import { readShellCommand, remoteScript } from "#lib/utils/describeCommand.ts";
 import type { PermissionClass } from "#lib/types/machineProtocol.ts";
@@ -143,7 +144,8 @@ const PICTURE_PATH = /\.(jpe?g|png|gif|webp|avif)$/i;
 /** The assistant's own page reading: what it gets and from where, instead of the tool's name. */
 function webReadSummary(input: ApprovalInput): ApprovalSummary | null {
 	if (input.tool !== "web_fetch" && input.tool !== "web_fetch_structured") return null;
-	const address = text(input.args.url);
+	// The address as it will be read, also when the call left out `https://`.
+	const address = requestedAddress(input.args.url) ?? text(input.args.url);
 	let url: URL;
 	try {
 		url = new URL(address);
@@ -159,8 +161,7 @@ function webReadSummary(input: ApprovalInput): ApprovalSummary | null {
 		title: title({ site: url.host }),
 		tags: [],
 		detail: url.href,
-		// Not for the other tool, which asks for every address, nor for an `http:` one, which the
-		// user may well have written.
+		// Not for the other tool, which asks for every address.
 		...(fetches && url.protocol === "https:"
 			? {
 					reason: input.notAPicture
