@@ -31,10 +31,11 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
   chat to keep files in and is told to pass the address on. `from_url` of the knowledge tools refuses it.
 - The document service takes PNG, JPEG and GIF only, so `loadImages` (`documentTools.ts`) redraws WebP
   and AVIF as JPEG, or PNG with transparency, on the way there. The stored file keeps its format.
-- A page's text ends with its main links and then its main pictures (`pictures.ts`, alt text or caption
-  and address), found under `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons
-  and anything declared under 100 px are left out. Neither list is trusted: fetching an address from one
-  asks for approval like any address the user did not supply.
+- A page's text starts with its main pictures (`pictures.ts`, alt text or caption and address), so that a
+  long page gives them with its first chunk, and ends with its main links. Pictures are found under
+  `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons and anything declared under
+  100 px are left out. Neither list is trusted: fetching an address from one asks for approval like any
+  address the user did not supply.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`
   or what holds `<main>`: themes write `sidebar-right` on them.
 

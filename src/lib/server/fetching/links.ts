@@ -72,6 +72,8 @@ export function parseContent(
 ): { document: Document; root: ParentNode; base: string } | null {
 	if (!html || html.length > MAX_HTML_CHARS) return null;
 	const { document } = parseHTML(html);
+	// Plain text has no elements at all, and reading `body` of such a document throws.
+	if (!document.documentElement) return null;
 	// A page's <base href> is where its relative links point.
 	const baseHref = document.querySelector("base[href]")?.getAttribute("href");
 	const base = (baseHref && resolveAddress(baseHref, baseUrl)) || baseUrl;

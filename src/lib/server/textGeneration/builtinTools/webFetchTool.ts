@@ -295,16 +295,17 @@ export async function performFetch(
 							failure: "permanent",
 						};
 					}
-					// After the text, in the page's own cached text: reading on by offset and a later
-					// turn's cache hit both see the same links, and every result passes the same
-					// redaction as the rest. Added after the wall check so it never hides a wall.
+					// Pictures before the text and links after it, in the page's own cached text: reading on
+					// by offset and a later turn's cache hit both see the same ones, and every result passes
+					// the same redaction as the rest. The pictures come first so that a long page gives them
+					// with its first chunk. Added after the wall check so they never hide a wall.
 					if (!fetched.document && !fetched.feed) {
 						const links = formatLinks(fetched.links ?? extractMainLinks(fetched.content, finalUrl));
 						if (links) text += `\n\n${links}`;
 						const pictures = formatPictures(
 							fetched.pictures ?? extractMainPictures(fetched.content, finalUrl)
 						);
-						if (pictures) text += `\n\n${pictures}`;
+						if (pictures) text = `${pictures}\n\n${text}`;
 					}
 					page = { title, finalUrl, text, ...(fetched.note ? { note: fetched.note } : {}) };
 					if (options.persist) {
@@ -371,7 +372,7 @@ const WEB_FETCH_BASE_DESCRIPTION =
 	"Read a web page or a document (PDF, Word, Excel, PowerPoint, epub), or get a picture (JPEG, PNG, GIF, WebP, AVIF): " +
 	"the picture becomes a file of this conversation, under the name the result gives. Long content arrives in " +
 	"chunks: when the result ends with a note that more remains, call again with the same url and " +
-	"the offset it names to continue. A web page's main links and pictures (text and address) follow its text, so one can be picked from there; fetching a listed address is a new fetch the user may be asked to approve. The URL must have been provided by the user, returned by web_search, or approved.";
+	"the offset it names to continue. A web page's main pictures come before its text and its main links after it (text and address), so one can be picked from there; fetching a listed address is a new fetch the user may be asked to approve. The URL must have been provided by the user, returned by web_search, or approved.";
 
 const WEB_FETCH_BASE_PREPROMPT =
 	"WEB FETCH: Read one specific page only after the user supplied its URL or web_search returned it. " +
