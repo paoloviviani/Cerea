@@ -8,267 +8,243 @@
     scope lists, prompts and troubleshooting are theirs; the parts that differ
     for Cerea are rewritten. See `NOTICE`.
 
-Google provides remote Model Context Protocol (MCP) servers for Google Workspace products. In Cerea, each Google Workspace product is added as its own OAuth-enabled remote [connector](connectors.md).
+Google runs a remote MCP server for each Google Workspace product. In Cerea, each one is a [connector](connectors.md) that users sign in to with their own Google account.
 
-!!! warning "Developer Preview"
+| Product               | Server URL                                  | What it can do                                    |
+| --------------------- | ------------------------------------------- | ------------------------------------------------- |
+| Gmail                 | `https://gmailmcp.googleapis.com/mcp/v1`    | Search and read mail, write drafts, send, label   |
+| Google Drive          | `https://drivemcp.googleapis.com/mcp/v1`    | Search, read, create, update and share files      |
+| Google Docs           | `https://docsmcp.googleapis.com/mcp/v1`     | Read and edit documents                           |
+| Google Sheets         | `https://sheetsmcp.googleapis.com/mcp/v1`   | Read and edit values and formulas                 |
+| Google Slides         | `https://slidesmcp.googleapis.com/mcp/v1`   | Read and edit presentations                       |
+| Google Calendar       | `https://calendarmcp.googleapis.com/mcp/v1` | Read, create, change and answer events            |
+| Google Chat           | `https://chatmcp.googleapis.com/mcp/v1`     | Search and read messages, send them               |
+| Google Tasks          | `https://tasksmcp.googleapis.com/mcp/v1`    | Read and change tasks                             |
+| Contacts (People API) | `https://people.googleapis.com/mcp/v1`      | Look up contacts and the organization's directory |
 
-    Google marks the Workspace MCP servers as part of the Google Workspace Developer Preview Program.
-    Review Google's current documentation before deploying this broadly, because available products,
-    scopes, and verification requirements may change.
+Add only the ones you need: every connector gives the assistant more tools to choose from. Google also has servers for Classroom and for one search over Gmail, Drive, Calendar and Chat, which need its [Developer Preview Program](https://developers.google.com/workspace/preview).
 
-## What You Will Configure
+!!! note "What was checked"
 
-Google Workspace MCP is not one combined server. Configure only the products you want to expose to users:
+    The addresses, tools and sign-in details were checked against Google's servers and its [setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) on 24 December 2026. A sign-in with a real Google account was not tested.
 
-| Product         | MCP server URL                              |
-| --------------- | ------------------------------------------- |
-| Gmail           | `https://gmailmcp.googleapis.com/mcp/v1`    |
-| Google Drive    | `https://drivemcp.googleapis.com/mcp/v1`    |
-| Google Calendar | `https://calendarmcp.googleapis.com/mcp/v1` |
-| People API      | `https://people.googleapis.com/mcp/v1`      |
-| Google Chat     | `https://chatmcp.googleapis.com/mcp/v1`     |
+## Before you start
 
-Each user connects each server from Cerea. Cerea stores OAuth tokens per user, so Gmail, Drive, Calendar, People, and Chat access follows the Google account that authorized the connection.
+- **A Google Cloud project** where you can enable APIs and create OAuth clients.
+- **Your Cerea address**, for example `https://chat.example.com`. Google requires `https`, except for `localhost`.
+- **The callback address.** Cerea has one for all connectors, `https://<your Cerea address>/chat/mcp/callback`, and the connector's form shows it ready to copy. It is built from `PUBLIC_ORIGIN` and the base path (`/chat` unless you changed `APP_BASE`).
 
-For a single server that covers all of Google Workspace, see [One server for all of Google Workspace](#one-server-for-all-of-google-workspace-taylorwilsdongoogle_workspace_mcp) below.
+## Set up Google
 
-## Prerequisites
+**Only for your own account?** Google's [personal setup page](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true) does steps 1, 2 and 3 at once: choose **Web application**, add Cerea's callback address, keep **Use this client for an AI-powered agent** selected, and copy the client ID and secret. The client then works only for your account.
 
-- A Google Cloud project.
-- Permission to enable APIs and create OAuth clients in that project.
-- `gcloud` installed and authenticated, or access to the Google Cloud console.
-- A running Cerea instance, with `PUBLIC_ORIGIN` set (the kit sets it for you).
-- The public base URL users use to open Cerea, for example `https://chat.example.com`. Google requires `https` for a redirect URI, except for `localhost`.
+For several users:
 
-!!! info "OAuth callback address"
+### 1. Enable the APIs
 
-    Cerea has **one** OAuth callback for all connectors: `https://<your Cerea origin>/chat/mcp/callback`.
-    It is built from `PUBLIC_ORIGIN` plus the base path (`/chat` unless you changed `APP_BASE`), not from the
-    address in the browser. The same address is shown, ready to copy, in the connector's form. Register this
-    single address once on the Google OAuth client, whichever servers you add.
-
-## Setup
-
-### Enable the Google Workspace APIs
-
-Replace `PROJECT_ID` with your Google Cloud project ID:
+Leave out the products you don't want, and replace `PROJECT_ID`:
 
 ```bash
-gcloud services enable gmail.googleapis.com \
-  drive.googleapis.com \
-  calendar-json.googleapis.com \
-  chat.googleapis.com \
-  people.googleapis.com \
-  --project=PROJECT_ID
+gcloud services enable --project=PROJECT_ID \
+  gmail.googleapis.com gmailmcp.googleapis.com \
+  drive.googleapis.com drivemcp.googleapis.com \
+  docs.googleapis.com docsmcp.googleapis.com \
+  sheets.googleapis.com sheetsmcp.googleapis.com \
+  slides.googleapis.com slidesmcp.googleapis.com \
+  calendar-json.googleapis.com calendarmcp.googleapis.com \
+  chat.googleapis.com chatmcp.googleapis.com \
+  tasksmcp.googleapis.com \
+  people.googleapis.com
 ```
 
-### Enable the Google Workspace MCP services
+Docs, Sheets and Slides also need the Drive API.
 
-Enable the MCP services for the products you plan to configure:
+### 2. Set up the consent screen
 
-```bash
-gcloud services enable gmailmcp.googleapis.com \
-  drivemcp.googleapis.com \
-  calendarmcp.googleapis.com \
-  chatmcp.googleapis.com \
-  people.googleapis.com \
-  --project=PROJECT_ID
-```
+In the Google Cloud console, open **Google Auth Platform**:
 
-### Configure Google Chat, if needed
+1. If it is not configured yet, choose **Get Started** and enter an app name, a support email and a contact address.
+2. Under **Audience**, choose **Internal** if all users are in your Google Workspace organization. Otherwise choose **External** and add the users under **Test users**.
+3. Under **Data Access**, choose **Add or Remove Scopes**, paste the [scopes](#scopes) of your products under **Manually add scopes**, then **Add to Table**, **Update** and **Save**.
 
-The Google Chat MCP server requires a Chat app in the same Google Cloud project.
+An **External** app that Google has not verified shows a warning at sign-in and is limited to 100 users. While it is in testing, sign-ins also end after 7 days.
 
-In the Google Cloud console, open **Google Chat API** > **Manage** > **Configuration** and create a Chat app:
+### 3. Create the OAuth client
 
-- **App name**: `Chat MCP`
-- **Avatar URL**: `https://developers.google.com/chat/images/quickstart-app-avatar.png`
-- **Description**: `Chat MCP server`
-- **Functionality**: turn off **Enable interactive features**
-- **Logs**: select **Log errors to Logging**
+Under **Google Auth Platform → Clients**, create a client:
 
-Click **Save**.
+1. **Application type:** **Web application**.
+2. **Authorized redirect URIs:** Cerea's callback address, such as `https://chat.example.com/chat/mcp/callback`. One client and one address serve all the products.
+3. Select **Use this client for an AI-powered agent**. Without it, Google's servers refuse every call with `invalid token`.
+4. **Create**, then copy the **Client ID** and **Client secret**.
 
-!!! warning "Workspace account required for Chat"
+### 4. For Google Chat: a Chat app
 
-    Google Chat app configuration may be unavailable for consumer Google accounts. If the console says
-    that the Google Chat API is only available to Google Workspace users, omit the `chat` MCP server
-    or use a Resources-backed project/account.
+Sending messages needs a Chat app in the same project; reading does not. Open **Google Chat API → Manage → Configuration**, enter a name (`Chat MCP`), an avatar URL and a description, turn off **Enable interactive features**, and save. This needs a Google Workspace account.
 
-### Configure the Google Auth Platform
+## Add the connectors in Cerea
 
-In the Google Cloud console, go to **Google Auth Platform**.
+Add each product by its URL, for yourself under **Resources → Connectors → Add connector**, or for everyone under **Administration → Connectors**. Users of a shared connector still sign in with their own account.
 
-If the Google Auth Platform is not configured yet, click **Get Started** and provide:
+1. Enter a name and the server URL from the table above.
+2. Choose **Sign in with my own app details (advanced)** and enter the client ID and secret. On an administrator's connector, these are under **Add app details** once it is added.
+3. In **Scopes**, enter the product's [scopes](#scopes). Don't leave the field empty: Cerea then asks for everything the server offers, which for Gmail includes full access to the mailbox.
+4. Save, choose **Sign in**, and accept Google's consent screen.
 
-- **App name**: use a clear name, such as `Cerea Google Workspace MCP`.
-- **User support email**: your support email or Google group.
-- **Audience**: choose **Internal** for a Google Workspace organization, or **External** if users are outside your organization or you are using a personal Google account.
-- **Developer contact information**: an email where Google can notify you about the project.
+If you change the scopes later, every user has to sign in again.
 
-If you choose **External** and keep the app in testing mode, add yourself and any other allowed users under **Audience** > **Test users**.
+These servers can't be set in `MCP_SERVERS`, which has no sign-in per user.
 
-### Add Data Access scopes
+### Scopes
 
-Open **Data Access** > **Add or Remove Scopes**. Under **Manually add scopes**, paste the scopes for the servers you want to use.
+These allow reading and writing. To allow reading only, keep the ones that end in `.readonly`.
+
+**Gmail**
 
 ```text
 https://www.googleapis.com/auth/gmail.readonly
 https://www.googleapis.com/auth/gmail.compose
+```
+
+**Drive**
+
+```text
 https://www.googleapis.com/auth/drive.readonly
 https://www.googleapis.com/auth/drive.file
+```
+
+**Docs**
+
+```text
+https://www.googleapis.com/auth/drive.readonly
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/documents.readonly
+https://www.googleapis.com/auth/documents
+```
+
+**Sheets**
+
+```text
+https://www.googleapis.com/auth/drive.readonly
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/spreadsheets.readonly
+https://www.googleapis.com/auth/spreadsheets
+```
+
+**Slides**
+
+```text
+https://www.googleapis.com/auth/drive.readonly
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/presentations.readonly
+https://www.googleapis.com/auth/presentations
+```
+
+**Calendar**
+
+```text
 https://www.googleapis.com/auth/calendar.calendarlist.readonly
 https://www.googleapis.com/auth/calendar.events.freebusy
 https://www.googleapis.com/auth/calendar.events.readonly
-https://www.googleapis.com/auth/directory.readonly
-https://www.googleapis.com/auth/userinfo.profile
-https://www.googleapis.com/auth/contacts.readonly
+https://www.googleapis.com/auth/calendar.events
+```
+
+**Chat**
+
+```text
 https://www.googleapis.com/auth/chat.spaces.readonly
 https://www.googleapis.com/auth/chat.memberships.readonly
 https://www.googleapis.com/auth/chat.messages.readonly
 https://www.googleapis.com/auth/chat.messages.create
-https://www.googleapis.com/auth/chat.users.readstate.readonly
 ```
 
-Click **Add to Table**, **Update**, then **Save**.
-
-!!! warning "Sensitive and restricted scopes"
-
-    Gmail, Drive, Chat, Contacts, and Directory scopes can trigger Google's sensitive or restricted
-    scope review. For personal or limited development use, users may see an unverified app warning and
-    a 100-user cap. For public or organization-wide use, complete Google's OAuth verification process
-    and any required restricted-scope review.
-
-!!! warning "Always fill in the Scopes field"
-
-    Google's servers advertise many scopes (Gmail's includes full access to the mailbox), and left
-    empty, Cerea asks for all of them. Enter only the scopes listed here.
-
-### Create a Web application OAuth client
-
-In **Google Auth Platform** > **Clients**, create an OAuth client:
-
-- **Application type**: `Web application`
-- **Name**: use a descriptive name, such as `Cerea Google Workspace MCP`
-
-Add one authorized redirect URI, the same for every server you configure:
+**Tasks**
 
 ```text
-https://chat.example.com/chat/mcp/callback
+https://www.googleapis.com/auth/tasks.readonly
+https://www.googleapis.com/auth/tasks
 ```
 
-Replace `https://chat.example.com` with your Cerea origin (`PUBLIC_ORIGIN`). For local development, `http://localhost:3000/chat/mcp/callback` is accepted by Google.
+**People API**
 
-Click **Create**, then copy the **Client ID** and **Client secret**.
+```text
+https://www.googleapis.com/auth/directory.readonly
+https://www.googleapis.com/auth/userinfo.profile
+https://www.googleapis.com/auth/contacts.readonly
+```
 
-### Add the MCP servers in Cerea
+For more of what a server can do, Google lists further scopes: for example `gmail.modify` to label mail or move it to the bin, and `chat.memberships` to change who is in a space.
 
-There is no configuration file to edit and nothing to restart. Add each server by its URL:
+## Google asks before some actions
 
-- **For yourself:** **Resources → Connectors → Add connector**.
-- **For everyone:** an administrator adds it under **Administration → Connectors**, which publishes it to every user. The definition is shared; each user still signs in as themselves, and the tokens stay theirs.
+Google's servers ask for approval themselves before sensitive actions, such as sending mail to others, sharing a file or moving something to the bin. The question appears in the chat, in addition to Cerea's own approval. An **Always allow** answer is saved by Google for 90 days; users can remove it in [Workspace Studio settings](https://studio.workspace.google.com/settings).
 
-For each Google Workspace server:
+In a scheduled chat there is nobody to answer. For those, you can add the server with `/mcp/v1self` at the end instead of `/mcp/v1`: it leaves out the tools that always need an answer. The People API has no such address.
 
-1. Enter a name and the server's URL from the table above (for Gmail, `https://gmailmcp.googleapis.com/mcp/v1`).
-2. Cerea asks the server how it signs users in and finds Google. Google does not offer dynamic registration, so choose **Sign in with my own app details (advanced)** and enter the **Client ID** and **Client secret** you copied. On an administrator's connector, the same fields are under **Add app details** once it is added.
-3. In **Scopes**, enter only the scopes for that product (space or one per line), for example for Gmail:
+At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users ([quotas](https://developers.google.com/workspace/guides/quota-usage-tiers)).
 
-   ```text
-   https://www.googleapis.com/auth/gmail.readonly
-   https://www.googleapis.com/auth/gmail.compose
-   ```
+Google Workspace administrators can restrict what agents may do in their organization, and those rules win over a user's approval.
 
-   The other products use the lists below:
-
-   | Server   | Scopes                                                                                                                                                                                                                                                                                     |
-   | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | Drive    | `https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file`                                                                                                                                                                                                |
-   | Calendar | `https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly`                                                                                                         |
-   | People   | `https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/contacts.readonly`                                                                                                                                    |
-   | Chat     | `https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.users.readstate.readonly` |
-
-4. Save, then click **Sign in**, and complete the Google OAuth flow in the browser:
-   1. Review the requested scopes.
-   2. Click **Allow**.
-
-Changing a connector's scopes later signs every user out of it, so they approve the new scopes at their next sign-in.
-
-Cerea asks Google for a refresh token by itself, so the connection does not stop after an hour. You set nothing for this.
-
-!!! info "`MCP_SERVERS` cannot carry this"
-
-    Servers configured with `MCP_SERVERS` in `.env` take a fixed address and optional headers, not a sign-in
-    per user, so a Google Workspace server is not one of them. Add it as a connector as above (the administrator's
-    page publishes it to everyone).
-
-After sign-in, the server's tools are available in chat, used as described under [Using them](connectors.md#using-them).
-
-## Testing
-
-Try prompts that target one server at a time:
+## Try it
 
 | Server   | Prompt                                                                     |
 | -------- | -------------------------------------------------------------------------- |
-| People   | "According to my Google profile, what's my name?"                          |
-| Drive    | "Find a file named Marketing Plan and summarize it."                       |
 | Gmail    | "Find my latest email about the marketing plan."                           |
 | Gmail    | "Draft an email to ariel@example.com saying I approve the marketing plan." |
+| Drive    | "Find a file named Marketing Plan and summarize it."                       |
 | Calendar | "When is my next meeting with Ariel?"                                      |
 | Chat     | "Search recent Google Chat messages about the marketing plan."             |
+| Tasks    | "Add a task to send Ariel the marketing plan by Friday."                   |
+| People   | "According to my Google profile, what's my name?"                          |
+
+Treat mail, documents and messages as untrusted: they can contain text written to mislead the assistant.
 
 ## Troubleshooting
 
-| Symptom                                          | What to check                                                                                                                                                                                                                 |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Google says `redirect_uri_mismatch`              | The Google OAuth client redirect URI must exactly match `https://<your Cerea origin>/chat/mcp/callback`, including protocol, hostname, port and path. Cerea builds it from `PUBLIC_ORIGIN`; the form shows the exact address. |
-| Cerea shows the server but no tools              | Sign in to the connector first. OAuth-enabled remote servers expose tools after the user has authenticated.                                                                                                                   |
-| **Sign in** is disabled                          | Google offers no dynamic registration, so the connector needs the client ID and secret (**Sign in with my own app details**, or **Add app details** on the row).                                                              |
-| Google shows an unverified app warning           | This is expected for unverified apps requesting sensitive or restricted scopes. For personal or limited development use, users can continue through the warning until the project reaches Google's unverified user cap.       |
-| OAuth works in testing but later expires         | External apps in testing mode can receive refresh tokens that expire after 7 days. Publish the app to production for longer-lived refresh tokens, or re-authenticate during development.                                      |
-| The connection stops working after about an hour | Google issued no refresh token. Sign in again and check that Google's consent screen is shown.                                                                                                                                |
-| Google Chat configuration is disabled            | Use a Google Workspace-backed project/account for Chat, or omit the `chat` server.                                                                                                                                            |
+| Symptom                                         | What to check                                                                                                                     |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Cerea says that no sign-in is needed            | Update Cerea, then use **Check** on the connector. If it still says so, remove the connector and add it again.                    |
+| `redirect_uri_mismatch`                         | The redirect URI in Google's client must be exactly the callback address shown in Cerea's form.                                   |
+| Tools are listed, but calls say `invalid token` | Select **Use this client for an AI-powered agent** on the OAuth client. If an existing client doesn't offer it, create a new one. |
+| **Sign in** is disabled                         | The connector has no client ID and secret yet.                                                                                    |
+| Google shows an unverified app warning          | Expected for an **External** app that Google has not verified.                                                                    |
+| The sign-in ends after 7 days                   | The app is **External** and in testing. Publish it, or use **Internal**.                                                          |
+| The sign-in ends after an hour                  | Google issued no refresh token. Sign in again and accept the consent screen.                                                      |
+| The Chat app can't be configured                | The project belongs to a personal Google account. Use a Google Workspace account, or only read messages.                          |
 
-## Security Notes
+## One server for all of Google Workspace
 
-- Connect Google Workspace MCP servers only to Cerea instances you trust.
-- Request only the products and scopes users actually need.
-- Review assistant-suggested actions before sending email, posting Chat messages, uploading files, or changing calendar events.
-- Treat email messages, documents, and chat messages as untrusted input. They can contain indirect prompt injection attempts that try to influence the assistant.
-- For public or organization-wide deployments, complete Google OAuth verification and follow your organization's third-party app access controls.
+[`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a community project, not Google's: one server with more than 120 tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script. It calls Google's APIs with your own OAuth client, set up as above but with the server's own callback address instead of Cerea's.
 
-## One server for all of Google Workspace: taylorwilsdon/google_workspace_mcp
+- **Fewer tools:** `--tool-tier core`, `extended` or `complete`; `--tools gmail drive calendar` for some products only; `--read-only`.
+- **Google's rules:** from 1 February 2027, Google requires outside AI agents to use its own servers instead of its APIs. Use inside your own organization is exempt. Read Google's [usage tiers and terms](https://developers.google.com/workspace/guides/quota-usage-tiers) before you rely on this server.
 
-[`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a single MCP server for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script, with 120+ tools. It is a community project, not Google's.
+### On your own computer
 
-- **Run it:** `uvx workspace-mcp`, with `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` from a Google Cloud OAuth client and the same prerequisites as above (APIs enabled, Auth Platform configured). Its own callback is `/oauth2callback` (`GOOGLE_OAUTH_REDIRECT_URI`, for example `http://localhost:8000/oauth2callback`), which you add to the OAuth client's redirect URIs.
-- **Limit what it exposes:** `--tool-tier core|extended|complete`, `--tools gmail drive calendar` to choose services, `--read-only`.
-- **Transports:** stdio (the default) and streamable HTTP (`--transport streamable-http`). Its OAuth 2.1 multi-user mode (`MCP_ENABLE_OAUTH21=true`) needs the HTTP transport.
+Run it as a [local connector](local-connectors.md), so the credentials stay on your computer. Add `http://localhost:8000/oauth2callback` to the OAuth client's redirect URIs, then in galopin's `mcp.json`:
 
-With Cerea there are two ways:
+```json
+{
+	"mcpServers": {
+		"google": {
+			"command": "uvx",
+			"args": ["workspace-mcp", "--tool-tier", "core"],
+			"env": {
+				"GOOGLE_OAUTH_CLIENT_ID": "${GOOGLE_OAUTH_CLIENT_ID}",
+				"GOOGLE_OAUTH_CLIENT_SECRET": "${GOOGLE_OAUTH_CLIENT_SECRET}"
+			},
+			"description": "Google Workspace"
+		}
+	}
+}
+```
 
-1. **A local connector, for one user on their own computer.** Run it through `galopin` over stdio, so the Google credentials and tokens stay on that computer ([Local connectors](local-connectors.md)). In galopin's `mcp.json`:
+The first use opens Google's sign-in in the browser of that computer.
 
-   ```json
-   {
-   	"mcpServers": {
-   		"google": {
-   			"command": "uvx",
-   			"args": ["workspace-mcp", "--tool-tier", "core"],
-   			"env": {
-   				"GOOGLE_OAUTH_CLIENT_ID": "${GOOGLE_OAUTH_CLIENT_ID}",
-   				"GOOGLE_OAUTH_CLIENT_SECRET": "${GOOGLE_OAUTH_CLIENT_SECRET}"
-   			},
-   			"description": "Google Workspace"
-   		}
-   	}
-   }
-   ```
+### Hosted, for several users
 
-   On its first use the server opens a Google sign-in on that computer, through its own callback (it needs to be reachable from the browser on the same computer).
+Run it behind TLS with `MCP_ENABLE_OAUTH21=true`, `WORKSPACE_EXTERNAL_URL` set to its public address, and `--transport streamable-http`. Add `https://<its address>/oauth2callback` to the OAuth client's redirect URIs, and the server's `/mcp` address in Cerea as a connector. Cerea registers itself, so no app details are needed; each user then signs in to Google.
 
-2. **An HTTP server you host, behind TLS,** with `--transport streamable-http`, added in Cerea as a connector by its URL. Cerea's own OAuth discovery against its OAuth 2.1 mode (`MCP_ENABLE_OAUTH21=true`) is **unverified**: this page has not been tested against it, and it is not known whether each Cerea user then signs in to Google as themselves. Try it with one user before relying on it, and prefer the first way, or the per-product servers above, in the meantime.
+!!! warning "Partly tested"
 
-!!! warning "Not tested here"
-
-    The commands above come from the project's README. Neither route has been run end to end from Cerea.
+    We ran the hosted server and checked that it offers the sign-in and registration Cerea needs. A sign-in with a Google account, and the local setup, were not tested.
