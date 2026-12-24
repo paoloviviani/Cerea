@@ -43,8 +43,11 @@ const MAX_LISTED = 20;
 /** The longest alt text the document service reads (`_IMG` in its `spec.py`). */
 const MAX_ALT = 300;
 
+/** What a document holds; an animated PNG may be stored under its own type. */
+const holdable = (mime: string) => PICTURE_MIMES.has(mime) || mime === "image/apng";
+
 /** A file of the chat that can be named: what a document holds, or AVIF, converted on placement. */
-const placeable = (mime: string) => PICTURE_MIMES.has(mime) || mime === "image/avif";
+const placeable = (mime: string) => holdable(mime) || mime === "image/avif";
 
 interface Files {
 	conversationId: ObjectId;
@@ -112,11 +115,37 @@ export interface Picture {
 const PICTURE =
 	/!\[((?:\\.|[^[\]\\\n\r]|\[(?:\\.|[^[\]\\\n\r]){0,1000}\](?!\()){0,1000})\]\(([ \t]{0,100}<[^<>\n\r]{1,500}>[ \t]{0,500}|(?:\\.|[^()<>"\\\n\r]|\((?:\\.|[^()<>"\\\n\r]){0,500}\)){1,500})(?:("(?:\\[^"\n\r]|[^"\\\n\r]){0,300}")[ \t]{0,100})?\)/g;
 
-/** A fence's run of backticks or tildes, also in a quote or a list item, and what follows it. */
-const FENCE = /^[\s>]{0,100}(?:(?:[-*+]|\d{1,9}[.)])\s{1,10})?(`{3,}(?=[^`]*$)|~{3,})(.*)/;
+/** What stands before a fence (quote marks, a list marker), its run, and what follows it. */
+const FENCE = /^([\s>]{0,100}(?:(?:[-*+]|\d{1,9}[.)])\s{1,10})?)(`{3,}(?=[^`]*$)|~{3,})/;
+
+interface Fence {
+	run: string;
+	quoted: boolean;
+	/** In a list item: how far its marker is indented. */
+	item?: number;
+}
+
+function opens(line: string): Fence | undefined {
+	const mark = FENCE.exec(line);
+	if (!mark) return undefined;
+	const marker = mark[1].search(/[^\s>]/);
+	return { run: mark[2], quoted: mark[1].includes(">"), ...(marker >= 0 ? { item: marker } : {}) };
+}
+
+/** Whether `line` is the fence's closing line: the same character, as long or longer, alone. */
+function closes(line: string, fence: Fence): boolean {
+	const text = (fence.quoted ? line.replace(/^[\s>]+/, "") : line).trim();
+	return text.startsWith(fence.run) && [...text].every((char) => char === fence.run[0]);
+}
+
+/** Whether `line` is past the quote or the list item that holds the fence, which ends it too. */
+function leaves(line: string, fence: Fence): boolean {
+	if (fence.quoted) return !/^\s*>/.test(line);
+	return fence.item !== undefined && !!line.trim() && line.search(/\S/) <= fence.item;
+}
 
 /** A 'single quoted' title, which the pattern reads as the address's end. */
-const SINGLE_QUOTED = /^(.*\S)[ \t]+'([^']*)'$/;
+const SINGLE_QUOTED = /^(.*\S)[ \t]+'([^'\\]*)'$/;
 
 /** Whether an odd number of backslashes stands before `at`. */
 function escaped(text: string, at: number): boolean {
@@ -161,7 +190,7 @@ function withoutCode(line: string): string {
  */
 export function picturesIn(markdown: string): Picture[] {
 	const pictures: Picture[] = [];
-	let fence: string | undefined;
+	let fence: Fence | undefined;
 	/** As the exporter counts fences: a picture placed where it sees code would be missing there. */
 	let exporterFenced = false;
 	let offset = 0;
@@ -169,16 +198,13 @@ export function picturesIn(markdown: string): Picture[] {
 		const lineStart = offset;
 		offset += line.length + 1;
 		if (/^\s*(```|~~~)/.test(line)) exporterFenced = !exporterFenced;
-		const mark = FENCE.exec(line);
+		if (fence && leaves(line, fence)) fence = undefined;
 		if (fence) {
-			// Only a run of the same character, as long or longer and alone on its line, closes it.
-			if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = undefined;
+			if (closes(line, fence)) fence = undefined;
 			continue;
 		}
-		if (mark) {
-			fence = mark[1];
-			continue;
-		}
+		fence = opens(line);
+		if (fence) continue;
 		if (exporterFenced || !line.includes("](")) continue;
 		const masked = withoutCode(line);
 		for (const match of masked.matchAll(PICTURE)) {
@@ -436,6 +462,8 @@ async function readPicture(
 		return { ok: false, error: `Picture "${named.written}": ${withheldMessage(withheld)}` };
 	}
 	let mime: string | undefined = (await fileTypeFromBuffer(new Uint8Array(bytes)))?.mime;
+	// An animated PNG is a PNG to every reader.
+	if (mime === "image/apng") mime = "image/png";
 	if (!mime || !placeable(mime)) {
 		return {
 			ok: false,
@@ -600,7 +628,7 @@ async function badReference(address: string, latest: string | undefined, convers
 	if (withheld) return withheldMessage(withheld);
 	try {
 		const file = await statFile(sha256, conversationId);
-		return PICTURE_MIMES.has(file.mime ?? "") ? undefined : wrong;
+		return holdable(file.mime ?? "") ? undefined : wrong;
 	} catch (err) {
 		const refused = err as { status?: number; body?: { message?: string } };
 		if (refused.status === 403 && refused.body?.message) return refused.body.message;

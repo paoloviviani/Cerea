@@ -475,6 +475,28 @@ describe("the forms a picture is read in", () => {
 		expect(t.content()).toBe(`![y](${ref(photo)})\n\n${code}`);
 	});
 
+	it.each(["> ```\n> code", "- ```\n  code"])(
+		"a fence left open ends with its quote or list item: %j",
+		(code) => {
+			// Two fences in all, so that the exporter too reads the last line as text.
+			const text = `${code}\n\n\`\`\`\nx\n\`\`\`\n\n![y](a.png)`;
+			expect(picturesIn(text).map((p) => p.address)).toEqual(["a.png"]);
+		}
+	);
+
+	it("a marked fence line inside a code block does not close it", () => {
+		const text = "```diff\n- ```\n> ```\n```\n\n![y](a.png)";
+		expect(picturesIn(text).map((p) => p.address)).toEqual(["a.png"]);
+	});
+
+	it("takes an animated PNG", async () => {
+		const chunk = Buffer.from("0000000861634c540000000100000000f38d9370", "hex");
+		const animated = Buffer.concat([PNG.subarray(0, 33), chunk, PNG.subarray(33)]);
+		const t = tool(await chat([["a.png", animated]]));
+		expect((await t.create("![x](a.png)")).error).toBeUndefined();
+		expect(t.content()).toBe(`![x](${ref(animated)})`);
+	});
+
 	it("takes a single-quoted title", async () => {
 		const photo = png("photo");
 		const t = tool(await chat([["a.png", photo]]));
