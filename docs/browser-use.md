@@ -14,10 +14,10 @@ _acts_.
 
 ## Which browser
 
-| You want to use                   | Set up                                        | Downloads and uploads |
-| --------------------------------- | --------------------------------------------- | --------------------- |
-| The Chrome or Edge you use now    | [The extension](#your-own-chrome-or-edge)     | No                    |
-| The Cerea desktop app's own panel | [Nothing to set up](#the-desktop-apps-panel)  | Yes                   |
+| You want to use                   | Set up                                       | Downloads and uploads |
+| --------------------------------- | -------------------------------------------- | --------------------- |
+| The Chrome or Edge you use now    | [The extension](#your-own-chrome-or-edge)    | No                    |
+| The Cerea desktop app's own panel | [Nothing to set up](#the-desktop-apps-panel) | Yes                   |
 
 The extension uses your existing sign-ins. The desktop app's panel keeps its own, so you sign in to
 sites in it yourself.
@@ -155,11 +155,11 @@ to carry on.
 
 ## If something is off
 
-| You see                             | What to do                                                             |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| **Browser: set up but not running** | Open the desktop app, or Chrome or Edge with the extension.            |
+| You see                             | What to do                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| **Browser: set up but not running** | Open the desktop app, or Chrome or Edge with the extension.                       |
 | **Browser: not responding**         | Restart the desktop app. For the extension, see [its page](browser-extension.md). |
-| No browser on a computer            | galopin runs none of its own: use the extension or the desktop app.   |
+| No browser on a computer            | galopin runs none of its own: use the extension or the desktop app.               |
 
 ## For administrators
 
