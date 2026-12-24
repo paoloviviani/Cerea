@@ -7,7 +7,6 @@ import type {
 	ListedConnectorItem,
 	updateConnectorEndpoint,
 } from "#lib/api/v3/connectors.ts";
-import { CONTRACT_MISMATCH } from "#lib/api/v3/problem.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
@@ -177,7 +176,7 @@ function fieldLabel(field: string): string | undefined {
 
 /** The sentence to show for a failed connector call. */
 export function connectorSentence(err: unknown, fallback: string): string {
-	if (err instanceof ApiV3Error && err.message === CONTRACT_MISMATCH) {
+	if (err instanceof ApiV3Error && err.mismatch) {
 		const field = fieldLabel(err.fields[0] ?? "");
 		if (field) return m["mcp.connectors.error.invalid_field"]({ field });
 	}

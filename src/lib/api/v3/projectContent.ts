@@ -1,5 +1,6 @@
 /** A project: its settings, chats, files, notes, past chats and members. */
 import { z } from "zod";
+import { PROJECT_INSTRUCTIONS_MAX_CHARS } from "#lib/types/Project.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { projectSchema } from "./projects.ts";
@@ -46,7 +47,7 @@ const projectDetailSchema = projectSchema
 const fields = {
 	name: z.string().trim().min(1).max(128),
 	description: z.string().trim().max(500),
-	instructions: z.string().max(20_000),
+	instructions: z.string().max(PROJECT_INSTRUCTIONS_MAX_CHARS),
 	knowledgeBaseIds: z.array(z.string().regex(/^[0-9a-f]{24}$/)).max(20),
 	indexPastChats: z.boolean(),
 	retrievalLimit: z.number().int().min(1).max(20),
