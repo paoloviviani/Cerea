@@ -2,7 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, setMock } = vi.hoisted(() => ({
-	state: { admin: true, saved: undefined as string | undefined, manager: "true" },
+	state: {
+		admin: true,
+		saved: undefined as string | undefined,
+		manager: "true",
+		env: "",
+		/** Whether the gateway has made "closed" public since the catalogue was last read. */
+		opened: false,
+	},
 	setMock: vi.fn(),
 }));
 
@@ -22,20 +29,32 @@ vi.mock("#lib/server/config.ts", () => ({
 			return state.manager;
 		},
 		TASK_MODEL: "",
-		TITLE_MODEL: "",
+		get TITLE_MODEL() {
+			return state.env;
+		},
 		set: async (k: string, v: string) => {
 			setMock(k, v);
 			state.saved = v;
 		},
 	},
 }));
-vi.mock("#lib/server/models.ts", () => ({
-	models: [
+vi.mock("#lib/server/models.ts", () => {
+	const catalogue = (closedIsPublic: boolean) => [
 		{ id: "reasoner", name: "reasoner", displayName: "Reasoner", supportsReasoning: true },
 		{ id: "plain", name: "plain", displayName: "Plain", supportsReasoning: false, isPublic: true },
-		{ id: "closed", name: "closed", displayName: "Closed", isPublic: false },
-	],
-}));
+		{ id: "closed", name: "closed", displayName: "Closed", isPublic: closedIsPublic },
+	];
+	let models = catalogue(false);
+	return {
+		get models() {
+			return models;
+		},
+		ensureModelsFresh: async () => {
+			models = catalogue(state.opened);
+			return models;
+		},
+	};
+});
 
 import { GET, PUT } from "./+server";
 
@@ -53,6 +72,8 @@ beforeEach(() => {
 	state.admin = true;
 	state.saved = undefined;
 	state.manager = "true";
+	state.env = "";
+	state.opened = false;
 	setMock.mockClear();
 });
 
@@ -91,6 +112,26 @@ describe("/api/v2/admin/title-model", () => {
 			body: { message: "Closed is not a public model. Choose a public one for titles." },
 		});
 		expect(setMock).not.toHaveBeenCalled();
+	});
+
+	it("lists and accepts a model made public since the last read", async () => {
+		state.opened = true;
+		const listed = await (await GET(get())).json();
+		expect(listed.available_models).toContainEqual({
+			id: "closed",
+			name: "Closed",
+			reasoning: false,
+		});
+		const saved = await (await PUT(put({ model: "closed" }))).json();
+		expect(setMock).toHaveBeenCalledWith("TITLE_MODEL", "closed");
+		expect(saved.model).toBe("closed");
+	});
+
+	it("names a non-public model from an environment-only deployment as unused", async () => {
+		state.manager = "false";
+		state.env = "closed";
+		const body = await (await GET(get())).json();
+		expect(body).toMatchObject({ model: null, unused_model: "closed", configurable: false });
 	});
 
 	it.each(["closed", "gone"])(

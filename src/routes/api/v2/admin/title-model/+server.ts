@@ -13,8 +13,10 @@ import { allowedForTitles, chosenTitleModel, storedTitleModel } from "#lib/serve
 import { appConfig } from "#lib/server/appConfig.ts";
 
 async function catalogue() {
-	const { models } = await import("#lib/server/models.ts");
-	return models;
+	const { ensureModelsFresh } = await import("#lib/server/models.ts");
+	// Visibility may have just changed in the gateway. A failed refresh keeps the
+	// catalogue in force, so a gateway that is down does not break the page.
+	return ensureModelsFresh();
 }
 
 const nameOf = (m: { id: string; name?: string; displayName?: string }) =>

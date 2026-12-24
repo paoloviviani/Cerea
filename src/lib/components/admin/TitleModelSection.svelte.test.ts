@@ -75,7 +75,7 @@ describe("Administration -> Assistant -> Model for titles", () => {
 		await expect
 			.element(page.getByTestId("title-model-unused"))
 			.toHaveTextContent(
-				"The saved model, old-model, is not public or is no longer available, so Automatic is used."
+				"The chosen model, old-model, is not public or is no longer available, so Automatic is used."
 			);
 	});
 

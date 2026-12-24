@@ -4400,7 +4400,7 @@
 	"admin.titles.automatic": "Automatic",
 	"admin.titles.reasoning": "reasoning",
 	"admin.titles.hint": "Models that are not public are left out, because titles are written for every user. Automatic uses the chat's own model.",
-	"admin.titles.unused": "The saved model, {model}, is not public or is no longer available, so Automatic is used.",
+	"admin.titles.unused": "The chosen model, {model}, is not public or is no longer available, so Automatic is used.",
 	"admin.titles.env_only": "This deployment keeps configuration in the environment only: set TITLE_MODEL there to choose a title model.",
 	"admin.titles.saved": "Title model saved.",
 	"admin.hidden_models.title": "Models hidden from the chat picker",

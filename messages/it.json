@@ -4456,7 +4456,7 @@
 	"admin.titles.automatic": "Automatico",
 	"admin.titles.reasoning": "ragionamento",
 	"admin.titles.hint": "I modelli non pubblici sono esclusi, perché i titoli vengono scritti per tutti gli utenti. Automatico usa il modello della chat stessa.",
-	"admin.titles.unused": "Il modello salvato, {model}, non è pubblico o non è più disponibile, quindi si usa Automatico.",
+	"admin.titles.unused": "Il modello scelto, {model}, non è pubblico o non è più disponibile, quindi si usa Automatico.",
 	"admin.titles.env_only": "Questa installazione conserva la configurazione solo nell'ambiente: imposta lì TITLE_MODEL per scegliere un modello per i titoli.",
 	"admin.titles.saved": "Modello per i titoli salvato.",
 	"admin.hidden_models.title": "Modelli nascosti dal selettore della chat",
