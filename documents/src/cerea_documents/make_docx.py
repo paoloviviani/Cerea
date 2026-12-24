@@ -713,11 +713,21 @@ class DocxBuilder:
             w, h = w * room / h, room
         return int(w), max(1, int(h))
 
-    def _picture(self, data: bytes, w: int, h: int, alt: str, align: str, caption: str | None) -> None:
+    def _picture(
+        self, data: bytes, w: int, h: int, alt: str, align: str, caption: str | None, name: str = "chart"
+    ) -> None:
         p = self.doc.add_paragraph()
         p.alignment = ALIGNS[align]
         p.paragraph_format.keep_with_next = bool(caption)
-        shape = p.add_run().add_picture(io.BytesIO(data), width=Emu(w), height=Emu(h))
+        try:
+            shape = p.add_run().add_picture(io.BytesIO(data), width=Emu(w), height=Emu(h))
+        except MemoryError:  # the worker reports this one as a limit
+            raise
+        except Exception as exc:  # named, so that the rest can be made without it
+            raise InvalidRequest(
+                f"image {name!r} could not be put in a Word file; leave it out or save it as PNG",
+                reason="image_damaged",
+            ) from exc
         shape._inline.docPr.set("descr", alt)
         if caption:
             self._caption(caption, align)
@@ -728,13 +738,7 @@ class DocxBuilder:
             img.info.width / img.info.height, b.get("width_cm"), b.get("height_cm"), img.info.width / 96 * 2.54
         )
         alt = b.get("alt") or b.get("caption") or b["image"]
-        try:
-            self._picture(img.data, w, h, alt, b.get("align", "center"), b.get("caption"))
-        except Exception as exc:  # the picture is named, so that the rest can be made without it
-            raise InvalidRequest(
-                f"image {b['image']!r} could not be put in a Word file; leave it out or save it as PNG",
-                reason="image_damaged",
-            ) from exc
+        self._picture(img.data, w, h, alt, b.get("align", "center"), b.get("caption"), b["image"])
 
     def b_chart(self, b: dict[str, Any]) -> None:
         w, h = self._size(

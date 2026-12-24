@@ -399,6 +399,12 @@ def test_a_picture_word_cannot_take_is_named(monkeypatch: pytest.MonkeyPatch) ->
         build("docx", {"blocks": [{"type": "image", "image": "logo.png"}]}, {"logo.png": LOGO})
 
 
+def test_a_bad_caption_is_not_blamed_on_the_picture() -> None:
+    block = {"type": "image", "image": "logo.png", "caption": "x\x07y"}
+    with pytest.raises(ValueError, match="XML compatible"):
+        build("docx", {"blocks": [block]}, {"logo.png": LOGO})
+
+
 def test_image_charts_are_deterministic_pngs() -> None:
     _, a = build("docx", chart_spec("docx", "stacked", "image"))
     _, b = build("docx", chart_spec("docx", "stacked", "image"))
