@@ -36,6 +36,12 @@ async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> 
 	}
 }
 
+/** The uploads each tool takes: a message's, and for a transcript a recording. */
+const PURPOSES = {
+	extraction: [undefined],
+	transcription: [undefined, "recording"],
+} as const;
+
 /** An error sentence that quotes the gateway or provider is not passed on to an app. */
 export const UPSTREAM_FAILED = "The model could not do this. Try again, or pick another one.";
 
@@ -139,7 +145,8 @@ export async function runTool(
 		[earlier],
 		userId,
 		`tool:${tool}:${randomUUID()}`,
-		maxBytes
+		maxBytes,
+		PURPOSES[tool]
 	);
 	try {
 		const [file] = taken.files;

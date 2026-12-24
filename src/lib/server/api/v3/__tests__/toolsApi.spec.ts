@@ -52,7 +52,9 @@ vi.mock("#lib/server/tools/status.ts", () => ({ toolsStatus: state.status }));
 const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
-const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
+const { cleanupTestData, createTestConversation } =
+	await import("#lib/server/api/__tests__/testHelpers.ts");
+const { takeUploads } = await import("#lib/server/uploads/userUploads.ts");
 const { testCaller } = await import("./appCaller.ts");
 const { GatewayCallFailed } = await import("#lib/server/gatewayServer.ts");
 const uploads = await import("../../../../../routes/api/v3/uploads/+server.ts");
@@ -390,6 +392,37 @@ describe("/api/v3/tools", () => {
 		);
 		const bad = await json(await transcript(who.app, { runId: id, language: "italiano!" }));
 		expect(bad.fields).toEqual(["body.language"]);
+	});
+
+	it("keeps an upload to what it was made for", async () => {
+		const who = await testCaller();
+		const video = await uploaded(who.app, VIDEO, "clip.mp4", "video/mp4", "recording");
+		const output = await uploaded(who.app, PDF, "out.pdf", "application/pdf", "code_output");
+		for (const res of [
+			await extract(who.app, { uploadId: video }),
+			await extract(who.app, { uploadId: output }),
+			await transcript(who.app, { uploadId: output }),
+		]) {
+			expect((await json(res)).code).toBe("invalid_request");
+		}
+		const chat = await createTestConversation(who.locals);
+		await expect(
+			takeUploads(who.user._id, [video], chat, { messageId: "m", locals: who.locals })
+		).rejects.toMatchObject({ code: "invalid_request" });
+		expect((await transcript(who.app, { uploadId: video })).status).toBe(200);
+	});
+
+	it("refuses a recording over the limit before its bytes are sent", async () => {
+		const who = await testCaller();
+		const res = await who.app(uploads.POST, "/api/v3/uploads", {
+			method: "POST",
+			headers: {
+				"tus-resumable": "1.0.0",
+				"upload-length": String(26 * 1024 * 1024),
+				"upload-metadata": `filename ${Buffer.from("a.mp4").toString("base64")},purpose ${Buffer.from("recording").toString("base64")}`,
+			},
+		});
+		expect((await json(res)).code).toBe("file_too_large");
 	});
 
 	it("pages, reads and deletes the history", async () => {

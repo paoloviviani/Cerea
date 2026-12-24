@@ -162,6 +162,12 @@ export async function createUpload(
 ): Promise<{ id: string; expiresAt: Date }> {
 	const refusal = attachmentSizeRefusal(input);
 	if (refusal) throw new ApiProblem("file_too_large", refusal);
+	if (input.purpose === "recording" && input.size > MAX_AUDIO_ATTACHMENT_BYTES) {
+		throw new ApiProblem(
+			"file_too_large",
+			`${input.name} is too large: recordings are limited to ${MAX_AUDIO_ATTACHMENT_BYTES / 1024 / 1024} MB.`
+		);
+	}
 
 	return inTurn(userId, async () => {
 		const minted = await mintUploadTicket({ userId, maxSize: input.size });
@@ -407,15 +413,11 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 			? mimeTypes.lookup(name) || "application/octet-stream"
 			: classified.mime);
 	if (purpose === "recording") {
+		// Its size was settled when the upload was created.
 		if (!recording) {
 			error = {
 				code: "unsupported_file_type",
 				detail: `${name} is not a recording. Supported: ${SUPPORTED_MEDIA_TEXT}.`,
-			};
-		} else if (bytes.byteLength > MAX_AUDIO_ATTACHMENT_BYTES) {
-			error = {
-				code: "file_too_large",
-				detail: `${name} is too large: recordings are limited to ${MAX_AUDIO_ATTACHMENT_BYTES / 1024 / 1024} MB.`,
 			};
 		}
 	} else if (classified.kind === "unsupported" && !anyType) {
@@ -682,8 +684,8 @@ export async function takeUploads(
 
 /**
  * As `takeUploads`, for something that wants the files' bytes and makes no attachment of them (a
- * code run's output): nothing is extracted. `claimKey` is what the uploads are used by; the same
- * key again shares the claim. The same duty to `confirm` or `release` applies.
+ * code run's output): nothing is extracted. `purposes` are the uploads it takes (`undefined`: a
+ * message's). `claimKey` is what the uploads are used by; the same key again shares the claim. The same duty to `confirm` or `release` applies.
  *
  * Each file is read when the caller asks for it, so that only one need be held at a time; the
  * claim is kept alive until it is confirmed or released. More than `maxBytes` in all is refused.
@@ -693,9 +695,17 @@ export async function takeUploadBytes(
 	ids: string[],
 	conversationId: ObjectId,
 	claimKey: string,
-	maxBytes: number
+	maxBytes: number,
+	purposes: readonly UserUpload["purpose"][]
 ) {
 	const rows = await readyRows(userId, ids);
+	const other = rows.find((row) => !purposes.includes(row.userUpload.purpose));
+	if (other) {
+		throw new ApiProblem(
+			"invalid_request",
+			`${other.userUpload.name} was uploaded for something else.`
+		);
+	}
 	if (rows.reduce((sum, row) => sum + row.upload.size, 0) > maxBytes) {
 		throw new ApiProblem(
 			"file_too_large",
