@@ -34,7 +34,8 @@
 	// svelte-ignore state_referenced_locally
 	if (rootId && rootId !== childId) {
 		tracker = new FirstTurnTracker(
-			async (id) => (await fetchSubagentTimeline(deviceId, rootId, id)).updates,
+			async (id) =>
+				(await fetchSubagentTimeline(deviceId, rootId, id, { turnsOnly: true })).updates,
 			childId
 		);
 		setContext(FIRST_TURN_SUBAGENT, tracker);

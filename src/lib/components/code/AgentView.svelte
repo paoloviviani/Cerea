@@ -853,7 +853,8 @@
 	// A new subagent's first turn asks whatever the setting is: the card says so,
 	// reading the asking subagent's own transcript once per ask.
 	const firstTurnTracker = new FirstTurnTracker(
-		async (childId) => (await fetchSubagentTimeline(deviceId, agentId, childId)).updates
+		async (childId) =>
+			(await fetchSubagentTimeline(deviceId, agentId, childId, { turnsOnly: true })).updates
 	);
 	setContext(FIRST_TURN_SUBAGENT, firstTurnTracker);
 	// The chip draws only on an Allow root. Viewed agent first (a parent's own
@@ -1499,8 +1500,10 @@
 			subagent,
 			fallbackTitle: description ?? subagent?.description ?? "",
 			load: subagent
-				? () =>
-						fetchSubagentTimeline(deviceId, agentId, subagent.id).then((result) => result.updates)
+				? (held) =>
+						fetchSubagentTimeline(deviceId, agentId, subagent.id, { held }).then(
+							(result) => result.updates
+						)
 				: null,
 		};
 	}

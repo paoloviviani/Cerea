@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { GalopinUpgradeCapability, UpgradeRun } from "#lib/galopinUpgrade.ts";
@@ -284,6 +285,14 @@ export interface CodeSubagent {
 
 export type CodeSubagentStatus = "running" | "completed" | "failed" | "canceled";
 
+/** What has been read of a sub-agent's transcript, kept between refreshes: older pages do not
+ * change. */
+export interface SubagentPages {
+	items?: AgentMessage[];
+	/** Set while there is more above `items`: the `before` for it. */
+	before?: string;
+}
+
 /**
  * What the transcript's subagent card renders from, at the Task tool call it
  * anchors. Built by the view (`AgentView`) when it merges the polled roster
@@ -303,7 +312,7 @@ export interface CodeSubagentAnchor {
 	 * fold. Null while `subagent` is — without an id there is nothing to
 	 * fetch, so the card offers no expansion yet.
 	 */
-	load: (() => Promise<AgentStreamUpdate[]>) | null;
+	load: ((held: SubagentPages) => Promise<AgentStreamUpdate[]>) | null;
 }
 
 /**

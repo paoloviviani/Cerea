@@ -59,8 +59,7 @@ import type {
 	CodeChanges,
 	CodeProviderMode,
 	CodeProviderModel,
-	CodeSubagent,
-} from "#lib/types/CodeAgent.ts";
+	CodeSubagent, SubagentPages } from "#lib/types/CodeAgent.ts";
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
 import { CodeApiError, STALE_SIGN_IN, root, unwrap } from "#lib/code/client.ts";
 import { allPages } from "#lib/code/pages.ts";
@@ -644,20 +643,46 @@ const messagePage = (deviceId: string, agentId: string, before?: string, limit =
 		`/agents/messages?${where(deviceId, { agentId, before, limit: String(limit) })}`
 	);
 
-/** One subagent's own transcript, as agent frames for the chat's fold. */
+/**
+ * One subagent's own transcript, as agent frames for the chat's fold. With `held`, only the newest
+ * page is read again once the older ones are in. An older page that fails leaves what is there, and
+ * `held.before` set for the next time. `turnsOnly` stops as soon as it shows whether there was a
+ * second prompt.
+ */
 export async function fetchSubagentTimeline(
 	deviceId: string,
 	_agentId: string,
-	subagentId: string
+	subagentId: string,
+	{ held, turnsOnly = false }: { held?: SubagentPages; turnsOnly?: boolean } = {}
 ): Promise<{ updates: AgentStreamUpdate[] }> {
 	const newest = await messagePage(deviceId, subagentId);
-	const items = [...newest.items];
-	let page = newest;
-	while (page.hasMore && page.before) {
-		page = await messagePage(deviceId, subagentId, page.before);
-		items.unshift(...page.items);
+	let items = [...newest.items];
+	let before = newest.hasMore ? newest.before : undefined;
+	const first = items[0]?.id;
+	const at = before ? (held?.items?.findIndex((message) => message.id === first) ?? -1) : -1;
+	if (held?.items && at >= 0) {
+		items = [...held.items.slice(0, at), ...items];
+		before = held.before;
 	}
-	return { updates: pageFrames(items, newest.web?.turn) };
+	while (before) {
+		// A child starts with its one prompt, at the very top: a prompt with more above it is a
+		// second one.
+		if (turnsOnly && items.some((message) => message.role === "user")) break;
+		try {
+			const page = await messagePage(deviceId, subagentId, before);
+			items.unshift(...page.items);
+			before = page.hasMore ? page.before : undefined;
+		} catch (err) {
+			// Which prompt this is cannot be told from part of the transcript.
+			if (turnsOnly) throw err;
+			break;
+		}
+	}
+	if (held) Object.assign(held, { items, before });
+	const updates = pageFrames(items, newest.web?.turn);
+	// Stopped early: the prompt at the top is counted without being read.
+	if (turnsOnly && before) updates.unshift({ type: "user", text: "" });
+	return { updates };
 }
 
 /** One older page of a session's transcript, as agent frames for the chat's
