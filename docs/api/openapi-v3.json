@@ -43417,7 +43417,7 @@
 					},
 					"headless": {
 						"type": "boolean",
-						"description": "Its browser has no window: a page cannot be opened for the user."
+						"description": "No longer sent as true: every browser has a window. Kept for older apps."
 					},
 					"default": {
 						"type": "boolean",
@@ -44120,7 +44120,7 @@
 						"description": "It is one of the computers that offer connectors, even while `servers` is empty. False when connectors on computers are off for the server."
 					},
 					"browserReason": {
-						"description": "Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it.",
+						"description": "No longer sent: always null. Kept for older apps.",
 						"type": [
 							"string",
 							"null"

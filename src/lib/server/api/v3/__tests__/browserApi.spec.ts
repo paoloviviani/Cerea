@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 
 const state = vi.hoisted(() => ({
 	enabled: true,
-	ready: new Map<string, Array<{ id: string; name: string; headless?: boolean }>>(),
+	ready: new Map<string, Array<{ id: string; name: string }>>(),
 	call: vi.fn(),
 	held: new Set<string>(),
 }));
@@ -129,14 +129,14 @@ describe("/api/v3/browser", () => {
 		const b = await device(who, "Beta");
 		state.ready.set(String(who.user._id), [
 			{ id: a, name: "Alpha" },
-			{ id: b, name: "Beta", headless: true },
+			{ id: b, name: "Beta" },
 		]);
 		const chat = await conversation(who, { browserDeviceId: a });
 		expect((await choose(who.app, b)).status).toBe(200);
 		const res = await list(who.app, `?conversationId=${chat}`);
 		expect(api.listBrowserComputersEndpoint.response.parse(await res.json())).toEqual({
 			items: [
-				{ id: b, name: "Beta", headless: true, default: true, current: false },
+				{ id: b, name: "Beta", headless: false, default: true, current: false },
 				{ id: a, name: "Alpha", headless: false, default: false, current: true },
 			],
 			nextCursor: null,
@@ -195,7 +195,5 @@ describe("/api/v3/browser", () => {
 		state.held.clear();
 		state.call.mockRejectedValueOnce(new Error("boom"));
 		expect(await code(openPage(who.app, { computerId: id }))).toEqual([502, "upstream_error"]);
-		state.ready.set(String(who.user._id), [{ id, name: "Laptop", headless: true }]);
-		expect(await code(openPage(who.app, { computerId: id }))).toEqual([409, "browser_headless"]);
 	});
 });

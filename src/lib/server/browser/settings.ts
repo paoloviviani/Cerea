@@ -5,7 +5,7 @@
  *
  * | key                        | meaning                                              | default     |
  * |----------------------------|------------------------------------------------------|-------------|
- * | CHAT_BROWSER_ENABLED       | users are offered browser setup (exactly `"true"`)   | off         |
+ * | CHAT_BROWSER_ENABLED       | users are offered browser use (exactly `"true"`)     | off         |
  * | CHAT_BROWSER_MAX_FILE_MB   | the largest file the browser may download into the   | 100         |
  * |                            | chat, in MB (1 to 1024)                              |             |
  * | CHAT_BROWSER_SITES_ALLOW   | hosts where commit actions need no approval          | none        |

@@ -11,7 +11,6 @@ const CODES: Record<OpenRefusal, ErrorCode> = {
 	offline: "computer_offline",
 	busy: "computer_busy",
 	denied: "site_blocked",
-	headless: "browser_headless",
 	bad_url: "invalid_request",
 	runtime: "upstream_error",
 };

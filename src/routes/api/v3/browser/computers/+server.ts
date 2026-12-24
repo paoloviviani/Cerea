@@ -11,9 +11,10 @@ export const GET = apiRoute(listBrowserComputersEndpoint, async ({ locals, query
 	if (conversationId !== undefined && !(await ownsConversation(locals, conversationId))) {
 		throw new ApiProblem("not_found", "Conversation not found.");
 	}
+	// `headless` stays in the published contract, always false: no computer's browser is windowless now.
 	const computers = (await readyComputers(locals, userId, conversationId)).map((c) => ({
 		...c,
-		headless: Boolean(c.headless),
+		headless: false,
 	}));
 	return pageOfArray("browser-computers", computers, (c) => c.id, query);
 });

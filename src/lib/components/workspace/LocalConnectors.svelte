@@ -662,21 +662,19 @@ loginctl enable-linger "$USER"`;
 				{#if machine.browser}
 					<div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
 						<p class="text-xs text-ink-muted" data-testid="local-machine-browser">
-							{machine.browserRetired
-								? m["workspace.local.browser.line_old"]()
-								: machine.browser === "ready"
-									? m["workspace.local.browser.line_ready"]()
-									: machine.browser === "busy"
-										? m["workspace.local.browser.line_busy"]()
-										: machine.browser === "offline"
-											? machine.extension
-												? m["workspace.local.extension.line_offline"]()
-												: m["workspace.local.browser.line_offline"]()
-											: machine.extension
-												? m["workspace.local.extension.line_unavailable"]()
-												: m["workspace.local.browser.line_problem"]()}
+							{machine.browser === "ready"
+								? m["workspace.local.browser.line_ready"]()
+								: machine.browser === "busy"
+									? m["workspace.local.browser.line_busy"]()
+									: machine.browser === "offline"
+										? machine.extension
+											? m["workspace.local.extension.line_offline"]()
+											: m["workspace.local.browser.line_offline"]()
+										: machine.extension
+											? m["workspace.local.extension.line_unavailable"]()
+											: m["workspace.local.browser.line_problem"]()}
 						</p>
-						{#if (machine.browser === "ready" || machine.browser === "busy") && machine.online && page.data.browserUseEnabled && !machine.browserRetired}
+						{#if (machine.browser === "ready" || machine.browser === "busy") && machine.online && page.data.browserUseEnabled}
 							<button
 								type="button"
 								class={s.CARD_ACTION}
@@ -689,7 +687,7 @@ loginctl enable-linger "$USER"`;
 									: m["workspace.local.browser.open"]()}
 							</button>
 						{/if}
-						{#if ((machine.browser === "ready" || machine.browser === "busy") && machine.online && page.data.browserUseEnabled && !machine.browserRetired) || machine.browserDefault}
+						{#if ((machine.browser === "ready" || machine.browser === "busy") && machine.online && page.data.browserUseEnabled) || machine.browserDefault}
 							<!-- the choice stays visible (and removable) while the browser is not ready -->
 							<label class="flex items-center gap-1.5 text-xs text-ink-muted">
 								<input
