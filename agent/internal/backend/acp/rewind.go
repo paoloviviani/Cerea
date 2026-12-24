@@ -332,6 +332,7 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	}
 	id := getStr(m, "sessionId")
 	cfg := parseSessionConfig(m, b.cfg.ModelProvider)
+	b.startClean(id) // the engine may give out a deleted id again
 	child := b.reg.getOrCreate(id, workspaceDir)
 	child.mu.Lock()
 	child.title = title

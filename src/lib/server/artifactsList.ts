@@ -63,7 +63,7 @@ export interface ArtifactListItem {
 }
 
 export interface ArtifactListScope {
-	/** `authCondition(locals)`: the caller's own chats. */
+	/** `ownerCondition(locals)`: the caller's own chats. */
 	owner: Record<string, unknown>;
 	/** A project's chats, or null for the chats that are in no project. */
 	projectId: ObjectId | null;

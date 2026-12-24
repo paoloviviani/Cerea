@@ -43,7 +43,13 @@ describe("chat calls", () => {
 		const said = new ApiV3Error(400, { code: "invalid_request", detail: "No." }, "Bad Request");
 		expect(refusalMessage(said, "Failed")).toBe("No.");
 		expect(refusalMessage(new ApiV3Error(502, null, "Bad Gateway"), "Failed")).toBe("Failed");
-		expect(refusalMessage(new TypeError("offline"), "Failed")).toBe("offline");
+		expect(refusalMessage(new TypeError("Failed to fetch"), "Failed")).toBe("Failed");
+	});
+
+	it("shows the fallback, not the English for an app's author, for a failure inside", () => {
+		const failed = new ApiV3Error(500, { code: "internal", detail: "Could not write." }, "");
+		expect(refusalMessage(failed, "Failed")).toBe("Failed");
+		expect(renameRefusal(failed, "Failed")).toBe("Failed");
 	});
 
 	it("says what a title may be when the contract refuses it", () => {

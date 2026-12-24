@@ -308,11 +308,15 @@ func (m *Materializer) Events() <-chan Envelope { return m.outCh }
 // discovered via the backend's own listing (e.g. at startup, or a subagent
 // spawned as a "subtask" part) — so later event application and Sync know
 // its workspace directory. A session already tracked is left alone: this
-// must never clobber state built from live events.
+// must never clobber state built from live events. A deleted one stays
+// deleted: a listing read before the delete must not bring it back.
 func (m *Materializer) Track(workspaceDir string, sess backend.Session) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if st, exists := m.sessions[sess.ID]; exists {
+		if st.deleted {
+			return
+		}
 		// A startup listing naming an old child's parent is not news: the
 		// OnChild hook is for children a live event reveals.
 		seen := len(m.newChildren)
@@ -321,7 +325,12 @@ func (m *Materializer) Track(workspaceDir string, sess backend.Session) {
 		st.recordSeen = true
 		return
 	}
+	m.addLocked(workspaceDir, sess, 0)
+}
+
+func (m *Materializer) addLocked(workspaceDir string, sess backend.Session, seq int64) {
 	st := newSessionState(workspaceDir, sess.ID)
+	st.seq = seq
 	st.recordSeen = true
 	st.status = sess.Status
 	st.parentID = sess.ParentID
@@ -329,6 +338,26 @@ func (m *Materializer) Track(workspaceDir string, sess backend.Session) {
 		st.parentSince = time.Now()
 	}
 	m.sessions[sess.ID] = st
+}
+
+// TrackNew is Track for a session the engine has just created. Its id may have
+// been another's (goose gives a deleted one out again), so a deleted state, or
+// one holding a transcript, is dropped, whether or not a delete was confirmed.
+func (m *Materializer) TrackNew(workspaceDir string, sess backend.Session) {
+	m.mu.Lock()
+	old, exists := m.sessions[sess.ID]
+	if !exists || !(old.deleted || old.seeded || len(old.messages) > 0) {
+		m.mu.Unlock()
+		m.Track(workspaceDir, sess)
+		return
+	}
+	envs := m.withdrawLocked(old)
+	// Ahead of every cursor handed out, so that a viewer gets a snapshot.
+	m.addLocked(workspaceDir, sess, old.seq+1)
+	m.mu.Unlock()
+	for _, env := range envs {
+		m.publish(env)
+	}
 }
 
 // setParentLocked records that childID was spawned from parentID. Empty
@@ -783,7 +812,7 @@ func (m *Materializer) applyBackendEvent(ctx context.Context, be backend.Backend
 			return
 		}
 	}
-	if st.deleted && (be.Event.Kind == backend.EventPermissionAsked || be.Event.Kind == backend.EventQuestionAsked) {
+	if st.deleted {
 		m.mu.Unlock()
 		return
 	}
@@ -851,7 +880,7 @@ func (m *Materializer) resync(ctx context.Context, workspaceDir, sessionID strin
 		return
 	}
 	m.mu.Lock()
-	if fetchedAt < st.lastResyncAt || generation != st.generation {
+	if m.sessions[sessionID] != st || fetchedAt < st.lastResyncAt || generation != st.generation {
 		// a resync whose fetch began later has already applied a newer copy
 		m.mu.Unlock()
 		return
@@ -1296,6 +1325,12 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 		m.mu.Unlock()
 		return SyncResult{}, ErrUnknownSession
 	}
+	// A deleted session is kept only so that late events are dropped: to a
+	// reader it does not exist, and the backend is not asked about it.
+	if st.deleted {
+		m.mu.Unlock()
+		return SyncResult{}, ErrUnknownSession
+	}
 	if epoch == m.epoch {
 		if events, ok := st.since(afterSeq); ok {
 			seq := st.seq
@@ -1700,16 +1735,27 @@ func (m *Materializer) LatestUserMessage(sessionID string) (backend.Message, boo
 
 // ForgetAsks closes the asks of a deleted session and of those below it, and
 // takes no more for them: nobody can answer them, and they must not be listed
-// as waiting.
+// as waiting. Their transcripts are dropped too: an engine may give a deleted
+// session's id to the next one (goose does), which TrackNew then starts anew.
 func (m *Materializer) ForgetAsks(sessionID string) {
 	m.mu.Lock()
 	var envs []Envelope
+	var ids []string
 	for id, st := range m.sessions {
 		if id != sessionID && !m.descendsFromLocked(id, sessionID) {
 			continue
 		}
-		st.deleted = true
 		envs = append(envs, m.withdrawLocked(st)...)
+		ids = append(ids, id)
+	}
+	// Replaced only once all are found: descendsFromLocked reads the parents.
+	for _, id := range ids {
+		old := m.sessions[id]
+		st := newSessionState(old.workspaceDir, id)
+		st.deleted = true
+		// Ahead of every cursor handed out, so that a viewer gets a snapshot.
+		st.seq = old.seq + 1
+		m.sessions[id] = st
 	}
 	m.mu.Unlock()
 	for _, env := range envs {

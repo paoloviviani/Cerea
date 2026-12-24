@@ -229,8 +229,6 @@ const OTHER_SAMPLES: Array<[string, string]> = [
 	// The connectors a user's own agents may use (ADR 0110).
 	["GET", "local-agents"],
 	["PUT", "local-agents"],
-	// Which chat started each session, for the sidebar.
-	["GET", "session-chats"],
 	// The user's cloud environment (ADR 0130).
 	["GET", "cloud"],
 	["POST", "cloud"],
@@ -305,7 +303,6 @@ const KNOWN_ROUTE_FILES = [
 	"../schedules/[id]/run/+server.ts",
 	"../schedules/[id]/runs/+server.ts",
 	"../schedules/preview/+server.ts",
-	"../session-chats/+server.ts",
 	"../status/+server.ts",
 	// The file explorer's live-refresh stream (ADR 0135).
 	"../workspaces/[id]/files-events/+server.ts",

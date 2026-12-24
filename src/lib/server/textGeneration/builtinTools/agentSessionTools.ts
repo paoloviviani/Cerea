@@ -12,6 +12,7 @@ import {
 	lookUpSession,
 } from "#lib/server/code/sessionRemoval.ts";
 import { logger } from "#lib/server/logger.ts";
+import { CREATED_MARKER } from "#lib/server/code/messageOrigins.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
@@ -784,6 +785,24 @@ async function readSession(userId: ObjectId, args: Record<string, unknown>): Pro
 const PROMPT_MAY_HAVE_RUN = ["ok", "unanswered:prompt"];
 
 /**
+ * When Cerea created the session now under this id, where it has the record.
+ *
+ * goose gives a deleted session's id out again. So from that time on only audit rows count, and
+ * stored cards, which carry no time of their own, do not.
+ */
+async function createdAt(
+	owner: Awaited<ReturnType<typeof ownerFilterValue>>,
+	deviceId: string,
+	sessionId: string
+): Promise<Date | undefined> {
+	const created = await collections.codeMessageOrigins.findOne(
+		{ userId: owner, deviceId, sessionId, clientMessageId: CREATED_MARKER },
+		{ sort: { at: -1 }, projection: { at: 1 } }
+	);
+	return created?.at;
+}
+
+/**
  * Whether this conversation started or prompted the session, from what the server itself stored:
  * the card kept with a message, or the audit row written with the call (there at once, also within
  * the turn that made it). A session a start created counts even when a later step failed, and so
@@ -799,25 +818,28 @@ async function ofThisChat(
 ): Promise<boolean> {
 	if (!conversationId) return false;
 	const owner = await ownerFilterValue(userId);
-	const carded = await collections.conversations.countDocuments(
-		{
-			_id: conversationId,
-			userId: owner,
-			messages: {
-				$elemMatch: {
-					updates: {
+	const since = await createdAt(owner, deviceId, sessionId);
+	const carded = since
+		? 0
+		: await collections.conversations.countDocuments(
+				{
+					_id: conversationId,
+					userId: owner,
+					messages: {
 						$elemMatch: {
-							type: MessageUpdateType.AgentSession,
-							action: { $in: startedOnly ? ["started"] : ["started", "prompted"] },
-							deviceId,
-							sessionId,
+							updates: {
+								$elemMatch: {
+									type: MessageUpdateType.AgentSession,
+									action: { $in: startedOnly ? ["started"] : ["started", "prompted"] },
+									deviceId,
+									sessionId,
+								},
+							},
 						},
 					},
 				},
-			},
-		},
-		{ limit: 1 }
-	);
+				{ limit: 1 }
+			);
 	if (carded > 0) return true;
 	const audited = await collections.codeAudit.countDocuments(
 		{
@@ -825,6 +847,7 @@ async function ofThisChat(
 			deviceId: new ObjectId(deviceId),
 			sessionId,
 			conversationId: conversationId.toString(),
+			...(since ? { at: { $gte: since } } : {}),
 			$or: [
 				{ action: "agent.start" },
 				...(startedOnly ? [] : [{ action: "agent.send", outcome: { $in: PROMPT_MAY_HAVE_RUN } }]),
@@ -1212,11 +1235,13 @@ async function promptedElsewhere(
 	sessionId: string
 ): Promise<boolean> {
 	const owner = await ownerFilterValue(userId);
+	const since = await createdAt(owner, deviceId, sessionId);
 	const audited = await collections.codeAudit.countDocuments(
 		{
 			userId: owner,
 			deviceId: new ObjectId(deviceId),
 			sessionId,
+			...(since ? { at: { $gte: since } } : {}),
 			action: "agent.send",
 			outcome: { $in: PROMPT_MAY_HAVE_RUN },
 			conversationId: { $ne: conversationId.toString() },
@@ -1224,6 +1249,7 @@ async function promptedElsewhere(
 		{ limit: 1 }
 	);
 	if (audited > 0) return true;
+	if (since) return false;
 	// Audit rows expire; the cards stay with their messages.
 	const carded = await collections.conversations.countDocuments(
 		{

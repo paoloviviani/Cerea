@@ -51,9 +51,10 @@ type delegateRec struct {
 	// report is gathered there instead of delivered alone.
 	Group string `json:"group,omitempty"`
 
-	busy    bool // busy seen since Pending was set
-	stopped bool
-	errMsg  string
+	busy     bool // busy seen since Pending was set
+	deleting bool // a user's delete is running (holdReport)
+	stopped  bool
+	errMsg   string
 }
 
 type reportItem struct {
@@ -310,7 +311,7 @@ func (at *agentTools) delegateIdle(id string) {
 	rs := at.reports
 	rs.mu.Lock()
 	rec := rs.Delegates[id]
-	if rec == nil || !rec.Pending || !rec.busy {
+	if rec == nil || !rec.Pending || !rec.busy || rec.deleting {
 		rs.mu.Unlock()
 		return
 	}

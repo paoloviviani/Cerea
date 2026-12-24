@@ -22,9 +22,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"galopin/internal/backend"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -127,24 +129,43 @@ func gooseDefaultModel(models []gooseModel) string {
 	return models[0].ID
 }
 
+// gooseConfiguredModels is the models galopin wrote into goose's provider file,
+// with the ids and names a session reports: what is offered before any session has
+// reported them (goose names its models only when a session is opened).
+func gooseConfiguredModels(root string) []backend.Model {
+	var out []backend.Model
+	for _, m := range gooseProviderModels(root) {
+		if m == placeholderModelID {
+			continue
+		}
+		out = append(out, backend.Model{ID: m, Label: m})
+	}
+	return out
+}
+
+// gooseProviderModels is the model ids of galopin's custom provider file; an
+// absent or unreadable file has none.
+func gooseProviderModels(root string) []string {
+	body, err := os.ReadFile(filepath.Join(root, "config", "custom_providers", gooseProviderID+".json"))
+	if err != nil {
+		return nil
+	}
+	var spec gooseProviderSpec
+	if err := json.Unmarshal(body, &spec); err != nil {
+		return nil
+	}
+	var ids []string
+	for _, m := range spec.Models {
+		ids = append(ids, m.Name)
+	}
+	return ids
+}
+
 // gooseCustomProviderModel says whether id is one of the models of galopin's custom
 // provider in the supervised goose's config (config/custom_providers/galopin.json,
 // whose base URL is galopin's proxy). An absent or unreadable file is no model.
 func gooseCustomProviderModel(root, id string) bool {
-	body, err := os.ReadFile(filepath.Join(root, "config", "custom_providers", gooseProviderID+".json"))
-	if err != nil {
-		return false
-	}
-	var spec gooseProviderSpec
-	if err := json.Unmarshal(body, &spec); err != nil {
-		return false
-	}
-	for _, m := range spec.Models {
-		if m.Name == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(gooseProviderModels(root), id)
 }
 
 // gooseModelProvider is the ACP backend's ModelProvider for goose: the gateway

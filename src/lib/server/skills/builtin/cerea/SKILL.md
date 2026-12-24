@@ -107,8 +107,8 @@ sub-agent's card, or the Helpers list in In this chat, shows what it did.
 in a chat or in a coding session on the user's computer. Example: "Every Monday at 08:00, summarise the news on space travel."
 Made in Tools → Schedules, from a chat's menu (Schedule…), or by asking.
 
-**Coding agents on the user's computers.** The Agents panel in the sidebar
-drives coding agents that run on the user's own computer under `galopin`; a chat
+**Coding agents on the user's computers.** **Computers** in the sidebar lists the
+computers where coding agents run under `galopin`, with their sessions; a chat
 can also start and steer an agent session. The composer offers Plan, Ask and
 Auto: in Auto, each kind of action runs, goes to a reviewer model the user set
 up, or reaches the user's Needs-you inbox, as the user sets in Resources → Agents

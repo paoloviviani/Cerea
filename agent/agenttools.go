@@ -697,7 +697,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if err != nil {
 		return "", "", err
 	}
-	at.mc.trackSession(w, child)
+	at.mc.trackNewSession(w, child)
 	at.mc.auditProjectConfig(w, child.ID)
 	// Apply the inherited word and grant: never more than the caller has —
 	// an Allow spawner makes a child that runs without a card, an Ask

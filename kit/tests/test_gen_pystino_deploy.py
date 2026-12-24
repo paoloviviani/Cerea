@@ -130,6 +130,8 @@ ALLOWED = {
     # default is the same list, so an install without the variable is unchanged.
     ("gateway", "environment", "GATEWAY_OIDC__SCOPES"): "kit reads OIDC_SCOPES_JSON, same default list",
     ("gateway", "environment", "GATEWAY_TRANSCRIPT_RETENTION_HOURS"): "kit-only setting, default 24",
+    ("gateway", "environment", "GATEWAY_SPEECH__MAX_INPUT_CHARACTERS"): "text to speech, same default as the gateway's",
+    ("gateway", "environment", "GATEWAY_SPEECH__TIMEOUT_SECONDS"): "text to speech, same default as the gateway's",
     ("proxy", "environment", "DEFAULT_SNI_DIRECTIVE"): "kit-only: certificate choice for a host that is an IP",
     # SMTP for the bundled Authelia (self-service password reset) and the reset secret: the kit's
     # Authelia template switches on X_PYSTINO_SMTP_HOST, so an .env without SMTP settings is unchanged.
