@@ -40,6 +40,8 @@ export const CODE_LIST_STALE_MS = POLL_MS;
 /** What the event stream may be trusted to have kept current: the last read that succeeded, or 0
  * once one has failed or been thrown away, so that the next tick reads again. */
 let coveredAt = 0;
+/** How often the last consumer has left: a read begun before the last time does not count. */
+let unheard = 0;
 
 let stopPoll: (() => void) | null = null;
 let refCount = 0;
@@ -103,6 +105,7 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 	if (codeReauth.required) return;
 	if (opts.ifStale && Date.now() - codeDeviceList.fetchedAt < CODE_LIST_STALE_MS) return;
 	const epoch = ++listEpoch;
+	const unheardBefore = unheard;
 	try {
 		const { devices } = await listDevices();
 		if (epoch === listEpoch) {
@@ -110,7 +113,7 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 			if (next !== codeDeviceList.devices) codeDeviceList.devices = next;
 			codeDeviceList.fetchedAt = Date.now();
 			// With nobody subscribed there is no listener to take it back.
-			coveredAt = refCount > 0 ? codeDeviceList.fetchedAt : 0;
+			coveredAt = refCount > 0 && unheard === unheardBefore ? codeDeviceList.fetchedAt : 0;
 		}
 	} catch (err) {
 		if (epoch === listEpoch) coveredAt = 0;
@@ -180,6 +183,7 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 			offFeed = null;
 			// What changes until someone subscribes again is heard by nobody.
 			coveredAt = 0;
+			unheard += 1;
 		}
 	};
 }

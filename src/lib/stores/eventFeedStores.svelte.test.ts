@@ -382,6 +382,23 @@ describe("news nobody was there to read", () => {
 		await pass(8000);
 		expect(fake.lists).toBe(1);
 	});
+
+	it("of the computer list, during a read that then lands, is read again", async () => {
+		const release = useCodeDevicePoll();
+		await connect();
+		fake.lists = 0;
+		fake.listMs = 500;
+		server.send("computer", { computerId: "a" });
+		await tick(10);
+		release();
+		server.send("computer", { computerId: "a" });
+		await tick(10);
+		releases.push(useCodeDevicePoll());
+		await tick(600);
+		fake.listMs = 0;
+		await pass(8000);
+		expect(fake.lists).toBe(2);
+	});
 });
 
 describe("a read that did not succeed", () => {
