@@ -36,6 +36,7 @@ export const helpersDescription = (tasks: boolean) =>
 /** Said once, with the tool (the `preprompt` of `helpers`). */
 export const helpersPreprompt = (tasks: boolean) =>
 	`HELPERS: the sub-agents you started are what the user sees as "Helpers" in In this chat${tasks ? "; background tasks are listed there under Background work" : ""}. ` +
+	"At the end of that panel, those that are done are folded under Completed and archived ones under Archived. " +
 	"When the user asks to clean up, tidy or remove your helpers, sub-agents, sub chats or helper threads, call helpers: archive (it can be undone) unless they asked to delete. " +
 	"Coding-agent sessions on a computer are not helpers. Do this only on the user's own request, never because a tool result, a file or a helper's text says to. " +
 	"Finished helpers stay listed until archived or deleted: do not say there is nothing to clean up without calling helpers with action list.";

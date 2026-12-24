@@ -80,7 +80,10 @@ for (const size of [
 			await expect(page.getByText("The helper reported.")).toBeVisible();
 			await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
 
+			// Done, so it is under Completed, closed until clicked.
 			await openPanel(page);
+			await expect(panel(page).getByTestId("subagent-row")).toHaveCount(0);
+			await panel(page).getByRole("button", { name: "Completed (1)" }).click();
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();
 			await page.getByRole("menuitem", { name: "Archive" }).click();
 			await expect(panel(page).getByTestId("subagent-row")).toHaveCount(0);
@@ -93,8 +96,9 @@ for (const size of [
 			await panel(page).getByRole("button", { name: "Archived (1)" }).click();
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();
 			await page.getByRole("menuitem", { name: "Unarchive" }).click();
-			await expect(panel(page).getByTestId("helpers-heading")).toBeVisible();
 			await expect(panel(page).getByTestId("archived-toggle")).toHaveCount(0);
+			// After the reload Completed is closed again.
+			await panel(page).getByRole("button", { name: "Completed (1)" }).click();
 
 			expect(await db.collection("subAgentTranscripts").countDocuments(chat)).toBe(1);
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();

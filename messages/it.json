@@ -1351,6 +1351,8 @@
 	"chat.background.why_stopped": "Perché si è fermata",
 	"chat.background.needs_approval": "Per usare {tools} serve la tua approvazione. Chiedi all’assistente di proseguire dopo averla data.",
 	"chat.background.empty_thread": "Ancora niente.",
+	"chat.entries.completed": "Completati ({count})",
+	"chat.entries.completed_label": "Completati",
 	"chat.entries.archived": "Archiviati ({count})",
 	"chat.entries.delete_helper": "Elimina agente di supporto",
 	"chat.entries.delete_helper_message": "La sua trascrizione viene eliminata per sempre. La scheda dell'agente resta nella chat, con i passaggi e la risposta.",

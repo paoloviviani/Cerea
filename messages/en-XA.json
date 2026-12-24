@@ -1396,6 +1396,8 @@
 	"chat.background.why_stopped": "[Ŵȟý íť śťóþþéď]",
 	"chat.background.needs_approval": "[Íť ńééďś ýóúŕ áþþŕóǚáľ ťó úśé {tools}. Áśķ ťȟé áśśíśťáńť ťó ćóńťíńúé óńćé ýóú ȟáǚé áľľóŵéď íť.]",
 	"chat.background.empty_thread": "[Ńóťȟíńǧ ýéť.]",
+	"chat.entries.completed": "[Ćóḿþľéťéď ({count})]",
+	"chat.entries.completed_label": "[Ćóḿþľéťéď]",
 	"chat.entries.archived": "[Áŕćȟíǚéď ({count})]",
 	"chat.entries.delete_helper": "[Ďéľéťé ȟéľþéŕ]",
 	"chat.entries.delete_helper_message": "[Íťś ťŕáńśćŕíþť íś ďéľéťéď ƒóŕ ǧóóď. Ťȟé ȟéľþéŕ'ś ćáŕď śťáýś íń ťȟé ćȟáť, ŵíťȟ íťś śťéþś áńď íťś áńśŵéŕ.]",

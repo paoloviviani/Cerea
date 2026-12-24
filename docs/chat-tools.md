@@ -135,7 +135,8 @@ running helper's card. When the task finishes or fails, the chat is woken and th
 
 - Tasks are listed under **Background work** in the **In this chat** panel, with their state (Working,
   Needs you, Done, Failed, Interrupted, Cancelled), and can be cancelled or resumed there, and
-  [archived or deleted](artifacts.md#archive-or-delete) once they are not working.
+  [archived or deleted](artifacts.md#archive-or-delete) once they are not working. Done ones are folded
+  under **Completed**, near the end of the panel.
 - A task cannot ask you a question. If it needs a tool you have not allowed, it ends **Needs you** and
   the chat asks on its own card.
 - **Stop** on the message does not stop a task.

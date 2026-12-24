@@ -1341,6 +1341,8 @@
 	"chat.background.why_stopped": "Why it stopped",
 	"chat.background.needs_approval": "It needs your approval to use {tools}. Ask the assistant to continue once you have allowed it.",
 	"chat.background.empty_thread": "Nothing yet.",
+	"chat.entries.completed": "Completed ({count})",
+	"chat.entries.completed_label": "Completed",
 	"chat.entries.archived": "Archived ({count})",
 	"chat.entries.delete_helper": "Delete helper",
 	"chat.entries.delete_helper_message": "Its transcript is deleted for good. The helper's card stays in the chat, with its steps and its answer.",

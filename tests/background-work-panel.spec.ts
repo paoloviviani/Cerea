@@ -162,6 +162,7 @@ test.describe("background work panel", () => {
 			)
 			.toBe("done");
 		await openPanel(page);
+		await panel(page).getByRole("button", { name: "Completed (1)" }).click();
 		const row = panel(page).getByTestId("background-task-row");
 		await expect(row.getByTestId("background-task-state")).toHaveText("Done");
 		await row.getByRole("button", { name: "Open Sky colour" }).click();
