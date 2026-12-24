@@ -12,6 +12,7 @@ export const POST = apiRoute(createExtractionEndpoint, async ({ locals, body }) 
 		user._id,
 		"extraction",
 		body,
+		!locals.appSignIn,
 		MAX_ATTACHMENT_BYTES,
 		async () => {
 			const asked = extractionOptions(body.pages, body.documentReaderId);

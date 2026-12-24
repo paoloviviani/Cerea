@@ -1,7 +1,14 @@
 /** What only `/api/v3/tools` needs: the file from an upload or the history, and its refusals. */
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
-import { claimToolResult, getToolRun, readToolRunResult, toView } from "#lib/server/tools/runs.ts";
+import { z } from "zod";
+import {
+	claimToolResult,
+	getToolRun,
+	listToolRuns,
+	readToolRunResult,
+	toView,
+} from "#lib/server/tools/runs.ts";
 import {
 	GONE_ENTRY,
 	storedSource,
@@ -12,6 +19,7 @@ import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
 import type { ToolRunItem } from "#lib/api/v3/tools.ts";
 import type { ToolRun, ToolRunKind, ToolRunView } from "#lib/types/ToolRun.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 
 /** Extractions and transcriptions of one user at once: each holds its whole file in memory. */
@@ -58,10 +66,29 @@ export function upstreamCode(status: number, kind: string): ErrorCode {
 	return "upstream_error";
 }
 
-function refusalOf(outcome: Extract<RunOutcome, { ok: false }>): ApiProblem {
+const position = z.object({ before: z.string().regex(/^[0-9a-f]{24}$/) });
+
+/** A page of the history: the list route's, and the web's first one, whose cursor the route takes. */
+export async function toolRunPage(
+	userId: ObjectId,
+	tool: ToolRunKind,
+	query: { cursor?: string; limit?: number } = {}
+) {
+	const list = `tool-runs:${tool}`;
+	const before = query.cursor ? decodeCursor(list, position, query.cursor).before : undefined;
+	const { runs, hasMore } = await listToolRuns(userId, tool, { before, limit: query.limit });
+	const last = runs.at(-1);
+	return {
+		runs,
+		nextCursor: hasMore && last ? encodeCursor(list, position, { before: last.id }) : null,
+	};
+}
+
+/** `web`: the web interface's own session, which is shown what the gateway said. */
+function refusalOf(outcome: Extract<RunOutcome, { ok: false }>, web: boolean): ApiProblem {
 	const { status, error, kind, field, gatewayText, withheld } = outcome;
 	if (field) return new ApiProblem("invalid_request", error, { fields: [`body.${field}`] });
-	const detail = gatewayText ? UPSTREAM_FAILED : error;
+	const detail = gatewayText && !web ? UPSTREAM_FAILED : error;
 	if (withheld) return new ApiProblem("file_withheld", detail);
 	return new ApiProblem(upstreamCode(status, kind), detail);
 }
@@ -87,6 +114,7 @@ export async function runTool(
 	userId: ObjectId,
 	tool: ToolRunKind,
 	named: { uploadId?: string; runId?: string },
+	web: boolean,
 	maxBytes: number,
 	resultKeyOf: () => Promise<string | null>,
 	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>
@@ -99,7 +127,7 @@ export async function runTool(
 	}
 	const answer = async (source: ToolSource, newId?: ObjectId) => {
 		const outcome = await run(source, newId);
-		if (!outcome.ok) throw refusalOf(outcome);
+		if (!outcome.ok) throw refusalOf(outcome, web);
 		const {
 			filename,
 			mime,

@@ -13,6 +13,7 @@ export const POST = apiRoute(createTranscriptEndpoint, async ({ locals, body }) 
 		user._id,
 		"transcription",
 		body,
+		!locals.appSignIn,
 		MAX_AUDIO_ATTACHMENT_BYTES,
 		async () => resultKey((await transcriptionOptions(locals.token, body)).options),
 		(source, newId) =>
