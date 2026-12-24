@@ -213,26 +213,10 @@ export const getUsageEndpoint = defineEndpoint({
 	response: usage,
 });
 
-export const exportDataEndpoint = defineEndpoint({
-	...common,
-	name: "exportData",
-	method: "GET",
-	path: "/api/v3/export",
-	summary:
-		"A zip of the user's chats, their files, background tasks, sub-agent transcripts and public links. Only an administrator signed in on the web may download it, where the operator turned it on: **an app's token is always refused** (`forbidden`). Once an hour.",
-	response: z.undefined(),
-	raw: {
-		responseType: "application/zip",
-		responseHeaders: { "Content-Disposition": "`attachment`, with a dated name." },
-	},
-	errors: ["forbidden", "rate_limited"],
-});
-
 export const accountEndpoints: readonly Endpoint[] = [
 	listSharesEndpoint,
 	createShareEndpoint,
 	updateShareEndpoint,
 	revokeShareEndpoint,
 	getUsageEndpoint,
-	exportDataEndpoint,
 ];

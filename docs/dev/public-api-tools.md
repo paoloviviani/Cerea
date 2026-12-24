@@ -1,4 +1,4 @@
-# Tools, public links, usage and export in the public API
+# Tools, public links and usage in the public API
 
 What the contract (`src/lib/api/v3/tools.ts`, `account.ts`) cannot say.
 
@@ -20,8 +20,3 @@ What the contract (`src/lib/api/v3/tools.ts`, `account.ts`) cannot say.
 `server/sharing/shares.ts` is unchanged in what it allows. One artifact has one live link, so a
 repeated create answers `conflict`: an app that lost the answer finds the link in the list and, if
 it needs the address, asks for a new one with `rotate`.
-
-## Export
-
-`GET /api/v3/export` keeps the old route's rule that only an administrator may export. An app is
-never an administrator (ADR 0169), so only the web's cookie session can use it.

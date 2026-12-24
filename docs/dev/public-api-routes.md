@@ -182,33 +182,32 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/shares`                                                         | GET POST              | the user's public links: list, create       | 0     |
 | `/api/v3/shares/[id]`                                                    | PATCH DELETE          | change or revoke a public link              | 0     |
 | `/api/v3/usage`                                                          | GET                   | quotas and spending                         | 0     |
-| `/api/v3/export`                                                         | GET                   | download all own data (zip), administrators | 0     |
 
 ### Sign-in and account
 
-| Route                            | Methods        | For                                       | Place                                 |
-| -------------------------------- | -------------- | ----------------------------------------- | ------------------------------------- |
-| `/login`                         | GET            | start the web sign-in                     | outside: web sign-in                  |
-| `/login/callback`                | GET            | return from the identity provider         | outside: web sign-in                  |
-| `/logout`                        | POST           | sign out of the web                       | outside: web sign-in                  |
-| `/.well-known/oauth-cimd`        | GET            | client metadata for the identity provider | outside: web sign-in                  |
-| `/api/user`                      | GET            | signed-in user                            | removed: `GET /api/v3/me` replaces it |
-| `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration               |
-| `/api/v2/user`                   | GET            | signed-in user                            | 0                                     |
-| `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                     |
-| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
-| `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
-| `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
-| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                     |
-| `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only             |
-| `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only             |
-| `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                     |
-| `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                     |
-| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                     |
-| `/api/v2/export`                 | GET            | download all own data (zip)               | 4                                     |
-| `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                     |
-| `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                     |
-| `/api/v2/push/test`              | POST           | test notification                         | outside: web push                     |
+| Route                            | Methods        | For                                       | Place                                                   |
+| -------------------------------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
+| `/login`                         | GET            | start the web sign-in                     | outside: web sign-in                                    |
+| `/login/callback`                | GET            | return from the identity provider         | outside: web sign-in                                    |
+| `/logout`                        | POST           | sign out of the web                       | outside: web sign-in                                    |
+| `/.well-known/oauth-cimd`        | GET            | client metadata for the identity provider | outside: web sign-in                                    |
+| `/api/user`                      | GET            | signed-in user                            | removed: `GET /api/v3/me` replaces it                   |
+| `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration                                 |
+| `/api/v2/user`                   | GET            | signed-in user                            | 0                                                       |
+| `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                                       |
+| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                                       |
+| `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                                       |
+| `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                                       |
+| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                                       |
+| `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only                               |
+| `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only                               |
+| `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                                       |
+| `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                                       |
+| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                                       |
+| `/api/v2/export`                 | GET            | download all own data (zip)               | outside: for administrators only, which an app never is |
+| `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                                       |
+| `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                                       |
+| `/api/v2/push/test`              | POST           | test notification                         | outside: web push                                       |
 
 ### Models
 

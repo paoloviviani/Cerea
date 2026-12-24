@@ -1,16 +1,8 @@
-/** Public links, usage and export of `/api/v3`, through the real request hook. */
+/** Public links and usage of `/api/v3`, through the real request hook. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
-const state = vi.hoisted(() => ({ report: vi.fn(), usageOn: true, exportOn: true }));
-vi.mock("#lib/server/appConfig.ts", async (original) => {
-	const real = await original<typeof import("#lib/server/appConfig.ts")>();
-	const appConfig = new Proxy({} as typeof real.appConfig, {
-		get: (_, key: keyof typeof real.appConfig) =>
-			key === "ENABLE_DATA_EXPORT" ? state.exportOn : real.appConfig[key],
-	});
-	return { ...real, appConfig };
-});
+const state = vi.hoisted(() => ({ report: vi.fn(), usageOn: true }));
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
 	loginEnabled: true,
@@ -42,17 +34,14 @@ const { MAX_ACTIVE_SHARES_PER_USER } = await import("#lib/server/sharing/shares.
 const shares = await import("../../../../../routes/api/v3/shares/+server.ts");
 const share = await import("../../../../../routes/api/v3/shares/[id]/+server.ts");
 const usage = await import("../../../../../routes/api/v3/usage/+server.ts");
-const exported = await import("../../../../../routes/api/v3/export/+server.ts");
 
 type Who = Awaited<ReturnType<typeof testCaller>>;
 type Caller = Who["app"];
 
 afterEach(async () => {
 	state.usageOn = true;
-	state.exportOn = true;
 	await collections.sharedArtifacts.deleteMany({});
 	await collections.shareSettings.deleteMany({});
-	await collections.messageEvents.deleteMany({});
 	forgetSharingSettingsCache();
 	await cleanupTestData();
 });
@@ -224,37 +213,5 @@ describe("/api/v3/usage", () => {
 		const who = await testCaller();
 		state.usageOn = false;
 		expect(await json(await who.app(usage.GET, "/api/v3/usage"))).toEqual({ sections: [] });
-	});
-});
-
-describe("/api/v3/export", () => {
-	const download = (as: Caller, admin: boolean) =>
-		as(exported.GET, "/api/v3/export", { locals: { isAdmin: admin } });
-
-	it("is never an app's, and needs an administrator and the operator's switch", async () => {
-		const who = await testCaller();
-		expect((await who.signedOut(exported.GET, "/api/v3/export")).status).toBe(401);
-		state.exportOn = false;
-		expect((await download(who.web, true)).status).toBe(403);
-		state.exportOn = true;
-		expect((await download(who.web, false)).status).toBe(403);
-		expect((await download(who.app, true)).status).toBe(403);
-	});
-
-	it("streams a zip once an hour", async () => {
-		const who = await testCaller();
-		await chatOf(who);
-		const res = await download(who.web, true);
-		expect(res.status, await res.clone().text()).toBe(200);
-		expect(res.headers.get("content-type")).toBe("application/zip");
-		expect(res.headers.get("content-disposition")).toMatch(
-			/attachment; filename="cerea-export-\d{4}-\d\d-\d\d\.zip"/
-		);
-		const bytes = Buffer.from(await res.arrayBuffer());
-		expect(bytes.subarray(0, 2).toString()).toBe("PK");
-		await vi.waitFor(async () =>
-			expect(await collections.messageEvents.countDocuments({ type: "export" })).toBe(1)
-		);
-		expect((await download(who.web, true)).status).toBe(429);
 	});
 });
