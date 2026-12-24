@@ -52,6 +52,8 @@ export async function testCaller() {
 		app: call({ authorization: `Bearer ${accessToken}` }),
 		web: call({ cookie, origin: TEST_ORIGIN }),
 		signedOut: call({}),
+		/** For a request that sends the cookie with other headers than a page does. */
+		cookie,
 	};
 }
 

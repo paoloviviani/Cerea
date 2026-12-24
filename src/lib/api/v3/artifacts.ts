@@ -396,7 +396,7 @@ export const reportMcpAppErrorsEndpoint = defineEndpoint({
 	}),
 	status: 204,
 	response: z.undefined(),
-	errors: ["not_found"],
+	errors: ["not_found", "forbidden"],
 });
 
 export const getTrackioStatusEndpoint = defineEndpoint({
