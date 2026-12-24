@@ -336,6 +336,29 @@ describe("a session that keeps its own refresh token", () => {
 	});
 });
 
+describe("signing in again on the same browser", () => {
+	it("drops the tokens kept for the session it replaces", async () => {
+		const saved = process.env.CHAT_SECRET_KEY;
+		delete process.env.CHAT_SECRET_KEY;
+		try {
+			const { sessions } = await login({ refresh: "rt-1", ageMs: 2 * 60_000 });
+			const { sessionId } = sessions[0];
+			const write = vi
+				.spyOn(collections.sessions, "updateOne")
+				.mockRejectedValue(new Error("database away"));
+			await findUser(sessionId, undefined, url);
+			write.mockRestore();
+			const kept = { key: `oauth.token.refresh:${sessionId}` };
+			expect(await collections.semaphores.countDocuments(kept)).toBe(1);
+
+			await login({ refresh: "rt-9", sessionId });
+			expect(await collections.semaphores.countDocuments(kept)).toBe(0);
+		} finally {
+			process.env.CHAT_SECRET_KEY = saved;
+		}
+	});
+});
+
 describe("a refused grant", () => {
 	it("ends the session, drops the grant, revokes it at the IdP; the chat schedules stay enabled", async () => {
 		const { user, sessions } = await login({ refresh: "rt-1", ageMs: 60_000 });
