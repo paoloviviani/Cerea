@@ -105,7 +105,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/connectors/sign-out`                                            | POST                  | drop the user's sign-in or key              | 2     |
 | `/api/v3/connectors/key`                                                 | PUT                   | the user's own key                          | 2     |
 | `/api/v3/computers`                                                      | GET PATCH DELETE      | the user's computers: list, change, remove  | 2     |
-| `/api/v3/computers/confirm`                                              | POST                  | confirm a waiting computer                  | 2     |
+| `/api/v3/computers/confirm`                                              | POST                  | confirm; an app: connectors computers only  | 2     |
 | `/api/v3/computers/upgrade`                                              | POST                  | upgrade galopin in place                    | 2     |
 | `/api/v3/browser/computers`                                              | GET                   | computers whose browser is ready            | 2     |
 | `/api/v3/browser/default`                                                | PUT                   | default computer for browsing               | 2     |
