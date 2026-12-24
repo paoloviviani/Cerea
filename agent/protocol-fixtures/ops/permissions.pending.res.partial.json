@@ -2,7 +2,8 @@
 	"_meta": {
 		"spec": "§6",
 		"direction": "M→C",
-		"op": "permissions.pending"
+		"op": "permissions.pending",
+		"variant": "partial"
 	},
 	"frame": {
 		"type": "res",

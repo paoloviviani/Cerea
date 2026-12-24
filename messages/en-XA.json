@@ -1002,6 +1002,7 @@
 	"code.terminals.refresh_label": "[Ŕéƒŕéśȟ ťéŕḿíńáľś]",
 	"code.terminals.restart": "[Ŕéśťáŕť]",
 	"code.view.already_answered": "[Áľŕéáďý áńśŵéŕéď]",
+	"code.view.approval_changed": "[Ťȟíś ŕéǫúéśť ćȟáńǧéď áƒťéŕ íť ŵáś śȟóŵń. Ŕéľóáď ťȟé þáǧé ťó śéé íť áś íť íś ńóŵ.]",
 	"code.view.bg_running": [
 		{
 			"declarations": [
@@ -1942,7 +1943,6 @@
 	"chat.errors.timeout": "[ťȟé ćóďé ďíď ńóť ƒíńíśȟ ŵíťȟíń {seconds} ś áńď ŵáś śťóþþéď. Áńýťȟíńǧ íť ķéþť íń ḿéḿóŕý íś ǧóńé; ýóúŕ áťťáćȟéď ƒíľéś áŕé áǚáíľáƀľé áǧáíń]",
 	"chat.errors.unexpected_message": "[ťȟé ćóďé śťóþþéď úńéẋþéćťéďľý]",
 	"chat.errors.unknown": "[Úńķńóŵń éŕŕóŕ]",
-	"chat.errors.upload_failed": "[Úþľóáď ƒáíľéď ({status})]",
 	"chat.exec_files.button_title": "[Ḿáķé ķńóŵľéďǧé ƒíľéś áǚáíľáƀľé ťó ťȟé ćóďé]",
 	"chat.exec_files.heading": "[Ķńóŵľéďǧé ƒíľéś ƒóŕ ťȟé ćóďé]",
 	"chat.exec_files.list_failed": "[ćóúľď ńóť ľóáď ťȟé ķńóŵľéďǧé ƒíľéś]",
