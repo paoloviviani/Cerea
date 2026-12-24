@@ -3,6 +3,8 @@ import { ObjectId } from "mongodb";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 
+type Model = { id: string; name: string; supportsReasoning: boolean; isPublic?: boolean };
+
 /** What one title request reached a model with. */
 type Sent = {
 	modelId: string;
@@ -30,11 +32,12 @@ const mocks = vi.hoisted(() => ({
 mocks.config.getSaved = () => mocks.saved;
 
 /** A catalogue model that records what it is asked to do. */
-function model(id: string, supportsReasoning = false) {
+function model(id: string, supportsReasoning = false, extra: Partial<Model> = {}) {
 	return {
 		id,
 		name: id,
 		supportsReasoning,
+		...extra,
 		getEndpoint: async () => async (args: object) => {
 			const text = mocks.complete({ ...args, modelId: id });
 			return (async function* () {
@@ -235,7 +238,7 @@ describe("generateTitleForConversation", () => {
 		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 
-	it("uses the administrator's model for titles", async () => {
+	it("uses the administrator's public model for titles", async () => {
 		endpointScript("A title");
 		mocks.saved = "plain";
 		await collect(newConversation("hello", { model: "reasoner" }));
@@ -350,9 +353,18 @@ describe("the model a title runs on", () => {
 		return sent().map((s) => s.modelId);
 	}
 
-	it("falls back to Automatic when the chosen model is gone", async () => {
-		mocks.saved = "nowhere";
+	it.each([
+		["not public", "closed"],
+		["gone", "nowhere"],
+	])("falls back to Automatic when the chosen model is %s", async (_why, ref) => {
+		mocks.catalogue = [...SHARED, model("closed", false, { isPublic: false })];
+		mocks.saved = ref;
 		expect(await titledBy("plain")).toEqual(["plain"]);
+	});
+
+	it("titles a chat on a model that is not public with that model", async () => {
+		mocks.catalogue = [...SHARED, model("closed", false, { isPublic: false })];
+		expect(await titledBy("closed")).toEqual(["closed"]);
 	});
 
 	it("uses a custom model's base", async () => {

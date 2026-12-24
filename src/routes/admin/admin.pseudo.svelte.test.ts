@@ -104,6 +104,7 @@ describe("Administration, in the pseudo-locale", () => {
 			},
 			"/admin/title-model": {
 				model: null,
+				unused_model: null,
 				available_models: [{ id: "m1", name: "Model one", reasoning: false }],
 				configurable: false,
 			},

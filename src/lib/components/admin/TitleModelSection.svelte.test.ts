@@ -9,6 +9,7 @@ const calls: { url: string; init?: RequestInit }[] = [];
 
 const status = {
 	model: null,
+	unused_model: null,
 	configurable: true,
 	available_models: [
 		{ id: "big-reasoner", name: "Big Reasoner", reasoning: true },
@@ -23,7 +24,11 @@ function stub(state: Record<string, unknown> = status) {
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			calls.push({ url: String(input), init });
 			if (init?.method === "PUT") {
-				return Response.json({ ...state, model: JSON.parse(String(init.body)).model });
+				return Response.json({
+					...state,
+					model: JSON.parse(String(init.body)).model,
+					unused_model: null,
+				});
 			}
 			return Response.json(state);
 		})
@@ -61,6 +66,29 @@ describe("Administration -> Assistant -> Model for titles", () => {
 		expect(put?.url).toContain("/api/v2/admin/title-model");
 		expect(JSON.parse(String(put?.init?.body))).toEqual({ model: "small-chat" });
 		await expect.element(page.getByText("Title model saved.")).toBeVisible();
+	});
+
+	it("shows Automatic and says why when the saved model does not apply", async () => {
+		stub({ ...status, unused_model: "old-model" });
+		await renderWithApp(TitleModelSection, {});
+		await expect.element(page.getByTestId("title-model")).toHaveValue("");
+		await expect
+			.element(page.getByTestId("title-model-unused"))
+			.toHaveTextContent(
+				"The saved model, old-model, is not public or is no longer available, so Automatic is used."
+			);
+	});
+
+	it("lets an unused saved model be cleared by saving Automatic", async () => {
+		stub({ ...status, unused_model: "old-model" });
+		await renderWithApp(TitleModelSection, {});
+		await expect.element(page.getByTestId("save-title-model")).toBeEnabled();
+		await page.getByTestId("save-title-model").click();
+		await expect.poll(() => calls.some((c) => c.init?.method === "PUT")).toBe(true);
+		const put = calls.find((c) => c.init?.method === "PUT");
+		expect(JSON.parse(String(put?.init?.body))).toEqual({ model: null });
+		await expect.element(page.getByTestId("title-model-unused")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("save-title-model")).toBeDisabled();
 	});
 
 	it("is read-only when the deployment keeps configuration in the environment", async () => {

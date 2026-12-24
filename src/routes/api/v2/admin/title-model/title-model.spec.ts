@@ -32,7 +32,8 @@ vi.mock("#lib/server/config.ts", () => ({
 vi.mock("#lib/server/models.ts", () => ({
 	models: [
 		{ id: "reasoner", name: "reasoner", displayName: "Reasoner", supportsReasoning: true },
-		{ id: "plain", name: "plain", displayName: "Plain", supportsReasoning: false },
+		{ id: "plain", name: "plain", displayName: "Plain", supportsReasoning: false, isPublic: true },
+		{ id: "closed", name: "closed", displayName: "Closed", isPublic: false },
 	],
 }));
 
@@ -56,9 +57,10 @@ beforeEach(() => {
 });
 
 describe("/api/v2/admin/title-model", () => {
-	it("lists the chat models, marking those that reason, with automatic as null", async () => {
+	it("lists the public chat models, marking those that reason, with automatic as null", async () => {
 		const body = await (await GET(get())).json();
 		expect(body.model).toBeNull();
+		expect(body.unused_model).toBeNull();
 		expect(body.available_models).toEqual([
 			{ id: "reasoner", name: "Reasoner", reasoning: true },
 			{ id: "plain", name: "Plain", reasoning: false },
@@ -82,6 +84,23 @@ describe("/api/v2/admin/title-model", () => {
 		await expect(PUT(put({ model: "nope" }))).rejects.toMatchObject({ status: 400 });
 		expect(setMock).not.toHaveBeenCalled();
 	});
+
+	it("refuses a model that is not public", async () => {
+		await expect(PUT(put({ model: "closed" }))).rejects.toMatchObject({
+			status: 400,
+			body: { message: "Closed is not a public model. Choose a public one for titles." },
+		});
+		expect(setMock).not.toHaveBeenCalled();
+	});
+
+	it.each(["closed", "gone"])(
+		"shows Automatic and names an unused saved model: %s",
+		async (ref) => {
+			state.saved = ref;
+			const body = await (await GET(get())).json();
+			expect(body).toMatchObject({ model: null, unused_model: ref });
+		}
+	);
 
 	it("refuses non-admins and an environment-only deployment", async () => {
 		state.admin = false;

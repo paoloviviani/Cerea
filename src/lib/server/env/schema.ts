@@ -144,7 +144,7 @@ export const ENV_KEYS = {
 	}),
 	TITLE_MODEL: str(
 		MODELS,
-		"The model that titles chats (else each chat's own); a saved choice wins.",
+		"A public model that titles chats (else each chat's own); a saved choice wins.",
 		{
 			defaultText: "empty",
 		}
