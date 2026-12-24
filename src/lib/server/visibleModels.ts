@@ -186,22 +186,6 @@ async function deploymentModels(): Promise<ProcessedModel[]> {
 	);
 }
 
-/**
- * Every model the gateway lists for this caller, those hidden from the picker included: what an
- * internal completion (a chat's title) may run on, never what a user picks from. Asked under the
- * billing account given, which must be the one the completion is sent with; null is no account.
- * No token, or a gateway that cannot be asked, gives the shared catalogue; a refusal gives none.
- */
-export async function callableModels(
-	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user"> | undefined,
-	billingOrganization: string | null
-): Promise<ProcessedModel[]> {
-	const catalogue = await ensureModelsFresh();
-	if (!locals) return catalogue;
-	const listed = await grantedModels(locals, catalogue, { billingOrganization });
-	return listed === "refused" ? [] : listed;
-}
-
 async function grantedModels(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
 	catalogue: ProcessedModel[],

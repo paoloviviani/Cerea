@@ -270,17 +270,12 @@ not forced to. Environment only: `CHAT_SLIDES_DEFAULTS`, for example
 
 ### Model for titles
 
-The model you choose writes the titles for every user who can use it, whatever their chat runs on. It
-wins over `TITLE_MODEL` and `TASK_MODEL`. Only for a user who cannot use it does the title come from
-another model they can use.
+With **Automatic** (default), each chat's title is written by the model the chat runs on. You can
+choose one model for all titles instead, or set `TITLE_MODEL`. `TASK_MODEL` does not write titles.
 
-With **Automatic** (default), `TASK_MODEL` writes the title if set and the user can use it. Otherwise a
-model that does not reason does: a hidden one first, else the chat's own, else another. If none will
-do, the chat's model writes it.
-
-A user's own model (on their own key) titles only chats that use it, unless you chose it or set it as
-`TASK_MODEL`. If a chat's own model cannot be found (for example, the model list cannot be read) and
-neither your choice nor `TASK_MODEL` applies, nothing is sent to any model.
+Only public models can be chosen, because titles are written for every user. A gateway that does not
+say which models are public allows all of them. If the saved model is not public or is no longer
+available, Automatic applies.
 
 The title is billed to the chat's user. If none can be written, the chat takes its first words and
 tries again later.

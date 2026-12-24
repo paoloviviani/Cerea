@@ -1,4 +1,3 @@
-import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
 import { generateFromDefaultEndpoint } from "#lib/server/generateFromDefaultEndpoint.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -6,7 +5,7 @@ import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { getReturnFromGenerator } from "#lib/utils/getReturnFromGenerator.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
-import { pickTitleModel, storedTitleModel } from "#lib/server/titleModel.ts";
+import { chosenTitleModel } from "#lib/server/titleModel.ts";
 import type { ProcessedModel } from "#lib/server/models.ts";
 import { fallbackTitle } from "./titleFallback";
 import { sanitiseTitle } from "./titleSanitize";
@@ -21,6 +20,8 @@ const REPLY_CHARS = 600;
 
 /** Token budgets: a small one, then one larger try when only reasoning came back. */
 const TOKEN_BUDGETS = [64, 512];
+/** A reasoning model thinks first, so the small budget would only be wasted on it. */
+const REASONING_TOKEN_BUDGETS = [512, 2048];
 
 /** A title is never worth holding the turn's stream open for longer than this. */
 const ATTEMPT_TIMEOUT_MS = 30_000;
@@ -120,8 +121,8 @@ export async function regenerateTitle(
 }
 
 /**
- * The model that writes this title, among those the user may run: the title is sent with their
- * token and billing account. Undefined when there is none to send it to, never a stand-in.
+ * The administrator's title model, else (Automatic) the one this chat runs on for this user.
+ * Undefined when that one cannot be found: nothing is sent, never to a stand-in.
  *
  * Never the custom id, which the gateway has not heard of, and never the
  * person's prompts: a title is an internal completion, not a chat turn.
@@ -130,31 +131,21 @@ async function titleModelFor(
 	conv: Conversation,
 	locals: App.Locals | undefined
 ): Promise<ProcessedModel | undefined> {
-	const convModel = isCustomModelId(conv.model) ? await baseModelOf(conv) : conv.model;
 	// Loaded here: they bring the model list, which summarising off has no use for.
 	const { models } = await import("#lib/server/models.ts");
-	const { callableModels } = await import("#lib/server/visibleModels.ts");
-	// The same account `endpointOai` bills the title to.
-	const usable = await callableModels(locals, locals?.billingOrganization ?? null);
-	const id = pickTitleModel({
-		stored: storedTitleModel(),
-		env: appConfig.TASK_MODEL,
-		convModel,
-		catalogue: usable.map((m) => ({
-			id: m.id,
-			name: m.name,
-			supportsReasoning: m.supportsReasoning,
-			unlisted: isUnlistedForUsers(m),
-		})),
-	});
-	// The shared list covers the conversation's model when the user's could not be read.
-	return usable.find((m) => m.id === id) ?? models.find((m) => m.id === id);
+	const chosen = chosenTitleModel(models);
+	if (chosen) return chosen;
+	const { turnModelFor, UNREACHABLE } = await import("#lib/server/turnModel.ts");
+	const owner = isCustomModelId(conv.model) ? await ownerOf(conv) : undefined;
+	// No locals is nobody signed in: they have no own models.
+	const model = await turnModelFor(locals ?? ({} as App.Locals), conv.model, owner);
+	return model === UNREACHABLE ? undefined : model;
 }
 
 /** Loaded on demand: only a custom model needs the database to name its base. */
-async function baseModelOf(conv: Conversation): Promise<string> {
-	const { baseModelIdFor, conversationOwnerFilter } = await import("#lib/server/customModels.ts");
-	return baseModelIdFor(conv.model, await conversationOwnerFilter(conv));
+async function ownerOf(conv: Conversation) {
+	const { conversationOwnerFilter } = await import("#lib/server/customModels.ts");
+	return conversationOwnerFilter(conv);
 }
 
 /** A model's title for the chat, or undefined when it gave none in time. */
@@ -167,7 +158,7 @@ async function attemptTitle(
 	const work = (async () => {
 		const model = await titleModelFor(conv, locals);
 		if (!model) return undefined;
-		for (const budget of TOKEN_BUDGETS) {
+		for (const budget of model.supportsReasoning ? REASONING_TOKEN_BUDGETS : TOKEN_BUDGETS) {
 			const title = await runTitleModel(prompt, reply, model, budget, locals);
 			if (title) return title;
 		}

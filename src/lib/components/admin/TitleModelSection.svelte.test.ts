@@ -9,7 +9,7 @@ const calls: { url: string; init?: RequestInit }[] = [];
 
 const status = {
 	model: null,
-	task_model: null,
+	unused_model: null,
 	configurable: true,
 	available_models: [
 		{ id: "big-reasoner", name: "Big Reasoner", reasoning: true },
@@ -62,6 +62,15 @@ describe("Administration -> Assistant -> Model for titles", () => {
 		expect(put?.url).toContain("/api/v2/admin/title-model");
 		expect(JSON.parse(String(put?.init?.body))).toEqual({ model: "small-chat" });
 		await expect.element(page.getByText("Title model saved.")).toBeVisible();
+	});
+
+	it("shows Automatic and says why when the saved model does not apply", async () => {
+		stub({ ...status, unused_model: "old-model" });
+		await renderWithApp(TitleModelSection, {});
+		await expect.element(page.getByTestId("title-model")).toHaveValue("");
+		await expect
+			.element(page.getByTestId("title-model-unused"))
+			.toHaveTextContent("old-model, is not public or is no longer available");
 	});
 
 	it("is read-only when the deployment keeps configuration in the environment", async () => {
