@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page as browser } from "vitest/browser";
+import { page as browser, userEvent } from "vitest/browser";
 import {
 	appNavigation,
 	renderWithApp,
@@ -184,6 +184,43 @@ describe("a session's ⋯ menu in the sidebar's list", () => {
 		await vi.waitFor(() => expect(rowOf("Agent a1")).toBeUndefined());
 		await confirm("Delete session").click();
 		await vi.waitFor(() => expect(api.deleteAgent).toHaveBeenCalledWith("d1", "a1"));
+	});
+
+	it("a slow removal that was dismissed does not close the next dialog", async () => {
+		let answer = () => {};
+		api.deleteAgent.mockImplementationOnce(
+			() => new Promise((resolve) => (answer = () => resolve({ ok: true })))
+		);
+		await mount();
+		await choose("Agent a1", "Delete");
+		await confirm("Delete session").click();
+		await vi.waitFor(() => expect(api.deleteAgent).toHaveBeenCalled());
+		await userEvent.keyboard("{Escape}");
+		await expect.element(browser.getByRole("dialog")).not.toBeInTheDocument();
+		await choose("Agent a2", "Rename");
+		const name = browser.getByRole("textbox", { name: "Name" });
+		await name.fill("Half typed");
+		answer();
+		await vi.waitFor(() => expect(api.listAgents).toHaveBeenCalledWith("d1"));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await expect.element(name).toHaveValue("Half typed");
+	});
+
+	it("reads the computer again after a slow rename that was dismissed", async () => {
+		let answer = () => {};
+		api.renameAgent.mockImplementationOnce(
+			() => new Promise((resolve) => (answer = () => resolve({ ok: true })))
+		);
+		await mount();
+		await choose("Agent a1", "Rename");
+		await browser.getByRole("textbox", { name: "Name" }).fill("Better name");
+		await confirm("Rename").click();
+		await vi.waitFor(() => expect(api.renameAgent).toHaveBeenCalled());
+		await userEvent.keyboard("{Escape}");
+		await expect.element(browser.getByRole("dialog")).not.toBeInTheDocument();
+		api.listAgents.mockClear();
+		answer();
+		await vi.waitFor(() => expect(api.listAgents).toHaveBeenCalledWith("d1"));
 	});
 
 	it("asks once with the sidebar mounted twice", async () => {

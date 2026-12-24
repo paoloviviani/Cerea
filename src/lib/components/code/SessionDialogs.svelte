@@ -88,9 +88,7 @@
 		deviceId={request.device.id}
 		agent={request.agent}
 		{onclose}
-		onrenamed={() => {
-			if (request) void reloadDevice(request.device.id);
-		}}
+		onrenamed={(deviceId) => void reloadDevice(deviceId)}
 	/>
 {:else if request?.kind === "archive"}
 	<CodeConfirmDialog
