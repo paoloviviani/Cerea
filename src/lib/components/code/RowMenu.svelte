@@ -5,7 +5,9 @@
 	made transparent on a pointer that can hover (`.nav-reveal`, styled in
 	CodeNavTree), so the row never shifts when it appears; on a touch screen
 	it is always there and a 44px target. Open state is the caller's, so a
-	long-press on the row can open the same menu.
+	long-press on the row can open the same menu. A session row of the
+	sidebar's list uses it too, with that list's own trigger (`triggerClass`),
+	which needs nothing from CodeNavTree.
 -->
 <script module lang="ts">
 	const ITEM =
@@ -26,18 +28,24 @@
 		onOpenChange: (open: boolean) => void;
 		/** The trigger's accessible name and tooltip. */
 		label: string;
+		/** The trigger's whole look, in place of the tree's. */
+		triggerClass?: string;
+		iconClass?: string;
 		children: Snippet;
 	}
-	let { open, onOpenChange, label, children }: Props = $props();
+	let {
+		open,
+		onOpenChange,
+		label,
+		triggerClass = "nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover data-[state=open]:bg-sunken dark:data-[state=open]:bg-gray-700",
+		iconClass = "size-3.5",
+		children,
+	}: Props = $props();
 </script>
 
 <DropdownMenu.Root {open} {onOpenChange}>
-	<DropdownMenu.Trigger
-		class="nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover data-[state=open]:bg-sunken dark:data-[state=open]:bg-gray-700"
-		title={label}
-		aria-label={label}
-	>
-		<IconKebab class="size-3.5" />
+	<DropdownMenu.Trigger class={triggerClass} title={label} aria-label={label}>
+		<IconKebab class={iconClass} />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
 		<DropdownMenu.Content

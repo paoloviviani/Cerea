@@ -56,6 +56,7 @@ for (const size of [
 			mockOpenAI,
 		}) => {
 			await seedUser(db, session.sessionId, `e2e-${randomUUID()}`);
+			const other = await newChat(page);
 			const id = await newChat(page);
 			const chat = { conversationId: new ObjectId(id) };
 			await mockOpenAI.setScenario(id, {
@@ -80,7 +81,10 @@ for (const size of [
 			await expect(page.getByText("The helper reported.")).toBeVisible();
 			await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
 
+			// Done, so it is under Completed, closed until clicked.
 			await openPanel(page);
+			await expect(panel(page).getByTestId("subagent-row")).toHaveCount(0);
+			await panel(page).getByRole("button", { name: "Completed (1)" }).click();
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();
 			await page.getByRole("menuitem", { name: "Archive" }).click();
 			await expect(panel(page).getByTestId("subagent-row")).toHaveCount(0);
@@ -93,8 +97,23 @@ for (const size of [
 			await panel(page).getByRole("button", { name: "Archived (1)" }).click();
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();
 			await page.getByRole("menuitem", { name: "Unarchive" }).click();
-			await expect(panel(page).getByTestId("helpers-heading")).toBeVisible();
 			await expect(panel(page).getByTestId("archived-toggle")).toHaveCount(0);
+			// After the reload Completed is closed again.
+			await panel(page).getByRole("button", { name: "Completed (1)" }).click();
+
+			if (size.name === "desktop") {
+				// Leaving for another chat and coming back, without a reload, closes it too.
+				await expect(panel(page).getByTestId("completed-entries")).toBeVisible();
+				await page.locator(`a[href$="/conversation/${other}"]`).first().click();
+				await expect(page).toHaveURL(new RegExp(other));
+				await expect(panel(page)).toHaveCount(0);
+				await page.locator(`a[href$="/conversation/${id}"]`).first().click();
+				await expect(card).toBeVisible();
+				await openPanel(page);
+				await expect(panel(page).getByRole("button", { name: "Completed (1)" })).toBeVisible();
+				await expect(panel(page).getByTestId("completed-entries")).toHaveCount(0);
+				await panel(page).getByRole("button", { name: "Completed (1)" }).click();
+			}
 
 			expect(await db.collection("subAgentTranscripts").countDocuments(chat)).toBe(1);
 			await panel(page).getByRole("button", { name: "Manage Sky colour" }).click();
