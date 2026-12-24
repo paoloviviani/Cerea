@@ -236,7 +236,6 @@ describe("install.sh", () => {
 			"could not list processes; stop galopin first",
 			"pre-upgrade-",
 			"opencode.db-wal",
-			"galopin browser setup",
 			"Enrollment and settings kept; backup in",
 			"To roll back",
 			"docker pull ghcr.io/",

@@ -76,11 +76,15 @@ func (mc *machine) startConnectors(stateDir, mcpPath string) *mcpconn.Hub {
 		Lookup:   os.LookupEnv,
 		Logf:     logf,
 		Trace:    os.Getenv("GALOPIN_MCP_TRACE") == "1",
-		// The browser owns one profile, so it is one process: Chromium refuses a second
-		// on the same profile. Cerea keeps one channel per server open anyway.
+		// A browser an older galopin ran is taken out of mcp.json before it is read, and is not
+		// offered even where the file cannot be changed.
+		BeforeLoad: func() { retireStandaloneBrowser(mcpPath, stateDir, logf) },
+		Hide:       func(e *mcpconn.Entry) bool { return isStandaloneBrowser(e.Name, e.Args) },
+		// The app's browser serves one task at a time, so it is one process. Cerea keeps one
+		// channel per server open anyway.
 		ServerLimits: map[string]int{playwrightConnectorName: 1},
 		// ...and it outlives its channel: no idle stop, and a link that drops leaves it
-		// (and the user's Chrome window) running for the grace period.
+		// running for the grace period.
 		KeepAlive: map[string]bool{playwrightConnectorName: true},
 		// ...and it is for Cerea's chat only, never an agent session's connector.
 		LocalExclude: map[string]bool{playwrightConnectorName: true, legacyBrowserConnectorName: true, filesconn.Name: true},

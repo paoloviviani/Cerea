@@ -111,8 +111,7 @@ function shellQuote(value: string): string {
  * an enrollment, stops the systemd user unit (or, with --stop, the user's own
  * foreground `galopin run`), backs up galopin's state and opencode's database,
  * installs the new binary (the old one stays as galopin.prev) and the pinned
- * opencode or goose when galopin's own copy differs, refreshes the browser
- * runtime, restarts the unit, and on a failure after the stop prints how to
+ * opencode or goose when galopin's own copy differs, restarts the unit, and on a failure after the stop prints how to
  * roll back:
  *
  *   curl -fsSL https://<origin><base>/galopin/install.sh | sh -s -- --upgrade

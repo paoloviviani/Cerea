@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +17,11 @@ import (
 
 // Config wires a Hub to its machine.
 type Config struct {
+	// BeforeLoad runs before each read of the file (at New and on every change), so that the
+	// caller can take out of it what it no longer serves.
+	BeforeLoad func()
+	// Hide leaves an entry of the file out of the hub: it is neither listed nor opened.
+	Hide func(*Entry) bool
 	// Path is mcp.json; a missing file is no servers.
 	Path string
 	// StateDir holds the OAuth sign-ins (<StateDir>/connectors).
@@ -223,8 +229,14 @@ func (h *Hub) withBuiltins(entries []*Entry) []*Entry {
 // they were. Channels whose entry was removed or changed are closed with
 // reason "config".
 func (h *Hub) Reload() {
+	if h.cfg.BeforeLoad != nil {
+		h.cfg.BeforeLoad()
+	}
 	sig := h.fileSignature()
 	entries, err := Load(h.cfg.Path, h.cfg.Lookup)
+	if h.cfg.Hide != nil {
+		entries = slices.DeleteFunc(entries, h.cfg.Hide)
+	}
 	h.mu.Lock()
 	h.fileSig = sig
 	if err != nil {

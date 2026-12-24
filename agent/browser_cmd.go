@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,17 +18,17 @@ import (
 	"galopin/internal/mcpconn"
 )
 
-// `galopin browser`: the browser Cerea's chat drives on this machine (ADR 0144). It is Microsoft's
-// Playwright MCP, installed into galopin's own directory and offered to the chat as the well-known
-// local connector "cerea-playwright" through mcp.json, the same way any local connector is offered.
-// Nothing is installed system-wide. (Until ADR 0144 the browser was Cerea's own runtime,
-// "cerea-browser", driven by the `browse` tool; browser_migrate.go replaces it.)
+// `galopin browser`: the Cerea desktop app's browser panel, offered to the chat (ADR 0144). The app
+// owns the browser; this installs Microsoft's Playwright MCP into galopin's own directory and
+// offers it as the well-known local connector "cerea-playwright" through mcp.json, the same way any
+// local connector is offered. galopin runs no browser of its own: browser_retire.go takes away what
+// an older one set up.
 
 // playwrightConnectorName is the managed entry: Playwright MCP.
 const playwrightConnectorName = "cerea-playwright"
 
-// legacyBrowserConnectorName is the retired runtime's entry. Setup and enable replace it; it is
-// still never offered to an agent session as a connector.
+// legacyBrowserConnectorName is the entry of the runtime retired before it. It is removed at start,
+// and never offered to an agent session as a connector.
 const legacyBrowserConnectorName = "cerea-browser"
 
 // isBrowserConnector reports whether a server name is a managed browser entry (the current one or
@@ -38,36 +37,35 @@ func isBrowserConnector(name string) bool {
 	return name == playwrightConnectorName || name == legacyBrowserConnectorName
 }
 
-const browserUsage = `galopin browser: the browser Cerea's chat uses on this machine (Playwright MCP).
+// noOwnBrowser is what setup and enable say without the desktop app's connect file.
+const noOwnBrowser = "this galopin no longer runs a browser of its own: use the Cerea browser extension (Resources, Connectors) or the Cerea desktop app"
+
+const browserUsage = `galopin browser: the Cerea desktop app's browser, offered to the chat (Playwright MCP).
+
+galopin no longer runs a browser of its own. To let Cerea browse in your own Chrome or Edge, use
+the Cerea browser extension (Resources, Connectors); or use the Cerea desktop app, which runs these
+commands by itself.
 
 Usage:
-  galopin browser setup   [--connect-file PATH] [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
-  galopin browser enable  [--headed | --headless] [--no-sandbox] [--connect-file PATH] [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
+  galopin browser setup   --connect-file PATH [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
+  galopin browser enable  --connect-file PATH [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
   galopin browser mcp-launch --connect-file PATH [--state-dir PATH]
   galopin browser disable [--remove-profile] [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
   galopin browser status  [--state-dir PATH] [--creds PATH] [--mcp-config PATH]
 
-  setup    Check that Node (22.18 or newer) is installed, install a pinned @playwright/mcp
-           into galopin's own directory (npm ci from a lockfile with sha512 hashes), and try
-           the browser once. An installed Google Chrome is used, and then nothing is
-           downloaded; Playwright's Chromium is downloaded into galopin's directory only when
-           there is no Chrome. It always uses galopin's own profile, never your Chrome profile.
-           Installs nothing system-wide. A computer that still has the retired "cerea-browser"
-           entry is moved over: the entry is replaced by "cerea-playwright", its logins are
-           kept (the profile is moved), and the old runtime is deleted.
-  enable   Offer the browser to Cerea as the local connector "cerea-playwright" (it is added
-           to mcp.json, with a profile under galopin's directory that keeps your logins). The
-           window is shown when this machine has a display, unless you say --headless.
-           With --connect-file PATH (the Cerea desktop app), or on a computer the app already
-           set up that way, Playwright drives the app's own browser panel (its logins, its live
-           view and take-over) instead of a browser of its own: 'setup' then installs only
-           @playwright/mcp, and the entry starts 'galopin browser mcp-launch', which reads the
-           app's per-start endpoint when the channel opens. That secret is never written to
-           mcp.json.
-  disable  Remove the connector from mcp.json. The profile is kept unless --remove-profile is given.
+  setup    Check that Node (22.18 or newer) is installed and install a pinned @playwright/mcp
+           into galopin's own directory (npm ci from a lockfile with sha512 hashes). No browser is
+           installed, and nothing system-wide.
+  enable   Offer the app's browser panel to Cerea as the local connector "cerea-playwright" (added
+           to mcp.json). The entry starts 'galopin browser mcp-launch', which reads the app's
+           per-start endpoint when the channel opens. That secret is never written to mcp.json.
+  disable  Remove the connector from mcp.json. A profile left by an older galopin is kept unless
+           --remove-profile is given.
   status   Say whether the browser is installed, offered to Cerea and answering.
 
-Files live in <state dir>/browser (the state directory is <config-dir>/galopin by default).
+setup and enable need the app's connect file: give --connect-file, or run them on a computer the
+app has already set up. Files live in <state dir>/browser (the state directory is
+<config-dir>/galopin by default).
 `
 
 // browserEnv is everything `galopin browser` reaches outside itself, so the tests need no
@@ -81,8 +79,6 @@ type browserEnv struct {
 	run      func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error)
 	check    func(ctx context.Context, cfg mcpconn.Config, name string) (*mcpconn.CheckResult, error)
 	out      io.Writer
-	// exists reports whether a file is there (swapped in tests).
-	exists func(path string) bool
 	// executable is galopin's own path (os.Executable); exec replaces this process with the command
 	// (both swapped in tests).
 	executable func() (string, error)
@@ -103,12 +99,8 @@ func realBrowserEnv() *browserEnv {
 			err := cmd.Run()
 			return buf.Bytes(), err
 		},
-		check: mcpconn.Check,
-		out:   os.Stdout,
-		exists: func(path string) bool {
-			st, err := os.Stat(path)
-			return err == nil && !st.IsDir()
-		},
+		check:      mcpconn.Check,
+		out:        os.Stdout,
 		executable: os.Executable,
 		exec:       execReplace,
 	}
@@ -116,22 +108,24 @@ func realBrowserEnv() *browserEnv {
 
 // browserPaths are galopin's own browser files.
 type browserPaths struct {
-	dir, browsers string
-	// The install, its profile and output folder, and what its setup learned.
-	pwDir, pwCLI, pwProfile, pwOut, pwInfo string
-	// The retired runtime's files, only read to migrate a computer that has them.
-	oldRuntime, oldProfile, oldKey, oldInfo string
+	dir string
+	// The install, its output folder and what its setup learned.
+	pwDir, pwCLI, pwOut, pwInfo string
+	// What an older galopin left behind: the browsers it downloaded, the profiles (the user's
+	// sign-ins), and the retired runtime's files.
+	browsers, pwProfile, oldRuntime, oldProfile, oldKey, oldInfo string
 }
 
 func pathsFor(stateDir string) browserPaths {
 	dir := filepath.Join(stateDir, "browser")
 	return browserPaths{
-		dir: dir, browsers: filepath.Join(dir, "ms-playwright"),
-		pwDir:      filepath.Join(dir, "playwright-mcp"),
-		pwCLI:      filepath.Join(dir, "playwright-mcp", "node_modules", "@playwright", "mcp", "cli.js"),
-		pwProfile:  filepath.Join(dir, "playwright-profile"),
-		pwOut:      filepath.Join(dir, "playwright-out"),
-		pwInfo:     filepath.Join(dir, "playwright.json"),
+		dir:    dir,
+		pwDir:  filepath.Join(dir, "playwright-mcp"),
+		pwCLI:  filepath.Join(dir, "playwright-mcp", "node_modules", "@playwright", "mcp", "cli.js"),
+		pwOut:  filepath.Join(dir, "playwright-out"),
+		pwInfo: filepath.Join(dir, "playwright.json"),
+
+		browsers: filepath.Join(dir, "ms-playwright"), pwProfile: filepath.Join(dir, "playwright-profile"),
 		oldRuntime: filepath.Join(dir, "runtime"), oldProfile: filepath.Join(dir, "profile"),
 		oldKey: filepath.Join(dir, "key"), oldInfo: filepath.Join(dir, "browser.json"),
 	}
@@ -152,8 +146,8 @@ func runBrowser(args []string) error {
 
 type browserFlags struct {
 	connectorsOptions
-	headed, headless, noSandbox, removeProfile bool
-	connectFile                                string
+	removeProfile bool
+	connectFile   string
 	// engine is only here so that `--engine playwright`, which older desktop apps pass, still works.
 	engine string
 }
@@ -165,9 +159,11 @@ func runBrowserWith(ctx context.Context, env *browserEnv, args []string) error {
 	fs.StringVar(&f.creds, "creds", "", "")
 	fs.StringVar(&f.stateDir, "state-dir", "", "")
 	fs.StringVar(&f.mcpConfig, "mcp-config", "", "")
-	fs.BoolVar(&f.headed, "headed", false, "")
-	fs.BoolVar(&f.headless, "headless", false, "")
-	fs.BoolVar(&f.noSandbox, "no-sandbox", false, "")
+	// Options of the browser galopin used to run: read and ignored, so that an old command gets the
+	// plain message and not "flag provided but not defined".
+	for _, old := range []string{"headed", "headless", "no-sandbox"} {
+		fs.Bool(old, false, "")
+	}
 	fs.BoolVar(&f.removeProfile, "remove-profile", false, "")
 	fs.StringVar(&f.connectFile, "connect-file", "", "")
 	fs.StringVar(&f.engine, "engine", "", "")
@@ -176,9 +172,6 @@ func runBrowserWith(ctx context.Context, env *browserEnv, args []string) error {
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	if f.headed && f.headless {
-		return errors.New("--headed and --headless contradict each other")
 	}
 	switch f.engine {
 	case "", "playwright":
@@ -260,15 +253,6 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-// hasDisplay reports whether a window can be shown: always on macOS and Windows, on Linux when
-// an X11 or Wayland display is set.
-func (e *browserEnv) hasDisplay() bool {
-	if e.goos == "linux" {
-		return e.getenv("DISPLAY") != "" || e.getenv("WAYLAND_DISPLAY") != ""
-	}
-	return true
-}
-
 type browserEntry struct {
 	Command      string            `json:"command"`
 	Args         []string          `json:"args"`
@@ -311,36 +295,4 @@ func browserDisable(env *browserEnv, f browserFlags) error {
 		}
 	}
 	return nil
-}
-
-// findChrome returns the path of an installed Google Chrome, or "".
-func (e *browserEnv) findChrome() string {
-	var candidates []string
-	switch e.goos {
-	case "darwin":
-		home := e.getenv("HOME")
-		candidates = []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
-		if home != "" {
-			candidates = append(candidates, filepath.Join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"))
-		}
-	case "windows":
-		for _, v := range []string{"ProgramFiles", "ProgramFiles(x86)", "LocalAppData"} {
-			if base := e.getenv(v); base != "" {
-				candidates = append(candidates, filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"))
-			}
-		}
-	default:
-		for _, name := range []string{"google-chrome", "google-chrome-stable"} {
-			if p, err := e.lookPath(name); err == nil {
-				return p
-			}
-		}
-		candidates = []string{"/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"}
-	}
-	for _, c := range candidates {
-		if e.exists(c) {
-			return c
-		}
-	}
-	return ""
 }

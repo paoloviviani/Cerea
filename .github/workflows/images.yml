@@ -430,10 +430,9 @@ jobs:
             # terminals start $SHELL: bash, not the sh fallback
             [ "$SHELL" = /bin/bash ]
             test -x /bin/bash
-            test -d /opt/galopin-seed/galopin/browser/ms-playwright
-            node /opt/galopin-seed/galopin/browser/playwright-mcp/node_modules/playwright-core/cli.js --version
+            test -d /opt/galopin-seed/ms-playwright
             # agents get a stable Playwright (agent/playwright-agents), importable from anywhere (NODE_PATH),
-            # its CLI on PATH; the chat browser is not enabled here
+            # its CLI on PATH; the chat has no browser here
             want_pw=$(node -p "require(\"/opt/playwright-agents/package.json\").dependencies.playwright")
             [ "$NODE_PATH" = /opt/playwright-agents/node_modules ]
             cd /tmp
@@ -443,10 +442,10 @@ jobs:
             [ "$(playwright --version)" = "Version $want_pw" ]
             # what coding agents do with it: launch Chromium and take a screenshot (the entrypoint
             # points PLAYWRIGHT_BROWSERS_PATH at the seeded Chromium; bypassed here, so set it)
-            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright node -e "(async () => { const { chromium } = require(\"playwright\"); const b = await chromium.launch({ args: [\"--no-sandbox\"] }); const p = await b.newPage(); await p.setContent(\"<h1>ok</h1>\"); await p.screenshot({ path: \"/tmp/shot.png\" }); await b.close(); })()"
+            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/ms-playwright node -e "(async () => { const { chromium } = require(\"playwright\"); const b = await chromium.launch({ args: [\"--no-sandbox\"] }); const p = await b.newPage(); await p.setContent(\"<h1>ok</h1>\"); await p.screenshot({ path: \"/tmp/shot.png\" }); await b.close(); })()"
             test -s /tmp/shot.png
             # the CLI too: `npx playwright screenshot`
-            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright npx --no-install playwright screenshot --browser chromium "data:text/html,<h1>ok</h1>" /tmp/cli.png
+            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/ms-playwright npx --no-install playwright screenshot --browser chromium "data:text/html,<h1>ok</h1>" /tmp/cli.png
             test -s /tmp/cli.png
             # reaching services from a cloud environment (C238): ssh goes through the egress proxy when one is set
             command -v cerea-ssh-proxy proxychains4 nc >/dev/null
