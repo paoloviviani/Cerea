@@ -19,6 +19,10 @@ allows terminals. A refused connection is an HTTP answer with a plain sentence a
 `problem+json`: 401 for a ticket that is missing, used or expired, 429 when too many terminals are
 open (below), 503 when the server could not check the connection, 403 for everything else.
 
+An app may type as soon as the connection is open: input sent before the computer has answered is
+held, up to 64 KiB in all (newer input beyond that is dropped), and reaches the shell in order. It
+is lost if the computer goes offline or the terminal turns out to have ended.
+
 ## Limits
 
 A user may hold 32 terminal connections, the web interface's included. Of those, one app sign-in

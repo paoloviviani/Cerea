@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
+- **The first characters typed in a terminal that has just opened are no longer lost.** No action needed on update.
 - **A coding computer's terminal reports the exit code of its shell**, a session deleted on the computer is said to be gone instead of showing an error, and a renamed session keeps its mode and model in the answer. Update galopin on computers that run coding agents. No other action needed on update.
 - **Preview: native apps can work with documents, projects and the rest.** `/chat/api/v3` now also covers projects, knowledge bases, memory, skills, the text, transcript and speech tools, public links, usage, artifacts, apps shown in a chat, and the files of a chat: previews, edits, exports and new versions. An app may save a new version of a file; the assistant is told, and saving waits while a reply is running. No action needed on update.
 - **A computer with coding agents is confirmed only in the web interface.** An app cannot confirm one for the user. Computers waiting for confirmation are also shown on the Agents page. Computers that only offer connectors are unchanged. No action needed on update.
