@@ -31,31 +31,69 @@ function excerpt(content: string): string {
 		if (close < 0) break;
 		at = close + THINK_CLOSE.length;
 	}
-	return out;
+	// A link or picture cut short would show its address, or a picture's data.
+	return out.replace(/!?\[([^\]\n]*)\]\([^)]*$/, "$1");
 }
 
-/** A message as one run of plain words. */
-export function previewText(content: string): string {
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** One line of prose without its Markdown marks. */
+function inlineText(line: string): string {
+	// What is in backticks is code: set aside, so that no mark in it is touched.
+	const code: string[] = [];
 	return (
-		excerpt(content)
-			// Code fences (the code stays) and the rule under a table's header.
-			.replace(/^\s*(?:```|~~~).*$/gm, "")
-			.replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*$/gm, "")
+		line
+			.replace(/\0/g, "")
+			.replace(/`+([^`]*)`+/g, (_, inner) => `\0${code.push(inner) - 1}\0`)
 			.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-			.replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d{1,9}[.)])\s+/gm, "")
-			.replace(/\*\*|__(?!\w)|(?<!\w)__|~~|`/g, "")
-			// A single asterisk only around words, so that `2 * 3` stays.
-			.replace(/(?<![\w*])\*(?=\S)([^*\n]*[^\s*])\*(?![\w*])/g, "$1")
-			.replace(/\|/g, " ")
-			.replace(/\s+/g, " ")
-			.trim()
+			// Emphasis marks go only in pairs that hug words, so that `2 * 3`,
+			// `x ** 2`, `__init__` and `MPI_Isend` stay.
+			.replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/g, "$1")
+			.replace(/(?<![\w*])\*\*(?=[^\s*])([^*\n]*[^\s*])\*\*(?![\w*])/g, "$1")
+			// Underscores only around several words: one word is a name in code.
+			.replace(/(?<![\w/])__(?=[^\s_])([^_\n]*\s[^_\n]*[^\s_])__(?![\w.])/g, "$1")
+			.replace(/(?<![\w~])~~(?=[^\s~])([^~\n]*[^\s~])~~(?![\w~])/g, "$1")
+			// eslint-disable-next-line no-control-regex
+			.replace(/\0(\d+)\0/g, (_, i) => code[Number(i)])
 	);
 }
 
-/** The question of a tick: its words, or else the names of its files. */
+/** The rule under a table's header, or across the page. */
+const isRule = (line: string) => line.includes("---") && /^[ \t\r:|-]*$/.test(line);
+
+/** A message as one run of plain words. It works line by line, and none of its
+ * patterns crosses a line, so it stays quick on any input. */
+export function previewText(content: string): string {
+	const lines = excerpt(content).split("\n");
+	const words: string[] = [];
+	let inCode = false;
+	let inTable = false;
+	lines.forEach((line, i) => {
+		if (/^[ \t]*(?:```|~~~)/.test(line)) {
+			inCode = !inCode;
+		} else if (inCode) {
+			words.push(line);
+		} else if (!isRule(line)) {
+			// A table's rows start with a pipe, or follow the header's rule.
+			const next = lines[i + 1] ?? "";
+			inTable =
+				line.includes("|") &&
+				(inTable || /^[ \t]*\|/.test(line) || (isRule(next) && next.includes("|")));
+			const text = line.replace(/^[ \t]{0,3}(?:(?:#{1,6}|>|[-*+]|\d{1,9}[.)])[ \t]+)+/, "");
+			words.push(inlineText(inTable ? text.replace(/\|/g, " ") : text));
+		}
+	});
+	return collapse(words.join(" "));
+}
+
+/** The question of a tick: what the user typed, as they see it in the chat, or
+ * else the names of its files. */
 export function questionText(message: Message): string {
-	return previewText(message.content) || (message.files ?? []).map((file) => file.name).join(", ");
+	return (
+		collapse(message.content.slice(0, EXCERPT_CHARS)) ||
+		(message.files ?? []).map((file) => file.name).join(", ")
+	);
 }
 
 /** The question cut to the length of a button's label. */

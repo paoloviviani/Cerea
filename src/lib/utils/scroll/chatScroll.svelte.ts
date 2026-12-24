@@ -548,9 +548,10 @@ export class ChatScroll {
 	/**
 	 * Put `element` where "previous message" lands, without following the end
 	 * afterwards. A long glide starts most of the way there, as the one to the
-	 * bottom does.
+	 * bottom does. `onLanded` runs once the view is there, and not if the move
+	 * is stopped on its way.
 	 */
-	scrollToElement(element: Element, behavior: "instant" | "animate") {
+	scrollToElement(element: Element, behavior: "instant" | "animate", onLanded: () => void) {
 		const container = this.container;
 		const controller = this.controller;
 		if (!container || !controller) return;
@@ -570,13 +571,14 @@ export class ChatScroll {
 		};
 		if (behavior === "instant") {
 			controller.scrollTo(resolve());
+			onLanded();
 			return;
 		}
 		const distance = resolve() - container.scrollTop;
 		if (Math.abs(distance) > LONG_JUMP_PX) {
 			controller.scrollTo(resolve() - Math.sign(distance) * LONG_JUMP_LANDING_PX);
 		}
-		controller.animateTo(resolve);
+		controller.animateTo(resolve, onLanded);
 	}
 
 	// --- buttons ----------------------------------------------------------------------

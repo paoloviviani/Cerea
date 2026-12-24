@@ -47,12 +47,59 @@ describe("previewText", () => {
 		expect(previewText(`before ${THINK_OPEN}never closed`)).toBe("before");
 	});
 
+	it("leaves the names and signs of code alone", () => {
+		for (const text of [
+			"__init__",
+			"src/__init__.py",
+			"__init__ and __main__",
+			"x ** 2",
+			"2**10 + y ** 2",
+			"src/**/*.ts",
+			"a | b",
+		]) {
+			expect(previewText(text)).toBe(text);
+		}
+		expect(previewText("run `__init__` and **`x ** 2`**")).toBe("run __init__ and x ** 2");
+		expect(previewText("__very important__, **bold**, ~~gone~~")).toBe(
+			"very important, bold, gone"
+		);
+	});
+
+	it("drops pipes in table rows only", () => {
+		expect(previewText("a | b\n--|---\n1 | 2\n\nls | wc")).toBe("a b 1 2 ls | wc");
+	});
+
+	it("leaves out the address of a link or picture that the excerpt cuts", () => {
+		const picture = `${"word ".repeat(195)}![a plot](data:image/png;base64,${"A".repeat(5000)})`;
+		expect(previewText(picture).endsWith("word a plot")).toBe(true);
+		expect(previewText("see [the log](https://example.org/very")).toBe("see the log");
+	});
+
+	it("is quick on runs of newlines, dashes and pipes", () => {
+		const inputs = ["\n", "-", "|", " -", "|-\n", "\n\n-", "**a", "__a ", "[", "](", "`"].map((s) =>
+			`x${s.repeat(1000)}`.slice(0, 1000)
+		);
+		const started = performance.now();
+		for (const input of inputs) previewText(`${input}x`);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
 	it("reads only the start of a huge message", () => {
 		expect(previewText("word ".repeat(100_000)).length).toBeLessThanOrEqual(1000);
 	});
 });
 
 describe("questionText", () => {
+	it("is what was typed, with its whitespace collapsed", () => {
+		const typed = "why is **x ** 2** in `src/__init__.py`?\n\n  [a](b) | c";
+		expect(questionText(msg("a", "user", typed))).toBe(
+			"why is **x ** 2** in `src/__init__.py`? [a](b) | c"
+		);
+		expect(questionText(msg("a", "user", "word ".repeat(100_000))).length).toBeLessThanOrEqual(
+			1000
+		);
+	});
+
 	it("shows the file names of a message with only files", () => {
 		const message = msg("a", "user", "", {
 			files: [

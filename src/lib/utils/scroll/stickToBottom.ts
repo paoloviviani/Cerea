@@ -107,6 +107,8 @@ interface Animation {
 	 * same-frame user scroll — whose scroll event dispatches before rAF
 	 * callbacks — is classified first and its unpin cancels the write. */
 	snap?: boolean;
+	/** Called when the move gets to its target, not when it is stopped. */
+	onLanded?: () => void;
 }
 
 export class StickToBottomController {
@@ -406,18 +408,19 @@ export class StickToBottomController {
 	 * content (a placeholder unmounting, the composer settling) still shifts
 	 * that geometry; either way the target is clamped to what is reachable
 	 * each tick, so the glide always terminates instead of chasing a position
-	 * the page cannot scroll to.
+	 * the page cannot scroll to. `onLanded` runs if the move gets there.
 	 */
-	animateTo(top: number | (() => number)) {
+	animateTo(top: number | (() => number), onLanded?: () => void) {
 		this.unpin();
 		this.adoptBaselines();
 		const resolve = typeof top === "function" ? top : () => top;
 		if (this.shouldSkipAnimation()) {
 			this.write(resolve());
 			this.recomputeState();
+			onLanded?.();
 			return;
 		}
-		this.startAnimation(() => Math.min(Math.max(resolve(), 0), this.maxScrollTop()));
+		this.startAnimation(() => Math.min(Math.max(resolve(), 0), this.maxScrollTop()), { onLanded });
 	}
 
 	/** Instant move that does NOT engage following (deterministic view anchors,
@@ -461,8 +464,8 @@ export class StickToBottomController {
 
 	// --- animation ------------------------------------------------------------------
 
-	private startAnimation(target: () => number, opts?: { snap?: boolean }) {
-		this.anim = { target, lastTime: performance.now(), snap: opts?.snap };
+	private startAnimation(target: () => number, opts?: Pick<Animation, "snap" | "onLanded">) {
+		this.anim = { target, lastTime: performance.now(), ...opts };
 		if (this.rafId === null) this.rafId = requestAnimationFrame(this.tick);
 		this.recomputeState();
 	}
@@ -490,8 +493,10 @@ export class StickToBottomController {
 
 		if (this.anim.snap || Math.abs(delta) <= SPRING_SNAP_PX) {
 			this.write(target);
+			const { onLanded } = this.anim;
 			this.anim = null;
 			this.recomputeState();
+			onLanded?.();
 			return;
 		}
 

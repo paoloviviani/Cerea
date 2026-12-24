@@ -29,15 +29,30 @@
 		revision?: unknown;
 		/** The tick whose message is still being brought in. */
 		busyId?: Message["id"] | null;
+		/** A message the reader jumped to: its tick is the current one. */
+		currentId?: Message["id"] | null;
+		/** The view follows the end: the last tick is the current one. */
+		following?: boolean;
 		onjump: (id: Message["id"]) => void;
 	}
 
-	let { messages, scroller, composerHeight = 0, revision, busyId = null, onjump }: Props = $props();
+	let {
+		messages,
+		scroller,
+		composerHeight = 0,
+		revision,
+		busyId = null,
+		currentId = null,
+		following = false,
+		onjump,
+	}: Props = $props();
 
-	/** Phones have no rail, and none of its work. */
+	/** Phones and touch tablets have no rail, and none of its work. */
 	let wide = $state(false);
 	$effect(() => {
-		const query = window.matchMedia(DESKTOP_MEDIA_QUERY);
+		const query = window.matchMedia(
+			`${DESKTOP_MEDIA_QUERY} and (hover: hover) and (pointer: fine)`
+		);
 		const update = () => (wide = query.matches);
 		update();
 		query.addEventListener("change", update);
@@ -50,12 +65,21 @@
 	/** Compared by value: a new list of the same ticks is no change. */
 	let idKey = $derived(ids.join(" "));
 
-	let current = $state(0);
+	/** The tick of the turn being read, as last looked for. */
+	let found = $state(0);
+	let current = $derived.by(() => {
+		const jumped = currentId === null ? -1 : ids.indexOf(currentId);
+		return jumped >= 0 ? jumped : Math.min(found, ticks.length - 1);
+	});
 	/** Where the arrow keys are; null gives the tab stop back to the current tick. */
 	let focusAt = $state<number | null>(null);
 	let tabStop = $derived(Math.min(focusAt ?? current, ticks.length - 1));
 
+	let boxEl: HTMLElement | undefined = $state();
 	let navEl: HTMLElement | undefined = $state();
+	/** The rail's room: under the minimum (a short window, a tall composer) it is not shown. */
+	let height = $state(0);
+	const MIN_HEIGHT_PX = 100;
 	let listEl: HTMLElement | undefined = $state();
 
 	// --- the current tick -------------------------------------------------------
@@ -70,7 +94,7 @@
 
 	function findCurrent() {
 		const container = scroller;
-		if (!container) return;
+		if (!container || following) return;
 		const drawn = container.querySelectorAll<HTMLElement>('[data-message-type="user"]');
 		const top = container.getBoundingClientRect().top;
 		const atEnd = container.scrollHeight - container.clientHeight - container.scrollTop < 2;
@@ -78,7 +102,7 @@
 		const line =
 			top + (atEnd ? container.clientHeight - composerHeight : container.clientHeight / 3);
 		const last = lastAtOrAbove(drawn.length, (i) => drawn[i].getBoundingClientRect().top, line);
-		current = currentTick(
+		found = currentTick(
 			ids,
 			Array.from(drawn, (el) => el.dataset.messageId ?? ""),
 			last
@@ -103,7 +127,10 @@
 	$effect(() => {
 		void revision;
 		void idKey;
-		if (shown) untrack(schedule);
+		if (!shown) return;
+		// At the end it is the last one, with nothing to measure while a reply streams.
+		if (following) found = untrack(() => ids.length) - 1;
+		else untrack(schedule);
 	});
 
 	// A rail of many ticks scrolls in itself: keep the current one in it.
@@ -139,7 +166,7 @@
 
 	function openPreview(index: number, button: HTMLElement) {
 		const message = ticks[index];
-		const column = navEl?.parentElement?.getBoundingClientRect();
+		const column = boxEl?.parentElement?.getBoundingClientRect();
 		if (!message || !navEl || !column) return;
 		const nav = navEl.getBoundingClientRect();
 		const box = button.getBoundingClientRect();
@@ -201,7 +228,7 @@
 	function lineClass(index: number): string {
 		const away = preview ? Math.abs(index - preview.index) : Infinity;
 		if (away === 0) return "w-5 bg-ink";
-		const colour = index === current ? "bg-accent-solid" : "bg-ink-faint/60";
+		const colour = index === current ? "bg-accent-solid" : "bg-ink-faint/80";
 		if (away === 1) return `w-[15px] ${colour}`;
 		if (away === 2) return `w-[11px] ${colour}`;
 		return `${index === current ? "w-3.5" : "w-2"} ${colour}`;
@@ -209,69 +236,82 @@
 </script>
 
 {#if shown}
-	<nav
-		bind:this={navEl}
-		aria-label={m["chat.rail.label"]()}
-		class="pointer-events-none absolute top-16 z-[5] flex w-[30px] flex-col items-end justify-center"
+	<!-- As wide as the column's content, so that the rail knows the room beside it: in a
+	     narrow column the buttons stay within the 20px side padding (their hit area ends
+	     where the messages start), with room to spare they are 24px wide. -->
+	<div
+		bind:this={boxEl}
+		class="@container pointer-events-none absolute top-16 z-[5]"
+		style:left="var(--scrollbar-gutter, 0px)"
 		style:right="var(--scrollbar-gutter, 0px)"
 		style:bottom="max(15.25rem, {composerHeight + 8}px)"
-		data-testid="chat-rail"
 	>
-		<!-- The padding leaves room for the focus ring, which the overflow would cut. -->
-		<div
-			bind:this={listEl}
-			class="flex max-h-full min-h-0 [scrollbar-width:none] flex-col items-end overflow-y-auto p-[3px] [&::-webkit-scrollbar]:hidden"
-			onwheel={onWheel}
-			onfocusout={(event) => {
-				if (!listEl?.contains(event.relatedTarget as Node | null)) {
-					focusAt = null;
-					preview = null;
-				}
-			}}
+		<nav
+			bind:this={navEl}
+			bind:clientHeight={height}
+			aria-label={m["chat.rail.label"]()}
+			class={[
+				"relative ml-auto flex h-full w-[30px] flex-col items-end justify-center",
+				height < MIN_HEIGHT_PX && "invisible",
+			]}
+			data-testid="chat-rail"
 		>
-			{#each ticks as message, index (message.id)}
-				<button
-					type="button"
-					class="pointer-events-auto flex h-3 min-h-[3px] w-6 shrink cursor-pointer items-center justify-end rounded-xs focus-visible:shadow-focus focus-visible:outline-hidden"
-					tabindex={index === tabStop ? 0 : -1}
-					aria-label={m["chat.rail.go_to"]({ question: labelText(questionText(message)) })}
-					aria-current={index === current ? "true" : undefined}
-					aria-busy={message.id === busyId ? "true" : undefined}
-					onclick={() => onjump(message.id)}
-					onpointerenter={(event) => openPreview(index, event.currentTarget)}
-					onpointerleave={() => (preview = null)}
-					onfocus={(event) => {
-						focusAt = index;
-						if (event.currentTarget.matches(":focus-visible")) {
-							openPreview(index, event.currentTarget);
-						}
-					}}
-					onkeydown={(event) => onKeyDown(event, index)}
-				>
-					<span
-						class={[
-							"block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 motion-reduce:transition-none",
-							lineClass(index),
-							message.id === busyId && "motion-safe:animate-pulse",
-						]}
-					></span>
-				</button>
-			{/each}
-		</div>
-		{#if preview}
-			<!-- The button's label already says what a screen reader needs. -->
+			<!-- The left padding leaves room for the hovered line, which the overflow would cut. -->
 			<div
-				aria-hidden="true"
-				class="absolute right-8 w-[300px] rounded-md border border-line bg-raised p-3 text-left text-xs shadow-md"
-				style:top="{cardTop}px"
-				bind:offsetHeight={cardHeight}
-				data-testid="chat-rail-preview"
+				bind:this={listEl}
+				class="flex max-h-full min-h-0 [scrollbar-width:none] flex-col items-end overflow-y-auto py-px pr-[2px] pl-2 @min-[49.5rem]:pr-[3px] @min-[49.5rem]:pl-[3px] [&::-webkit-scrollbar]:hidden"
+				onwheel={onWheel}
+				onfocusout={(event) => {
+					if (!listEl?.contains(event.relatedTarget as Node | null)) {
+						focusAt = null;
+						preview = null;
+					}
+				}}
 			>
-				<p class="line-clamp-3 font-semibold break-words text-ink">{preview.question}</p>
-				{#if preview.answer}
-					<p class="mt-1.5 line-clamp-3 break-words text-ink-muted">{preview.answer}</p>
-				{/if}
+				{#each ticks as message, index (message.id)}
+					<button
+						type="button"
+						class="pointer-events-auto flex h-3 min-h-[3px] w-[18px] shrink cursor-pointer items-center justify-end rounded-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-solid @min-[49.5rem]:w-6"
+						tabindex={index === tabStop ? 0 : -1}
+						aria-label={m["chat.rail.go_to"]({ question: labelText(questionText(message)) })}
+						aria-current={index === current ? "true" : undefined}
+						aria-busy={message.id === busyId ? "true" : undefined}
+						onclick={() => onjump(message.id)}
+						onpointerenter={(event) => openPreview(index, event.currentTarget)}
+						onpointerleave={() => (preview = null)}
+						onfocus={(event) => {
+							focusAt = index;
+							if (event.currentTarget.matches(":focus-visible")) {
+								openPreview(index, event.currentTarget);
+							}
+						}}
+						onkeydown={(event) => onKeyDown(event, index)}
+					>
+						<span
+							class={[
+								"pointer-events-none block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 motion-reduce:transition-none",
+								lineClass(index),
+								message.id === busyId && "motion-safe:animate-pulse",
+							]}
+						></span>
+					</button>
+				{/each}
 			</div>
-		{/if}
-	</nav>
+			{#if preview}
+				<!-- The button's label already says what a screen reader needs. -->
+				<div
+					aria-hidden="true"
+					class="absolute right-8 w-[300px] rounded-md border border-line bg-raised p-3 text-left text-xs shadow-md"
+					style:top="{cardTop}px"
+					bind:offsetHeight={cardHeight}
+					data-testid="chat-rail-preview"
+				>
+					<p class="line-clamp-3 font-semibold break-words text-ink">{preview.question}</p>
+					{#if preview.answer}
+						<p class="mt-1.5 line-clamp-3 break-words text-ink-muted">{preview.answer}</p>
+					{/if}
+				</div>
+			{/if}
+		</nav>
+	</div>
 {/if}

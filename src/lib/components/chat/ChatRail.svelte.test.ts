@@ -11,21 +11,31 @@ const msg = (id: string, from: Message["from"], content: string, extra: Partial<
 
 const chat = (turns: number): Message[] =>
 	Array.from({ length: turns }, (_, i) => [
-		msg(`q${i}`, "user", `**question** ${i}`),
+		msg(`q${i}`, "user", `question ${i}`),
 		msg(`a${i}`, "assistant", `${THINK_OPEN}secret${THINK_CLOSE}answer ${i}`),
 	]).flat();
 
-async function mount(messages: Message[], width = 1000) {
+interface Options {
+	width?: number;
+	columnWidth?: number;
+	columnHeight?: number;
+	composerHeight?: number;
+	currentId?: string;
+	following?: boolean;
+}
+
+async function mount(messages: Message[], options: Options = {}) {
+	const { width = 1000, columnWidth = 700, columnHeight = 600, ...props } = options;
 	await page.viewport(width, 700);
 	const column = document.createElement("div");
-	column.style.cssText = "position:relative;width:700px;height:600px;margin-left:100px";
+	column.style.cssText = `position:relative;width:${columnWidth}px;height:${columnHeight}px;margin-left:100px`;
 	const scroller = document.createElement("div");
 	column.append(scroller);
 	document.body.append(column);
 	const onjump = vi.fn();
 	const screen = await renderWithApp(
 		ChatRail,
-		{ messages, scroller, composerHeight: 80, onjump },
+		{ messages, scroller, composerHeight: 80, onjump, ...props },
 		{ baseElement: column }
 	);
 	await tick();
@@ -47,7 +57,7 @@ describe("ChatRail", () => {
 	});
 
 	it("is not there below the md breakpoint", async () => {
-		await mount(chat(5), 600);
+		await mount(chat(5), { width: 600 });
 		expect(document.querySelector("nav")).toBeNull();
 	});
 
@@ -61,8 +71,51 @@ describe("ChatRail", () => {
 		await expect
 			.poll(() => buttons().filter((b) => b.getAttribute("aria-current") === "true"))
 			.toHaveLength(1);
-		for (const button of buttons()) {
-			expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+	});
+
+	it("has 24px buttons with room beside the messages, and stays in the padding without", async () => {
+		for (const [columnWidth, buttonWidth, reach] of [
+			[700, 18, 20],
+			[850, 24, 27],
+		]) {
+			const { buttons, column } = await mount(chat(4), { columnWidth });
+			const box = buttons()[0].getBoundingClientRect();
+			expect(box.width).toBe(buttonWidth);
+			expect(column.getBoundingClientRect().right - box.left).toBeLessThanOrEqual(reach);
+			// The hovered line is wider than a narrow button, and not cut.
+			await userEvent.hover(buttons()[0]);
+			const line = buttons()[0].firstElementChild as HTMLElement;
+			await expect.poll(() => line.getBoundingClientRect().width).toBe(20);
+			const list = buttons()[0].parentElement as HTMLElement;
+			expect(line.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+				list.getBoundingClientRect().left
+			);
+			await unmountRendered();
+			document.body.innerHTML = "";
+		}
+	});
+
+	it("is not shown with under 100px of room", async () => {
+		for (const options of [{ columnHeight: 380 }, { composerHeight: 450 }]) {
+			const { buttons } = await mount(chat(4), options);
+			await expect.poll(() => getComputedStyle(buttons()[0]).visibility).toBe("hidden");
+			await unmountRendered();
+			document.body.innerHTML = "";
+		}
+	});
+
+	it("says the message jumped to, or else the last one while following, is current", async () => {
+		const current = (buttons: HTMLButtonElement[]) =>
+			buttons.findIndex((b) => b.getAttribute("aria-current") === "true");
+		for (const [options, index] of [
+			[{ following: true }, 3],
+			[{ following: true, currentId: "q1" }, 1],
+			[{ currentId: "q2" }, 2],
+		] as const) {
+			const { buttons } = await mount(chat(4), options);
+			await expect.poll(() => current(buttons())).toBe(index);
+			await unmountRendered();
+			document.body.innerHTML = "";
 		}
 	});
 

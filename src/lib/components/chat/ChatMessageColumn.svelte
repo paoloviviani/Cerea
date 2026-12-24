@@ -201,14 +201,14 @@
 	/** For callers that must land the view with their own send (the send is
 	 * the request to see the exchange). */
 	export function notifySend() {
-		cancelJump();
+		releaseJump();
 		// A hold on the last prepend has no say in where a send takes the view.
 		endHold();
 		chatScroll.notifySend();
 	}
 
 	export function notifyBranchSwitch() {
-		cancelJump();
+		releaseJump();
 		endHold();
 		branchSwitched = true;
 		chatScroll.notifyBranchSwitch();
@@ -259,6 +259,8 @@
 	function holdCurrentView() {
 		const container = scrollContainerEl;
 		if (!container || !messagesEl || typeof ResizeObserver === "undefined") return;
+		// Never two holds: each would correct every change.
+		endHold();
 		// Native anchoring would compensate the same growth a second time.
 		chatScroll.holdAnchoring(true);
 		endHold = holdView(container, messagesEl, {
@@ -339,6 +341,7 @@
 	function handleScroll() {
 		const container = scrollContainerEl;
 		if (!container) return;
+		releaseJumpIfGone();
 		scrolledOffTop = container.scrollTop > 0;
 		if (ownTop === undefined || Math.abs(container.scrollTop - ownTop) >= 1) revealed = false;
 		scheduleReveal();
@@ -438,14 +441,14 @@
 	$effect(() => () => {
 		if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
 		clearTimeout(revealRetry);
-		cancelJump();
+		releaseJump();
 		endHold();
 	});
 	// A hold belongs to the chat it started in.
 	$effect(() => {
 		void conversationKey;
 		untrack(() => {
-			cancelJump();
+			releaseJump();
 			endHold();
 		});
 	});
@@ -493,7 +496,10 @@
 		const frame = requestAnimationFrame(() => {
 			// Looked up again: the list may have changed since.
 			const ask = openAskBefore(turns, firstDrawn);
-			if (ask < firstDrawn) revealFrom(ask);
+			if (ask >= firstDrawn) return;
+			// A jump on its way would not know that the view is being held.
+			cancelJump();
+			revealFrom(ask);
 		});
 		return () => cancelAnimationFrame(frame);
 	});
@@ -509,6 +515,8 @@
 		if (firstDrawn === 0) return;
 		const onFind = (event: KeyboardEvent) => {
 			if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+				// A jump on its way stops here, where the reader pressed.
+				cancelJump();
 				revealFrom(0);
 			}
 		};
@@ -518,12 +526,57 @@
 
 	/** A jump is drawing older turns, one batch per frame. */
 	let drawingForJump = false;
+	/** A jump has not got to its message yet. */
+	let jumpUnderWay = false;
 	let busyJumpId = $state<Message["id"] | null>(null);
+	/** The message jumped to, whose tick stays the current one until the reader
+	 * moves on. By position: the server's copy of a turn has other ids. */
+	let jumpedAt = $state<number | null>(null);
+	let jumpedId = $derived(jumpedAt === null ? null : (messages[jumpedAt]?.id ?? null));
 	/** Ends the jump under way, leaving the view where it is. */
 	let cancelJump = () => {};
 	const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 	/** Below this a jump does not look like waiting. */
 	const BUSY_AFTER_MS = 150;
+
+	/** The reader moved on: no jump goes on, and none holds its tick. */
+	function releaseJump() {
+		cancelJump();
+		jumpedAt = null;
+	}
+
+	/** Some scrolls come with no input (find in page, focus moving): the tick is
+	 * let go once its message is out of view. */
+	function releaseJumpIfGone() {
+		const container = scrollContainerEl;
+		if (jumpUnderWay || jumpedId === null || !container) return;
+		const target = container.querySelector(`[data-message-id="${CSS.escape(jumpedId)}"]`);
+		if (!target) return;
+		const view = container.getBoundingClientRect();
+		const box = target.getBoundingClientRect();
+		if (box.bottom <= view.top || box.top >= view.bottom) jumpedAt = null;
+	}
+
+	// The reader takes over: a scrolling gesture, not a click in the text.
+	$effect(() => {
+		const container = scrollContainerEl;
+		if (!rail || !container) return;
+		const onGesture = (event: Event) => {
+			if (event instanceof KeyboardEvent && !SCROLL_KEYS.includes(event.key)) return;
+			if (event.type === "pointerdown" && event.target !== container) return;
+			releaseJump();
+		};
+		const gestures = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+		for (const type of gestures) container.addEventListener(type, onGesture, { passive: true });
+		return () => {
+			for (const type of gestures) container.removeEventListener(type, onGesture);
+		};
+	});
+
+	// Following the end again is moving on too.
+	$effect(() => {
+		if (chatScroll.state.pinned) untrack(() => (jumpedAt = null));
+	});
 
 	/** Bring the user message `id` to where "previous message" would put it,
 	 * drawing the turns down to it first. */
@@ -533,27 +586,26 @@
 		const key = conversationKey;
 		const turnOf = () => turns.findIndex((turn) => turn.messages.some((m) => m.id === id));
 		if (!container || turnOf() < 0) return;
+		jumpedAt = messages.findIndex((m) => m.id === id);
+		jumpUnderWay = true;
 
 		let frame = 0;
 		const busyTimer = setTimeout(() => (busyJumpId = id), BUSY_AFTER_MS);
-		// The reader takes over: a scrolling gesture, not a click in the text.
-		const onGesture = (event: Event) => {
-			if (event instanceof KeyboardEvent && !SCROLL_KEYS.includes(event.key)) return;
-			if (event.type === "pointerdown" && event.target !== container) return;
-			cancelJump();
-		};
-		const gestures = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-		for (const type of gestures) container.addEventListener(type, onGesture, { passive: true });
 		const finish = () => {
 			cancelAnimationFrame(frame);
 			clearTimeout(busyTimer);
-			for (const type of gestures) container.removeEventListener(type, onGesture);
 			busyJumpId = null;
 			drawingForJump = false;
+			jumpUnderWay = false;
 			cancelJump = () => {};
 		};
-		cancelJump = () => {
+		/** It did not get there: nothing to show as reached. */
+		const giveUp = () => {
 			finish();
+			jumpedAt = null;
+		};
+		cancelJump = () => {
+			giveUp();
 			chatScroll.detach();
 		};
 
@@ -561,15 +613,18 @@
 			const target = container.querySelector(
 				`[data-message-id="${CSS.escape(id)}"][data-message-type="user"]`
 			);
-			if (!target) return finish();
+			if (!target) return giveUp();
 			endHold();
-			chatScroll.scrollToElement(target, behavior);
+			let landed = false;
+			chatScroll.scrollToElement(target, behavior, () => (landed = true));
 			// Markdown above may still be taking its height: hold once there.
 			const settle = () => {
 				if (chatScroll.state.gliding) {
 					frame = requestAnimationFrame(settle);
 					return;
 				}
+				// Stopped on the way (something else moved the view): leave it be.
+				if (!landed) return giveUp();
 				finish();
 				ownTop = container.scrollTop;
 				holdCurrentView();
@@ -584,7 +639,7 @@
 		const step = () => {
 			const turn = turnOf();
 			// Another chat or branch: the message is not here any more.
-			if (turn < 0 || conversationKey !== key) return finish();
+			if (turn < 0 || conversationKey !== key) return giveUp();
 			if (turn >= firstDrawn) return land("instant");
 			revealFrom(batchStart(turns, firstDrawn));
 			frame = requestAnimationFrame(step);
@@ -593,7 +648,7 @@
 	}
 
 	function scrollToPrevious() {
-		cancelJump();
+		releaseJump();
 		const container = scrollContainerEl;
 		if (container && firstDrawn > 0) {
 			const top = container.getBoundingClientRect().top;
@@ -832,7 +887,7 @@
 			class="fixed right-4 bottom-36 lg:right-10 {hideJumps}"
 			visible={chatScroll.showJumpToBottom}
 			onclick={() => {
-				cancelJump();
+				releaseJump();
 				endHold();
 				chatScroll.scrollToBottom();
 			}}
@@ -846,6 +901,8 @@
 			{composerHeight}
 			revision={shownTurns}
 			busyId={busyJumpId}
+			currentId={jumpedId}
+			following={chatScroll.state.pinned}
 			onjump={jumpToMessage}
 		/>
 	{/if}
