@@ -100,6 +100,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/content` | GET                   | a version's bytes or thumbnail              | 1     |
 | `/api/v3/uploads`                                                        | POST                  | start an upload (tus)                       | 1     |
 | `/api/v3/uploads/[id]`                                                   | GET HEAD PATCH DELETE | state, offset, bytes, removal               | 1     |
+| `/api/v3/uploads/[id]/content`                                           | GET                   | a finished upload's bytes                   | 1     |
 | `/api/v3/models`                                                         | GET                   | models the user may choose; one with `?id=` | 1     |
 | `/api/v3/custom-models`                                                  | GET POST              | list, create                                | 1     |
 | `/api/v3/custom-models/[id]`                                             | GET PATCH DELETE      | read, change, delete                        | 1     |
@@ -137,6 +138,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/title`                                       | POST                  | regenerate the title                        | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]`                        | DELETE                | delete a message                            | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/cost`                   | GET                   | what a reply cost                           | 1     |
+| `/api/v3/conversations/[id]/waiting-messages`                            | GET POST              | messages sent while a reply runs            | 1     |
+| `/api/v3/conversations/[id]/waiting-messages/[messageId]`                | DELETE                | take a waiting message back                 | 1     |
 | `/api/v3/approvals`                                                      | GET                   | what waits for an answer                    | 1     |
 | `/api/v3/conversations/[id]/approvals/[approvalId]`                      | POST                  | answer it                                   | 1     |
 | `/api/v3/conversations/[id]/subagents`                                   | GET                   | a conversation's helpers                    | 1     |

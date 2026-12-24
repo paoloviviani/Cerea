@@ -29,9 +29,15 @@ import {
 	appendUploadEndpoint,
 	createUploadEndpoint,
 	deleteUploadEndpoint,
+	getUploadContentEndpoint,
 	getUploadEndpoint,
 	headUploadEndpoint,
 } from "./uploads.ts";
+import {
+	addWaitingMessageEndpoint,
+	listWaitingMessagesEndpoint,
+	withdrawWaitingMessageEndpoint,
+} from "./waitingMessages.ts";
 import { getEventsEndpoint } from "./events.ts";
 // Models, settings and dictation.
 import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
@@ -111,6 +117,10 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listMessagesEndpoint,
 	messageEventsEndpoint,
 	messageToolUpdatesEndpoint,
+	listWaitingMessagesEndpoint,
+	addWaitingMessageEndpoint,
+	withdrawWaitingMessageEndpoint,
+	getUploadContentEndpoint,
 	sendMessageEndpoint,
 	stopReplyEndpoint,
 	wakeReplyEndpoint,

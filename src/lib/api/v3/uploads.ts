@@ -113,6 +113,23 @@ export const headUploadEndpoint = defineEndpoint({
 	errors: ["not_found", "gone", "precondition_failed", "forbidden_origin", "unavailable"],
 });
 
+export const getUploadContentEndpoint = defineEndpoint({
+	name: "getUploadContent",
+	method: "GET",
+	path: "/api/v3/uploads/{id}/content",
+	area: "files",
+	access: "user",
+	recentSignIn: false,
+	summary: "The bytes of a finished upload, for a waiting message taken back to be written again.",
+	params,
+	response: z.string(),
+	raw: {
+		responseType: "application/octet-stream",
+		responseHeaders: { "Content-Disposition": "`attachment`." },
+	},
+	errors: ["not_found", "conflict", "gone", "unavailable"],
+});
+
 export const appendUploadEndpoint = defineEndpoint({
 	name: "appendUpload",
 	method: "PATCH",

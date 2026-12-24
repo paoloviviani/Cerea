@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.2",
+		"version": "3.0.3",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 2
+		"x-revision": 3
 	},
 	"servers": [
 		{
@@ -20521,6 +20521,412 @@
 				}
 			}
 		},
+		"/api/v3/conversations/{id}/waiting-messages": {
+			"get": {
+				"operationId": "listWaitingMessages",
+				"summary": "The messages waiting in a chat, oldest first.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/WaitingMessage"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "addWaitingMessage",
+				"summary": "Send a message while a reply runs: it waits and is sent when that reply ends, at once when it already has. Consecutive messages go as one, a blank line between. Safe to repeat with the same id and content. `limit_reached`: too many wait already.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AddWaitingMessage"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WaitingMessage"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found, message_not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: send_mismatch, conflict, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/waiting-messages/{messageId}": {
+			"delete": {
+				"operationId": "withdrawWaitingMessage",
+				"summary": "Take a waiting message back, to edit or drop it. Answers what it held, once. `conflict`: it is already being sent.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WithdrawnMessage"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/custom-models": {
 			"get": {
 				"operationId": "listCustomModels",
@@ -21667,6 +22073,9 @@
 					"approval": {
 						"$ref": "#/components/schemas/Event_streamEvents_approval"
 					},
+					"waiting_messages": {
+						"$ref": "#/components/schemas/Event_streamEvents_waiting_messages"
+					},
 					"task": {
 						"$ref": "#/components/schemas/Event_streamEvents_task"
 					},
@@ -21694,7 +22103,7 @@
 				},
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `agent`: `#/components/schemas/Event_streamEvents_agent`\n- `agent_approval`: `#/components/schemas/Event_streamEvents_agent_approval`\n- `reauth_required`: `#/components/schemas/Event_streamEvents_reauth_required`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `computer`: `#/components/schemas/Event_streamEvents_computer`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `waiting_messages`: `#/components/schemas/Event_streamEvents_waiting_messages`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `agent`: `#/components/schemas/Event_streamEvents_agent`\n- `agent_approval`: `#/components/schemas/Event_streamEvents_agent_approval`\n- `reauth_required`: `#/components/schemas/Event_streamEvents_reauth_required`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `computer`: `#/components/schemas/Event_streamEvents_computer`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -36284,6 +36693,138 @@
 				}
 			}
 		},
+		"/api/v3/uploads/{id}/content": {
+			"get": {
+				"operationId": "getUploadContent",
+				"summary": "The bytes of a finished upload, for a waiting message taken back to be written again.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/octet-stream": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/usage": {
 			"get": {
 				"operationId": "getUsage",
@@ -40974,6 +41515,87 @@
 			}
 		},
 		"schemas": {
+			"AddWaitingMessage": {
+				"type": "object",
+				"properties": {
+					"messageId": {
+						"type": "string",
+						"description": "A version 4 UUID you choose."
+					},
+					"waitsFor": {
+						"type": "string",
+						"description": "The running reply."
+					},
+					"text": {
+						"type": "string"
+					},
+					"uploads": {
+						"description": "Ids from `/uploads`.",
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"files": {
+						"description": "Files this chat already has.",
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SendFile"
+						}
+					},
+					"dictated": {
+						"description": "Some of the text was spoken.",
+						"type": "boolean"
+					},
+					"timezone": {
+						"type": "string",
+						"maxLength": 100
+					},
+					"location": {
+						"description": "Used only where the user's setting is the device.",
+						"type": "object",
+						"properties": {
+							"lat": {
+								"type": "number",
+								"minimum": -90,
+								"maximum": 90
+							},
+							"lon": {
+								"type": "number",
+								"minimum": -180,
+								"maximum": 180
+							},
+							"accuracy": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 10000000
+							}
+						},
+						"required": [
+							"lat",
+							"lon"
+						]
+					},
+					"abilities": {
+						"description": "What your app can run itself. Absent: nothing.",
+						"maxItems": 20,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"x-extensible-enum": [
+								"python"
+							],
+							"description": "Known values: python. More may be added."
+						}
+					}
+				},
+				"required": [
+					"messageId",
+					"waitsFor"
+				]
+			},
 			"Agent": {
 				"type": "object",
 				"properties": {
@@ -46988,6 +47610,47 @@
 						},
 						"description": "Those waiting for an answer."
 					},
+					"waiting": {
+						"description": "The chats with messages waiting to be sent.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"conversationId": {
+									"type": "string"
+								},
+								"messages": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string"
+											},
+											"state": {
+												"type": "string",
+												"x-extensible-enum": [
+													"waiting",
+													"sending",
+													"held"
+												],
+												"description": "Known values: waiting, sending, held. More may be added."
+											}
+										},
+										"required": [
+											"id",
+											"state"
+										]
+									},
+									"description": "Those waiting in the chat now, oldest first: empty once none is."
+								}
+							},
+							"required": [
+								"conversationId",
+								"messages"
+							]
+						}
+					},
 					"tasks": {
 						"type": "array",
 						"items": {
@@ -47111,6 +47774,44 @@
 					"conversationId",
 					"state"
 				]
+			},
+			"Event_streamEvents_waiting_messages": {
+				"type": "object",
+				"properties": {
+					"conversationId": {
+						"type": "string"
+					},
+					"messages": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"state": {
+									"type": "string",
+									"x-extensible-enum": [
+										"waiting",
+										"sending",
+										"held"
+									],
+									"description": "Known values: waiting, sending, held. More may be added."
+								}
+							},
+							"required": [
+								"id",
+								"state"
+							]
+						},
+						"description": "Those waiting in the chat now, oldest first: empty once none is."
+					}
+				},
+				"required": [
+					"conversationId",
+					"messages"
+				],
+				"description": "A chat's waiting messages changed: read `GET /conversations/{id}/waiting-messages`."
 			},
 			"Event_streamMessageEvents_agentSession": {
 				"$ref": "#/components/schemas/Update"
@@ -52309,6 +53010,134 @@
 				"required": [
 					"title",
 					"entries"
+				]
+			},
+			"WaitingMessage": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The id you chose for it."
+					},
+					"waitsFor": {
+						"type": "string",
+						"description": "The reply it goes after."
+					},
+					"text": {
+						"type": "string"
+					},
+					"uploads": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WaitingUpload"
+						},
+						"description": "Its uploads, read with `/uploads/{id}/content`."
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SendFile"
+						}
+					},
+					"dictated": {
+						"type": "boolean"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"waiting",
+							"sending",
+							"held",
+							"sent"
+						],
+						"description": "`held`: the reply was stopped or failed, or the send was refused, so it is not sent by itself: withdraw it and give it back to the user. `sent` is only answered to a repeated `POST`. Known values: waiting, sending, held, sent. More may be added."
+					},
+					"sentMessageId": {
+						"description": "While `sending`: the id its user message will have.",
+						"type": "string"
+					},
+					"replyId": {
+						"description": "While `sending`: the id of the reply to it.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"waitsFor",
+					"uploads",
+					"files",
+					"createdAt",
+					"state"
+				]
+			},
+			"WaitingUpload": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"type": {
+						"type": "string"
+					},
+					"size": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"type",
+					"size"
+				]
+			},
+			"WithdrawnMessage": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The id you chose for it."
+					},
+					"waitsFor": {
+						"type": "string",
+						"description": "The reply it goes after."
+					},
+					"text": {
+						"type": "string"
+					},
+					"uploads": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WaitingUpload"
+						},
+						"description": "Its uploads, read with `/uploads/{id}/content`."
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SendFile"
+						}
+					},
+					"dictated": {
+						"type": "boolean"
+					},
+					"createdAt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"waitsFor",
+					"uploads",
+					"files",
+					"createdAt"
 				]
 			},
 			"Workspace": {
