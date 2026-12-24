@@ -150,7 +150,8 @@ describe("web_fetch on a picture", () => {
 		const bytes = await paint("red");
 		serve({ [url]: { bytes } });
 		const { conversationId } = await chat();
-		const file = { type: "hash", name: "photo.jpg", mime: "image/jpeg", value: sha256Hex(bytes) };
+		const value = sha256Hex(new Uint8Array(bytes).buffer);
+		const file = { type: "hash", name: "photo.jpg", mime: "image/jpeg", value };
 		const message = (id: string, from: string, ancestors: string[], files?: unknown[]) => ({
 			id,
 			from,
