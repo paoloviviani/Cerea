@@ -54,21 +54,17 @@
 	import {
 		bindCodeCacheOwner,
 		codeTreeCache,
-		dropCachedAgent,
 		dropCachedTree,
 		isCodeTreeFresh,
 		loadDeviceTree,
 		useCodeTreePoll,
 		type DeviceSubtree,
 	} from "#lib/stores/codeTreeCache.svelte.ts";
-	import { forgetTranscript, transcriptKey } from "#lib/stores/agentTranscriptCache.ts";
 	import {
 		confirmDevice,
 		revokeDevice,
 		setAgentUse,
 		setNeverReview,
-		archiveAgent,
-		deleteAgent,
 		archiveWorkspace,
 		type CodeDeviceView,
 	} from "#lib/codeApi.ts";
@@ -107,14 +103,13 @@
 	} from "#lib/stores/cloudEnvironments.svelte.ts";
 	import LucidePlay from "~icons/lucide/play";
 	import LucideSquare from "~icons/lucide/square";
-	import PermissionsDialog from "./PermissionsDialog.svelte";
-	import { stepOf } from "#lib/types/machineProtocolConstants.ts";
 	import MachineProfilesDialog from "./MachineProfilesDialog.svelte";
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import WorkspaceDialog from "./WorkspaceDialog.svelte";
 	import WorkspaceRenameDialog from "./WorkspaceRenameDialog.svelte";
 	import WorktreeDialog from "./WorktreeDialog.svelte";
-	import AgentRenameDialog from "./AgentRenameDialog.svelte";
+	import SessionMenuItems from "./SessionMenuItems.svelte";
+	import SessionDialogs, { type SessionRequest } from "./SessionDialogs.svelte";
 	import AgentDialog from "./AgentDialog.svelte";
 	import CodeConfirmDialog from "./CodeConfirmDialog.svelte";
 	import SessionMark from "../nav/SessionMark.svelte";
@@ -161,16 +156,10 @@
 	let profilesFor = $state<CodeDeviceView | null>(null);
 	/** The machine whose "How it runs" dialog is open (the old run-mode disclosure). */
 	let runModeFor = $state<CodeDeviceView | null>(null);
-	/** The agent whose rename dialog is open, with its device. */
-	let renameAgentFor = $state<{ device: CodeDeviceView; agent: CodeAgentSession } | null>(null);
-	/** The session whose Permissions dialog is open, with its device. The
-	 * dialog reads that session's rules itself, so any row's menu can open
-	 * it — the selection does not matter. */
-	let permissionsFor = $state<{ device: CodeDeviceView; agent: CodeAgentSession } | null>(null);
+	/** What a session's menu asked for, for the one `SessionDialogs`. */
+	let sessionRequest = $state<SessionRequest | null>(null);
 	/** A removal waiting for its confirmation: which row, on which device. */
 	let confirmRequest = $state<
-		| { kind: "agent"; device: CodeDeviceView; agent: CodeAgentSession }
-		| { kind: "agent-delete"; device: CodeDeviceView; agent: CodeAgentSession }
 		| { kind: "workspace"; device: CodeDeviceView; workspace: CodeWorkspace }
 		| { kind: "device"; device: CodeDeviceView }
 		| { kind: "agents-off"; device: CodeDeviceView }
@@ -502,38 +491,6 @@
 		if (selectedDeviceId === id) {
 			void goto(`${base}/code`, { reset: false });
 		}
-	}
-
-	/**
-	 * Archive one session. The daemon answers first, the person leaves the
-	 * archived session's address second, and the tree is re-read last — the
-	 * daemon's listings, not a local guess, decide what the tree shows.
-	 * Throw on failure: the confirm dialog holds the question open with the
-	 * daemon's own words, and nothing here pretends it worked.
-	 */
-	async function handleArchiveAgent(device: CodeDeviceView, agent: CodeAgentSession) {
-		await archiveAgent(device.id, agent.id);
-		forgetTranscript(transcriptKey(device.id, agent.id));
-		dropCachedAgent(device.id, agent.id);
-		if (selectedDeviceId === device.id && selectedAgentId === agent.id) {
-			void goto(`${base}/code?device=${device.id}&ws=${agent.workspaceId}`, { reset: false });
-		}
-		await reloadDevice(device.id);
-	}
-
-	/**
-	 * Delete one session for good: unlike archive, its attachments go with
-	 * it. Same redraw discipline as archive — the daemon answers first, the
-	 * person leaves the deleted address second, the tree is re-read last.
-	 */
-	async function handleDeleteAgent(device: CodeDeviceView, agent: CodeAgentSession) {
-		await deleteAgent(device.id, agent.id);
-		forgetTranscript(transcriptKey(device.id, agent.id));
-		dropCachedAgent(device.id, agent.id);
-		if (selectedDeviceId === device.id && selectedAgentId === agent.id) {
-			void goto(`${base}/code?device=${device.id}&ws=${agent.workspaceId}`, { reset: false });
-		}
-		await reloadDevice(device.id);
 	}
 
 	/** Whether the open address lives on a workspace that just went — its
@@ -1282,54 +1239,11 @@
 													onOpenChange={setMenuOpen(sessionMenu)}
 													label={m["code.nav.session_actions"]()}
 												>
-													{#if page.data.codeSchedulesEnabled === true}
-														<DropdownMenu.Item
-															class={MENU_ITEM}
-															onSelect={() =>
-																goto(
-																	`${base}/tools/schedules?kind=agent&new=1&device=${device.id}&ws=${agent.workspaceId}&agent=${agent.id}`
-																)}
-														>
-															<LucideClock class="size-4 opacity-90 dark:opacity-80" />
-															{m["code.nav.schedule_this"]()}
-														</DropdownMenu.Item>
-													{/if}
-													{#if !agent.parentId}
-														<!-- Permissions belong to the session, so the item
-														     lives on its row's menu, next to rename and
-														     archive; the dialog reads that session's rules
-														     itself. A subagent follows its root's setting
-														     and has no rules of its own to read. -->
-														<DropdownMenu.Item
-															class={MENU_ITEM}
-															onSelect={() => (permissionsFor = { device, agent })}
-														>
-															<LucideShield class="size-4 opacity-90 dark:opacity-80" />
-															{m["code.nav.permissions"]()}
-														</DropdownMenu.Item>
-													{/if}
-													<DropdownMenu.Item
-														class={MENU_ITEM}
-														onSelect={() => (renameAgentFor = { device, agent })}
-													>
-														<LucidePencil class="size-4 opacity-90 dark:opacity-80" />
-														{m["code.nav.rename"]()}
-													</DropdownMenu.Item>
-													<DropdownMenu.Item
-														class={MENU_ITEM}
-														onSelect={() => (confirmRequest = { kind: "agent", device, agent })}
-													>
-														<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-														{m["code.nav.archive"]()}
-													</DropdownMenu.Item>
-													<DropdownMenu.Item
-														class={MENU_ITEM_DANGER}
-														onSelect={() =>
-															(confirmRequest = { kind: "agent-delete", device, agent })}
-													>
-														<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-														{m["code.nav.delete"]()}
-													</DropdownMenu.Item>
+													<SessionMenuItems
+														{device}
+														{agent}
+														onrequest={(request) => (sessionRequest = request)}
+													/>
 												</RowMenu>
 											</div>
 										{/snippet}
@@ -1483,21 +1397,7 @@
 	<PairDeviceDialog onclose={() => (pairingOpen = false)} onpaired={handlePaired} />
 {/if}
 
-{#if permissionsFor}
-	<!-- The Permissions detail renders as a dialog over the panel: the person
-	     usually opens it mid-turn and keeps the transcript and its approval
-	     cards in view. It reads its session's rules itself, so it can be
-	     opened for any row's menu, selected or not. On a phone the drawer's
-	     own tree holds the menu, and the dialog overlays the open drawer. -->
-	<PermissionsDialog
-		deviceId={permissionsFor.device.id}
-		agentId={permissionsFor.agent.id}
-		mode={stepOf(permissionsFor.agent.permissionMode, permissionsFor.agent.autoClasses)}
-		device={permissionsFor.device}
-		subagent={Boolean(permissionsFor.agent.parentId)}
-		onclose={() => (permissionsFor = null)}
-	/>
-{/if}
+<SessionDialogs request={sessionRequest} onclose={() => (sessionRequest = null)} />
 
 {#if workspaceDialogFor}
 	<WorkspaceDialog
@@ -1545,27 +1445,7 @@
 
 {#if confirmRequest}
 	{@const request = confirmRequest}
-	{#if request.kind === "agent"}
-		<CodeConfirmDialog
-			title={m["code.nav.archive_session"]()}
-			target={request.agent.title}
-			message={m["code.nav.archive_session_message"]()}
-			confirmLabel={m["code.nav.archive_session"]()}
-			busyLabel={m["code.nav.archiving"]()}
-			onconfirm={() => handleArchiveAgent(request.device, request.agent)}
-			onclose={() => (confirmRequest = null)}
-		/>
-	{:else if request.kind === "agent-delete"}
-		<CodeConfirmDialog
-			title={m["code.nav.delete_session"]()}
-			target={request.agent.title}
-			message={m["code.nav.delete_session_message"]()}
-			confirmLabel={m["code.nav.delete_session"]()}
-			busyLabel={m["code.nav.deleting"]()}
-			onconfirm={() => handleDeleteAgent(request.device, request.agent)}
-			onclose={() => (confirmRequest = null)}
-		/>
-	{:else if request.kind === "device"}
+	{#if request.kind === "device"}
 		<CodeConfirmDialog
 			title={request.device.status === "pending"
 				? m["code.nav.reject_title"]()
@@ -1646,19 +1526,6 @@
 			worktreeFor = null;
 			void reloadDevice(deviceId);
 			void goto(`${base}/code?device=${deviceId}&ws=${workspace.id}`, { reset: false });
-		}}
-	/>
-{/if}
-
-{#if renameAgentFor}
-	<AgentRenameDialog
-		deviceId={renameAgentFor.device.id}
-		agent={renameAgentFor.agent}
-		onclose={() => (renameAgentFor = null)}
-		onrenamed={() => {
-			const id = renameAgentFor?.device.id;
-			renameAgentFor = null;
-			if (id) void reloadDevice(id);
 		}}
 	/>
 {/if}
