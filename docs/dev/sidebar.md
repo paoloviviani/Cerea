@@ -1,32 +1,36 @@
 # The sidebar, and signing out at both ends
 
-**Two trees, then three rows, then the footer.** `components/nav/` holds the
-pieces: `TreeBranch`, `TreeLeaf`, `RowMenu`, `ProjectsBranch` for the one
-branch whose children are themselves folders, and `NavFooter` for the foot.
+**One sidebar, one list.** From the top: the logo and product name, **New chat**, **Projects**,
+**Computers**, then one list of chats and agent sessions by date, then **Tools**, **Resources** and
+the user's foot. There is no switch between chats and agents. `components/nav/` holds the pieces:
+`NewMenu`, `ProjectsBranch`, `ComputersBranch`, `SidebarList`, `SessionMark`, `TreeBranch`,
+`TreeLeaf`, `RowMenu` and `NavFooter`.
 
-The split is the point, and it was arrived at by getting it wrong first: every
-top-level entry was a branch, and a disclosure triangle revealing a list you
-then clicked to open a dialog anyway was worse. Only **Projects and Chats**
-have contents worth expanding. The rows at the foot are single addresses —
-**Resources** (the tabbed page hosting models, Custom models, memory,
-knowledge bases, skills and memory), **Settings**, and **Admin** for administrators (gated on
-`gatewayIsAdmin`, the gateway's answer, not the chat's own flag) — and the
-**footer** is static: the user's tag and name, a theme switch, and a sign-out
-button, all inline, with no popup. (Models, Knowledge and MCP Servers were
-three more rows that each opened their own dialog; the workspace page absorbed
-them, and `UserMenu` — whose popup carried Settings, Admin, the theme switch
-and sign out — went with them.)
+The rows at the foot are single addresses: **Resources** (the tabbed page hosting models, Custom
+models, memory, knowledge bases and skills), **Settings**, and **Admin** for administrators (gated
+on `gatewayIsAdmin`, the gateway's answer, not the chat's own flag). Only what has contents worth
+expanding is a branch: a disclosure triangle revealing a list you then clicked to open a dialog
+anyway was worse.
 
-**Projects and Chats are pages as well as folders.** In each header the
-**label is a link** (to `/projects`, the list of projects, and to `/chats`, the
-searchable list of every chat) and **only the chevron expands or collapses** the
-branch. They are two controls and two tab stops, never one button: the chevron
-is its own button named "Expand Projects" / "Collapse Projects" (likewise
-Chats) with `aria-expanded`, drawn at a 20px target but laid out as before.
-`TreeBranch` does this when given an `href`; the folders inside a branch (a
-project's own row) keep the single button, which is the file-tree idiom. The `+`
-beside Projects is unchanged. Do not make the label toggle again "because every
-tree does": the chevron is the toggle, and the label is where you go.
+**New chat** is a link, one click to the start page. Where coding agents are on, an arrow at its end
+opens a menu with **New chat** and **New session** (`NewAgentSession`); without agents there is no
+arrow. A dialog sits on `<body>`, where Svelte may delegate its events (any mounted bits-ui portal
+puts them there), so `Modal` lets a click on a link travel on: stopped, the link would be a full
+page load instead of a client-side navigation. A dialog with a link to another page closes itself
+when the link is followed (`PermissionsDialog`), since the sidebar it was opened from stays.
+
+**Projects is a page as well as a folder.** The **label is a link** (to `/projects`) and **only the
+chevron expands or collapses** the branch. They are two controls and two tab stops, never one button:
+the chevron is its own button named "Expand Projects" / "Collapse Projects" with `aria-expanded`.
+`TreeBranch` does this when given an `href`; the folders inside a branch keep the single button.
+**Computers** follows the same rule, its label linking to `/code`. Do not make the label toggle
+"because every tree does": the chevron is the toggle, and the label is where you go.
+
+**Computers** (`ComputersBranch.svelte`) holds `CodeNavTree` with everything it has. It is closed at
+first and the choice is remembered in the browser (`utils/computersOpen.ts`); the two mounted
+sidebars (desktop and drawer) share it. Navigation never opens it. Closed, it says how many computers
+are online, or "Sign in again" when the sign-in has gone stale. Without agents it is not drawn.
+A cloud create in progress on the first-run screen opens it once, without remembering that.
 
 **The width is one variable.** The desktop sidebar is `--nav-width` (340px, in
 `styles/main.css`): the layout's grid column, the collapse handle riding its
@@ -57,28 +61,42 @@ Four rules:
   was once reachable only from a project page's back link, and the rule here
   said nothing in the sidebar opens it. That rule is reversed on purpose: the
   Projects label is the way to it, and still no overlay;
-- **a project's chats live under the project, so the sidebar's Chats leaves
-  them out.** That is what `projectId` on `ConvSidebar` is for; without it every
-  project conversation appeared in both places. The `/chats` page is the
-  opposite on purpose: it is the "find anything" list, so it includes them and
-  marks each with its project.
+- **a project's chats are under the project and in the date list too**, there
+  with the project's name as a badge (`projectId` on `ConvSidebar`). The list is
+  "what you worked on lately", and a chat must not vanish from it for being
+  filed. `/chats` marks them the same way. Being listed twice, a rename or a delete on any surface
+  says so through `stores/chatSync.ts`, which keeps both lists in step. Only a drag that did not
+  start in the date list takes a chat out of its project when dropped on it (`chatDrag.fromList`).
 
-**Recent** (`components/nav/RecentList.svelte`, `utils/recentItems.ts`) is the
-third option of the Chats | Recent | Agents switch (`codeNav.view`, memory only
-like the other two). It is one list of chats (project chats included, badge from
-the projects the sidebar already reads) and agent sessions, newest first, built on
-the client from stores that already exist: the layout's chat list (`lastActivityAt`,
-kept live by the same watcher, so a new message moves a chat up) and the Agents
-tree's cache (`codeTreeCache`, read through the proxy for paired machines that are online; a machine that has gone offline keeps its last sessions, shown dimmed).
-There is **no endpoint and no server-side session store**: the machine owns its
-sessions and `CodeAgent.ts` forbids a second agent store, so a server list would
-either have to ask every machine or mirror them. A session's clock is its
-`updatedAt` as the machine reports it. The window is `RECENT_WINDOW_MS` (48 h),
-filled to `RECENT_MIN_ITEMS` (10) with older items; while more chat pages exist,
-sessions older than the oldest loaded chat are held back so order never needs
-correcting. Everything around the list (New chat, Schedules, the foot) is the Chats
-mode's, shared; only the list differs. Users without agent access get the switch
-without Agents and a chats-only list.
+**The date list** (`SidebarList.svelte`, `utils/sidebarList.ts`) holds chats, project chats
+included, and the agent sessions no chat started, newest first, under the date headings of
+`groupConversations`. A session row has the code icon and the computer's name; it links to
+`/code?device=&ws=&agent=`. Sessions are listed for `SESSION_LIST_WINDOW_MS` (30 days) after their
+last activity, and while more chat pages exist, sessions older than the oldest loaded chat are held
+back, so order never needs correcting (one that needs the user is listed all the same). "All chats" on the first heading leads to `/chats`, and the
+list is the drop target that takes a chat out of its project.
+
+A chat that started sessions has **no rows for them**: its own row carries a mark, "Needs you" or
+"Working" (`utils/sessionMark.ts`, the one rule used by chat rows, session rows and the tree). Needs
+you means the session or a subagent under it waits for an answer; a computer that is offline gives no
+mark. A session spawned by a chat's session (`session_spawn`) belongs to that chat too: the sidebar
+follows `spawnedBy` on the same computer (`spawnChain`) up to a linked session, and the line above
+the message box offers its ask. Opening a chat from a "Needs you" row opens the waiting session,
+once (`stores/revealAsk.svelte.ts`); a user who scrolls or presses anything first is left alone, as
+is one whose side panel shows that session already.
+
+- **Which chat started a session** comes from `GET /api/v2/code/session-chats`: the caller's own
+  links only, without deleted or archived chats. The link is written whenever coding agents are on;
+  stopping a session keeps it (flagged `stopped`, which only stops the wake), deleting the session
+  removes it. `stores/codeSessionChats.svelte.ts` keeps them in memory and reads again for a session
+  it has not asked about, on window focus, when a chat's answer ends, and when a chat is archived,
+  unarchived or deleted. It holds a session back from the list until it has asked; one first seen
+  while a chat is generating may be asked about before its link is written, so it is held, and asked
+  again every few seconds, for `SESSION_HOLD_MS` (30 s) before it counts as standalone.
+- **The sessions themselves** are the machines' answers (`codeTreeCache`), read on every page while
+  agents are on by one shared owner (`stores/codeComputers.svelte.ts`, `useComputers`). There is no
+  server-side session store: the machine owns its sessions, and `CodeAgent.ts` forbids a second one.
+  Nothing is read while the tab is hidden or the sign-in is stale.
 
 **`/chats` and its search** (`components/chats/ChatsList.svelte`). A search box
 focused on open, rows of title, last updated (relative), model and the project

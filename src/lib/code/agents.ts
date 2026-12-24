@@ -799,3 +799,12 @@ export async function getAgentGatewayUsage(
 		)
 	);
 }
+
+/** Which chat started each session, for the sidebar (`/api/v2/code/session-chats`). */
+export async function listSessionChats(): Promise<{
+	links: { deviceId: string; sessionId: string; conversationId: string }[];
+}> {
+	return unwrap(
+		await fetch(`${root()}/session-chats`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
+	);
+}

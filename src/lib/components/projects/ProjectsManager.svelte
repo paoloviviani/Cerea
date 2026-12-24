@@ -29,7 +29,8 @@
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import BulkDeleteModal from "#lib/components/BulkDeleteModal.svelte";
 	import SelectionBar from "#lib/components/SelectionBar.svelte";
-	import { projectsChanged } from "#lib/stores/projectsRevision.ts";
+	import { projectsDeleted } from "#lib/stores/chatSync.ts";
+	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 
 	const knowledgeOn = $derived(
@@ -66,6 +67,8 @@
 		} else selected = { ...selected, [id]: true };
 	}
 
+	const convsStore = useConversationsStore();
+
 	async function deleteSelected(keepChats: boolean) {
 		const done: string[] = [];
 		const failed: string[] = [];
@@ -83,10 +86,10 @@
 				failed.push(id);
 			}
 		}
+		projectsDeleted(convsStore, done, keepChats);
 		if (done.length > 0) {
 			const gone = new Set(done);
 			projects = projects.filter((project) => !gone.has(project.id));
-			projectsChanged();
 			toasts?.pushMessage(m["select.projects.deleted"]({ count: done.length }));
 		}
 		selected = Object.fromEntries(failed.map((id) => [id, true as const]));

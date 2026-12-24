@@ -9,7 +9,7 @@
  */
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine } from "./machineHarness";
 
 const SECONDS = Number(process.env.GALOPIN_SECONDS ?? 300);
@@ -87,7 +87,7 @@ test("galopin idle", async ({ page, db, session }) => {
 	const machine = await startMachine({ sub });
 	try {
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByText(machine.name)).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
