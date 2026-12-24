@@ -69,14 +69,21 @@ type permState struct {
 	staleMu sync.Mutex
 	stale   map[string]staleEntry // by root session id
 
-	// floorMu guards the floor's start-time state: the per-agent patch that
-	// closes custom agents' own allows, and the last check's findings.
 	// checked is the roots prepareSession has looked at in this process.
 	checked map[string]bool
 
+	// floorMu guards the start check's findings (floor.go) and the folders
+	// whose plugin is being looked at again (floorplugin.go).
 	floorMu       sync.Mutex
-	floorPatch    map[string]any
 	floorBreaches []string
+	rechecks      map[string]bool
+	// refusals: why nothing was last sent in a folder, to log each reason once.
+	refusals map[string]string
+	// The checks running (floorplugin.go), ended and waited for by Stop.
+	watch       context.Context
+	unwatch     context.CancelFunc
+	watching    sync.WaitGroup
+	watchClosed bool
 
 	// childAgent remembers which agent a subagent session runs, once the
 	// materializer has read it from the parent's task call.
@@ -376,54 +383,6 @@ func stripForbidden(body any) {
 	}
 }
 
-// RestartForPolicy restarts the opencode process on purpose, so that nothing the
-// old one kept in memory outlives a ceiling that has just tightened (galopin no
-// longer forwards an "always" to opencode, but an older process or a session
-// from before the selector may still hold one, and they are checked after every
-// rule). It returns once the new process is healthy. Sessions persist in
-// opencode's own store; asks pending in the old process do not, and the caller
-// withdraws them.
-func (b *Backend) RestartForPolicy(ctx context.Context) error {
-	b.mu.Lock()
-	cmd, exited := b.cmd, b.exited
-	stopped := b.stopped
-	running := cmd != nil && cmd.Process != nil
-	if running && !stopped {
-		// Only a process this call is about to end earns the supervisor's
-		// immediate restart; set otherwise it would wave through the next
-		// unrelated crash.
-		b.deliberate = true
-	}
-	b.mu.Unlock()
-	if stopped {
-		return fmt.Errorf("opencode is stopping")
-	}
-	if !running {
-		// Not running right now (it is mid-restart already): the next start
-		// reads the current policy by itself.
-		return b.waitHealthy(ctx, b.startTimeout())
-	}
-	signalGroupTerm(cmd)
-	select {
-	case <-exited:
-	case <-time.After(stopGrace):
-		signalGroupKill(cmd)
-		<-exited
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	// The old process's port is closed once it has exited, so a health check
-	// that passes is the new one's.
-	return b.waitHealthy(ctx, b.startTimeout())
-}
-
-func (b *Backend) startTimeout() time.Duration {
-	if b.cfg.StartupTimeout > 0 {
-		return b.cfg.StartupTimeout
-	}
-	return defaultStartupTimeout
-}
-
 // mergeConfig deep-merges over onto base (maps merge, anything else is replaced
 // by over), returning a new map.
 func mergeConfig(base, over map[string]any) map[string]any {
@@ -605,8 +564,27 @@ func (b *Backend) AgentRules(ctx context.Context, workspaceDir, sessionID string
 		return backend.RuleLayers{}, err
 	}
 	out := backend.RuleLayers{Agent: agent, Mode: string(b.selectorOf(sessionID).Effective())}
+	// shown as applied: the permission plugin turns every allow into an ask, and
+	// denies what the machine denies whatever a rule says
+	denied := map[string]bool{}
+	var deniedKeys []string
+	if b.cfg.Permissions != nil {
+		deniedKeys = machineDenies(b.cfg, fileDenies(b.cfg.ConfigPath))
+		for _, k := range deniedKeys {
+			denied[k] = true
+		}
+	}
 	for _, r := range agentRules {
+		if denied[r.Permission] {
+			r.Action = permrules.Deny
+		} else if b.cfg.Permissions != nil && r.Action == permrules.Allow {
+			r.Action = permrules.Ask
+		}
 		out.Rules = append(out.Rules, backend.SourcedRule{Rule: r, Source: backend.SourceDefault})
+	}
+	// last match wins: a catch-all above must not read as covering these
+	for _, k := range deniedKeys {
+		out.Rules = append(out.Rules, backend.SourcedRule{Rule: permrules.Rule{Permission: k, Pattern: "*", Action: permrules.Deny}, Source: backend.SourceDefault})
 	}
 	return out, nil
 }
