@@ -12,7 +12,8 @@
  *
  * **A 200 means no OAuth, and that is a real answer.** A server on a private
  * network or a public one authenticates nothing, and saying so is different
- * from "we have not looked", which is a missing `probedAt`.
+ * from "we have not looked", which is a missing `probedAt`. The exception is a
+ * server known to challenge only when a tool is called (`providerQuirks.ts`).
  *
  * **`resource` is not optional.** RFC 8707's indicator is what stops a token
  * minted for one MCP server being replayed at another, and the MCP spec
@@ -29,6 +30,7 @@
 
 import { logger } from "#lib/server/logger.ts";
 import { mcpFetch, ssrfSafeFetch } from "#lib/server/urlSafety.ts";
+import { challengesOnlyToolCalls, supportsUnlistedS256 } from "./providerQuirks";
 
 export interface DiscoveredOAuth {
 	issuer: string;
@@ -69,14 +71,17 @@ async function json(
  * The metadata URL a 401 points at, per RFC 9728.
  *
  * `WWW-Authenticate: Bearer resource_metadata="https://..."`. Parsed rather
- * than assumed, because a server is allowed to host it anywhere — though the
- * well-known path below is the usual answer and the fallback.
+ * than assumed, because a server is allowed to host it anywhere. Without it,
+ * the RFC's own address (the well-known segment before the endpoint's path),
+ * then the bare one many servers use.
  */
-function resourceMetadataUrl(header: string | null, endpoint: string): string {
+function resourceMetadataUrls(header: string | null, endpoint: string): string[] {
 	const named = header?.match(/resource_metadata="([^"]+)"/i);
-	if (named) return named[1];
+	if (named) return [named[1]];
 	const url = new URL(endpoint);
-	return `${url.origin}/.well-known/oauth-protected-resource`;
+	const base = `${url.origin}/.well-known/oauth-protected-resource`;
+	const path = url.pathname.replace(/\/$/, "");
+	return path ? [`${base}${path}`, base] : [base];
 }
 
 /**
@@ -126,22 +131,28 @@ export async function probe(endpoint: string): Promise<Probe> {
 		};
 	}
 
-	if (response.status !== 401 && response.status !== 403) {
+	const challenged = response.status === 401 || response.status === 403;
+	if (!challenged && !challengesOnlyToolCalls(endpoint)) {
 		// Anything that is not a challenge means no OAuth in front of it. A 400
 		// or a 500 is included on purpose: it is what a reachable MCP server may
 		// say to an empty body, which is exactly the "no auth" case.
 		return { auth: "none" };
 	}
 
-	const metadataUrl = resourceMetadataUrl(response.headers.get("www-authenticate"), endpoint);
-	const resourceDoc = await json(metadataUrl, mcpFetch);
+	const documents = resourceMetadataUrls(response.headers.get("www-authenticate"), endpoint);
+	let resourceDoc: Record<string, unknown> | null = null;
+	for (const candidate of documents) {
+		resourceDoc = await json(candidate, mcpFetch);
+		if (resourceDoc) break;
+	}
 	if (!resourceDoc) {
+		if (!challenged) return { auth: "none" };
 		return {
 			auth: "unknown",
 			// Most often a server that takes an API key or bearer token rather
 			// than OAuth — which answers exactly like this — so the reason says
 			// what to do about it, not only what is missing.
-			reason: `it asks for authentication but offers no OAuth sign-in (no resource metadata at ${metadataUrl}). If it takes an API key or token, edit the connector and add it.`,
+			reason: `it asks for authentication but offers no OAuth sign-in (no resource metadata at ${documents.join(" or ")}). If it takes an API key or token, edit the connector and add it.`,
 		};
 	}
 
@@ -169,7 +180,7 @@ export async function probe(endpoint: string): Promise<Probe> {
 	const methods = Array.isArray(meta.code_challenge_methods_supported)
 		? meta.code_challenge_methods_supported.map(String)
 		: [];
-	const supportsS256 = methods.includes("S256");
+	const supportsS256 = methods.includes("S256") || supportsUnlistedS256(issuer);
 	if (!supportsS256) {
 		return {
 			auth: "unknown",
@@ -188,7 +199,8 @@ export async function probe(endpoint: string): Promise<Probe> {
 	return {
 		auth: "oauth",
 		oauth: {
-			issuer: typeof meta.issuer === "string" ? meta.issuer : issuer,
+			// Entra's shared metadata names `.../{tenantid}/v2.0`, a template and not an address.
+			issuer: typeof meta.issuer === "string" && !meta.issuer.includes("{") ? meta.issuer : issuer,
 			authorizationEndpoint,
 			tokenEndpoint,
 			registrationEndpoint:

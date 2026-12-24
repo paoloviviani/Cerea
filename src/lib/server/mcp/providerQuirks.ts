@@ -22,6 +22,49 @@ export function isGoogle(url: string | undefined): boolean {
 	}
 }
 
+/** The hosts Microsoft Entra ID signs people in on: the public cloud, US Government and China. */
+const ENTRA_HOSTS = new Set([
+	"login.microsoftonline.com",
+	"login.microsoftonline.us",
+	"login.partner.microsoftonline.cn",
+]);
+
+/** Whether an OAuth endpoint or issuer URL belongs to Microsoft Entra ID. */
+export function isEntra(url: string | undefined): boolean {
+	if (!url) return false;
+	try {
+		return ENTRA_HOSTS.has(new URL(url).hostname);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether this MCP server wants a sign-in without saying so to an anonymous
+ * request.
+ *
+ * Google's servers list their tools to anybody and answer 401 only when a tool
+ * is called, so the lack of a challenge means nothing there: their published
+ * resource metadata is what says a sign-in is needed. Not a rule for every
+ * server, because some publish that metadata and still work without an account.
+ */
+export function challengesOnlyToolCalls(endpoint: string): boolean {
+	try {
+		return new URL(endpoint).hostname.endsWith(".googleapis.com");
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether an authorization server supports PKCE S256 although its metadata does
+ * not say so. Entra ID does, and leaves `code_challenge_methods_supported` out:
+ * https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow
+ */
+export function supportsUnlistedS256(issuer: string): boolean {
+	return isEntra(issuer);
+}
+
 /**
  * Extra authorization-request parameters a provider needs.
  *
@@ -48,9 +91,13 @@ export function authorizationParams(oauth: {
  * to scopes, not to a resource, so the parameter can only be ignored or
  * rejected. Leaving it out loses nothing, and avoids a refusal we cannot test
  * from here.
+ *
+ * Entra ID also binds a token to its scopes, and refuses the request
+ * (AADSTS9010010) when `resource` is not spelled like the prefix of the scopes,
+ * which several of Microsoft's own MCP servers do not manage.
  */
 export function sendsResource(oauth: { issuer?: string; tokenEndpoint: string }): boolean {
-	return !(isGoogle(oauth.tokenEndpoint) || isGoogle(oauth.issuer));
+	return ![oauth.tokenEndpoint, oauth.issuer].some((url) => isGoogle(url) || isEntra(url));
 }
 
 /**

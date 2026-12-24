@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	authorizationParams,
+	challengesOnlyToolCalls,
+	isEntra,
 	isGoogle,
 	parseScopes,
 	requestedScopes,
@@ -14,6 +16,12 @@ const GOOGLE = {
 	issuer: "https://accounts.google.com/",
 	authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
 	tokenEndpoint: "https://oauth2.googleapis.com/token",
+};
+// From https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp and Entra's metadata.
+const ENTRA = {
+	issuer: "https://login.microsoftonline.com/organizations/v2.0",
+	authorizationEndpoint: "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+	tokenEndpoint: "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
 };
 const OTHER = {
 	issuer: "https://auth.example.com",
@@ -34,8 +42,18 @@ describe("provider quirks", () => {
 		expect(isGoogle(undefined)).toBe(false);
 	});
 
-	it("leaves the resource indicator out for Google only", () => {
+	it("recognises Entra ID and Google's MCP servers by host, not by substring", () => {
+		expect(isEntra(ENTRA.issuer)).toBe(true);
+		expect(isEntra("https://login.microsoftonline.com.evil.test/")).toBe(false);
+		expect(isEntra(undefined)).toBe(false);
+		expect(challengesOnlyToolCalls("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
+		expect(challengesOnlyToolCalls("https://googleapis.com.evil.test/mcp")).toBe(false);
+		expect(challengesOnlyToolCalls("https://evilgoogleapis.com/mcp")).toBe(false);
+	});
+
+	it("leaves the resource indicator out for Google and Entra ID only", () => {
 		expect(sendsResource(GOOGLE)).toBe(false);
+		expect(sendsResource(ENTRA)).toBe(false);
 		expect(sendsResource(OTHER)).toBe(true);
 	});
 
