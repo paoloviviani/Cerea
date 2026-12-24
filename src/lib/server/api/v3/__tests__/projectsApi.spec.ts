@@ -473,6 +473,7 @@ describe("a project's chats", () => {
 		});
 		expect(second.body.items.map((c: { id: string }) => c.id)).toEqual([old]);
 		expect(second.body.nextCursor).toBeNull();
+		expect([first.body.othersCount, second.body.othersCount]).toEqual([1, 1]);
 		expect(first.text + second.text).not.toContain("secret title");
 		const detail = await send(owner.app, routes.one.GET, { params });
 		expect(detail.body).toMatchObject({ conversationCount: 4, othersCount: 1 });
@@ -555,6 +556,11 @@ describe("a project's files", () => {
 			status: "failed",
 			error: UNKNOWN_INDEX_ERROR,
 		});
+		// The web interface is told it as it was stored.
+		const web = await send(owner.web, routes.files.GET, { params });
+		const shown = web.body.items.find((f: { id: string }) => f.id === theirs.fileId).error;
+		expect(shown).toBeTruthy();
+		expect(shown).not.toBe(UNKNOWN_INDEX_ERROR);
 
 		const remove = (who: As, fileId: string) =>
 			send(who, routes.file.DELETE, { params: { id, fileId } });

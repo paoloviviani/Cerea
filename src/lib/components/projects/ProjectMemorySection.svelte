@@ -30,7 +30,11 @@
 		PROJECT_MEMORY_MAX_NOTES,
 		PROJECT_MEMORY_TEXT_MAX_CHARS,
 	} from "#lib/types/Memory.ts";
-	import type { ProjectMemoryView } from "#lib/types/ProjectMemory.ts";
+	import type { z } from "zod";
+	import type { listProjectNotesEndpoint } from "#lib/api/v3/projectContent.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { allPages, projectPath } from "#lib/utils/projectsApi.ts";
 	import { fitMemoriesToBudget } from "#lib/utils/memoryBudget.ts";
 	import LucideBrain from "~icons/lucide/brain";
 	import LucidePlus from "~icons/lucide/plus";
@@ -39,13 +43,16 @@
 	import LucideX from "~icons/lucide/x";
 	import Modal from "#lib/components/Modal.svelte";
 
+	type NotesPage = z.output<typeof listProjectNotesEndpoint.response>;
+	type ProjectNote = NotesPage["items"][number];
+
 	interface Props {
 		projectId: string;
 	}
 
 	let { projectId }: Props = $props();
 
-	let notes = $state<ProjectMemoryView[]>([]);
+	let notes = $state<ProjectNote[]>([]);
 	let loading = $state(true);
 	const sk = delayedLoading(() => loading);
 	let failure = $state<string | null>(null);
@@ -68,29 +75,18 @@
 		new Set(notes.map((_, index) => index).filter((index) => !budget.included.includes(index)))
 	);
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/projects/${projectId}/memory${path}`, init);
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["projects.notes.error_status"]({ status: response.status })
-			);
-		}
-		return response.status === 204 ? (undefined as T) : await response.json();
-	}
+	const root = $derived(`${projectPath(projectId)}/memory`);
+	const notePath = (id: string) => `${root}/${encodeURIComponent(id)}`;
 
-	function body(text: string) {
-		return { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) };
-	}
+	/** The server's sentence, or the status where something else answered. */
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, (status) => m["projects.notes.error_status"]({ status }));
 
 	onMount(async () => {
 		try {
-			notes = (await api<{ data: { notes: ProjectMemoryView[] } }>("")).data.notes;
+			notes = (await allPages<NotesPage>(root, 100)).items;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.notes.load_failed"]();
+			failure = sentence(err, m["projects.notes.load_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -102,16 +98,14 @@
 		busy = true;
 		failure = null;
 		try {
-			const created = (
-				await api<{ data: ProjectMemoryView }>("", { method: "POST", ...body(text) })
-			).data;
+			const created = await apiV3<ProjectNote>(root, { method: "POST", body: { text } });
 			// Appended, not reloaded: oldest-first, and this is the newest. A
 			// duplicate the server recognised comes back as the existing row.
 			notes = notes.some((note) => note.id === created.id) ? notes : [...notes, created];
 			draft = "";
 			adding = false;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.notes.add_failed"]();
+			failure = sentence(err, m["projects.notes.add_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -123,34 +117,32 @@
 		busy = true;
 		failure = null;
 		try {
-			const updated = (
-				await api<{ data: ProjectMemoryView }>(`/${id}`, { method: "PATCH", ...body(text) })
-			).data;
+			const updated = await apiV3<ProjectNote>(notePath(id), { method: "PATCH", body: { text } });
 			notes = notes.map((note) => (note.id === id ? updated : note));
 			editingId = null;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.notes.edit_failed"]();
+			failure = sentence(err, m["projects.notes.edit_failed"]());
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function remove(note: ProjectMemoryView) {
+	async function remove(note: ProjectNote) {
 		if (busy) return;
 		busy = true;
 		failure = null;
 		try {
-			await api<void>(`/${note.id}`, { method: "DELETE" });
+			await apiV3(notePath(note.id), { method: "DELETE" });
 			notes = notes.filter((row) => row.id !== note.id);
 			if (openId === note.id) closeNote();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.notes.delete_failed"]();
+			failure = sentence(err, m["projects.notes.delete_failed"]());
 		} finally {
 			busy = false;
 		}
 	}
 
-	function openFull(note: ProjectMemoryView, edit = false) {
+	function openFull(note: ProjectNote, edit = false) {
 		openId = note.id;
 		editingId = edit ? note.id : null;
 		editDraft = note.text;
@@ -161,7 +153,7 @@
 		editingId = null;
 	}
 
-	function who(note: ProjectMemoryView): string {
+	function who(note: ProjectNote): string {
 		const name = note.mine ? m["projects.notes.you"]() : note.author;
 		return note.source === "user"
 			? m["projects.notes.added_by"]({ who: name })

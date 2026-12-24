@@ -26541,11 +26541,18 @@
 												"string",
 												"null"
 											]
+										},
+										"othersCount": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Other users' conversations in it, as a number only."
 										}
 									},
 									"required": [
 										"items",
-										"nextCursor"
+										"nextCursor",
+										"othersCount"
 									]
 								}
 							}

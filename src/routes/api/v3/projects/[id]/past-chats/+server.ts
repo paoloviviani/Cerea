@@ -6,15 +6,16 @@ import { requireProjectAccess } from "#lib/server/projects.ts";
 
 export const GET = apiRoute(getPastChatsEndpoint, async ({ locals, params }) => {
 	const { project, owned } = await requireProjectAccess(locals, params.id);
-	return pastChatsItem(await pastChatsIndex(project.memoryBaseId, locals.token), owned);
+	return pastChatsItem(locals, await pastChatsIndex(project.memoryBaseId, locals.token), owned);
 });
 
 export const POST = apiRoute(reindexPastChatsEndpoint, async ({ locals, params, body }) => {
 	const access = await requireProjectAccess(locals, params.id);
-	const index = await projectCall(() =>
-		reindexPastChats(access, locals, async () => body.embeddingModelId)
+	const index = await projectCall(
+		() => reindexPastChats(access, locals, async () => body.embeddingModelId),
+		locals
 	);
-	return pastChatsItem(index, true);
+	return pastChatsItem(locals, index, true);
 });
 
 export const fallback = apiMethodNotAllowed;

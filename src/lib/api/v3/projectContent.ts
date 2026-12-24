@@ -158,7 +158,9 @@ const listProjectConversationsEndpoint = defineEndpoint({
 	params,
 	query: z.object(pageQuery(50, 200)),
 	errors: ["not_found", "invalid_cursor"],
-	response: pageOf(projectConversation),
+	response: pageOf(projectConversation).extend({
+		othersCount: z.number().int().describe("Other users' conversations in it, as a number only."),
+	}),
 });
 
 const removeProjectConversationEndpoint = defineEndpoint({
