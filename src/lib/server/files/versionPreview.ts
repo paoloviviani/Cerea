@@ -6,7 +6,7 @@ import {
 	isGotenbergEnabled,
 	officeFileName,
 } from "#lib/server/office/gotenberg.ts";
-import { getOrCreatePreview, previewOwner } from "#lib/server/office/previewStore.ts";
+import { getOrCreatePreview, previewOwner, sourceSha256 } from "#lib/server/office/previewStore.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { digestWithheld, findVersionContent } from "./conversationFiles";
 import type { WithheldByPrivacy } from "#lib/types/Message.ts";
@@ -120,6 +120,9 @@ export async function contentPreview(
 			if (!(err instanceof ApiProblem) || err.code !== "not_found") throw err;
 			saved = await output(false);
 			if (!saved) throw err;
+			// These are not the bytes asked for, so the rule on their own digest holds too.
+			const rule = await digestWithheld({ _id: conversationId }, sourceSha256(saved.buffer));
+			if (rule) throw refused(rule);
 		}
 	}
 	const mime = saved?.mime ?? attached?.mime;
