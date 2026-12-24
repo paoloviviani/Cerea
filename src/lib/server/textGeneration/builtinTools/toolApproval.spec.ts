@@ -62,6 +62,33 @@ describe("openToolApprovalPrompt (ADR 0075)", () => {
 		expect(stored?.expiresAt).toBeInstanceOf(Date);
 	});
 
+	it("tells the card that a listed picture's address gave something else", async () => {
+		const conversationId = new ObjectId();
+		const url = "https://cdn.test/a.jpg";
+		await collections.webFetchCache.insertOne({
+			_id: new ObjectId(),
+			conversationId,
+			url: "https://cdn.test/page",
+			notPictures: [url],
+		} as never);
+		const updates: MessageUpdate[] = [];
+		await openToolApprovalPrompt({
+			sink: { conversationId, emit: (u) => updates.push(u) },
+			toolUuid: "u",
+			toolCallId: "c",
+			messageId: "m",
+			tool: "web_fetch",
+			args: { url },
+			queue: [],
+		});
+		expect(updates.find(isMessageElicitationRequestUpdate)?.request.toolApproval).toEqual({
+			tool: "web_fetch",
+			args: { url },
+			notAPicture: true,
+		});
+		await collections.webFetchCache.deleteMany({ conversationId });
+	});
+
 	it("carries the mcp server/tool and the queue of calls waiting behind this one", async () => {
 		const conversationId = new ObjectId();
 		const updates: MessageUpdate[] = [];

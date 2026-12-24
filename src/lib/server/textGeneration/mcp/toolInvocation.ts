@@ -142,6 +142,8 @@ export interface ExecuteToolCallsParams {
 		 * round is trusted for the rest of it, exactly as it already was.
 		 */
 		webFetchAllowedUrls: Set<string>;
+		/** The set `web_fetch` reads and grows too: pictures listed by pages this conversation read. */
+		webFetchListedPictures?: ReadonlySet<string>;
 		/**
 		 * A run nobody is watching (a scheduled chat): a call that would open an approval card is
 		 * refused instead, in the words a sub-agent's refusal uses, and the turn never parks. (What
@@ -622,7 +624,11 @@ export async function* executeToolCalls({
 			p.call.name === WEB_FETCH_TOOL_NAME &&
 			builtinByName.has(WEB_FETCH_TOOL_NAME) &&
 			toolApproval &&
-			webFetchNeedsApproval(p.argsObj, toolApproval.webFetchAllowedUrls)
+			webFetchNeedsApproval(
+				p.argsObj,
+				toolApproval.webFetchAllowedUrls,
+				toolApproval.webFetchListedPictures
+			)
 		) {
 			return { qualifiedName: WEB_FETCH_TOOL_NAME };
 		}

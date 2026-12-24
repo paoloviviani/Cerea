@@ -446,13 +446,14 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 		fetchPageMock.mockResolvedValueOnce({
 			url,
 			title: "Unseen",
-			content: "<p>hello</p>",
+			content: '<p>hello</p><img src="https://cdn.test/a.jpg">',
 			contentType: "text/html",
 			backend: "playwright",
 		});
 		const id = await parkToolApproval(conversationId, "accept", {
 			tool: "web_fetch",
-			args: { url },
+			// Written without `https://`, as a model may: read as the HTTPS address the card showed.
+			args: { url: "unseen.test/page" },
 			scope: "once",
 		});
 
@@ -467,9 +468,16 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 			undefined | { result: { call: { name: string }; outputs: { text?: string }[] } };
 		expect(result?.result.call.name).toBe("web_fetch");
 		expect(result?.result.outputs[0]?.text).toContain("hello");
+		expect(fetchPageMock.mock.lastCall?.[0]).toBe(url);
 
 		const conv = await collections.conversations.findOne({ _id: conversationId });
 		expect(conv?.approvedTools ?? []).toEqual([]);
+
+		// The page was read with the user's yes, so its pictures do not ask again (ADR 0075).
+		const kept = await collections.webFetchCache.findOne({ conversationId, url });
+		expect(kept?.pictures).toEqual(["https://cdn.test/a.jpg"]);
+		// Nor does reading on in it.
+		expect(conv?.readableAddresses).toEqual([url]);
 	});
 
 	it("keeps an approved picture as a file of the chat and lists it", async () => {

@@ -24,6 +24,7 @@ import {
 	parseImageArgs,
 } from "#lib/server/imageGeneration.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, answerToToolResult } from "#lib/server/askUserQuestion.ts";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
 import {
 	WEB_FETCH_TOOL_NAME,
 	fetchedPictureUpdate,
@@ -100,6 +101,10 @@ const NON_MCP_GATED_TOOLS: Record<
 			offset: args.offset as number,
 			token,
 			owner,
+			// Kept like any page read in the chat, so that its pictures do not ask again.
+			...(owner?.conversationId
+				? { persist: { conversationId: owner.conversationId, userId: owner.userId } }
+				: {}),
 			render: args.render === true,
 		}),
 	[WEB_FETCH_STRUCTURED_TOOL_NAME]: (url) => performAccessibilitySnapshot(url),
@@ -304,7 +309,8 @@ async function runApprovedCall(
 				};
 	}
 	if (!call.mcp) {
-		const url = typeof call.args.url === "string" ? call.args.url : "";
+		const url =
+			requestedAddress(call.args.url) ?? (typeof call.args.url === "string" ? call.args.url : "");
 		const runner = NON_MCP_GATED_TOOLS[call.tool];
 		if (!runner) {
 			return {

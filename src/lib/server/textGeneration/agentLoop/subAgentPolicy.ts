@@ -32,6 +32,7 @@ import {
 	type RunKind,
 	type ToolFacts,
 } from "#lib/server/approval/decide.ts";
+import { unattendedRefusalText } from "../builtinTools/unattendedRefusal";
 import { recordNestedAgentCalls, type LoggedCall } from "../builtinTools/nestedAgentCallLog";
 import { LOAD_TOOLS_TOOL_NAME } from "../builtinTools/loadToolsTool";
 import type { BuiltinToolContext, BuiltinToolResult, PageReads } from "../builtinTools/types";
@@ -330,6 +331,14 @@ export function buildSubAgentPolicy(input: {
 		relay && !builtinNames.has(call.name)
 			? subAgentCallAsk(deps.mapping, deps.toolApproval, deps.servers, call)
 			: null;
+	/** The run's own tool when the chat, on Auto, would put this call to the reviewer. */
+	const toolToReview = (call: NormalizedToolCall) => {
+		const args = parseToolArguments(call.arguments);
+		// Arguments that cannot be read never run: the executor says so.
+		if (!args) return undefined;
+		const tool = allowedBuiltins.find(({ name }) => name === call.name);
+		return tool?.needsReview?.(args) ? tool : undefined;
+	};
 	const resumed = spec.resume?.paused;
 	// The tools the last request offered: what a call written as text could have been meant for.
 	let offeredNames: string[] = [];
@@ -948,12 +957,16 @@ export function buildSubAgentPolicy(input: {
 				const gated: NormalizedToolCall[] = [];
 				// Auto: what would need a card goes to the reviewer first, all calls of the round at once.
 				const reviewer = deps.toolApproval?.reviewer;
-				const allowedByReviewer = new Set<string>();
+				const mustPass = new Map(allowedCalls.map((call) => [call, toolToReview(call)]));
+				const allowedByReviewer = new Set<NormalizedToolCall>();
 				if (reviewer) {
 					await Promise.all(
 						allowedCalls.map(async (call) => {
-							if (builtinNames.has(call.name)) return;
-							const ask = subAgentCallAsk(deps.mapping, deps.toolApproval, deps.servers, call);
+							const ask = builtinNames.has(call.name)
+								? mustPass.get(call)
+									? { tool: call.name, args: parseToolArguments(call.arguments) ?? {} }
+									: null
+								: subAgentCallAsk(deps.mapping, deps.toolApproval, deps.servers, call);
 							if (!ask) return;
 							try {
 								const v = await reviewer.review(
@@ -972,7 +985,9 @@ export function buildSubAgentPolicy(input: {
 									},
 									ctx.abortSignal
 								);
-								if (v.allow) allowedByReviewer.add(call.id);
+								if (!v.allow) return;
+								allowedByReviewer.add(call);
+								mustPass.get(call)?.reviewed?.(ask.args);
 							} catch (err) {
 								// A reviewer that fails is a card, never a silent allow.
 								logger.warn({ err: String(err) }, `[${spec.label}] the tool reviewer failed`);
@@ -981,8 +996,20 @@ export function buildSubAgentPolicy(input: {
 					);
 				}
 				for (const call of allowedCalls) {
-					if (allowedByReviewer.has(call.id)) reviewed.push(call);
-					else (callAsk(call) ? gated : immediate).push(call);
+					if (allowedByReviewer.has(call)) reviewed.push(call);
+					else if (mustPass.get(call)) {
+						// Refused as under Ask: a sub-agent's own tools never open a card, and one page
+						// left out does not end a background task as waiting for the user.
+						const reason = deps.toolApproval?.unattended
+							? unattendedRefusalText(call.name)
+							: subAgentRefusalText(call.name);
+						refusals.push({ role: "tool", tool_call_id: call.id, content: `Error: ${reason}` });
+						refusedCalls.push({
+							...call,
+							repeatCount: repeatCounts.get(call.id) ?? 1,
+							reason,
+						});
+					} else (callAsk(call) ? gated : immediate).push(call);
 				}
 				return {
 					repeatCounts,

@@ -361,11 +361,11 @@ describe("waking on an end", () => {
 		expect(text).toContain(`sessionId ${session.id}`);
 		expect(text).toContain("agent_read");
 
-		const conv = await collections.conversations.findOne({ _id: a });
-		expect(conv?.scheduledUnread).toBe(true);
-		expect(
-			(await collections.conversations.findOne({ _id: other }))?.scheduledUnread
-		).toBeUndefined();
+		// The turn marks the chat unread with its answer (`chatTurn.spec.ts`), never the wake after it:
+		// an open page has read it by then.
+		for (const _id of [a, other]) {
+			expect((await collections.conversations.findOne({ _id }))?.scheduledUnread).toBeUndefined();
+		}
 		expect(flags.notify).toHaveBeenCalledWith(
 			person.user._id,
 			"agentTurn",
@@ -697,6 +697,15 @@ describe("approvals in the woken turn", () => {
 			expect.objectContaining({ title: "Your chat could not carry on" })
 		);
 		expect((await collections.chatWakes.findOne({}))?.result).toBe("failed");
+	});
+
+	it("marks the chat unread itself when the turn was refused before it started", async () => {
+		const a = await seedConversation();
+		const s1 = await startFrom(a);
+		flags.turn.mockRejectedValue({ status: 429, body: { message: "Too many messages" } });
+		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
+		await runDueWakes(later());
+		expect((await collections.conversations.findOne({ _id: a }))?.scheduledUnread).toBe(true);
 	});
 });
 

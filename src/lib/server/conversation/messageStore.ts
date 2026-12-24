@@ -158,11 +158,14 @@ const TURN_FIELDS = [
  *
  * The values are read before the first await, so a `materializedSeq` stamped just before the
  * call describes exactly the content stored with it.
+ *
+ * `unread` marks the chat unread in the same write: nobody can read the answer before the mark,
+ * so opening the chat, or having it open, always clears it.
  */
 export async function saveTurnMessage(
 	conversationId: ObjectId,
 	message: Message,
-	{ turnEnded = false }: { turnEnded?: boolean } = {}
+	{ turnEnded = false, unread = false }: { turnEnded?: boolean; unread?: boolean } = {}
 ): Promise<boolean> {
 	const set: Record<string, unknown> = { updatedAt: new Date() };
 	const unset: Record<string, ""> = {};
@@ -174,6 +177,7 @@ export async function saveTurnMessage(
 	}
 	// Only the save that closes a turn moves the conversation up the user's list.
 	if (turnEnded) set.lastActivityAt = new Date();
+	if (unread) set.scheduledUnread = true;
 
 	const result = await setStorable(set, (fields) =>
 		collections.conversations.updateOne(

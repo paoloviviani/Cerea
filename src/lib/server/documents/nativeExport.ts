@@ -70,7 +70,9 @@ export interface PreparedPicture {
 	mime: "image/png" | "image/jpeg" | "image/gif";
 }
 
-const IMAGE_RE = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?((?:\s+"[^"]*")?)\s*\)/g;
+/** Neither the description nor the address runs on into the next `![`: one pass over any line. */
+const IMAGE_RE =
+	/!\[((?:[^\]!]|!(?!\[))*)\]\(\s*<?(data:[\w.+/;:,=-]+|(?:[^)\s>!]|!(?!\[))+)>?((?:\s+"[^"]*")?)\s*\)/g;
 const DATA_IMAGE_RE = /^data:image\/([A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/=]*)$/;
 const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" } as const;
 

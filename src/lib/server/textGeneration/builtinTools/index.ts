@@ -1,3 +1,4 @@
+import { rememberReadableAddresses } from "#lib/server/readableAddresses.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { artifactsModeForTurn, type ArtifactsMode } from "../artifacts";
@@ -104,6 +105,10 @@ export function getEnabledBuiltinTools(params: {
 	webFetchCache?: { userId?: ObjectId };
 	/** URLs from user messages; search results join this set during the run. */
 	allowedFetchUrls?: Set<string>;
+	/** Pictures listed by pages this conversation read: `web_fetch` gets those without asking. */
+	listedPictures?: Set<string>;
+	/** Those that gave something else, in this turn or an earlier one. */
+	notPictures?: Set<string>;
 	/** The global tool-approval policy (ADR 0075). Absent means `manual`. */
 	toolApprovalPolicy?: "always-allow" | "manual";
 	/**
@@ -390,6 +395,7 @@ export function getEnabledBuiltinTools(params: {
 				backend: params.searchBackend,
 				searchBackends: params.searchBackends,
 				allowedFetchUrls: params.allowedFetchUrls,
+				rememberAddresses: (addresses) => rememberReadableAddresses(params.conv._id, addresses),
 			})
 		);
 	}
@@ -407,6 +413,9 @@ export function getEnabledBuiltinTools(params: {
 				allowedUrls: params.allowedFetchUrls,
 				toolApprovalPolicy: params.toolApprovalPolicy,
 				approvedTools: params.approvedTools,
+				autoReview: params.autoReview,
+				listedPictures: params.listedPictures,
+				notPictures: params.notPictures,
 				token: params.token,
 				renderAvailable: rendererConfigured() && params.playwrightReachable === true,
 				persist: params.webFetchCache
@@ -477,6 +486,7 @@ export function getEnabledBuiltinTools(params: {
 			createWebFetchStructuredBuiltin({
 				toolApprovalPolicy: params.toolApprovalPolicy,
 				approvedTools: params.approvedTools,
+				autoReview: params.autoReview,
 			})
 		);
 	}

@@ -133,6 +133,14 @@ export interface BuiltinTool {
 	 * was read before the pause.
 	 */
 	forSubAgent?(state: unknown, pageReads: PageReads): BuiltinTool;
+	/**
+	 * Whether this call must pass the reviewer first on Auto (ADR 0147). The chat's gate decides that
+	 * for its own calls; a sub-agent's loop asks the tool, and refuses the call unless the reviewer
+	 * allows it.
+	 */
+	needsReview?(args: Record<string, unknown>): boolean;
+	/** The reviewer allowed this call. A sub-agent's instance runs no call that needs it without this. */
+	reviewed?(args: Record<string, unknown>): void;
 	/** True once the run has used all this instance allows: it is then no longer offered. */
 	usedUp?(): boolean;
 	/** What must survive a pause of the run, as plain JSON. */

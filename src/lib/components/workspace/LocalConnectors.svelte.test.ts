@@ -64,7 +64,14 @@ function computer(view: LocalMachineView) {
 		lastSeenAt: view.lastSeenAt ?? null,
 		createdAt: view.createdAt,
 		updatedAt: view.createdAt,
-		agents: { used: view.mode === "agent", switchable: view.canUseForAgents === true },
+		agents: {
+			used: view.mode === "agent",
+			switchable: view.canUseForAgents === true,
+			// Only computers with this are in the Agents list.
+			...(view.mode === "agent"
+				? { detail: { engines: [], capabilities: [], policy: {}, credential: "ok" } }
+				: {}),
+		},
 		connectors: {
 			servers: view.servers,
 			browser: view.browser ?? null,
@@ -389,7 +396,12 @@ describe("LocalConnectors", () => {
 		});
 		let gone = false;
 		stubApi(
-			() => (gone ? [] : [machine({ id: "m2", name: "coder", mode: "agent" })]),
+			// The shared list is dropped from first and then read again: both leave the other computer.
+			() => [
+				gone
+					? machine({ id: "other", mode: "agent" })
+					: machine({ id: "m2", name: "coder", mode: "agent" }),
+			],
 			seen,
 			(call) => {
 				if (call.method === "DELETE") gone = true;

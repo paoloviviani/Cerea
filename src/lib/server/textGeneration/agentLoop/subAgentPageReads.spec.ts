@@ -378,3 +378,125 @@ describe("web_fetch and a page that failed", () => {
 		expect(isPermanentFetchFailure(new Error("Invalid or unsafe URL"))).toBe(false);
 	});
 });
+
+describe("a sub-agent's page reads on Auto", () => {
+	const listed = "https://cdn.example.test/a.jpg";
+	const other = "https://elsewhere.example.test/page";
+	type Review = (call: { tool: string; args: Record<string, unknown> }) => Promise<{
+		allow: boolean;
+		reason: string;
+	}>;
+	const run = async (
+		calls: Array<{ name: string; args: object }>,
+		review?: Review,
+		approvedTools = new Set<string>()
+	) => {
+		const { openai, requests } = upstream([{ calls }, { content: "done" }]);
+		const params = {
+			toolApprovalPolicy: "always-allow" as const,
+			autoReview: true,
+			approvedTools,
+		};
+		const web = createWebFetchBuiltin({
+			...params,
+			allowedUrls: allowed(),
+			listedPictures: new Set([listed]),
+		});
+		await runNestedAgent(
+			spec({ allowedTools: new Set(["web_fetch", "web_fetch_structured"]) }),
+			ctx,
+			{
+				...deps(openai, web),
+				hostBuiltinTools: [web, createWebFetchStructuredBuiltin(params)],
+				toolApproval: {
+					policy: "manual",
+					approvedTools,
+					relay: true,
+					...(review ? { reviewer: { review: review as never } } : {}),
+				},
+			}
+		);
+		return requests[1].messages.filter((m) => m.role === "tool").map((m) => String(m.content));
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		fetchPage.mockImplementation(async (address: string) => page(address));
+	});
+
+	it("go to the reviewer when the chat's own would, and run when it allows", async () => {
+		const review = vi.fn<Review>(async () => ({ allow: true, reason: "ok" }));
+		const results = await run(
+			[
+				{ name: "web_fetch", args: { url: url(1) } },
+				{ name: "web_fetch", args: { url: other } },
+				{ name: "web_fetch_structured", args: { url: url(2) } },
+			],
+			review
+		);
+		expect(review.mock.calls.map(([call]) => [call.tool, call.args.url])).toEqual([
+			["web_fetch", other],
+			["web_fetch_structured", url(2)],
+		]);
+		expect(results).toHaveLength(3);
+		expect(results.join()).not.toContain("approval");
+	});
+
+	it.each<[string, Review | undefined]>([
+		["sends it on", async () => ({ allow: false, reason: "not sure" })],
+		["fails", async () => Promise.reject(new Error("down"))],
+		["is missing", undefined],
+	])("are refused, not read and not asked about, when the reviewer %s", async (_what, review) => {
+		const results = await run(
+			[
+				{ name: "web_fetch", args: { url: other } },
+				{ name: "web_fetch_structured", args: { url: other } },
+				{ name: "web_fetch", args: { url: url(1) } },
+			],
+			review
+		);
+		expect(fetchPage.mock.calls.map(([address]) => address)).toEqual([url(1)]);
+		expect(snapshot).not.toHaveBeenCalled();
+		expect(results.filter((text) => text.includes("needs the person's approval"))).toHaveLength(2);
+	});
+
+	it("run without it once the user allowed the tool for the chat", async () => {
+		const review = vi.fn<Review>(async () => ({ allow: false, reason: "no" }));
+		await run([{ name: "web_fetch", args: { url: other } }], review, new Set(["web_fetch"]));
+		expect(review).not.toHaveBeenCalled();
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+	});
+
+	it("do not trouble the reviewer with arguments nobody can read", async () => {
+		const review = vi.fn<Review>(async () => ({ allow: false, reason: "no" }));
+		const { openai, requests } = upstream([
+			{ calls: [{ name: "web_fetch", args: { url: other } }] },
+			{ content: "done" },
+		]);
+		const create = openai.chat.completions.create as unknown as (req: Req) => Promise<{
+			choices: Array<{ message: { tool_calls: Array<{ function: { arguments: string } }> } }>;
+		}>;
+		openai.chat.completions.create = (async (req: Req) => {
+			const reply = await create(req);
+			for (const call of reply.choices[0].message.tool_calls) call.function.arguments = "{broken";
+			return reply;
+		}) as never;
+		const web = createWebFetchBuiltin({
+			allowedUrls: allowed(),
+			toolApprovalPolicy: "always-allow",
+			autoReview: true,
+		});
+		await runNestedAgent(spec(), ctx, {
+			...deps(openai, web),
+			toolApproval: {
+				policy: "manual",
+				approvedTools: new Set(),
+				reviewer: { review: review as never },
+			},
+		});
+		expect(review).not.toHaveBeenCalled();
+		expect(fetchPage).not.toHaveBeenCalled();
+		const answer = requests[1].messages.find((m) => m.role === "tool");
+		expect(String(answer?.content)).not.toContain("approval");
+	});
+});

@@ -232,7 +232,12 @@ export function approvalView({ row, title: conversationTitle }: OpenAsk) {
 		const schedule = toolApproval.tool === "schedule";
 		const summary = schedule
 			? null
-			: summarizeApproval({ tool: toolApproval.tool, args: toolApproval.args ?? {}, chat: true });
+			: summarizeApproval({
+					tool: toolApproval.tool,
+					args: toolApproval.args ?? {},
+					notAPicture: toolApproval.notAPicture,
+					chat: true,
+				});
 		if (schedule) {
 			base.facts.push(
 				...scheduleFactsOf(toolApproval.args).map(({ label, value }) => ({ label, value }))

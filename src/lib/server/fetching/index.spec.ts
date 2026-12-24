@@ -14,6 +14,7 @@ const probePlaywrightHealth = vi.fn();
 vi.mock("./playwright", () => ({ renderWithPlaywright, probePlaywrightHealth }));
 
 const { fetchPage, warnIfRetiredFetchBackendSet } = await import("./index");
+const { FetchStatusError } = await import("./status");
 
 const url = "https://example.test/p";
 const prose = "The council met on Tuesday to discuss the new bridge and its cost. ".repeat(20);
@@ -156,6 +157,17 @@ describe("fetchPage with a renderer deployed", () => {
 		fetchDirectDetailed.mockResolvedValue(direct(`<p>${prose}</p>`));
 		await fetchPage(url);
 		expect(probePlaywrightHealth).not.toHaveBeenCalled();
+	});
+});
+
+describe("fetchPage with directOnly", () => {
+	it("makes one plain request, with no browser and no other spelling of the address", async () => {
+		config.PLAYWRIGHT_WS_ENDPOINT = "ws://renderer";
+		vi.resetAllMocks();
+		fetchDirectDetailed.mockRejectedValue(new FetchStatusError(403));
+		await expect(fetchPage("https://a.test/x", { directOnly: true })).rejects.toThrow("403");
+		expect(fetchDirectDetailed).toHaveBeenCalledTimes(1);
+		expect(renderWithPlaywright).not.toHaveBeenCalled();
 	});
 });
 

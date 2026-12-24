@@ -1,3 +1,4 @@
+import { requestedAddress } from "./webAddress";
 import { m } from "#lib/paraglide/messages.js";
 import { readShellCommand, remoteScript } from "#lib/utils/describeCommand.ts";
 import type { PermissionClass } from "#lib/types/machineProtocol.ts";
@@ -51,6 +52,8 @@ export interface ApprovalInput {
 	readOnly?: boolean | null;
 	/** The chat surface: `tool` is "‹connector›:‹tool›" and args are a model's own. */
 	chat?: boolean;
+	/** The address was listed as a picture and gave something else (`toolApproval.notAPicture`). */
+	notAPicture?: boolean;
 }
 
 export interface ApprovalSummary {
@@ -58,6 +61,8 @@ export interface ApprovalSummary {
 	tags: RiskTag[];
 	/** The exact thing that will run, when there is one (a command, a path, a URL). */
 	detail?: string;
+	/** Why the user is asked, where the tool alone does not say. */
+	reason?: string;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -133,6 +138,40 @@ function classOf(input: ApprovalInput): PermissionClass | "readonly" | null {
 const READ_VERBS =
 	/^(search|get|list|read|find|fetch|lookup|look_up|query|view|show|describe|count|check)\b/i;
 
+/** What the address looks like: a guess from its ending, so the card always shows the address too. */
+const PICTURE_PATH = /\.(jpe?g|png|gif|webp|avif)$/i;
+
+/** The assistant's own page reading: what it gets and from where, instead of the tool's name. */
+function webReadSummary(input: ApprovalInput): ApprovalSummary | null {
+	if (input.tool !== "web_fetch" && input.tool !== "web_fetch_structured") return null;
+	// The address as it will be read, also when the call left out `https://`.
+	const address = requestedAddress(input.args.url) ?? text(input.args.url);
+	let url: URL;
+	try {
+		url = new URL(address);
+	} catch {
+		return null;
+	}
+	const fetches = input.tool === "web_fetch";
+	const title =
+		fetches && !input.notAPicture && PICTURE_PATH.test(url.pathname)
+			? m["chat.approval.title.get_picture"]
+			: m["chat.approval.title.read_page"];
+	return {
+		title: title({ site: url.host }),
+		tags: [],
+		detail: url.href,
+		// Not for the other tool, which asks for every address.
+		...(fetches && url.protocol === "https:"
+			? {
+					reason: input.notAPicture
+						? m["chat.approval.web_reason_not_picture"]()
+						: m["chat.approval.web_reason"](),
+				}
+			: {}),
+	};
+}
+
 function connectorSummary(input: ApprovalInput): ApprovalSummary {
 	const colon = input.tool.indexOf(":");
 	const server = colon > 0 ? input.tool.slice(0, colon) : "";
@@ -151,7 +190,7 @@ function connectorSummary(input: ApprovalInput): ApprovalSummary {
 }
 
 export function summarizeApproval(input: ApprovalInput): ApprovalSummary {
-	if (input.chat) return connectorSummary(input);
+	if (input.chat) return webReadSummary(input) ?? connectorSummary(input);
 	const cls = classOf(input);
 	const tool = input.tool.toLowerCase();
 	const { args } = input;
