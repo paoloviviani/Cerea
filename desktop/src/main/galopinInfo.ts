@@ -83,50 +83,41 @@ export function toolsInfo(opts: {
 }
 
 /**
- * Whose browser entry (`cerea-playwright`, or the retired `cerea-browser`) mcp.json holds. `app` only when the entry drives THIS profile's connect
- * file (the endpoint file the app writes for the profile, `--connect-file`); any other entry (a
- * standalone browser from the command line, or the connect file of another profile or install) is
- * `standalone`, which the app never reports as its own and never replaces without asking.
+ * Whose browser entry (`cerea-playwright`) mcp.json holds: `app` when it drives THIS profile's connect
+ * file (the endpoint file the app writes for the profile, `--connect-file`), `other` when it drives
+ * the connect file of another profile or install, which the app never replaces without asking. An
+ * entry with no connect file is a browser an older galopin ran by itself: that is `none`, and the app
+ * registers its own over it.
  */
-export type BrowserOwner = "app" | "standalone" | "none";
+export type BrowserOwner = "app" | "other" | "none";
 
 export function browserOwner(entry: unknown, connectFile: string | undefined): BrowserOwner {
-	if (entry === undefined || entry === null) return "none";
-	const args = (entry as { args?: unknown }).args;
-	if (!Array.isArray(args) || !connectFile) return "standalone";
+	const args = (entry as { args?: unknown } | null | undefined)?.args;
+	if (!Array.isArray(args)) return "none";
 	const at = args.indexOf("--connect-file");
 	const value = at >= 0 ? args[at + 1] : undefined;
-	return typeof value === "string" && resolve(value) === resolve(connectFile)
-		? "app"
-		: "standalone";
+	if (typeof value !== "string") return "none";
+	return connectFile && resolve(value) === resolve(connectFile) ? "app" : "other";
 }
 
-/** The managed browser entries: Playwright MCP (ADR 0144) and the retired runtime an older galopin may still have. Either is the browser, not a connector. */
-const BROWSER_ENTRIES = ["cerea-playwright", "cerea-browser"] as const;
+/** The managed browser entries: the browser, not a connector. `cerea-browser` is an old one galopin removes. */
+const BROWSER_ENTRIES = ["cerea-playwright", "cerea-browser"];
 
 /**
  * How many local connectors mcp.json lists (the browser is not one of them), and whose browser entry it
- * holds. `engine` is "playwright" when that entry is Playwright's (galopin keeps one browser entry at a
- * time; the Playwright one wins if a hand edit left both), `retired` when it is the old `cerea-browser`,
- * which the app replaces at start (`galopin browser setup` moves the computer over). Playwright drives
- * this app's panel through `galopin browser mcp-launch --connect-file <file>`, the same flag.
+ * holds. Playwright drives this app's panel through `galopin browser mcp-launch --connect-file <file>`.
  */
 export function mcpSummary(
 	file: string,
 	connectFile?: string
-): { connectors: number; browser: BrowserOwner; engine?: "playwright"; retired?: true } {
+): { connectors: number; browser: BrowserOwner } {
 	try {
 		const servers =
 			(JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: Record<string, unknown> })
 				.mcpServers ?? {};
-		const name = BROWSER_ENTRIES.find((n) => servers[n] !== undefined && servers[n] !== null);
 		return {
-			connectors: Object.keys(servers).filter(
-				(n) => !(BROWSER_ENTRIES as readonly string[]).includes(n)
-			).length,
-			browser: browserOwner(name ? servers[name] : undefined, connectFile),
-			...(name === "cerea-playwright" ? { engine: "playwright" as const } : {}),
-			...(name === "cerea-browser" ? { retired: true as const } : {}),
+			connectors: Object.keys(servers).filter((n) => !BROWSER_ENTRIES.includes(n)).length,
+			browser: browserOwner(servers["cerea-playwright"], connectFile),
 		};
 	} catch {
 		return { connectors: 0, browser: "none" };

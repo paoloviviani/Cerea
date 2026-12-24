@@ -732,14 +732,12 @@ async function accountFor(p: Profile, agent: boolean): Promise<AccountFacts> {
 	return facts;
 }
 
-/** Profiles whose user kept a standalone browser when asked: not asked again until they ask for the app's. */
+/** Profiles whose user kept another profile's browser when asked: not asked again until they ask for this one. */
 const browserDeclined = new Set<string>();
 
 /**
  * Registers the app's own browser panel as the Playwright browser (`cerea-playwright`) for this
- * profile's galopin. `galopin browser setup`
- * also moves a computer off the retired `cerea-browser` entry. The app needs the galopin it ships
- * (no `--engine` flag exists any more).
+ * profile's galopin. The app needs the galopin it ships (no `--engine` flag exists any more).
  */
 async function setupAppBrowser(): Promise<string> {
 	if (!bridgeServer) throw new IpcError("The browser panel is not ready.");
@@ -758,34 +756,31 @@ async function setupAppBrowser(): Promise<string> {
 
 /**
  * The browser of a paired profile is the app's own panel (ADR 0138), driven by Playwright (ADR 0144).
- * It is set up with pairing, and once for a pairing that lacks it. The retired `cerea-browser` entry
- * (the app's own or a standalone one) is replaced without asking: it is gone from Cerea, so nothing is
- * lost; logins made in a standalone one stay on disk. A standalone Playwright browser (set up from the
- * command line) is never replaced silently: the user is asked, in a dialog that names it, and a
- * "Keep" is remembered until they ask for the app's browser themselves.
+ * It is set up with pairing, and once for a pairing that lacks it, also over a browser an older
+ * galopin ran by itself (galopin runs none now). The browser of another profile's or install's app is
+ * never replaced silently: the user is asked, and a "Keep" is remembered until they ask for this
+ * app's browser themselves.
  */
 async function ensureAppBrowser(why: "pair" | "start" | "user"): Promise<string> {
 	const p = cur();
 	if (!p || !bridgeServer || !galopin.paired()) return "";
 	const file = bridgeServer.endpointFile(p.id);
 	if (!file) return "";
-	const { browser: owner, retired } = mcpSummary(join(galopin.configDir(), "mcp.json"), file);
-	if (owner === "app" && !retired)
-		return why === "user" ? "The app's browser is already in use." : "";
-	if (owner === "standalone" && !retired) {
+	const { browser: owner } = mcpSummary(join(galopin.configDir(), "mcp.json"), file);
+	if (owner === "app") return why === "user" ? "The app's browser is already in use." : "";
+	if (owner === "other") {
 		if (why !== "user" && browserDeclined.has(p.id)) return "";
 		const ok = await confirm(
 			"Use this app's browser?",
-			`Cerea is set to use a separate browser on this computer, set up from the command line (the cerea-playwright entry in ${join(galopin.configDir(), "mcp.json")}). Using this app's browser replaces that entry; the separate browser's saved logins stay on disk.`,
+			`Cerea is set to use the browser of another Cerea app profile or install on this computer (the cerea-playwright entry in ${join(galopin.configDir(), "mcp.json")}). Using this app's browser replaces that entry.`,
 			"Use this app's browser"
 		);
 		if (!ok) {
 			browserDeclined.add(p.id);
-			return "Kept the separate browser.";
+			return "Kept the other browser.";
 		}
 	}
 	browserDeclined.delete(p.id);
-	if (retired) line("Replacing the retired cerea-browser entry with the app's Playwright browser.");
 	return setupAppBrowser();
 }
 /** The same, queued behind any galopin operation, for the moments the app starts a profile. */

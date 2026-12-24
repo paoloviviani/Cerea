@@ -27,7 +27,7 @@ export interface Calls {
 	"galopin:stop": undefined;
 	"galopin:launch": { tool: Tool; dir?: string };
 	"galopin:setup": { tool: Tool; remove: boolean; makeDefault: boolean };
-	/** The user's own request to use this app's browser where a standalone one is set up (asks first). */
+	/** The user's own request to use this app's browser where another profile's or install's is set up (asks first). */
 	"galopin:use-app-browser": undefined;
 	/** Re-enrol this profile's computer with coding agents on (`agent` must be true). */
 	"galopin:add-agents": PairOptions;
@@ -426,8 +426,8 @@ export interface GalopinInfo {
 	serverName: string;
 	tools: { tool: Tool; label: string; installed: boolean; byDefault: boolean }[];
 	shimDir: string;
-	/** Whose browser mcp.json holds: the app's (drives this profile's panel), a standalone one, or none. */
-	browser: { owner: "app" | "standalone" | "none" };
+	/** Whose browser mcp.json holds: the app's (drives this profile's panel), another profile's or install's, or none. */
+	browser: { owner: "app" | "other" | "none" };
 	connectors: number;
 	/** How this computer was paired: connectors only, or with coding agents. Unknown until it is paired. */
 	mode: "connectors" | "agent" | "unknown";

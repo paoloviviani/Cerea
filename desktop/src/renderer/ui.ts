@@ -473,11 +473,11 @@ function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[
 					title: "Browser",
 					text: `This app's browser. ${i.serverName} can use it while the app is open.`,
 				}
-			: i.browser.owner === "standalone"
+			: i.browser.owner === "other"
 				? {
 						on: false,
 						title: "Browser",
-						text: "A separate browser, set up from the command line, is used instead of this app's.",
+						text: "The browser of another app profile or install on this computer is used instead of this one.",
 						action: {
 							label: "Use this app's browser",
 							run: () => void run("browser", call("galopin:use-app-browser")),
