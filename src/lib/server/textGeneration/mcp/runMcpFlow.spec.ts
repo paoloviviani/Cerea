@@ -700,6 +700,13 @@ describe("runMcpFlow turn stats and redaction", () => {
 		expect(headersOf()["x-pystino-redaction-values"]).toBe("1");
 	});
 
+	it("names the chat on the client, so a routed alias keeps it on one target", async () => {
+		scriptRounds([{ content: "a" }]);
+		await runFlow();
+		const headers = mocks.ctorHeaders.at(-1) as Record<string, string>;
+		expect(headers["x-session-id"]).toMatch(/^[0-9a-f]{24}$/);
+	});
+
 	it("keeps the refusal's redaction when the gateway answers 403", async () => {
 		const refusal = Object.assign(new Error("403 refused"), {
 			status: 403,

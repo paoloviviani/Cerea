@@ -11,6 +11,7 @@ import type {
 	ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { logger } from "#lib/server/logger.ts";
+import { subAgentSessionHeader } from "#lib/server/sessionHeader.ts";
 import { defaultRefusal, grantCovers, subAgentGrant } from "#lib/server/runTools/grant.ts";
 import { createLoopTools } from "#lib/server/runTools/loopTools.ts";
 import type { McpToolMapping, OpenAiTool } from "#lib/server/mcp/tools.ts";
@@ -260,6 +261,7 @@ export function buildSubAgentPolicy(input: {
 	];
 	if (nestedTools.length === 0) return { error: spec.failure.noTools };
 	const availableNames = new Set(nestedTools.map((tool) => tool.function.name));
+	const sessionHeaders = subAgentSessionHeader(ctx.conversationId, ctx.toolCallId);
 	const owner = {
 		userId: ctx.userId?.toString(),
 		conversationId: ctx.conversationId?.toString(),
@@ -796,7 +798,7 @@ export function buildSubAgentPolicy(input: {
 					sendNonStreaming(
 						deps.openai,
 						request,
-						{ signal, headers, timeout: NESTED_CALL_TIMEOUT_MS },
+						{ signal, headers: { ...headers, ...sessionHeaders }, timeout: NESTED_CALL_TIMEOUT_MS },
 						deps.reportUsage
 					);
 				return deps.refreshAuth

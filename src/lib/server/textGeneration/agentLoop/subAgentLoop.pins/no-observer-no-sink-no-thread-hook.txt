@@ -1,10 +1,10 @@
 #1 lease "own scope created"
-#2 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"none"}
+#2 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":null},"timeout":120000,"signal":"none"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #3 builtin-call {"name":"web_search","args":{"q":"a"},"toolCallId":"c1_0","signal":"none","sink":false}
 #4 log-rows [{"label":"delegate","iteration":0,"toolName":"web_search","arguments":"{\"q\":\"a\"}","repeatCount":1,"status":"success"},{"label":"delegate","iteration":0,"toolName":"nope","arguments":"{}","repeatCount":1,"status":"error","error":"Tool 'nope' not available for delegate."}]
-#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"none"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":null},"timeout":120000,"signal":"none"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
   {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"web_search","arguments":"{\"q\":\"a\"}"}},{"id":"c1_1","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}

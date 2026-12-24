@@ -50,6 +50,7 @@ import { urlsInUserText } from "../builtinTools/webFetchTool";
 import { injectPlanState, PLAN_TOOL_NAME } from "../builtinTools/planTool";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { turnTagHeader } from "#lib/server/turnCost.ts";
+import { sessionHeader } from "#lib/server/sessionHeader.ts";
 import {
 	TurnStatsCollector,
 	type CallReport,
@@ -702,6 +703,9 @@ async function* runMcpFlowInner({
 				// Labels each call with the turn, so its cost can be read once the
 				// gateway has settled it (turnCost.ts).
 				...turnTagHeader(messageId, conv._id),
+				// Keeps the chat on one target of a routed alias. Sub-agents share this
+				// client and name their own session over it (subAgentPolicy.ts).
+				...sessionHeader(conv._id),
 			},
 		});
 		// Numbers for the answer's info dot, summed over every call of this turn.
