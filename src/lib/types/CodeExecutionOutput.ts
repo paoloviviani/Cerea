@@ -71,6 +71,11 @@ export interface CodeExecutionOutput {
 	supersededVersion?: number;
 	/** A PDF viewer save: the browser's name for it, so a retry finds this version again. */
 	saveKey?: string;
+	/**
+	 * The saves of an app (`/api/v3`) that ended on this version, by the id the app gave each, with
+	 * the hash of what it uploaded: a repeat finds its answer instead of making a version.
+	 */
+	appSaves?: Array<{ key: string; upload: string; supersededSha256?: string }>;
 	/** The model was told it has no tool to read this save (`pendingPdfEditsNote`). */
 	modelToldUnreadable?: boolean;
 	/** The assistant has read this version; a user's save the assistant has not read is news to it. */

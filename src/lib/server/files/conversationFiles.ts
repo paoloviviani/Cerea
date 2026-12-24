@@ -34,6 +34,7 @@ import { lockActive } from "#lib/server/documents/live/turnLock.ts";
 import { SESSION_MAX_AGE_MS, getLive } from "#lib/server/documents/live/liveDocumentStore.ts";
 import { conversationBusy } from "#lib/server/schedules/chatTurn.ts";
 import { EDITOR_TOOL } from "#lib/server/euroOffice/kinds.ts";
+import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
 import { PDF_EDITOR_TOOL } from "#lib/utils/pdfEditorTool.ts";
 import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
@@ -282,7 +283,9 @@ function mountPlans(messages: LoadedMessage[], fallback: Date, branches: Map<str
 }
 
 function authorOfRow(row: CodeExecutionOutput): VersionAuthorKind {
-	if (row.tool === EDITOR_TOOL || row.tool === PDF_EDITOR_TOOL) return "user";
+	if (row.tool === EDITOR_TOOL || row.tool === PDF_EDITOR_TOOL || row.tool === APP_EDIT_TOOL) {
+		return "user";
+	}
 	return row.tool || row.turnMessageId ? "assistant" : "tool";
 }
 

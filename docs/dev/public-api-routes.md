@@ -51,8 +51,6 @@ What an app needs by sections 7 to 12 that no route offers today.
 | Need                                                               | Section | Step   |
 | ------------------------------------------------------------------ | ------- | ------ |
 | Cursor pages and `problem+json` errors on the areas of these steps | 10      | 2 to 4 |
-| Save a new version of any chat file, `409 file_locked`             | 11      | 4      |
-| Mermaid diagrams as pictures                                       | 11      | 4      |
 
 ## Sockets
 
@@ -172,6 +170,23 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
 | `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
 | `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
+| `/api/v3/conversations/[id]/files/[fileId]/versions`                     | POST                  | save a new version of a file                | 0     |
+| `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/preview` | GET                   | PDF preview of an Office file               | 0     |
+| `/api/v3/conversations/[id]/office-editor`                               | POST                  | configuration for the Office editor         | 0     |
+| `/api/v3/conversations/[id]/office-editor/status`                        | GET                   | is the open editor current                  | 0     |
+| `/api/v3/conversations/[id]/office-editor/versions`                      | POST                  | keep the editor's content as a version      | 0     |
+| `/api/v3/conversations/[id]/documents/editor`                            | POST                  | a text document's editor is open            | 0     |
+| `/api/v3/conversations/[id]/documents/versions`                          | POST                  | save a hand edit of a document              | 0     |
+| `/api/v3/conversations/[id]/documents/pictures`                          | POST                  | add a picture to a document                 | 0     |
+| `/api/v3/conversations/[id]/documents/pictures/[sha256]`                 | GET                   | a picture of a document                     | 0     |
+| `/api/v3/conversations/[id]/documents/export`                            | GET                   | Word or PDF of a document                   | 0     |
+| `/api/v3/conversations/[id]/documents/files`                             | POST                  | put a Word file of a document in the chat   | 0     |
+| `/api/v3/slides/logo`                                                    | GET                   | the organisation's slide logo               | 0     |
+| `/api/v3/slides/pdf`                                                     | POST                  | slides as PDF                               | 0     |
+| `/api/v3/slides/pptx`                                                    | POST                  | slides as PowerPoint                        | 0     |
+| `/api/v3/slides/pptx/check`                                              | POST                  | which slides come out simpler               | 0     |
+| `/api/v3/tables/xlsx`                                                    | POST                  | a table as Excel                            | 0     |
+| `/api/v3/diagrams`                                                       | POST                  | a Mermaid diagram as a picture              | 0     |
 
 ### Sign-in and account
 
@@ -266,25 +281,25 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Artifacts and sharing
 
-| Route                                  | Methods      | For                                | Place                      |
-| -------------------------------------- | ------------ | ---------------------------------- | -------------------------- |
-| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                          |
-| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                          |
-| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                          |
-| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                          |
-| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                          |
-| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                          |
-| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                          |
-| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                          |
-| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                          |
-| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                          |
-| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                          |
-| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                          |
-| `/api/v2/slides/print`                 | POST         | slides as a printable page         | 4                          |
-| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                          |
-| `/s/[token]`                           | GET          | public link's page                 | outside: public share page |
-| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page |
-| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page |
+| Route                                  | Methods      | For                                | Place                       |
+| -------------------------------------- | ------------ | ---------------------------------- | --------------------------- |
+| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                           |
+| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                           |
+| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                           |
+| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                           |
+| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                           |
+| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                           |
+| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
+| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                           |
+| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                           |
+| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                           |
+| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                           |
+| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                           |
+| `/api/v2/slides/print`                 | POST         | slides as a printable page         | outside: browser print page |
+| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                           |
+| `/s/[token]`                           | GET          | public link's page                 | outside: public share page  |
+| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page  |
+| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page  |
 
 ### Computers, connectors and the browser
 

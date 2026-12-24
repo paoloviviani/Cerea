@@ -22,6 +22,7 @@ export const ERROR_CODES = {
 	not_supported_by_computer: { status: 409, title: "The computer's galopin cannot do this" },
 	refused_by_computer: { status: 403, title: "The computer does not allow this" },
 	file_changed: { status: 409, title: "The file changed on the computer" },
+	file_locked: { status: 409, title: "The assistant is working on the file" },
 	commit_failed: { status: 409, title: "The commit failed" },
 	worktree_has_changes: { status: 409, title: "The worktree has unsaved work" },
 	computer_busy: { status: 409, title: "The computer's browser is busy" },
