@@ -10,7 +10,7 @@ import {
 	type WriteGate,
 } from "#lib/server/code/panel/artifacts.ts";
 import { getPairedDevice } from "#lib/server/codeDevices.ts";
-import { toAgentArtifactDto, type EditRefusal } from "#lib/server/transfer/agentArtifacts.ts";
+import type { EditRefusal } from "#lib/server/transfer/agentArtifacts.ts";
 
 const GATES: Record<WriteGate, () => ApiProblem> = {
 	off_here: () => new ApiProblem("not_found", "Saving files is not turned on here."),
@@ -42,12 +42,12 @@ export const POST = apiRoute(
 		if (!locals.user || !file) throw new ApiProblem("not_found", "No such artifact.");
 		const device = await getPairedDevice(locals, file.scope.deviceId);
 		const outcome = await writeAgentEdit(event, locals.user._id, device, file, {
-			baseSha256: body.baseVersionId,
+			baseId: body.baseVersionId,
 			content: body.content,
 			session: body.editSession,
 		});
 		if (outcome.saved) {
-			return { saved: true, artifact: agentArtifactOut(toAgentArtifactDto(outcome.file)) };
+			return { saved: true, artifact: agentArtifactOut(outcome.file) };
 		}
 		if ("gate" in outcome) throw GATES[outcome.gate]();
 		const { reason } = outcome;

@@ -2,6 +2,8 @@ import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { ObjectId } from "mongodb";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
+import { agentVersionId } from "#lib/server/transfer/agentArtifacts.ts";
+import type { FileManifestEntry } from "#lib/types/FileRegistry.ts";
 import { artifactFileName, collectArtifacts } from "#lib/utils/artifacts.ts";
 import type { Message } from "#lib/types/Message.ts";
 
@@ -47,6 +49,8 @@ export interface ArtifactListItem {
 	size?: number;
 	/** Files only, and only when asked for: the stored row of the latest version. */
 	rowId?: ObjectId;
+	/** Agent files only, and only when asked for: the latest version's id (`agentVersionId`). */
+	versionId?: string;
 	/**
 	 * `kind: "agent"` (ADR 0150 item 3): a file an agent showed, kept in Cerea. `conversationId` and
 	 * `conversationTitle` are the chat that started the session when there is one, else empty; the
@@ -260,13 +264,20 @@ interface AgentRow {
 	scope: { deviceId: string; sessionId: string };
 	provenance: { kind: string; workspaceId?: string };
 	versionCount: number;
-	latest: { sha256: string; size: number; mime: string; at: Date } | null;
+	latest: {
+		sha256: string;
+		size: number;
+		mime: string;
+		at: Date;
+		files?: FileManifestEntry[];
+	} | null;
 }
 
-async function agentItems(scope: ArtifactListScope): Promise<ArtifactListItem[]> {
+async function agentItems(scope: ArtifactListScope, ids = false): Promise<ArtifactListItem[]> {
 	if (!scope.userId || !scope.agents) return [];
 	// Only what a row of the list shows: the path, scope, provenance, the latest version's digest,
-	// size, type and date, and how many versions there are (never the versions themselves).
+	// size, type, date and kept files, and how many versions there are (never the versions
+	// themselves).
 	const rows = await collections.fileRegistry
 		.aggregate<AgentRow>([
 			{
@@ -284,7 +295,13 @@ async function agentItems(scope: ArtifactListScope): Promise<ArtifactListItem[]>
 					latest: {
 						$let: {
 							vars: { v: { $arrayElemAt: ["$versions", -1] } },
-							in: { sha256: "$$v.sha256", size: "$$v.size", mime: "$$v.mime", at: "$$v.at" },
+							in: {
+								sha256: "$$v.sha256",
+								size: "$$v.size",
+								mime: "$$v.mime",
+								at: "$$v.at",
+								files: "$$v.files",
+							},
 						},
 					},
 				},
@@ -352,6 +369,9 @@ async function agentItems(scope: ArtifactListScope): Promise<ArtifactListItem[]>
 			at: latest.at.toISOString(),
 			sha256: latest.sha256,
 			size: latest.size,
+			...(ids
+				? { versionId: agentVersionId({ ...latest, files: latest.files ?? undefined }) }
+				: {}),
 			agent: {
 				fileId: row._id.toHexString(),
 				deviceId: row.scope.deviceId,
@@ -379,7 +399,7 @@ export async function allArtifacts(
 	const [files, texts, agents] = await Promise.all([
 		fileItems(chats, rowIds),
 		chats.size === 0 ? [] : textItems(scope),
-		agentItems(scope),
+		agentItems(scope, rowIds),
 	]);
 	const wanted = fold(q.trim());
 	return [...files, ...texts, ...agents]

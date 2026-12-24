@@ -18,5 +18,6 @@ export const POST: RequestHandler = async ({ locals, params }) => {
 	// Only agent copies are pruned here (other scopes have their own routes).
 	const result = await pruneAgentCopy(locals.user._id, new ObjectId(params.id));
 	if (!result) error(404, "No such artifact.");
-	return json(result);
+	const { versions, ...counts } = result;
+	return json({ ...counts, kept: versions.map((v) => v.sha256) });
 };

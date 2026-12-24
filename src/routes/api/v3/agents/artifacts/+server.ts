@@ -4,7 +4,6 @@ import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
 import { agentArtifactOut } from "#lib/server/api/v3/artifacts.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 import { copyShown } from "#lib/server/code/panel/artifacts.ts";
-import { toAgentArtifactDto } from "#lib/server/transfer/agentArtifacts.ts";
 import { listScopeFiles, validRelPath } from "#lib/server/transfer/fileRegistry.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 
@@ -25,7 +24,7 @@ export const GET = agentRoute(
 		return {
 			computerName: device.name,
 			nextCursor: page.nextCursor,
-			items: page.items.map((file) => agentArtifactOut(toAgentArtifactDto(file))),
+			items: page.items.map(agentArtifactOut),
 		};
 	},
 	// The copies are Cerea's own: they are read whatever became of the computer.
@@ -41,9 +40,7 @@ export const POST = agentRoute(
 			});
 		}
 		const outcome = await copyShown(event, device, shown);
-		return outcome.copied
-			? { copied: true, artifact: agentArtifactOut(toAgentArtifactDto(outcome.file)) }
-			: outcome;
+		return outcome.copied ? { copied: true, artifact: agentArtifactOut(outcome.file) } : outcome;
 	}
 );
 

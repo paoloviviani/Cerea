@@ -16,12 +16,13 @@ import { shareStatus } from "#lib/server/sharing/shares.ts";
 import {
 	copyVerifiedShow,
 	saveAgentEdit,
+	type SaveEditInput,
 	type SaveEditOutcome,
 } from "#lib/server/transfer/agentArtifacts.ts";
 import { findOwnedBlob } from "#lib/server/transfer/blobRefs.ts";
 import { deleteVersions, getFile } from "#lib/server/transfer/fileRegistry.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
-import type { RegisteredFile } from "#lib/types/FileRegistry.ts";
+import type { FileVersion, RegisteredFile } from "#lib/types/FileRegistry.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { fileSaveBlock } from "#lib/utils/codeFiles.ts";
@@ -85,11 +86,11 @@ export async function copyShown(event: RequestEvent, device: CodeDevice, shown: 
 export async function openAgentCopy(
 	userId: OwnerKey,
 	fileId: ObjectId,
-	digest: string,
+	matches: (version: FileVersion) => boolean,
 	rel: string | null
 ): Promise<Response | string> {
 	const file = await ownedAgentCopy(userId, fileId);
-	const version = file?.versions.find((v) => v.sha256 === digest);
+	const version = file?.versions.find(matches);
 	if (!file || !version) return "No such file.";
 	let sha256 = version.sha256;
 	let name = file.path.split("/").pop() ?? "download";
@@ -128,7 +129,7 @@ export async function writeAgentEdit(
 	userId: OwnerKey,
 	device: CodeDevice,
 	file: RegisteredFile,
-	edit: { baseSha256: string; content: string; session: string }
+	edit: Pick<SaveEditInput, "baseSha256" | "baseId" | "content" | "session">
 ): Promise<EditAnswer> {
 	const deviceId = device._id.toHexString();
 	const workspaceId = file.provenance.kind === "machine" ? file.provenance.workspaceId : "";
@@ -188,18 +189,15 @@ export async function pruneAgentCopy(userId: OwnerKey, id: ObjectId) {
 	const older = file.versions.filter((v) => v.sha256 !== latest?.sha256);
 	const going = older.filter((v) => !shared.has(v.sha256));
 	const keptShared = older.length - going.length;
-	const keptNow = file.versions.map((v) => v.sha256);
-	if (!latest || going.length === 0) return { deleted: 0, keptShared, kept: keptNow };
+	if (!latest || going.length === 0) return { deleted: 0, keptShared, versions: file.versions };
 	await deleteVersions(
 		userId,
 		id,
-		going.map((v) => v.sha256)
+		going.map((v) => v.sha256),
+		{ keepLatest: true }
 	);
 	// What was kept, as the server holds it now: the client keeps exactly these.
-	const after = await getFile(userId, id);
-	return {
-		deleted: going.length,
-		keptShared,
-		kept: (after?.versions ?? []).map((v) => v.sha256),
-	};
+	const versions = (await getFile(userId, id))?.versions ?? [];
+	const stayed = new Set(versions.map((v) => v.sha256));
+	return { deleted: going.filter((v) => !stayed.has(v.sha256)).length, keptShared, versions };
 }

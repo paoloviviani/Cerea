@@ -15,12 +15,23 @@ const world = vi.hoisted(() => ({
 	link: {} as Record<string, unknown>,
 	caps: { fileTransfer: true, fileWrite: true } as Record<string, boolean> | null,
 	gate: vi.fn(),
+	origin: undefined as string | undefined,
 	space: vi.fn(async () => "live"),
 }));
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
 	loginEnabled: true,
 }));
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const actual = await original<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...actual,
+		appConfig: new Proxy(actual.appConfig, {
+			get: (target, p) =>
+				p === "PUBLIC_ORIGIN" && world.origin !== undefined ? world.origin : Reflect.get(target, p),
+		}),
+	};
+});
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
 	codeAgentsEnabled: () => world.agents,
@@ -44,13 +55,15 @@ vi.mock("#lib/server/code/machines.ts", async (original) => ({
 vi.mock("#lib/server/mcp/apps/pageCall.ts", () => ({ callToolFromPage: world.gate }));
 vi.mock("#lib/server/trackioSpace.ts", () => ({ fetchTrackioSpaceStatus: world.space }));
 
-const { collections, ready } = await import("#lib/server/database.ts");
+const { ready } = await import("#lib/server/database.ts");
 await ready;
+const { collections } = await import("#lib/server/database.ts");
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
+const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
 const { conversationOf, message } = await import("./apiHarness.ts");
 const { putContentBlob } = await import("#lib/server/blobs/contentAddressed.ts");
-const { registerVersion } = await import("#lib/server/transfer/fileRegistry.ts");
+const { deleteVersions, registerVersion } = await import("#lib/server/transfer/fileRegistry.ts");
 const { storeDeliverable, MCP_APP_FILE_TOOL } =
 	await import("#lib/server/execution/deliverables.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
@@ -116,7 +129,7 @@ const code = async (res: Response) => (await res.json()).code as string;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 afterEach(async () => {
-	Object.assign(world, { agents: true, apps: "all", link: {} });
+	Object.assign(world, { agents: true, apps: "all", link: {}, origin: undefined });
 	world.caps = { fileTransfer: true, fileWrite: true };
 	world.gate.mockReset();
 	world.space.mockClear();
@@ -201,6 +214,20 @@ describe("the artifacts list", () => {
 		const stranger = await caller();
 		expect((await items(stranger.app)).items).toEqual([]);
 		expect((await list(me.signedOut)).status).toBe(401);
+	});
+
+	it("says which file a privacy rule withheld", async () => {
+		const me = await caller();
+		await chatWithArtifacts(me);
+		const fileOf = async () => (await items(me.app)).items.find((item) => item.kind === "file");
+		expect((await fileOf())?.withheld).toBeUndefined();
+
+		await collections.codeExecutionOutputs.updateOne(
+			{ sha256: sha("v2") },
+			{ $set: { withheld: { rule: "secrets" } } }
+		);
+
+		expect((await fileOf())?.withheld).toEqual({ rule: "secrets" });
 	});
 
 	it("filters by name and pages with a cursor", async () => {
@@ -307,8 +334,17 @@ async function computer(userId: ObjectId, over: object = {}) {
 	} as never);
 }
 
-async function copy(userId: ObjectId, path = "notes/plan.md", bodies = ["# Plan\n"]) {
+async function copy(
+	userId: ObjectId,
+	path = "notes/plan.md",
+	bodies = ["# Plan\n"],
+	styles: string[] = []
+) {
 	for (const [index, body] of bodies.entries()) {
+		const style = styles[index];
+		if (style !== undefined) {
+			await putContentBlob(collections.blobStore, userId, Buffer.from(style));
+		}
 		await putContentBlob(collections.blobStore, userId, Buffer.from(body));
 		await registerVersion({
 			userId,
@@ -330,6 +366,9 @@ async function copy(userId: ObjectId, path = "notes/plan.md", bodies = ["# Plan\
 				revision: "r1",
 				shownRevision: "r1",
 				callId: `call_${index}`,
+				...(style !== undefined
+					? { files: [{ relPath: "page.css", sha256: sha(style), size: style.length }] }
+					: {}),
 			},
 		});
 	}
@@ -343,6 +382,12 @@ const VERSIONS = "/agents/artifacts/[id]/versions";
 const BYTES = "/agents/artifacts/[id]/versions/[versionId]/content";
 const PRUNE = "/agents/artifacts/[id]/older-versions";
 const session = { computerId: DEVICE.toHexString(), sessionId: "s1" };
+
+/** A copy's versions as the API names them, oldest first. */
+async function versionsOf(as: As): Promise<string[]> {
+	const res = await go(as, "GET", COPIES, { query: session });
+	return (await res.json()).items[0].versions.map((v: { id: string }) => v.id);
+}
 
 async function owns() {
 	const me = await caller();
@@ -358,7 +403,7 @@ describe("an agent's copies", () => {
 		const body = contract.listAgentArtifactsEndpoint.response.parse(await res.json());
 		expect(body.computerName).toBe("Studio");
 		expect(body.items).toMatchObject([
-			{ id, path: "notes/plan.md", versions: [{ id: sha("# Plan\n"), author: "agent" }] },
+			{ id, path: "notes/plan.md", versions: [{ author: "agent" }] },
 		]);
 
 		await collections.codeDevices.updateOne({ _id: DEVICE }, { $set: { status: "revoked" } });
@@ -370,8 +415,9 @@ describe("an agent's copies", () => {
 		// Nor in the list of everything, where they are otherwise one item each.
 		expect((await items(me.app)).items).toEqual([]);
 		world.agents = true;
+		const [versionId] = await versionsOf(me.app);
 		expect((await items(me.app)).items).toMatchObject([
-			{ kind: "agent", versionId: sha("# Plan\n"), agent: { artifactId: id } },
+			{ kind: "agent", versionId, agent: { artifactId: id } },
 		]);
 	});
 
@@ -382,7 +428,7 @@ describe("an agent's copies", () => {
 			boundUntil: new Date(Date.now() + 3_600_000),
 		});
 		const res = await go(me.app, "GET", BYTES, {
-			params: { id, versionId: sha("# Plan\n") },
+			params: { id, versionId: (await versionsOf(me.app))[0] },
 			headers: { authorization: `Bearer ${stale.accessToken}` },
 		});
 		expect(await code(res)).toBe("reauth_required");
@@ -390,7 +436,7 @@ describe("an agent's copies", () => {
 
 	it("serves a version as a download, to its owner alone", async () => {
 		const { me, stranger, id } = await owns();
-		const params = { id, versionId: sha("# Plan\n") };
+		const params = { id, versionId: (await versionsOf(me.app))[0] };
 
 		const res = await go(me.app, "GET", BYTES, { params });
 		expect(await res.text()).toBe("# Plan\n");
@@ -430,7 +476,11 @@ describe("an agent's copies", () => {
 		);
 	});
 
-	const edit = { baseVersionId: sha("# Plan\n"), content: "# Plan\nMore\n", editSession: "e1" };
+	const editOf = async (as: As) => ({
+		baseVersionId: (await versionsOf(as))[0],
+		content: "# Plan\nMore\n",
+		editSession: "e1",
+	});
 
 	it("writes an edit back against the copy's revision", async () => {
 		const { me, stranger, id } = await owns();
@@ -440,6 +490,7 @@ describe("an agent's copies", () => {
 			return { entry: { revision: "r2" }, sha256: args.sha256, size: args.size };
 		};
 		const params = { id };
+		const edit = await editOf(me.app);
 
 		expect((await go(stranger.app, "POST", VERSIONS, { params, body: edit })).status).toBe(404);
 		expect((await go(me.signedOut, "POST", VERSIONS, { params, body: edit })).status).toBe(401);
@@ -459,6 +510,7 @@ describe("an agent's copies", () => {
 	it("never overwrites a file that changed, and says what is in the way", async () => {
 		const { me, id } = await owns();
 		const params = { id };
+		const edit = await editOf(me.app);
 		world.link.filesPull = async () => {
 			throw new OpError("conflict", "changed", { revision: "r9" });
 		};
@@ -495,8 +547,60 @@ describe("an agent's copies", () => {
 		world.agents = false;
 		expect((await go(me.app, "DELETE", PRUNE, { params: { id } })).status).toBe(404);
 		world.agents = true;
+		const [, latest] = await versionsOf(me.app);
 		const res = await go(me.app, "DELETE", PRUNE, { params: { id } });
-		expect(await res.json()).toEqual({ deleted: 1, keptShared: 0, keptVersionIds: [sha("2")] });
+		expect(await res.json()).toEqual({ deleted: 1, keptShared: 0, keptVersionIds: [latest] });
+	});
+
+	it("gives each version its own id, also with the same page and another stylesheet", async () => {
+		const me = await caller();
+		await computer(me.user._id);
+		const id = await copy(me.user._id, "p.html", ["<p>", "<p>"], ["a{}", "b{}"]);
+
+		const ids = await versionsOf(me.app);
+		expect(new Set(ids).size).toBe(2);
+		for (const [index, css] of ["a{}", "b{}"].entries()) {
+			const res = await go(me.app, "GET", BYTES, {
+				params: { id, versionId: ids[index] },
+				query: { file: "page.css" },
+			});
+			expect(await res.text()).toBe(css);
+		}
+		expect((await items(me.app)).items).toMatchObject([{ versionId: ids[1] }]);
+	});
+
+	it("tells a returned content from its first appearance, and edits from the latest", async () => {
+		const me = await caller();
+		await computer(me.user._id);
+		const id = await copy(me.user._id, "a.md", ["A\n", "B\n", "A\n"]);
+		const ids = await versionsOf(me.app);
+		expect(new Set(ids).size).toBe(3);
+		world.link.filesPull = async (args: { sha256: string; size: number }) => ({
+			entry: { revision: "r2" },
+			sha256: args.sha256,
+			size: args.size,
+		});
+		const save = (baseVersionId: string) =>
+			go(me.app, "POST", VERSIONS, {
+				params: { id },
+				body: { baseVersionId, content: "C\n", editSession: "e1" },
+			});
+
+		expect(await code(await save(ids[0]))).toBe("file_changed");
+		expect((await (await save(ids[2])).json()).saved).toBe(true);
+	});
+
+	it("never deletes the version that is latest when the delete is written", async () => {
+		const me = await caller();
+		await computer(me.user._id);
+		const id = await copy(me.user._id, "a.md", ["1", "2"]);
+
+		await deleteVersions(me.user._id, new ObjectId(id), [sha("1"), sha("2")], {
+			keepLatest: true,
+		});
+
+		const row = await collections.fileRegistry.findOne({ _id: new ObjectId(id) });
+		expect(row?.versions.map((v) => v.sha256)).toEqual([sha("2")]);
 	});
 });
 
@@ -571,6 +675,86 @@ describe("MCP apps", () => {
 		});
 		expect(app.contentSecurityPolicy).toContain("connect-src https://api.example.test");
 		expect(app.csp).toBeUndefined();
+		expect(app.input).toBeUndefined();
+	});
+
+	it("gives the page its input as sent, cut in messages and whole in tool-updates", async () => {
+		const { me, params } = await chatWithApp();
+		const sent = { note: null, rows: { first: "x".repeat(30_000) } };
+		const stored = await collections.conversations.findOne({ _id: new ObjectId(params.id) });
+		const reply = stored?.messages.find((m) => m.id === "a");
+		await collections.conversations.updateOne(
+			{ _id: new ObjectId(params.id), "messages.id": "a" },
+			{
+				$set: {
+					"messages.$.updates": [
+						{
+							type: "tool",
+							subtype: "call",
+							uuid: "t1",
+							call: { name: "show", parameters: { rows: "cut" } },
+							argumentsRaw: JSON.stringify(sent),
+						},
+						...(reply?.updates ?? []),
+					] as never,
+				},
+			}
+		);
+		const appOf = (updates: Array<{ subtype?: string; tool?: { result?: { app?: object } } }>) =>
+			updates.find((u) => u.subtype === "result")?.tool as {
+				truncated?: boolean;
+				result: { app: { input: typeof sent } };
+			};
+
+		const res = await go(me.app, "GET", "/conversations/[id]/messages", { params });
+		const items = (await res.json()).items;
+		const short = appOf(items.find((item: { id: string }) => item.id === "a").updates);
+		expect(short.truncated).toBe(true);
+		expect(short.result.app.input.note).toBeNull();
+		expect(short.result.app.input.rows.first.length).toBeLessThan(30_000);
+
+		const route = "/conversations/[id]/messages/[messageId]/tool-updates";
+		const token = (await signIn(me.user._id, { boundUntil: new Date(Date.now() + 3_600_000) }))
+			.accessToken;
+		const whole = await testRequest(handler(route), {
+			path: `/api/v3/conversations/${params.id}/messages/a/tool-updates`,
+			params: { ...params, messageId: "a" },
+			routeId: `/api/v3${route}` as never,
+			headers: { authorization: `Bearer ${token}` },
+		});
+		expect(appOf((await whole.json()).updates).result.app.input).toEqual(sent);
+	});
+
+	it("never lets a page's rules name Cerea's own origin", async () => {
+		const { me, params } = await chatWithApp();
+		const token = (await signIn(me.user._id, { boundUntil: new Date(Date.now() + 3_600_000) }))
+			.accessToken;
+		const named = async (declared: string, at = "https://proxy.example.test") => {
+			await collections.conversations.updateOne(
+				{ _id: new ObjectId(params.id) },
+				{
+					$set: {
+						"messages.$[m].updates.0.result.app.csp": { connectDomains: [declared] },
+					},
+				},
+				{ arrayFilters: [{ "m.id": "a" }] }
+			);
+			const res = await testRequest(handler("/conversations/[id]/messages"), {
+				path: `${at}/api/v3/conversations/${params.id}/messages`,
+				params,
+				routeId: "/api/v3/conversations/[id]/messages" as never,
+				headers: { authorization: `Bearer ${token}` },
+			});
+			const reply = (await res.json()).items.find((item: { id: string }) => item.id === "a");
+			return reply.updates.find((u: { type: string }) => u.type === "tool").tool.result.app.network
+				.connect;
+		};
+
+		world.origin = "https://Chat.example.test:443/";
+		expect(await named("https://chat.example.test")).toEqual([]);
+		// Without the setting, the address the request came to.
+		world.origin = "";
+		expect(await named("https://proxy.example.test")).toEqual([]);
 	});
 
 	it("serves the page as a download while apps are allowed, to the owner alone", async () => {
@@ -623,8 +807,16 @@ describe("MCP apps", () => {
 		const failed = await (await call()).json();
 		expect(failed).toMatchObject({ code: "upstream_error", detail: "The call failed." });
 
-		world.gate.mockResolvedValue({ ok: false, status: 429, code: "rate_limited", message: "m" });
-		expect(await code(await call())).toBe("rate_limited");
+		world.gate.mockResolvedValue({
+			ok: false,
+			status: 429,
+			code: "rate_limited",
+			message: "m",
+			retryAfterMs: 4200,
+		});
+		const limited = await call();
+		expect(limited.headers.get("retry-after")).toBe("5");
+		expect(await code(limited)).toBe("rate_limited");
 	});
 
 	it("takes a failure report of a page the chat holds", async () => {

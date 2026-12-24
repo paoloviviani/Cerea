@@ -37,6 +37,10 @@ const artifact = z
 			.describe(
 				"The latest version: of the chat's file (`file`), or of the agent's copy (`agent`)."
 			),
+		withheld: z
+			.object({ rule: z.string(), pipeline: z.string().optional() })
+			.optional()
+			.describe("`file`: a privacy rule withheld this version, so its content is not given out."),
 		agent: z
 			.object({
 				artifactId: z.string().describe("As `/agents/artifacts/{id}` names it."),
@@ -120,7 +124,11 @@ export const deleteOlderArtifactVersionsEndpoint = defineEndpoint({
 
 const agentVersion = z
 	.object({
-		id: z.string().describe("Names the content."),
+		id: z
+			.string()
+			.describe(
+				"Names this version. Not a checksum of its file: versions that differ only in the files kept beside it, or that bring earlier content back, have different ids."
+			),
 		size: z.number().int(),
 		type: z.string().describe("The media type."),
 		author: openEnum(["agent", "user"], "`user`: an edit of yours, written to the computer."),
@@ -286,11 +294,20 @@ export const getMcpAppContentEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary:
 		"The HTML of an app's page, to show only in an isolated web view under the result's `app` rules.",
+	description: [
+		"UTF-8 HTML sent as plain text and as an attachment. The page is untrusted. The client that shows it must:",
+		"- use a web view with an opaque origin, scripts only: no cookies, storage or token of the app's, no popups, downloads, modals, forms or top navigation, no native bridge but the MCP Apps one, and no referrer;",
+		"- put `app.contentSecurityPolicy` before any of the page's markup, allow no network beyond `app.network` and never Cerea's own origin, and grant no device permission that `app.permissions` does not list;",
+		"- show the user the origins the page may reach (`app.network.connect`, `resources` and `frames`);",
+		"- cancel every navigation of the view before it loads, after the page's own document, and close the view if a second document loads or the page initialises a second time;",
+		"- refuse every bridge request except `ui/initialize`, `ping`, `tools/call`, `ui/message`, `ui/open-link`, `ui/request-display-mode` and the size and log notifications;",
+		"- for `ui/message`, accept role `user` with text blocks only, keep at most 4,000 characters, and only offer the text to the user to send, at most once in 10 seconds;",
+		"- for `ui/open-link`, take only `http` and `https` addresses without a user name or password, and ask the user before opening one;",
+		"- give full screen only just after the user acted on the view (the web interface: within 3 seconds), refuse it to the page for 10 seconds after the user left it, and let the user leave it at any time.",
+	].join("\n"),
 	params: z.object({ id: z.string(), appId }),
 	response: z.undefined(),
 	raw: {
-		description:
-			"UTF-8 HTML sent as plain text and as an attachment. Untrusted: see public-api-artifacts.md for what the client must enforce.",
 		responseType: "text/plain",
 		responseHeaders: { "Content-Disposition": "`attachment`." },
 	},
@@ -306,6 +323,13 @@ export const callMcpAppToolEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary:
 		"Run a tool an app's page asked for, on the page's own connector. When it answers `approval_required`, ask the user outside the page and send the same call with `approval`.",
+	description: [
+		"- Ask outside the page, showing the tool and its arguments, with buttons that cannot be pressed the moment they appear.",
+		"- Send the answer with exactly the same `tool` and `arguments`: the approval is for that call alone and works once.",
+		"- Send `deny` when the user says no, and when they close the view with the question open. Otherwise the chat's one waiting place is held for 2 minutes and other calls answer `limit_reached`.",
+		"- Keep a page from looping: the web interface sends at most 20 of a page's calls in 10 seconds and holds at most 3 questions.",
+		"- On `rate_limited`, wait as long as `Retry-After` says.",
+	].join("\n"),
 	params: z.object({ id: z.string() }),
 	body: z.object({
 		connector: z.string().min(1).max(200).describe("The `app.connector` of the page."),

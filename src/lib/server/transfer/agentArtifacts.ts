@@ -326,6 +326,20 @@ export async function copyVerifiedShow(
 	return copyShownFile(link, { ...input, ...shown }, gate);
 }
 
+/**
+ * Names one version. The main file's digest does not: two versions can differ only in the files
+ * kept with it, and the same content can come back later. The time a version was made does not
+ * change while it is kept.
+ */
+export function agentVersionId(version: Pick<FileVersion, "sha256" | "files" | "at">): string {
+	const files = (version.files ?? [])
+		.map((file) => [file.relPath, file.sha256])
+		.sort(([a], [b]) => (a < b ? -1 : 1));
+	return createHash("sha256")
+		.update(JSON.stringify([version.sha256, files, version.at.getTime()]))
+		.digest("hex");
+}
+
 /** One version as the browser sees it: no digests of machine files beyond Cerea's own. */
 export interface AgentVersionDto {
 	sha256: string;
@@ -409,8 +423,12 @@ export type SaveEditOutcome =
 export interface SaveEditInput {
 	userId: OwnerKey;
 	fileId: ObjectId;
-	/** The version the edit started from: the latest version, and the revision that guards the write. */
-	baseSha256: string;
+	/**
+	 * The version the edit started from, which must be the latest: its revision guards the write.
+	 * Named by the digest of its file, or by `agentVersionId`.
+	 */
+	baseSha256?: string;
+	baseId?: string;
 	/** The whole file as the user edited it. */
 	content: string;
 	/** One editing session of the browser: its saves are one `user` version, as in the chat. */
@@ -491,14 +509,17 @@ export async function saveAgentEdit(
 	});
 	const file = await getFile(input.userId, input.fileId);
 	if (!file || file.scope.kind !== "agentSession") return refuse("not_found");
-	const base = file.versions.find((v) => v.sha256 === input.baseSha256);
+	const base = file.versions.find((v) =>
+		input.baseId ? agentVersionId(v) === input.baseId : v.sha256 === input.baseSha256
+	);
 	if (!base) return refuse("not_found");
 	if (!agentEditKindOf(file.path) || file.provenance.kind !== "machine")
 		return refuse("unsupported");
 	// First line; galopin refuses a secret path again (PROTOCOL §9.7).
 	if (isSecretPath(file.path)) return refuse("secret");
 	// Only the newest version is edited: a newer one means the file moved on under this edit.
-	if (file.versions.at(-1)?.sha256 !== base.sha256) return refuse("conflict");
+	const newest = file.versions.at(-1);
+	if (input.baseId ? newest !== base : newest?.sha256 !== base.sha256) return refuse("conflict");
 	if (!base.revision) return refuse("unsupported");
 	// The edit is written the way the file is: its encoding, line ending, last line and byte order
 	// mark. A file that is not UTF-8 is never rewritten (the browser read it as something else).

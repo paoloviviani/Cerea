@@ -22,7 +22,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	const answer = await openAgentCopy(
 		locals.user._id,
 		new ObjectId(params.id),
-		params.sha256,
+		(version) => version.sha256 === params.sha256,
 		url.searchParams.get("file")
 	);
 	if (typeof answer === "string") error(404, answer);

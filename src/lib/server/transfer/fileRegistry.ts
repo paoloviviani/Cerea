@@ -363,16 +363,23 @@ async function releaseRow(userId: OwnerKey, row: RegisteredFile): Promise<void> 
 	await releaseDigests(userId, row.versions.flatMap(versionDigests));
 }
 
-/** Delete versions of a file by digest ("delete older versions"); the entry goes with its last version. */
+/**
+ * Delete versions of a file by digest ("delete older versions"); the entry goes with its last
+ * version. With `keepLatest`, the latest version of the entry as it is when written stays,
+ * whatever was asked.
+ */
 export async function deleteVersions(
 	userId: OwnerKey,
 	fileId: ObjectId,
-	sha256s: string[]
+	sha256s: string[],
+	{ keepLatest = false }: { keepLatest?: boolean } = {}
 ): Promise<boolean> {
-	const drop = new Set(sha256s);
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const row = await getFile(userId, fileId);
 		if (!row) return false;
+		const drop = new Set(sha256s);
+		const latest = row.versions.at(-1);
+		if (keepLatest && latest) drop.delete(latest.sha256);
 		const kept = row.versions.filter((v) => !drop.has(v.sha256));
 		if (kept.length === 0) {
 			// Only the entry as read: a version registered meanwhile must not go with it.

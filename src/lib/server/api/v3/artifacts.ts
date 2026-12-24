@@ -5,11 +5,13 @@ import type { listArtifactsEndpoint } from "#lib/api/v3/artifacts.ts";
 import { allArtifacts, type ArtifactListItem } from "#lib/server/artifactsList.ts";
 import { codeAgentsAllowedFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { collections } from "#lib/server/database.ts";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { listConversationFiles } from "#lib/server/files/conversationFiles.ts";
 import { conversationFileId, outputVersionId } from "#lib/server/files/fileIds.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
-import type { AgentArtifactDto } from "#lib/server/transfer/agentArtifacts.ts";
+import { agentVersionId, toAgentArtifactDto } from "#lib/server/transfer/agentArtifacts.ts";
+import type { RegisteredFile } from "#lib/types/FileRegistry.ts";
 import { pageOfArray } from "./arrayPage.ts";
 import { ApiProblem } from "./problem.ts";
 
@@ -25,9 +27,34 @@ async function scopeProject(locals: App.Locals, wanted: string): Promise<ObjectI
 	return access.project._id;
 }
 
+/** The chats of these in which a privacy rule withheld something. */
+async function chatsWithWithheld(chats: string[]): Promise<string[]> {
+	const ids = chats.map((id) => new ObjectId(id));
+	const [attached, produced, kept] = await Promise.all([
+		collections.conversations
+			.find({ _id: { $in: ids }, "messages.files.withheld": { $exists: true } })
+			.project<{ _id: ObjectId }>({ _id: 1 })
+			.toArray(),
+		collections.codeExecutionOutputs
+			.find({ conversationId: { $in: ids }, withheld: { $exists: true } })
+			.project<{ conversationId: ObjectId }>({ conversationId: 1 })
+			.toArray(),
+		collections.blobStore.find("files", {
+			"metadata.conversation": { $in: chats },
+			"metadata.withheldRule": { $exists: true },
+		}),
+	]);
+	return [
+		...attached.map((row) => row._id.toString()),
+		...produced.map((row) => row.conversationId.toString()),
+		...kept.map((blob) => String(blob.metadata?.conversation)),
+	];
+}
+
 /**
- * The files-endpoint ids of the produced files on a page. They follow from the name, except in a
- * chat with pasted texts, whose files are read to find the right one.
+ * The files-endpoint ids of the produced files on a page, and whether a privacy rule withheld
+ * them. The ids follow from the name, except in a chat with pasted texts; that chat, and one
+ * with something withheld, has its files read.
  */
 async function fileIds(items: ArtifactListItem[]) {
 	const rows = items.filter((item) => item.rowId);
@@ -41,10 +68,16 @@ async function fileIds(items: ArtifactListItem[]) {
 				.project<{ _id: ObjectId }>({ _id: 1 })
 				.toArray()
 		: [];
-	const known = new Map<string, string>();
-	for (const { _id } of pasted) {
-		for (const file of await listConversationFiles({ _id })) {
-			for (const version of file.versions) known.set(version.id, file.id);
+	const known = new Map<string, { fileId: string; withheld?: WithheldByPrivacy }>();
+	const read = new Set([
+		...pasted.map((row) => row._id.toString()),
+		...(chats.length ? await chatsWithWithheld(chats) : []),
+	]);
+	for (const id of read) {
+		for (const file of await listConversationFiles({ _id: new ObjectId(id) })) {
+			for (const version of file.versions) {
+				known.set(version.id, { fileId: file.id, withheld: version.withheld });
+			}
 		}
 	}
 	return (item: ArtifactListItem) => {
@@ -52,7 +85,8 @@ async function fileIds(items: ArtifactListItem[]) {
 		const versionId = outputVersionId(item.rowId);
 		return {
 			versionId,
-			fileId: known.get(versionId) ?? conversationFileId(item.conversationId, item.name),
+			fileId: known.get(versionId)?.fileId ?? conversationFileId(item.conversationId, item.name),
+			withheld: known.get(versionId)?.withheld,
 		};
 	};
 }
@@ -95,7 +129,7 @@ export async function artifactsPage(
 			...ids(item),
 			...(item.agent
 				? {
-						versionId: item.sha256,
+						versionId: item.versionId,
 						agent: {
 							artifactId: item.agent.fileId,
 							computerId: item.agent.deviceId,
@@ -110,13 +144,14 @@ export async function artifactsPage(
 	};
 }
 
-export function agentArtifactOut({ id, path, versions }: AgentArtifactDto) {
+export function agentArtifactOut(file: RegisteredFile) {
+	const { id, path, versions } = toAgentArtifactDto(file);
 	return {
 		id,
 		path,
-		versions: versions.map(({ sha256, mime, at, files, callIds, ...version }) => ({
+		versions: versions.map(({ sha256: _, mime, at, files, callIds, ...version }, index) => ({
 			...version,
-			id: sha256,
+			id: agentVersionId(file.versions[index]),
 			type: mime,
 			createdAt: at,
 			callIds: callIds ?? [],
