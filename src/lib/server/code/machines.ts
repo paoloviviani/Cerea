@@ -92,6 +92,7 @@ import { resolveUpgradeOnHello } from "#lib/galopinUpgrade.ts";
 import { observeMachineEvent, safely } from "#lib/server/push/watch.ts";
 import {
 	agentFeedEvent,
+	agentFeedNewWorkspace,
 	agentFeedSession,
 	closeAgentFeed,
 	openAgentFeed,
@@ -798,12 +799,14 @@ export class MachineLink {
 	workspaceSuggest(args: { prefix: string }): Promise<{ directories: Directory[] }> {
 		return this.call("workspace.suggest", args);
 	}
-	workspaceCreate(args: {
+	async workspaceCreate(args: {
 		path?: string;
 		title?: string;
 		worktree?: { from: string; branch: string; base?: string };
 	}): Promise<{ workspace: Workspace }> {
-		return this.call("workspace.create", args);
+		const made = await this.call<{ workspace: Workspace }>("workspace.create", args);
+		agentFeedNewWorkspace(this.deviceId);
+		return made;
 	}
 	workspaceRename(args: { workspaceId: string; title: string }): Promise<{ workspace: Workspace }> {
 		return this.call("workspace.rename", args);

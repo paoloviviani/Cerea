@@ -6,6 +6,7 @@
  * (`AgentView`'s "Handed off from ‹title›", a title-based link, per the spec's "keep it simple").
  */
 import { randomUUID } from "node:crypto";
+import { agentFeedForget } from "#lib/server/code/agentFeed.ts";
 import { buildHandoffHistory } from "#lib/server/code/handoff.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
 import {
@@ -123,7 +124,11 @@ export async function handoffSession(
 					})
 				);
 			} catch (err) {
-				await link.sessionArchive({ sessionId: fork.id }).catch(() => undefined);
+				// The event feed was told of the fork when it was made.
+				await link.sessionArchive({ sessionId: fork.id }).then(
+					() => agentFeedForget(sourceDeviceId, fork.id),
+					() => undefined
+				);
 				throw err;
 			}
 			return { session: fork, deviceId: targetDeviceId };
