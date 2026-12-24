@@ -8,7 +8,9 @@ const computer = z
 		name: z.string(),
 		headless: z
 			.boolean()
-			.describe("No longer sent as true: every browser has a window. Kept for older apps."),
+			.describe(
+				"Its browser has no window: a page cannot be opened for the user. True only for a computer whose galopin is not yet updated."
+			),
 		default: z.boolean().describe("The user's default for browsing."),
 		current: z.boolean().describe("The one the conversation asked about already uses."),
 	})
@@ -63,7 +65,7 @@ export const openBrowserEndpoint = defineEndpoint({
 		"computer_offline",
 		"computer_busy",
 		"site_blocked",
-		// No longer sent; kept for older apps.
+		// Only from a computer whose galopin is not yet updated.
 		"browser_headless",
 		"upstream_error",
 	],

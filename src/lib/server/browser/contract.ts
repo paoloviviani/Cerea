@@ -685,7 +685,7 @@ export type OpenResult = z.infer<typeof openResultSchema>;
  * "You are driving" and goes on when the state is `agent` again. With `wait`, the call
  * returns when the state changes to `agent`, or after `waitedMs` (at most 25 s) with the state
  * as it is, so a long take-over is a series of short calls, each inside the call timeout.
- * A runtime with no way to be taken over always answers `agent`.
+ * A runtime with no way to be taken over (a headless browser) always answers `agent`.
  */
 export const controlRequestSchema = z.object({ wait: z.boolean().optional() });
 export type ControlRequest = z.infer<typeof controlRequestSchema>;

@@ -45,7 +45,9 @@ root; uploads reach the page only as a staged copy inside it (`stage/<id>/`, `br
 Playwright server (`machine://` url, `cerea-playwright`) with `browser_tabs {action: "new"}` and then
 `browser_navigate {url}` (a bare host gets `https://`; the deny list is checked first). It takes the computer's
 lease first and refuses with `busyMessage` while a task holds it. `availability.ts` lists the computers whose
-`cerea-playwright` is ready. Endpoints `/api/v2/browser/{computers,open,default}`, the composer's `OpenBrowserModal`
+`cerea-playwright` is ready. A galopin not yet updated may still run a browser with no window: it writes "the
+browser runs without a window" in the entry's description (`HEADLESS_MARKER`), and Open browser then answers
+"This computer's browser runs without a window." and opens nothing. Endpoints `/api/v2/browser/{computers,open,default}`, the composer's `OpenBrowserModal`
 and the Connectors card; `browserDefault` on the device row picks which computer the list shows first
 (`machineChoice.ts`), `Conversation.browserDeviceId` remembers the chat's last one. The gate learns nothing from
 these calls; its refs are forgotten on the page change as usual.
@@ -54,9 +56,15 @@ these calls; its refs are forgotten on the page change as usual.
 
 galopin no longer runs a browser of its own. At start and on every reload of `mcp.json` it removes a
 `cerea-playwright` entry that is not the desktop app's (`mcp-launch --connect-file`) and any
-`cerea-browser` entry (`agent/browser_retire.go`), with the editor that leaves the rest of the file
-byte for byte, then `browser/ms-playwright`, `browser/runtime`, the retired runtime's key and
-`browser.json`, and `browser/playwright-mcp` unless the app uses it. The profiles
+`cerea-browser` entry, when galopin wrote it (the description says "managed by 'galopin browser'",
+as every release wrote, or its arguments point into `<state>/browser`), then `browser/ms-playwright`,
+`browser/runtime`, the retired runtime's key and `browser.json` (`agent/browser_retire.go`). A server
+the user wrote under one of the two names stays in the file; it is only not offered, with one log line.
+`browser/playwright-mcp` and `playwright.json` are never deleted here: the app's `setup` runs beside
+`galopin run`. `galopin browser disable` removes them when no connect file is recorded. In a cloud
+environment (`GALOPIN_HOSTED`), or where `PLAYWRIGHT_BROWSERS_PATH` points at it, `ms-playwright`
+stays: agents keep browsers there. Every edit of `mcp.json` holds a lock on its directory from read
+to write, and the removal is decided on the bytes being edited. The profiles
 (`browser/playwright-profile`, `browser/profile`) hold sign-ins and are only deleted by
 `galopin browser disable --remove-profile`. A read-only or unparseable file is left as it is, its
 software too, and the hub does not offer the entry (`mcpconn.Config.Hide`). `setup` and `enable`
@@ -66,8 +74,8 @@ fails. A computer whose galopin is older than this keeps its entry: a standalone
 goes on working behind the gate, unsupported, and a `cerea-browser` one is neither a browser nor a
 connector.
 
-The published `/api/v3` keeps `browserReason` (always null), `headless` (always false) and the
-`browser_headless` problem code (never raised).
+The published `/api/v3` keeps `browserReason` (always null). `headless` and the `browser_headless`
+problem code come only from a computer whose galopin is not yet updated (the server is upgraded first).
 
 ## The Playwright gate (ADR 0144)
 

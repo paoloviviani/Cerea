@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 
 const state = vi.hoisted(() => ({
 	enabled: true,
-	ready: [] as Array<{ id: string; name: string }>,
+	ready: [] as Array<{ id: string; name: string; headless?: boolean }>,
 	rules: { allow: [] as string[], deny: [] as string[] },
 	call: vi.fn(),
 	held: new Set<string>(),
@@ -152,6 +152,17 @@ describe("POST /api/v2/browser/open", () => {
 		const body = await response.json();
 		expect(body.error).toBe("busy");
 		expect(body.message).toContain("busy");
+		expect(state.call).not.toHaveBeenCalled();
+	});
+
+	it("says plainly that a browser with no window cannot show a page (409), and opens nothing", async () => {
+		const id = await device(owner, "Server");
+		state.ready = [{ id, name: "Server", headless: true }];
+		const response = await post(owner, { deviceId: id, url: "https://a.example.com/" });
+		expect(response.status).toBe(409);
+		const body = await response.json();
+		expect(body.error).toBe("headless");
+		expect(body.message).toBe("This computer's browser runs without a window.");
 		expect(state.call).not.toHaveBeenCalled();
 	});
 

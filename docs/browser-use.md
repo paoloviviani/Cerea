@@ -65,7 +65,9 @@ Each step the assistant takes shows in the chat. If several browsers are on, it 
 
 **Open browser** lets you sign in or look at a page yourself, with no task. It is in the composer's
 **+** menu (**Open browser…**, with an optional address) and on the computer's card in Connectors. It
-needs no approval. It is refused while a task holds the browser.
+needs no approval. It is refused while a task holds the browser. A computer whose galopin is not yet
+updated may still have a browser without a window: there it says **This computer's browser runs without
+a window.**
 
 ## What the assistant can do
 

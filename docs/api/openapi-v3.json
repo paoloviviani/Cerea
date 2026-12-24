@@ -43417,7 +43417,7 @@
 					},
 					"headless": {
 						"type": "boolean",
-						"description": "No longer sent as true: every browser has a window. Kept for older apps."
+						"description": "Its browser has no window: a page cannot be opened for the user. True only for a computer whose galopin is not yet updated."
 					},
 					"default": {
 						"type": "boolean",

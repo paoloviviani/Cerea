@@ -7,7 +7,8 @@
  * with `browser_tabs` (a new tab) and `browser_navigate`, the same two tools a task would use. It is
  * still one browser per computer: refused, with the lease's own sentence, while a task holds it. On
  * the desktop app the page shows in the app's own browser panel; with the Cerea browser extension,
- * in the user's own Chrome or Edge.
+ * in the user's own Chrome or Edge. A computer whose galopin is not yet updated may still run a browser
+ * of its own with no window: there the browser says so and nothing is opened.
  *
  * The address must be http(s); a site on the deny list is refused.
  */
@@ -28,7 +29,7 @@ export type OpenResult =
 	| { ok: true; machine: string; title: string; url: string; tied: boolean }
 	| {
 			ok: false;
-			code: "busy" | "denied" | "bad_url" | "runtime";
+			code: "busy" | "denied" | "bad_url" | "runtime" | "headless";
 			status: number;
 			message: string;
 	  };
@@ -98,6 +99,14 @@ export async function openBrowserPage(options: {
 				message: `${host} is on this deployment's list of sites the browser may not use.`,
 			};
 		}
+	}
+	if (machine.headless) {
+		return {
+			ok: false,
+			code: "headless",
+			status: 409,
+			message: "This computer's browser runs without a window.",
+		};
 	}
 	const lease = await (deps.leases ?? mongoLeaseStore)
 		.acquire(machine.id, userId, `open:${randomUUID()}`)
