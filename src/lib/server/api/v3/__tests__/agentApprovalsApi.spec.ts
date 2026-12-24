@@ -324,6 +324,12 @@ describe("the list", () => {
 			409,
 			"approval_changed",
 		]);
+		// With what is shown now: the scope was never offered.
+		const { shown } = await listed(c, "gp_1", "once");
+		expect(code(await answer(c, "gp_1", "accept", { scope: "always", shown }))).toEqual([
+			400,
+			"invalid_request",
+		]);
 	});
 
 	it("draws a call to another computer from Cerea's record, never from the asking computer", async () => {

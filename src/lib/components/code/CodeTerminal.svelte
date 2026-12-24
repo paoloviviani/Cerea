@@ -193,6 +193,15 @@
 		}, delay);
 	}
 
+	/** The network or the user is back: a waiting reconnect starts now, and the delay over again. */
+	function retryNow(): void {
+		if (!reconnectTimer || document.visibilityState !== "visible") return;
+		clearTimeout(reconnectTimer);
+		reconnectTimer = null;
+		failedAttempts = 0;
+		void connect();
+	}
+
 	async function connect(): Promise<void> {
 		if (destroyed) return;
 		failure = null;
@@ -1049,6 +1058,9 @@
 		if (term) term.options.theme = xtermTheme(dark);
 	});
 </script>
+
+<svelte:window ononline={retryNow} />
+<svelte:document onvisibilitychange={retryNow} />
 
 <div
 	bind:this={root}

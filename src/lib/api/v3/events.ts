@@ -15,16 +15,57 @@ const task = z.object({
 	state: openEnum(["running", "needs_user", "done", "failed", "cancelled", "interrupted"]),
 });
 
+const agent = z.object({
+	computerId: z.string(),
+	agentId: z
+		.string()
+		.describe(
+			"The top session. Its sub-agents' work and asks, and open questions, count towards it, which they do not in `state` of `GET /agents` (see `treeState` there)."
+		),
+	state: openEnum(
+		["running", "waiting_approval", "error", "idle", "gone"],
+		"`waiting_approval`: it or a sub-agent asks for an approval or an answer. `error`: its last turn failed, until it starts again. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected."
+	),
+});
+const agentApproval = z.object({
+	id: z.string().describe("As in `GET /agents/approvals`: unique only within its session."),
+	computerId: z.string(),
+	agentId: z.string().describe("The session that asks, a sub-agent's included."),
+});
+
 export const eventSchemas = {
 	/** The first event of every connection. It replaces whatever the client held. */
 	snapshot: z.object({
 		replies: z.array(reply).describe("The replies running or waiting."),
 		approvals: z.array(approval).describe("Those waiting for an answer."),
 		tasks: z.array(task).describe("The background tasks running or needing the user."),
+		agents: z
+			.array(agent)
+			.optional()
+			.describe(
+				"The agent sessions that are not idle, on the computers connected now. Only for a sign-in from the last 7 days."
+			),
+		agentApprovals: z
+			.array(agentApproval)
+			.optional()
+			.describe("What agent sessions wait to be answered. As `agents`."),
 	}),
 	reply,
 	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
 	task,
+	agent: agent.describe(
+		"An agent session changed state: it replaces what you held for this `computerId` and `agentId`. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."
+	),
+	agent_approval: agentApproval
+		.extend({ state: openEnum(["open", "closed"]) })
+		.describe(
+			"An agent session asks, or no longer does: read `GET /agents/approvals`. When a computer's connection drops and returns, its asks are closed and then open again: know an ask by `computerId`, `agentId` and `id` together, and do not notify twice for one. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
+		),
+	reauth_required: z
+		.object({ code: z.literal("reauth_required") })
+		.describe(
+			"The sign-in is older than 7 days now: no more agent or schedule events come on this stream, which stays open. Sign in again for them."
+		),
 	schedule_run: z
 		.object({
 			scheduleId: z.string(),

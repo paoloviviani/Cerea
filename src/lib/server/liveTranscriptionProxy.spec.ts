@@ -148,6 +148,11 @@ describe("live transcription proxy: who may connect", () => {
 		expect(await connect()).toEqual({ ok: false, status: 401 });
 	});
 
+	it("answers 503 while the sign-in cannot be checked", async () => {
+		state.auth = { unverified: true } as never;
+		expect(await connect()).toEqual({ ok: false, status: 503 });
+	});
+
 	it("answers 409 when the model has no live mode, so the composer records a file", async () => {
 		state.model = null;
 		expect(await connect()).toEqual({ ok: false, status: 409 });

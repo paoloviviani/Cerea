@@ -90,6 +90,7 @@ import {
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { resolveUpgradeOnHello } from "#lib/galopinUpgrade.ts";
 import { observeMachineEvent, safely } from "#lib/server/push/watch.ts";
+import { agentFeedEvent, closeAgentFeed, openAgentFeed } from "#lib/server/code/agentFeed.ts";
 import {
 	handleMachineCall,
 	MACHINE_CALL_FEATURES,
@@ -340,6 +341,7 @@ function closeConnection(state: ConnectionState, code: number, reason: string): 
 	// not tell the terminal relay the machine went offline when it did not.
 	if (registry.get(state.deviceId) === state) {
 		registry.delete(state.deviceId);
+		closeAgentFeed(state.deviceId);
 		notifyConnectionChange(state.deviceId, false);
 		ringComputers(state.principal.userId);
 	}
@@ -552,6 +554,13 @@ export function startMachineRevalidationLoop(): void {
 	);
 }
 
+/** The event feed follows the agents of a confirmed computer that runs them. */
+function followAgents(state: ConnectionState): void {
+	const { deviceId, status, mode, principal } = state;
+	if (status !== "paired" || mode === "connectors" || isBrowserConnection(state)) return;
+	openAgentFeed(deviceId, principal.userId, new MachineLink(deviceId));
+}
+
 /** Sent once the browser confirms a pending machine (spec §4). A no-op if
  * the machine is not currently connected, or if its live connection is of another mode than the
  * one that was confirmed (a connectors confirm must not pair a live agent link, nor the reverse):
@@ -565,6 +574,8 @@ export function notifyDevicePaired(deviceId: string, expectedMode: MachineMode):
 	} catch (err) {
 		logger.warn({ err, deviceId }, "machine link: failed to push paired status");
 	}
+	// After that frame: until it hears it, the computer refuses every op.
+	followAgents(state);
 }
 
 function scheduleAuthDeadline(state: ConnectionState): void {
@@ -688,7 +699,7 @@ const notConnected = (message: string) =>
  * every call with an instant `unavailable` `OpError` rather than a hang.
  */
 export class MachineLink {
-	constructor(private readonly deviceId: string) {}
+	constructor(readonly deviceId: string) {}
 
 	/** The Auto map as this machine reads it (see `autoClassesForMachine`): what a session on it
 	 * reports back, so a caller comparing against `Session.autoClasses` compares this. */
@@ -1193,7 +1204,8 @@ export class MachineLink {
 		return this.call("session.setEffort", args);
 	}
 	/** A request that rewrites a session's history: whatever the answer, unless it was refused
-	 * outright, a partial or unanswered one may have rewritten it, so open streams read again. */
+	 * outright or never sent, a partial or unanswered one may have rewritten it, so open streams read
+	 * again. */
 	private async rewrite(
 		op: "session.revert" | "session.unrevert",
 		args: { sessionId: string; messageId?: string }
@@ -1203,7 +1215,10 @@ export class MachineLink {
 		try {
 			return await this.call<Record<string, never>>(op, args, ring);
 		} catch (err) {
-			refused = err instanceof OpError && (err.code === "invalid" || err.code === "unsupported");
+			refused =
+				err instanceof OpError &&
+				(["invalid", "unsupported", "not_found", "forbidden"].includes(err.code) ||
+					err.details?.notConnected === true);
 			throw err;
 		} finally {
 			if (!refused) ring();
@@ -1695,8 +1710,10 @@ export function acceptMachineConnection(
 				const owner = state;
 				// An unconfirmed machine's events start nothing here: no reviewer run, no token
 				// minted, no push (its own agent already refuses every op until it is paired).
-				if (owner.status === "paired" && owner.mode !== "connectors")
+				if (owner.status === "paired" && owner.mode !== "connectors") {
 					safely(() => observeMachineEvent(owner.principal.userId, owner.deviceId, envelope));
+					safely(() => agentFeedEvent(owner.deviceId, envelope));
+				}
 				if ((!listeners || listeners.size === 0) && treeListeners.size === 0) return;
 				if (listeners) for (const listener of listeners) listener(envelope);
 				for (const listener of treeListeners) listener(envelope);
@@ -1789,6 +1806,7 @@ export function acceptMachineConnection(
 			if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId, state);
 			closeMcpChannels(state, "The machine link closed.");
 			registry.delete(state.deviceId);
+			closeAgentFeed(state.deviceId);
 			notifyConnectionChange(state.deviceId, false);
 			ringComputers(state.principal.userId);
 		}
@@ -2199,6 +2217,7 @@ async function onHello(
 		logger.warn({ err, deviceId }, "machine link: failed to send welcome");
 	}
 	registry.set(deviceId, state);
+	followAgents(state);
 	notifyConnectionChange(deviceId, true);
 	ringComputers(principal.userId);
 	scheduleAuthDeadline(state);

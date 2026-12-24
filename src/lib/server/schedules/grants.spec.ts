@@ -4,7 +4,7 @@
  * already rotated), what a refused grant does, and that the path for an IdP that issues no refresh
  * token is the one it always was.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
@@ -71,6 +71,13 @@ vi.mock("openid-client", async (original) => {
 		refreshTokenGrant: async (_config: unknown, presented: string) => {
 			idp.calls.push(presented);
 			await new Promise((r) => setTimeout(r, 40));
+			// openid-client reads error bodies on 4xx only: a 500 arrives as the response itself.
+			if (idp.refuse && idp.refuseWith === "server_error") {
+				throw Object.assign(new Error("unexpected HTTP response status code"), {
+					name: "ClientError",
+					cause: Response.json({ error: idp.refuseWith }, { status: 500 }),
+				});
+			}
 			if (idp.refuse || presented !== idp.current) {
 				throw Object.assign(new Error(idp.refuseWith), {
 					name: "ResponseBodyError",
@@ -329,6 +336,29 @@ describe("a session that keeps its own refresh token", () => {
 	});
 });
 
+describe("signing in again on the same browser", () => {
+	it("drops the tokens kept for the session it replaces", async () => {
+		const saved = process.env.CHAT_SECRET_KEY;
+		delete process.env.CHAT_SECRET_KEY;
+		try {
+			const { sessions } = await login({ refresh: "rt-1", ageMs: 2 * 60_000 });
+			const { sessionId } = sessions[0];
+			const write = vi
+				.spyOn(collections.sessions, "updateOne")
+				.mockRejectedValue(new Error("database away"));
+			await findUser(sessionId, undefined, url);
+			write.mockRestore();
+			const kept = { key: `oauth.token.refresh:${sessionId}` };
+			expect(await collections.semaphores.countDocuments(kept)).toBe(1);
+
+			await login({ refresh: "rt-9", sessionId });
+			expect(await collections.semaphores.countDocuments(kept)).toBe(0);
+		} finally {
+			process.env.CHAT_SECRET_KEY = saved;
+		}
+	});
+});
+
 describe("a refused grant", () => {
 	it("ends the session, drops the grant, revokes it at the IdP; the chat schedules stay enabled", async () => {
 		const { user, sessions } = await login({ refresh: "rt-1", ageMs: 60_000 });
@@ -400,8 +430,8 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 		return { user, sessions };
 	}
 
-	it.each(["server_error", "invalid_client", "temporarily_unavailable"])(
-		"any OAuth error response (%s) from the token endpoint means the chain is dead: dropped, schedules stay on",
+	it.each(["invalid_grant", "server_error"])(
+		"a refusal (%s) means the chain is dead: dropped, schedules stay on",
 		async (error) => {
 			const { user, sessions } = await nearExpiry();
 			const _id = await chatSchedule(user._id);
@@ -413,6 +443,18 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 			expect(found.invalidateSession).toBe(true);
 			expect(await hasGrant(user._id)).toBe(false);
 			expect((await collections.schedules.findOne({ _id }))?.enabled).toBe(true);
+		}
+	);
+
+	it.each(["invalid_client", "temporarily_unavailable"])(
+		"%s says nothing about the grant: it stays",
+		async (error) => {
+			const { user } = await nearExpiry();
+			idp.refuse = true;
+			idp.refuseWith = error;
+
+			await expect(accessTokenFor(user._id)).rejects.toThrow(error);
+			expect(await hasGrant(user._id)).toBe(true);
 		}
 	);
 
@@ -458,15 +500,38 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 		expect(idp.calls).toEqual([]);
 		expect(await hasGrant(user._id)).toBe(true);
 
-		// Once the token has run out there is nothing left to keep.
+		// Once the token has run out the request fails: a held lock says nothing about the sign-in.
 		await collections.sessions.updateOne(
 			{ _id: sessions[0]._id },
 			{ $set: { "oauth.token.expiresAt": new Date(Date.now() - 1000) } }
 		);
-		expect((await findUser(sessions[0].sessionId, undefined, url)).invalidateSession).toBe(true);
+		await expect(findUser(sessions[0].sessionId, undefined, url)).rejects.toThrow(
+			"Another refresh"
+		);
 		expect(await hasGrant(user._id)).toBe(true);
 		await collections.semaphores.deleteMany({ key });
 	}, 30_000);
+
+	it.each([
+		["the database", () => vi.spyOn(collections.semaphores, "insertOne")],
+		[
+			"the identity provider",
+			async () => vi.spyOn(await import("#lib/server/auth.ts"), "refreshOAuthToken"),
+		],
+	])(
+		"fails the request, without signing out, when %s is away and the token has expired",
+		async (_name, target) => {
+			const { user, sessions } = await nearExpiry();
+			await collections.sessions.updateOne(
+				{ _id: sessions[0]._id },
+				{ $set: { "oauth.token.expiresAt": new Date(Date.now() - 1000) } }
+			);
+			const spy = (await target()).mockRejectedValue(new Error("it is away") as never);
+			await expect(findUser(sessions[0].sessionId, undefined, url)).rejects.toThrow("it is away");
+			spy.mockRestore();
+			expect(await hasGrant(user._id)).toBe(true);
+		}
+	);
 
 	it("an IdP that fails to answer keeps a session's good token, and does not touch the grant", async () => {
 		const { user, sessions } = await login({ refresh: "rt-1", ageMs: 4 * 60_000 });
@@ -511,6 +576,100 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 		);
 		await findUser(sessions[0].sessionId, undefined, url);
 		expect(idp.calls).toEqual(["rt-1"]);
+	});
+});
+
+describe("short-lived access tokens", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it.each([60, 90])("of %i seconds keep the sign-in, at once and later", async (seconds) => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const { user, sessions } = await login({ refresh: "rt-1", ageMs: seconds * 1000 });
+		const signedInAt = Date.now();
+		for (const after of [0, 40, 50]) {
+			vi.setSystemTime(signedInAt + after * 1000);
+			const found = await findUser(sessions[0].sessionId, undefined, url);
+			expect(found.invalidateSession).toBe(false);
+			expect(found.user?._id.equals(user._id)).toBe(true);
+			expect(found.oauth?.token.expiresAt.getTime()).toBeGreaterThan(Date.now());
+		}
+	});
+
+	it("keep the sign-in when the session's copy has run out and the grant's token is the same", async () => {
+		const { user, sessions } = await login({ refresh: "rt-1" });
+		await collections.sessions.updateOne(
+			{ _id: sessions[0]._id },
+			{ $set: { "oauth.token.expiresAt": new Date(Date.now() - 1000) } }
+		);
+		const found = await findUser(sessions[0].sessionId, undefined, url);
+		expect(found.invalidateSession).toBe(false);
+		expect(found.user?._id.equals(user._id)).toBe(true);
+		expect(found.oauth?.token.value).toBe("at-login");
+		expect(found.oauth?.token.expiresAt.getTime()).toBeGreaterThan(Date.now());
+	});
+});
+
+describe("a refresh whose tokens cannot be stored", () => {
+	const away = () =>
+		vi.spyOn(collections.scheduleGrants, "updateOne").mockRejectedValue(new Error("database away"));
+
+	async function nearExpiry() {
+		const { user, sessions } = await login({ refresh: "rt-1", ageMs: 120_000 });
+		await collections.scheduleGrants.updateOne(
+			{ userId: user._id },
+			{ $set: { accessExpiresAt: new Date(Date.now() - 1000) } }
+		);
+		return { user, sessions };
+	}
+	const storedToken = async (userId: ObjectId) =>
+		open((await collections.scheduleGrants.findOne({ userId }))?.refreshSealed ?? "");
+	const locks = (userId: ObjectId) =>
+		collections.semaphores.countDocuments({
+			key: `schedule.grant.refresh:${userId.toString()}`,
+		});
+
+	it("serves two requests with one grant call, and stores the answer when it can", async () => {
+		const { user, sessions } = await nearExpiry();
+		const write = away();
+
+		expect((await accessTokenFor(user._id)).value).toBe("at-1");
+		const found = await findUser(sessions[0].sessionId, undefined, url);
+		expect(found).toMatchObject({ invalidateSession: false, oauth: { token: { value: "at-1" } } });
+		expect(idp.calls).toEqual(["rt-1"]);
+		// No other process may refresh while the database has the spent token.
+		expect(await locks(user._id)).toBe(1);
+
+		write.mockRestore();
+		expect((await accessTokenFor(user._id)).value).toBe("at-1");
+		expect(idp.calls).toEqual(["rt-1"]);
+		expect(await storedToken(user._id)).toBe("rt-2");
+		expect(await locks(user._id)).toBe(0);
+	});
+
+	it("refreshes again with the kept token, and stores over the one the database still has", async () => {
+		const { user } = await nearExpiry();
+		const write = away();
+		await accessTokenFor(user._id);
+		const later = new Date(Date.now() + 3600_000);
+		expect((await accessTokenFor(user._id, { now: later })).value).toBe("at-2");
+		expect(idp.calls).toEqual(["rt-1", "rt-2"]);
+
+		write.mockRestore();
+		expect((await accessTokenFor(user._id)).value).toBe("at-2");
+		expect(await storedToken(user._id)).toBe("rt-3");
+		expect(await locks(user._id)).toBe(0);
+	});
+
+	it("is replaced by a login, which does not wait for the held lock", async () => {
+		const { user } = await nearExpiry();
+		const write = away();
+		await accessTokenFor(user._id);
+		write.mockRestore();
+
+		await login({ refresh: "rt-9", access: "at-9" });
+		expect((await accessTokenFor(user._id)).value).toBe("at-9");
+		expect(await storedToken(user._id)).toBe("rt-9");
+		expect(await locks(user._id)).toBe(0);
 	});
 });
 

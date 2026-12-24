@@ -743,6 +743,8 @@ export function providerRefusalReason(
 /** galopin's `error` code for a loop it stopped (the loop class's limit is `stop`): the turn was cancelled on
  * purpose, so it is read as finished, with this reason for the view's plain line. */
 const LOOP_STOPPED_CODE = "loop_stopped";
+/** A turn cut short by the end of the agent process: the `idle` that follows must not end it as done. */
+const PROCESS_RESTARTED_CODE = "process_restarted";
 
 function errorEventReason(message: string | undefined, code?: string): string | undefined {
 	if (!message) return undefined;
@@ -756,6 +758,7 @@ function errorEventReason(message: string | undefined, code?: string): string | 
  * to upgrade — other failures stay with whatever the transcript carries). */
 export function trackedErrorReason(event: { message: string; code?: string }): string | undefined {
 	if (event.code === LOOP_STOPPED_CODE) return LOOP_STOPPED_REASON;
+	if (event.code === PROCESS_RESTARTED_CODE) return event.message;
 	if (!isHttpStatus(event.code) || !event.message) return undefined;
 	return providerRefusalReason(event.message, event.code);
 }

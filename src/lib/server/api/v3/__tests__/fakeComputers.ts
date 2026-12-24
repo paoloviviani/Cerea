@@ -31,7 +31,12 @@ export async function fakeComputers() {
 
 	return {
 		/** A confirmed computer of `user`'s with one folder and one session. */
-		async machine(user: TestUser, options: FakeMachineOptions = {}) {
+		async machine(
+			user: TestUser,
+			options: FakeMachineOptions = {},
+			/** What it answers from its first moment on. */
+			setup?: (m: FakeMachine) => void
+		) {
 			const id = randomUUID();
 			principals.set(id, {
 				userId: user.user._id,
@@ -41,18 +46,26 @@ export async function fakeComputers() {
 				machineId: id,
 				machineName: "Fake",
 			});
-			const m = new FakeMachine(
-				`ws://127.0.0.1:${port}/api/v2/code/machine`,
-				{ "x-test-machine": id },
-				options
-			);
-			open.push(m);
-			const { deviceId } = await m.hello();
+			const connect = async (prepare?: (m: FakeMachine) => void) => {
+				const m = new FakeMachine(
+					`ws://127.0.0.1:${port}/api/v2/code/machine`,
+					{ "x-test-machine": id },
+					options
+				);
+				prepare?.(m);
+				open.push(m);
+				const { deviceId } = await m.hello();
+				return { m, deviceId };
+			};
+			const { m, deviceId } = await connect(setup);
 			const row = await collections.codeDevices.findOne({ _id: new ObjectId(deviceId) });
 			if (row && row.status === "pending") await confirmPendingDevice(row);
 			const sessionId = `ses-${deviceId}`;
+			if (options.machine?.mode !== "connectors") await m.settled();
 			m.model.sessions.push(fakeSession(sessionId));
-			return { m, deviceId, sessionId };
+			/** The same computer on a new connection. */
+			const reconnect = async (prepare?: (m: FakeMachine) => void) => (await connect(prepare)).m;
+			return { m, deviceId, sessionId, reconnect };
 		},
 		async closeMachines() {
 			for (const m of open.splice(0)) m.close();

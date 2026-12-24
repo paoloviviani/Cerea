@@ -3,6 +3,7 @@
  * what Cerea keeps for it. The one body behind the panel's delete and archive routes and the
  * chat's `agent_delete`.
  */
+import { agentFeedForget } from "#lib/server/code/agentFeed.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { logger } from "#lib/server/logger.ts";
 import { deleteSessionOrigins } from "#lib/server/code/messageOrigins.ts";
@@ -90,6 +91,7 @@ export async function deleteCodeSession(
 		outcome = isUntracked(err) ? await deleteUntracked(link, device, sessionId, wait) : "gone";
 	}
 	const deviceId = device._id.toHexString();
+	agentFeedForget(deviceId, sessionId);
 	await revokeRunTokens(device.userId, { deviceId, sessionId }).catch((err) =>
 		logger.error({ err, sessionId }, "failed to revoke a deleted session's run tokens")
 	);

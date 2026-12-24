@@ -147,7 +147,7 @@ export async function handleLiveTranscriptionUpgrade(
 		writeHttpRejection(socket, 503, "Could not check your sign-in.");
 		return;
 	}
-	if (auth.gatewayUnavailable) {
+	if (auth.gatewayUnavailable || auth.unverified) {
 		writeHttpRejection(socket, 503, "The service is unavailable right now.");
 		return;
 	}

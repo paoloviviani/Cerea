@@ -465,7 +465,11 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 		// -32800 is "request cancelled" (cancellation.md): an agent may answer a
 		// cancelled prompt with it instead of stopReason "cancelled". Either way
 		// a cancel is a quiet end of turn, never an error.
-		if msg.Error.Code != errRequestCancelled {
+		switch {
+		case msg.Error.lost:
+			b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventError,
+				ErrorMessage: backend.ProcessRestartedMessage, ErrorCode: backend.ProcessRestartedCode})
+		case msg.Error.Code != errRequestCancelled:
 			b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventError, ErrorMessage: b.hint(msg.Error.Message), ErrorCode: fmt.Sprint(msg.Error.Code)})
 		}
 		b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})
