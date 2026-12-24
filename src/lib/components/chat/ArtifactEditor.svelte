@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
 	import { base } from "#lib/utils/base.ts";
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import {
+		addDocumentPicture,
+		documentEditorCall,
+		savedDocumentVersion,
+		type DocumentEditorCall,
+	} from "#lib/utils/documentEditorApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import type { ArtifactEdit } from "#lib/types/Message.ts";
 	import type { ImageProblem, MarkdownEditor } from "#lib/utils/markdownEditor.ts";
@@ -61,7 +68,6 @@
 	}: Props = $props();
 
 	const key = crypto.randomUUID();
-	const url = $derived(`${base}/conversation/${conversationId}/artifact-edit`);
 	let host = $state<HTMLDivElement>();
 	let editor: MarkdownEditor | undefined;
 	let status = $state<"loading" | "ready" | "failed">("loading");
@@ -104,30 +110,26 @@
 	}
 	let beatTimer: ReturnType<typeof setInterval> | undefined;
 
-	async function post(body: Record<string, unknown>, keepalive = false) {
-		return fetch(url, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ identifier, key, ...body }),
-			keepalive,
-		});
+	type Unnamed<C> = C extends unknown ? Omit<C, "identifier" | "key"> : never;
+
+	function post(call: Unnamed<DocumentEditorCall>, keepalive = false) {
+		return documentEditorCall(
+			conversationId,
+			{ identifier, key, ...call } as DocumentEditorCall,
+			keepalive
+		);
 	}
 
 	/** A picture added by hand: stored as a file of the chat, the document holds its reference. */
 	async function uploadImage(file: File): Promise<string> {
-		const form = new FormData();
-		form.append("file", file);
-		const res = await fetch(`${url}/image`, { method: "POST", body: form });
-		if (res.status === 413) {
-			note = "too_large";
-			throw new Error("too large");
+		try {
+			return await addDocumentPicture(conversationId, file, key);
+		} catch (err) {
+			const status = err instanceof ApiV3Error ? err.status : 0;
+			if (status === 413) note = "too_large";
+			if (status === 415) note = "unsupported";
+			throw err;
 		}
-		if (res.status === 415) {
-			note = "unsupported";
-			throw new Error("unsupported");
-		}
-		if (!res.ok) throw new Error(String(res.status));
-		return ((await res.json()) as { ref: string }).ref;
 	}
 
 	function showImage(reference: string): string {
@@ -277,7 +279,7 @@
 			note = "save-failed";
 			return null;
 		}
-		const body = (await res.json()) as { unchanged: boolean; edit: ArtifactEdit };
+		const body = await savedDocumentVersion(res);
 		if (body.unchanged) return null;
 		baseline = markdown;
 		onsaved?.(messageId, body.edit);
