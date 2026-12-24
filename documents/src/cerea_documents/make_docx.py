@@ -30,6 +30,7 @@ from lxml import etree
 from . import charts, omml
 from .determinism import FIXED, fix_zip
 from .errors import InvalidRequest
+from .images import for_word
 from .images_ref import ImageSet
 from .theme import Theme
 from .verify import _as_plain_docx
@@ -698,7 +699,7 @@ class DocxBuilder:
         p = self.doc.add_paragraph()
         p.alignment = ALIGNS[align]
         p.paragraph_format.keep_with_next = bool(caption)
-        shape = p.add_run().add_picture(io.BytesIO(data), width=Emu(w), height=Emu(h))
+        shape = p.add_run().add_picture(io.BytesIO(for_word(data)), width=Emu(w), height=Emu(h))
         shape._inline.docPr.set("descr", alt)
         if caption:
             self._caption(caption, align)

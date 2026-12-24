@@ -13,6 +13,7 @@ import pptx
 import pypdf
 import pytest
 from docx.shared import RGBColor
+from PIL import Image
 
 from cerea_documents import create
 from cerea_documents.config import Limits
@@ -411,6 +412,19 @@ def test_images_in_every_format_and_a_missing_one_is_named() -> None:
     assert b"/DCTDecode" in p
     with pytest.raises(InvalidRequest, match=r"images sent: \['a.jpg'\]"):
         build("docx", {"blocks": [{"type": "image", "image": "missing.png"}]}, {"a.jpg": jpg})
+
+
+def test_a_jpeg_without_a_jfif_or_exif_header_goes_in_a_word_file() -> None:
+    """What libvips (the chat's own conversions) and some cameras write; python-docx refuses it as it is."""
+    plain = jpeg(80, 40)
+    assert plain[2:4] == b"\xff\xe0" and plain[6:10] == b"JFIF"
+    bare = plain[:2] + plain[4 + int.from_bytes(plain[4:6], "big") :]
+    assert b"JFIF" not in bare
+    _, d = build("docx", {"blocks": [{"type": "image", "image": "a.jpg", "width_cm": 2}]}, {"a.jpg": bare})
+    with zipfile.ZipFile(io.BytesIO(d)) as z:
+        media = z.read(next(n for n in z.namelist() if n.startswith("word/media/")))
+    with Image.open(io.BytesIO(media)) as placed, Image.open(io.BytesIO(bare)) as sent:
+        assert placed.format == "JPEG" and placed.tobytes() == sent.tobytes()
 
 
 def test_oversized_image_is_clamped_to_the_text_width() -> None:

@@ -112,6 +112,12 @@ export interface Picture {
 const PICTURE =
 	/!\[((?:\\.|[^[\]\\\n\r]|\[(?:\\.|[^[\]\\\n\r]){0,1000}\](?!\()){0,1000})\]\(([ \t]{0,100}<[^<>\n\r]{1,500}>[ \t]{0,500}|(?:\\.|[^()<>"\\\n\r]|\((?:\\.|[^()<>"\\\n\r]){0,500}\)){1,500})(?:("(?:\\[^"\n\r]|[^"\\\n\r]){0,300}")[ \t]{0,100})?\)/g;
 
+/** A fence's run of backticks or tildes, also in a quote or a list item, and what follows it. */
+const FENCE = /^[\s>]{0,100}(?:(?:[-*+]|\d{1,9}[.)])\s{1,10})?(`{3,}(?=[^`]*$)|~{3,})(.*)/;
+
+/** A 'single quoted' title, which the pattern reads as the address's end. */
+const SINGLE_QUOTED = /^(.*\S)[ \t]+'([^']*)'$/;
+
 /** Whether an odd number of backslashes stands before `at`. */
 function escaped(text: string, at: number): boolean {
 	let slashes = 0;
@@ -139,7 +145,7 @@ function withoutCode(line: string): string {
 	for (let i = 0; i < runs.length; i++) {
 		const close = closer[i];
 		if (close === undefined) continue;
-		const end = runs[close].at + runs[close].size + (runs[close].length - runs[close].size);
+		const end = runs[close].at + runs[close].size;
 		const start = runs[i].at;
 		out += line.slice(copied, start) + "_".repeat(end - start);
 		copied = end;
@@ -155,16 +161,25 @@ function withoutCode(line: string): string {
  */
 export function picturesIn(markdown: string): Picture[] {
 	const pictures: Picture[] = [];
-	let fenced = false;
+	let fence: string | undefined;
+	/** As the exporter counts fences: a picture placed where it sees code would be missing there. */
+	let exporterFenced = false;
 	let offset = 0;
 	for (const line of markdown.split("\n")) {
 		const lineStart = offset;
 		offset += line.length + 1;
-		if (/^\s*(```|~~~)/.test(line)) {
-			fenced = !fenced;
+		if (/^\s*(```|~~~)/.test(line)) exporterFenced = !exporterFenced;
+		const mark = FENCE.exec(line);
+		if (fence) {
+			// Only a run of the same character, as long or longer and alone on its line, closes it.
+			if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = undefined;
 			continue;
 		}
-		if (fenced || !line.includes("](")) continue;
+		if (mark) {
+			fence = mark[1];
+			continue;
+		}
+		if (exporterFenced || !line.includes("](")) continue;
 		const masked = withoutCode(line);
 		for (const match of masked.matchAll(PICTURE)) {
 			if (escaped(masked, match.index)) continue;
@@ -173,7 +188,8 @@ export function picturesIn(markdown: string): Picture[] {
 			const written = line.slice(from, from + destination.length);
 			// A title stands apart from the address.
 			if (title && !/[ \t]$/.test(written)) continue;
-			const trimmed = written.trim();
+			const quoted = title ? null : SINGLE_QUOTED.exec(written.trim());
+			const trimmed = quoted?.[1] ?? written.trim();
 			if (!trimmed) continue;
 			const addressStart = lineStart + from + written.indexOf(trimmed);
 			const titleStart = from + destination.length;
@@ -187,7 +203,7 @@ export function picturesIn(markdown: string): Picture[] {
 					"$1"
 				),
 				alt: line.slice(match.index + 2, match.index + 2 + alt.length),
-				title: line.slice(titleStart, titleStart + title.length),
+				title: quoted ? `"${quoted[2]}"` : line.slice(titleStart, titleStart + title.length),
 			});
 		}
 	}
@@ -605,5 +621,5 @@ async function unknownNote(names: string[], files: Files): Promise<string> {
 	const list = pictures.length
 		? `Pictures of this chat: ${pictures.slice(0, MAX_LISTED).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`
 		: "This chat has no pictures.";
-	return `no picture is shown for ${names.map((n) => JSON.stringify(n)).join(", ")}: no file of that name in this chat, so the address stays as written. ${list}`;
+	return `no picture is shown for ${names.map((n) => JSON.stringify(n)).join(", ")}: no file of that name in this chat, so the address stays as written, and Word and PDF exports of the document are refused while it is there. ${list}`;
 }

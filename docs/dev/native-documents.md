@@ -106,7 +106,8 @@ Before the block is stored the address becomes the reference; alt text and title
 - **Reading the pictures** (`picturesIn`): line by line like the exporter, outside fenced blocks
   and single-line code spans, one bounded regular expression per line. It does **not** see
   reference-style pictures (`![a][b]`), a picture broken over lines, a title with `\"` in it, or
-  the outer one of a picture in a picture; those stay as written. It does read indented code and
+  the outer one of a picture in a picture, and none after a fence the exporter would count as
+  still open; those stay as written. It does read indented code and
   HTML comments. The exporter keeps its own, narrower expression.
 - A placed picture is written as `![alt](cerea-file:<hash>)` or with `"title"`: nothing round the
   address, brackets in the alt text turned into parentheses, so the reading view, the exports, the

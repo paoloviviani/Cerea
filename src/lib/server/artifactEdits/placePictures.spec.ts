@@ -462,6 +462,26 @@ describe("the forms a picture is read in", () => {
 		}
 	});
 
+	it.each([
+		"````md\n```\n![x](a.png)\n```\n![x](/mnt/data/no.png)\n````",
+		"```\n~~~\n![x](a.png)\n~~~\n![x](a.png)\n```",
+		"> ```\n> ![x](a.png)\n> ```",
+		"- ```\n  ![x](/mnt/data/no.png)\n  ```",
+	])("leaves a picture in a code example alone: %j", async (code) => {
+		const photo = png("photo");
+		const t = tool(await chat([["a.png", photo]]));
+		const result = await t.create(`![y](a.png)\n\n${code}`);
+		expect(result.error).toBeUndefined();
+		expect(t.content()).toBe(`![y](${ref(photo)})\n\n${code}`);
+	});
+
+	it("takes a single-quoted title", async () => {
+		const photo = png("photo");
+		const t = tool(await chat([["a.png", photo]]));
+		await t.create(`![x](/mnt/data/a.png 'T') ![y](${ref(photo)} 'U')`);
+		expect(t.content()).toBe(`![x](${ref(photo)} "T") ![y](${ref(photo)} "U")`);
+	});
+
 	it("cuts an alt text to what the Word file takes", async () => {
 		const photo = png("photo");
 		const t = tool(await chat([["photo.png", photo]]));

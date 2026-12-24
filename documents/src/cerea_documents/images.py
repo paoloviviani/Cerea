@@ -71,3 +71,18 @@ def inspect_image(data: bytes, name: str, limits: Limits) -> ImageInfo:
         raise InvalidRequest(f"image {name!r} is damaged or oversized: {exc}", reason="image_damaged") from exc
     ext, ctype = ALLOWED[sniff]
     return ImageInfo(ext, ctype, w, h)
+
+
+# An Exif segment with an empty big-endian directory: no field, so nothing about the picture changes.
+_EMPTY_EXIF = b"\xff\xe1\x00\x16Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00"
+
+
+def for_word(data: bytes) -> bytes:
+    """`data` as python-docx can place it: it takes a JPEG only when its first segment is JFIF or Exif.
+
+    Many are neither (libvips, and so the chat's own conversions, writes none; Adobe's come first in others).
+    Exif and not JFIF is added, because JFIF would change how the colours of an Adobe RGB JPEG are read.
+    """
+    if data.startswith(b"\xff\xd8\xff") and data[6:10] not in (b"JFIF", b"Exif"):
+        return data[:2] + _EMPTY_EXIF + data[2:]
+    return data
