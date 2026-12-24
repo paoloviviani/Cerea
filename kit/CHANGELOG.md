@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **You can send while a reply is being written.** The message waits above the box and is sent when the reply ends, with the page open or not; you can edit or cancel it, or use **Stop and send**. Apps get the same through `/api/v3`. No action needed on update.
+
 ## v0.98.0 — 2026-12-24
 
 Pins: Cerea `0.98.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.48.0`, other images unchanged.

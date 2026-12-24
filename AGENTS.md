@@ -309,6 +309,7 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `projects` - Groups of conversations sharing standing context
 - `users` - User accounts (OIDC-backed)
 - `messageSendClaims` - Sends over `/api/v3` by the reply id the client chose, so that a repeat is safe; TTL 30 days ([docs/dev/public-api-send.md](docs/dev/public-api-send.md))
+- `waitingMessages` - Messages sent while a chat's reply runs, sent when it ends as whoever wrote them (ADR 0172, [docs/dev/public-api-send.md](docs/dev/public-api-send.md#messages-sent-while-a-reply-runs)); content goes once sent or withdrawn, the id stays 30 days
 - `appSignIns`, `appSignInRequests` - Native apps signed in as a user, and their one-time consent forms and codes; hashes only, TTL (ADR 0169)
 - `sessions` - Session data
 - `sharedArtifacts`, `shareSettings` - Public share links to an artifact or file (`src/lib/server/sharing/`, served at `/s/<token>`; user docs in [docs/artifacts.md](docs/artifacts.md))
