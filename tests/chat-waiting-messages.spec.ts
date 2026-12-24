@@ -121,3 +121,49 @@ test("Stop and send ends the reply and sends at once", async ({ page, mockOpenAI
 	);
 	await expect(composer(page)).toHaveValue("");
 });
+
+/** Keeps the page's messages from reaching the server until let go. */
+async function holdAdds(page: Page) {
+	let letGo = () => {};
+	const gate = new Promise<void>((resolve) => (letGo = resolve));
+	await page.route("**/waiting-messages", async (route) => {
+		if (route.request().method() === "POST") await gate;
+		await route.continue().catch(() => {});
+	});
+	return () => letGo();
+}
+
+test("a reload keeps the text the server does not have yet", async ({ page, mockOpenAI }) => {
+	await mockOpenAI.setDefaultScenario(HELD);
+	await startHeld(page);
+	await holdAdds(page);
+	await send(page, "not there yet");
+	await expect(waiting(page)).toContainText("not there yet");
+
+	// Not `page.reload()`: the fixtures' wait for hydration after it empties the box.
+	await page.evaluate(() => location.reload());
+
+	await expect(composer(page)).toHaveValue("not there yet");
+	await mockOpenAI.release();
+});
+
+test("Enter after the reply ended goes behind what still waits", async ({ page, mockOpenAI }) => {
+	await mockOpenAI.setDefaultScenario(HELD);
+	await startHeld(page);
+	const letGo = await holdAdds(page);
+	await send(page, "written first");
+	await mockOpenAI.setDefaultScenario({ content: ["Next", " reply", "."], chunkDelayMs: 5 });
+	await mockOpenAI.release();
+	await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
+
+	await composer(page).fill("written second");
+	await composer(page).press("Enter");
+	await expect(waiting(page)).toHaveCount(2);
+	letGo();
+
+	await expect(waiting(page)).toHaveCount(0);
+	const sent = page.locator('[data-message-type="user"]');
+	await expect(sent).toHaveCount(3);
+	await expect(sent.nth(1)).toContainText("written first");
+	await expect(sent.nth(2)).toContainText("written second");
+});

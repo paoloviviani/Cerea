@@ -284,7 +284,7 @@
 		(!navigating.to || navigating.to.params?.id === page.params.id);
 
 	/** Puts a send's unsent text in its chat's draft, and in the box when that chat is on screen. */
-	function keepText(send: Send) {
+	function keepText(send: Pick<Send, "chat" | "text" | "kept">) {
 		if (!send.text) return;
 		const here = !destroyed && page.params.id === send.chat;
 		const kept = keepUnsentSendAsDraft(
@@ -298,7 +298,7 @@
 	}
 
 	/** The server has a send whose text was kept when the user left: it is no longer unsent. */
-	function dropKept(send: Send) {
+	function dropKept(send: Pick<Send, "chat" | "kept">) {
 		const sent = send.kept;
 		if (!sent) return;
 		send.kept = undefined;
@@ -459,6 +459,7 @@
 			// The refresh found the chat deleted: the text goes back in the box.
 			if (data.deleted) {
 				sends.delete(send);
+				sendingFiles = false;
 				return giveBack(send);
 			}
 		}
@@ -1030,6 +1031,7 @@
 				? drawn.eventNumber
 				: (lastAssistant?.materializedSeq ?? (lastAssistant?.content ? undefined : 0));
 
+		waiting.stopping(convId);
 		stopRequestedFor = convId;
 		const stoppedConvId = convId;
 		$isAborted = true;
@@ -1128,6 +1130,8 @@
 		showing,
 		messages: () => messages,
 		giveBack: returnToBox,
+		keep: (chat, text) => keepText({ chat, text }),
+		unkeep: (chat, text) => dropKept({ chat, kept: text }),
 		reload: async (chat) => {
 			// A send's messages are not yet the server's: loading now would drop them.
 			if (owner || pending) return false;
@@ -1185,14 +1189,20 @@
 	function queueMessage(content: string, opts?: { dictated?: boolean }) {
 		const chat = convId;
 		const sending = owner?.chat === chat ? owner : undefined;
+		// The reply being followed can be on another branch than the one on screen.
+		const onScreen = messagesPath.some((m) => m.id === followedId);
 		const waitsFor =
 			sending?.replyId ??
-			(reattachController ? followedId : undefined) ??
+			(reattachController && onScreen ? followedId : undefined) ??
 			(
 				messagesPath.findLast(isRunningReply) ??
 				messagesPath.findLast((m) => m.from === "assistant")
 			)?.id;
-		if (!waitsFor) return void (draft = content);
+		if (!waitsFor) {
+			draft = content;
+			if (opts?.dictated) dictatedDraft = true;
+			return;
+		}
 		const taken = [...files];
 		files = [];
 		void waiting.add(
@@ -1293,6 +1303,12 @@
 	});
 
 	async function onMessage(content: string, opts?: { dictated?: boolean }) {
+		// The reply has just ended and what waited for it has not gone yet: this goes behind it.
+		// Not under a reply that waits for an approval or a question: that send goes as ever.
+		const reply = messagesPath.findLast((m) => m.from === "assistant");
+		const state = reply && turnStateOf(reply)?.state;
+		const parked = state === "waiting" || state === "awaiting_input";
+		if (!parked && waiting.expects(convId)) return queueMessage(content, opts);
 		await writeMessage({ prompt: content, dictated: opts?.dictated === true });
 	}
 
@@ -1414,6 +1430,7 @@
 			reattachController?.abort();
 			reattachController = undefined;
 			clearTimeout(reattachRetryTimer);
+			waiting.abandon(id);
 			for (const reply of messages) {
 				if (!isAssistantGenerationTerminal(reply)) reply.interrupted = true;
 			}
@@ -1527,6 +1544,7 @@
 			() => {}
 		);
 
+		if (!stays) waiting.keepUnsent(chat);
 		const typed = draft;
 		const texts = here.map((send) => send.text);
 		const held = owner?.chat === chat ? owner : undefined;
