@@ -14,7 +14,7 @@ import {
 	openComputers,
 	stubCodeStatus,
 } from "./fixtures";
-import { openShop } from "../scripts/docs-screenshots/common";
+import { openShop, phonePage } from "../scripts/docs-screenshots/common";
 
 test("@smoke a chat with a waiting session says so, and opening it leads to the session", async ({
 	page,
@@ -293,4 +293,58 @@ test.describe("on a touch screen wide enough for the sidebar", () => {
 		await expect(menu).toHaveCSS("opacity", "1");
 		expect((await menu.boundingBox())?.width).toBeGreaterThanOrEqual(24);
 	});
+});
+
+test("a session's row has its menu, on a phone and with a mouse", async ({
+	page,
+	db,
+	session,
+	browser,
+}) => {
+	await stubCodeStatus(page);
+	await openShop(page, db, session);
+	await seedConversation(db, session.sessionId, {
+		title: "Travel costs",
+		raw: { userId: (await db.collection("users").findOne({}))?._id },
+	});
+
+	// Desktop: the button shows on hover, and takes no room until then.
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	const desktop = page.locator("nav.app-sidebar").getByTestId("session-list-item").first();
+	const hidden = desktop.getByRole("button", { name: "Session actions" });
+	await expect(hidden).toHaveCSS("opacity", "0", { timeout: 30_000 });
+	await desktop.hover();
+	await expect(hidden).toHaveCSS("opacity", "1");
+	await hidden.click();
+	await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+	await expect(page).toHaveURL(new RegExp(`${E2E_APP_BASE}/$`));
+
+	// Phone: always there, a chat row's size and column.
+	const phone = await phonePage(browser, page);
+	await phone.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(phone);
+	await phone.getByRole("button", { name: "Open menu" }).click();
+	const list = phone.getByTestId("sidebar-list").filter({ visible: true });
+	const row = list.getByTestId("session-list-item").first();
+	const menu = row.getByRole("button", { name: "Session actions" });
+	await expect(menu).toHaveCSS("opacity", "1", { timeout: 30_000 });
+	const chatMenu = list
+		.locator("div.group", { hasText: "Travel costs" })
+		.getByRole("button", { name: "Chat actions" });
+	// The drawer slides in: read both in one poll.
+	await expect
+		.poll(async () => {
+			const [own, chat] = await Promise.all([menu.boundingBox(), chatMenu.boundingBox()]);
+			return own && chat ? [own.x - chat.x, own.width - chat.width] : null;
+		})
+		.toEqual([0, 0]);
+	expect((await menu.boundingBox())?.width).toBeGreaterThanOrEqual(24);
+	expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+	await menu.tap();
+	await phone.getByRole("menuitem", { name: "Delete" }).tap();
+	await expect(phone.getByRole("heading", { name: "Delete session" })).toBeVisible();
+	await expect(phone.getByRole("dialog")).toHaveCount(1);
+	await expect(phone).toHaveURL(new RegExp(`${E2E_APP_BASE}/$`));
+	await phone.context().close();
 });

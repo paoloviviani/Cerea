@@ -93,7 +93,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		localConnectorsEnabled: localConnectorsEnabled(),
 		// Per person (Pystino's `local_connectors` capability): null when granted, else why not,
 		// so the tab says so instead of showing a how-to that cannot work for them.
-		// Browser use (ADR 0116) is switched on: the Connectors tab then shows how to set up a browser.
+		// Browser use (ADR 0116) is switched on: the Connectors tab then offers the browser extension.
 		browserUseEnabled: browserEnabled(),
 		localConnectorsDenied: await localConnectorsAccessFor(locals).then((a) =>
 			a === "ok" ? null : a
