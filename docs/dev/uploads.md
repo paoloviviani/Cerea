@@ -56,9 +56,11 @@ S3 alike.
 - Size: the same limits as a send (30 MB, audio 25 MB), by the declared type at creation and by the
   bytes' real type when the last one arrives. What no send would take is refused then, and its
   bytes are dropped.
-- `purpose` is given at creation: `message` (the default) or `code_output`, a file a code run
-  made. A run output may be of any type (an unknown one is typed by its name) and keeps every size
-  limit; only a code run's answer takes it, a send refuses it.
+- `purpose` is given at creation: `message` (the default), `code_output`, a file a code run
+  made, or `recording`, audio or video to transcribe. A run output may be of any type (an unknown
+  one is typed by its name) and keeps every size limit; only a code run's answer takes it. A
+  recording is up to 25 MB, video included; only the transcription tool is meant for it. A send
+  refuses both.
 - Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`), for
   apps together. The web interface's uploads (the session cookie's: no app sign-in) are counted apart,
   500 and 300 MB.

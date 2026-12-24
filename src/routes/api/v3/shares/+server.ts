@@ -1,0 +1,63 @@
+import { ObjectId } from "mongodb";
+import { createShareEndpoint, listSharesEndpoint } from "#lib/api/v3/account.ts";
+import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { objectIdFrom, signedIn } from "#lib/server/api/v3/owned.ts";
+import { ApiProblem } from "#lib/server/api/v3/problem.ts";
+import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { linkItem, sharing } from "#lib/server/api/v3/shares.ts";
+import { requireCodeAgents } from "#lib/server/codeDevices.ts";
+import { sharingEnabled } from "#lib/server/sharing/settings.ts";
+import { createAgentShare, createShare, listOwnShares } from "#lib/server/sharing/shares.ts";
+import { sharedOnAppOrigin, shareUrl } from "#lib/server/sharing/urls.ts";
+
+export const GET = apiRoute(listSharesEndpoint, async ({ locals, query }) => {
+	const links = await listOwnShares(signedIn(locals)._id);
+	return {
+		enabled: await sharingEnabled(),
+		onAppOrigin: sharedOnAppOrigin(),
+		...pageOfArray("shares", links.map(linkItem), (link) => link.id, query),
+	};
+});
+
+function ownId(value: string, field: string): ObjectId {
+	const id = objectIdFrom(value);
+	if (!id) {
+		throw new ApiProblem("not_found", "No such artifact.", { fields: [`body.${field}`] });
+	}
+	return id;
+}
+
+export const POST = apiRoute(createShareEndpoint, async ({ locals, body }) => {
+	const user = signedIn(locals);
+	const { audience, expiryDays } = body;
+	let making;
+	if (body.kind === "agent") {
+		// The same gate as every other route over an agent's files.
+		await requireCodeAgents(locals);
+		making = createAgentShare(user, {
+			fileId: ownId(body.fileId, "fileId"),
+			sha256: body.sha256,
+			type: body.type,
+			audience,
+			expiryDays,
+		});
+	} else {
+		making = createShare(user, {
+			conversationId: ownId(body.conversationId, "conversationId"),
+			target:
+				body.kind === "text"
+					? { kind: "text", identifier: body.identifier, version: body.version }
+					: { kind: "file", name: body.name, sha256: body.sha256 },
+			audience,
+			expiryDays,
+		});
+	}
+	const made = await sharing(making);
+	return {
+		share: linkItem(made.listing),
+		url: shareUrl(made.token, made.listing.audience),
+		onAppOrigin: sharedOnAppOrigin(),
+	};
+});
+
+export const fallback = apiMethodNotAllowed;

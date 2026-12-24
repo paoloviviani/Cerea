@@ -172,6 +172,17 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
 | `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
 | `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
+| `/api/v3/tools`                                                          | GET                   | what the tools can do, and their models     | 0     |
+| `/api/v3/tools/extractions`                                              | POST                  | the text of a document                      | 0     |
+| `/api/v3/tools/transcripts`                                              | POST                  | the transcript of a recording, kept         | 0     |
+| `/api/v3/tools/voices`                                                   | GET                   | a speech model's voices                     | 0     |
+| `/api/v3/tools/speech`                                                   | POST                  | text read aloud                             | 0     |
+| `/api/v3/tools/runs`                                                     | GET                   | the history of a tool                       | 0     |
+| `/api/v3/tools/runs/[id]`                                                | GET DELETE            | one history entry; delete it                | 0     |
+| `/api/v3/shares`                                                         | GET POST              | the user's public links: list, create       | 0     |
+| `/api/v3/shares/[id]`                                                    | PATCH DELETE          | change or revoke a public link              | 0     |
+| `/api/v3/usage`                                                          | GET                   | quotas and spending                         | 0     |
+| `/api/v3/export`                                                         | GET                   | download all own data (zip), administrators | 0     |
 
 ### Sign-in and account
 
