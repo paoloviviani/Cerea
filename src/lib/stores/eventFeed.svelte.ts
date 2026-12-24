@@ -58,6 +58,8 @@ interface Subscription {
 const subscriptions = new Set<Subscription>();
 let stopWatching: (() => void) | null = null;
 let connection: AbortController | null = null;
+/** The attempt that is connecting or connected, not one being waited for. */
+let current: AbortController | null = null;
 /** Ends a wait between two connections early. */
 let wake: (() => void) | null = null;
 
@@ -94,9 +96,17 @@ export function subscribeFeed(
 	if (!passive && !stopWatching) {
 		const onVisibility = () => (document.hidden ? close() : open());
 		document.addEventListener("visibilitychange", onVisibility);
+		// Another network: the connection may be dead without saying so.
+		const onOnline = () => {
+			if (!current) return;
+			close();
+			open();
+		};
+		window.addEventListener("online", onOnline);
 		const offResume = onAppResume(() => wake?.());
 		stopWatching = () => {
 			document.removeEventListener("visibilitychange", onVisibility);
+			window.removeEventListener("online", onOnline);
 			offResume();
 		};
 		open();
@@ -198,6 +208,7 @@ async function follow(signal: AbortSignal) {
 	let failures = 0;
 	while (!signal.aborted) {
 		const attempt = new AbortController();
+		current = attempt;
 		const drop = () => attempt.abort();
 		signal.addEventListener("abort", drop);
 		let silent = false;
@@ -242,6 +253,7 @@ async function follow(signal: AbortSignal) {
 		} finally {
 			clearTimeout(quiet);
 			signal.removeEventListener("abort", drop);
+			if (current === attempt) current = null;
 		}
 		if (signal.aborted) return;
 		const wasHealthy = eventFeed.healthy;

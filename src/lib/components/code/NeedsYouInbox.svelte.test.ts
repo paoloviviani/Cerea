@@ -675,4 +675,27 @@ describe("NeedsYouInbox browse approvals and the event stream", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("are read again at the next tick when the read for an event failed", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+		try {
+			let reads = 0;
+			let failing = false;
+			const server = fakeEventFeed(() => {
+				reads += 1;
+				return failing ? new Response("", { status: 502 }) : Response.json({ approvals: [] });
+			});
+			await mount();
+			await snapshot(server);
+			await vi.waitFor(() => expect(reads).toBe(2));
+			failing = true;
+			server.send("approval", { id: "e1", conversationId: "c1", state: "open" });
+			await vi.waitFor(() => expect(reads).toBe(3));
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			vi.advanceTimersByTime(8000);
+			await vi.waitFor(() => expect(reads).toBe(4));
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

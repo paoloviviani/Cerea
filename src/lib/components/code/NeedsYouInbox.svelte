@@ -122,13 +122,15 @@
 
 	/** The user's pending browse approvals: a read of the chat's own database, no machine needed. */
 	let browseAbort: AbortController | null = null;
-	let browseReadAt = 0;
+	/** When the last read that succeeded began; 0 once one has failed. */
+	let browseCoveredAt = 0;
 	/** A read that takes longer is aborted, so that the next one can start. */
 	const BROWSE_READ_MS = 40_000;
 	async function readBrowse() {
 		// A hidden tab asks nothing; the visibility handler re-reads on return.
 		if (browser && document.hidden) return;
-		browseReadAt = Date.now();
+		const startedAt = Date.now();
+		let ok = false;
 		const abort = (browseAbort = new AbortController());
 		const timer = setTimeout(() => abort.abort(), BROWSE_READ_MS);
 		try {
@@ -137,10 +139,12 @@
 			const body = (await response.json()) as { approvals?: InboxBrowseItem[] };
 			if (abort.signal.aborted) return;
 			browseItems = body.approvals ?? [];
+			ok = true;
 		} catch {
 			// Unreachable reads as nothing pending; the next tick asks again.
 		} finally {
 			clearTimeout(timer);
+			browseCoveredAt = ok ? startedAt : 0;
 		}
 	}
 	const browse = coalesced(readBrowse);
@@ -162,7 +166,7 @@
 			if (kind === "resync" || kind === "approval") void browse.run();
 		});
 		const stopPoll = visibleInterval(() => {
-			if (!feedCovers(browseReadAt) && !browse.busy()) void browse.run();
+			if (!feedCovers(browseCoveredAt) && !browse.busy()) void browse.run();
 		}, POLL_MS);
 		return () => {
 			release();

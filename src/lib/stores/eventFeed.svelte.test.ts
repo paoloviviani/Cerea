@@ -75,6 +75,22 @@ describe("the one event stream", () => {
 		expect(server.open()).toBe(0);
 	});
 
+	it("is opened anew when the network changes, not when the window is focused", async () => {
+		listen();
+		await tick();
+		server.snapshot();
+		await tick();
+		window.dispatchEvent(new Event("focus"));
+		document.dispatchEvent(new Event("visibilitychange"));
+		await tick();
+		expect(server.state.attempts).toBe(1);
+		window.dispatchEvent(new Event("online"));
+		expect(eventFeed.healthy).toBe(false);
+		await tick();
+		expect(server.state.attempts).toBe(2);
+		expect(server.open()).toBe(1);
+	});
+
 	it("is closed while the tab is hidden", async () => {
 		listen();
 		await tick();

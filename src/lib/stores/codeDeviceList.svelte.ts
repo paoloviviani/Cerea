@@ -5,6 +5,7 @@ import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 import { codeReauth, onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import {
 	coalesced,
+	eventFeed,
 	feedCovers,
 	subscribeFeed,
 	type FeedEvent,
@@ -36,6 +37,10 @@ const EMPTY_POLL_EVERY = 4;
  * panel re-reads it only once it is older than this. */
 export const CODE_LIST_STALE_MS = POLL_MS;
 
+/** What the event stream may be trusted to have kept current: the last read that succeeded, or 0
+ * once one has failed or been thrown away, so that the next tick reads again. */
+let coveredAt = 0;
+
 let stopPoll: (() => void) | null = null;
 let refCount = 0;
 /** Consumers that wait for a machine to appear (the pairing dialog, the Agents panel) keep the full rate. */
@@ -49,6 +54,7 @@ onCodeReauth(() => {
 	listEpoch += 1;
 	codeDeviceList.loading = false;
 	codeDeviceList.fetchedAt = 0;
+	coveredAt = 0;
 });
 
 /** Sign-out or another account: forget the list, and show the loading state
@@ -60,6 +66,7 @@ export function clearCodeDeviceList(): void {
 	// would never end.
 	codeDeviceList.loading = !codeReauth.required;
 	codeDeviceList.fetchedAt = 0;
+	coveredAt = 0;
 }
 
 // Bumped by every local mutation (and every new read): a list read that
@@ -83,6 +90,7 @@ export function isAgentDevice(device: CodeDeviceView): boolean {
  * waiting on a round trip, and discard any list read still in flight. */
 export function dropCodeDevice(id: string): void {
 	listEpoch += 1;
+	coveredAt = 0;
 	codeDeviceList.loading = false;
 	codeDeviceList.devices = codeDeviceList.devices.filter((d) => d.id !== id);
 }
@@ -101,8 +109,10 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 			const next = reconcileById(codeDeviceList.devices, devices.filter(isAgentDevice));
 			if (next !== codeDeviceList.devices) codeDeviceList.devices = next;
 			codeDeviceList.fetchedAt = Date.now();
+			coveredAt = codeDeviceList.fetchedAt;
 		}
 	} catch (err) {
+		if (epoch === listEpoch) coveredAt = 0;
 		// A 401 that is not the stale-sign-in answer means there is no session
 		// at all (it lapsed while the tab was open): the list cannot come back
 		// by polling. Ask `/status`, which flags it and sends the person to
@@ -138,8 +148,11 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 		let emptyTicks = 0;
 		stopPoll = visibleInterval(() => {
 			// What the list says beyond the stream's news (last seen, credentials) waits.
-			if (feedCovers(codeDeviceList.fetchedAt)) return;
-			if (codeDeviceList.devices.length === 0 && !codeReauth.required && fastRefs === 0) {
+			if (feedCovers(coveredAt)) return;
+			// A read owed to the stream is not put off.
+			const owed = eventFeed.healthy && coveredAt === 0;
+			const empty = codeDeviceList.devices.length === 0;
+			if (empty && !owed && !codeReauth.required && fastRefs === 0) {
 				emptyTicks += 1;
 				if (emptyTicks % EMPTY_POLL_EVERY !== 0) return;
 			} else {

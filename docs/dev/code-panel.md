@@ -206,11 +206,14 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   (`schedule_run`, only if something else has the stream open). Reads are one at a time per
   computer or list, with one more if something came meanwhile.
 - **The polls stay behind it.** Every 8 s without a healthy stream (not connected, refused,
-  an older server, an old sign-in), about once a minute with it. Two things the stream does not
-  cover keep 8 s: a computer's asks while it has a session running or waiting (a computer whose
-  event buffer fills drops events, and the server only asks it again every 3 minutes), and a
-  computer whose tree is offline or not whole. Sessions created idle or renamed elsewhere
-  therefore show within a minute.
+  an older server, an old sign-in), about once a minute with it. Only a read that succeeded in full
+  counts towards the minute: after one that failed, was cut off or was thrown away, the next tick
+  reads again. Two things keep 8 s with a healthy stream: a computer with a session running or
+  waiting (its asks, since a computer whose event buffer fills drops events and the server only
+  asks it again every 3 minutes; its tree, since the stream says nothing of sub-agents, titles'
+  age or modes), and a computer whose tree is offline or not whole. Events ask for a computer's
+  tree at most every 2.5 s; asks are never held back. A network change (`online`) opens the stream
+  anew.
 - **Connections.** Without HTTP/2 a browser allows about six per host, over all tabs. A healthy
   stream replaces the two background tails of waiting sessions (`codeAsks`), so a tab holds no
   more long-lived connections than before when something waits, and hidden tabs drop it.

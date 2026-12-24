@@ -87,8 +87,9 @@ let epoch = 0;
 let offFeed: (() => void) | null = null;
 /** One reader per computer: at most one read of it under way. */
 const readers = new Map<string, ReturnType<typeof coalesced>>();
-/** When each computer's last read began. */
-const lastReadAt = new Map<string, number>();
+/** When the last read of each computer that succeeded in full began. One that failed, was cut
+ * off, was not whole or was thrown away leaves none, so that the next tick reads again. */
+const coveredAt = new Map<string, number>();
 const aborts = new Set<AbortController>();
 /** The newest read of each computer whose root modes may land. */
 const modesSeq = new Map<string, number>();
@@ -192,7 +193,7 @@ function pollCodeAsks(): void {
 	for (const { id } of devices) {
 		// A read under way goes on, or a computer slower than the poll would never be heard.
 		if (readerOf(id).busy()) continue;
-		if (feedCovers(lastReadAt.get(id) ?? 0) && !feedBusy(id) && !asking.has(id)) continue;
+		if (feedCovers(coveredAt.get(id) ?? 0) && !feedBusy(id) && !asking.has(id)) continue;
 		refreshDevice(id);
 	}
 }
@@ -208,7 +209,7 @@ async function readDevice(deviceId: string): Promise<void> {
 	if (document.hidden || users === 0 || !eligible()) return;
 	const seq = ++fetchSeq;
 	const began = epoch;
-	lastReadAt.set(deviceId, Date.now());
+	const startedAt = Date.now();
 	const abort = new AbortController();
 	aborts.add(abort);
 	const timer = setTimeout(() => abort.abort(), READ_MS);
@@ -223,7 +224,10 @@ async function readDevice(deviceId: string): Promise<void> {
 		aborts.delete(abort);
 	}
 	const device = eligible();
-	if (began !== epoch || !device) return;
+	if (began !== epoch) return;
+	if (device && pending && pending.complete !== false) coveredAt.set(deviceId, startedAt);
+	else coveredAt.delete(deviceId);
+	if (!device) return;
 	// A read that was cut off learned nothing: what is listed stays.
 	if (!pending && abort.signal.aborted) {
 		codeAsks.loaded = true;
@@ -497,7 +501,7 @@ export function useCodeAsks(): () => void {
 		for (const abort of aborts) abort.abort();
 		aborts.clear();
 		readers.clear();
-		lastReadAt.clear();
+		coveredAt.clear();
 		modesSeq.clear();
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();

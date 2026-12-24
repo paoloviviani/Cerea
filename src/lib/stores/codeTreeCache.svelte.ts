@@ -10,6 +10,7 @@ import { clearSessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 import {
 	coalesced,
+	feedBusy,
 	feedCovers,
 	subscribeFeed,
 	type FeedEvent,
@@ -48,8 +49,7 @@ export const codeTreeCache = $state<{
 }>({ trees: {}, fetchedAt: {}, owner: null });
 
 const seqs = new Map<string, number>();
-/** Bumped by every clear and every dropped tree: a read that began before one
- * (even a device's first, which has no `seqs` entry yet) must not land. */
+/** Bumped by every clear: a read that began before one must not land. */
 let generation = 0;
 
 export function isCodeTreeFresh(deviceId: string, now = Date.now()): boolean {
@@ -78,11 +78,12 @@ export function loadDeviceTree(deviceId: string, opts: { force?: boolean } = {})
 }
 
 const inflight = new Map<string, Promise<void>>();
-/** When each computer's last read began. */
-const lastReadAt = new Map<string, number>();
+/** When each computer's last read that succeeded began; none once one has failed, so that the
+ * next tick reads again. */
+const coveredAt = new Map<string, number>();
 
 async function readDeviceTree(deviceId: string): Promise<void> {
-	lastReadAt.set(deviceId, Date.now());
+	const startedAt = Date.now();
 	const seq = (seqs.get(deviceId) ?? 0) + 1;
 	seqs.set(deviceId, seq);
 	const gen = generation;
@@ -99,6 +100,8 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 	}
 	if (gen !== generation || seqs.get(deviceId) !== seq) return;
 	const prev = codeTreeCache.trees[deviceId];
+	if (fresh) coveredAt.set(deviceId, startedAt);
+	else coveredAt.delete(deviceId);
 	if (!fresh) {
 		if (!prev) codeTreeCache.trees[deviceId] = { workspaces: [], agents: [], off: true };
 		else if (!prev.off) prev.off = true;
@@ -138,8 +141,9 @@ function withUnlisted(
  * chat's agent cards): it asks each device that any of them still wants once
  * per tick, however many are mounted, stops with the last one, and — being a
  * `visibleInterval` — asks nothing while the tab is hidden. While the event
- * stream is healthy a whole, answering device is read when the stream says so,
- * and by the poll only about once a minute. */
+ * stream is healthy a whole, answering device with nothing under way is read when
+ * the stream says so, and by the poll only about once a minute. One at work keeps
+ * the full rate: the stream says nothing of its sub-agents, titles or modes. */
 export const TREE_POLL_MS = CODE_CACHE_STALE_MS;
 const pollWanted = new Set<() => Iterable<string>>();
 let stopTreePoll: (() => void) | null = null;
@@ -150,6 +154,9 @@ function wantedIds(): Set<string> {
 	return ids;
 }
 
+/** The least time between the reads events ask of one computer: an agent at work sends many. */
+const EVENT_GAP_MS = 2500;
+
 /** A read for an event: one begun before it may not show what it announced. */
 const rereads = new Map<string, ReturnType<typeof coalesced>>();
 function rereadTree(deviceId: string): void {
@@ -157,7 +164,10 @@ function rereadTree(deviceId: string): void {
 	if (!reread) {
 		reread = coalesced(async () => {
 			await inflight.get(deviceId);
+			if (!wantedIds().has(deviceId)) return;
 			await loadDeviceTree(deviceId);
+			// What comes during the pause is read once, after it.
+			await new Promise((resolve) => setTimeout(resolve, EVENT_GAP_MS));
 		});
 		rereads.set(deviceId, reread);
 	}
@@ -182,7 +192,7 @@ export function useCodeTreePoll(wanted: () => Iterable<string>): () => void {
 			for (const id of wantedIds()) {
 				const tree = codeTreeCache.trees[id];
 				const whole = tree && !tree.off && !tree.partial;
-				if (whole && feedCovers(lastReadAt.get(id) ?? 0)) continue;
+				if (whole && feedCovers(coveredAt.get(id) ?? 0) && !feedBusy(id)) continue;
 				void loadDeviceTree(id);
 			}
 		}, TREE_POLL_MS);
@@ -210,13 +220,17 @@ export function dropCachedAgent(deviceId: string, agentId: string): void {
 
 /** A machine was removed. */
 export function dropCachedTree(deviceId: string): void {
-	generation += 1;
+	// Only this computer's read under way is void.
+	seqs.set(deviceId, (seqs.get(deviceId) ?? 0) + 1);
+	inflight.delete(deviceId);
+	coveredAt.delete(deviceId);
 	delete codeTreeCache.trees[deviceId];
 	delete codeTreeCache.fetchedAt[deviceId];
 }
 
 function clearTrees(): void {
 	generation += 1;
+	coveredAt.clear();
 	codeTreeCache.trees = {};
 	codeTreeCache.fetchedAt = {};
 }
