@@ -52,6 +52,8 @@
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { chatDeleted, chatsDeleted } from "#lib/stores/chatSync.ts";
+	import { chatsHeld, onChatChanges, type ChatChanges } from "#lib/stores/chatFollow.ts";
+	import { headLimit, mergeHead } from "#lib/utils/mergeHead.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
@@ -302,6 +304,65 @@
 		}
 	}
 
+	/** Chats changed elsewhere. False: the list moved on meanwhile, so try again. */
+	async function follow({ reset, changes }: ChatChanges): Promise<boolean> {
+		if (loading) return false;
+		// What leaves this list goes at once; anything else is read.
+		const leaves = ["deleted", archivedTab ? "unarchived" : "archived"];
+		const gone = new Set<string>();
+		let read = reset;
+		for (const [id, kinds] of changes) {
+			if (leaves.some((kind) => kinds.has(kind))) gone.add(id);
+			if ([...kinds].some((kind) => !leaves.includes(kind) && kind !== "deleted")) read = true;
+		}
+		if (rows.some((row) => gone.has(String(row.id)))) {
+			rows = rows.filter((row) => !gone.has(String(row.id)));
+		}
+		dropSelectedUnlisted();
+		// A search deeper than one read can cover is left as it is.
+		if (!read || (searching && rows.length > 100)) return true;
+		const mine = generation;
+		const before = rows;
+		let result: Awaited<ReturnType<typeof listChats>>;
+		try {
+			result = await listChats({
+				archived: archivedTab,
+				q: query.trim(),
+				content: withContent,
+				limit: headLimit(rows.length),
+			});
+		} catch {
+			// The list stays; the next change or reconnection reads it.
+			return true;
+		}
+		if (mine !== generation) return true;
+		if (rows !== before || loading || chatsHeld()) return false;
+		const merged = searching
+			? { rows: result.chats as ChatRow[], nextCursor: result.nextCursor }
+			: mergeHead<ChatRow>(rows, cursor, {
+					chats: result.chats,
+					nextCursor: result.nextCursor,
+				});
+		if (merged.rows !== rows) rows = merged.rows;
+		cursor = merged.nextCursor;
+		hasMore = cursor !== null;
+		failure = null;
+		dropSelectedUnlisted();
+		if (rows.some((row) => row.projectId && !(row.projectId in projectNames))) {
+			namesReady = undefined;
+			void ensureNames();
+		}
+		return true;
+	}
+
+	function dropSelectedUnlisted() {
+		const listed = new Set(rows.map((row) => String(row.id)));
+		if (selectedIds.every((id) => listed.has(id))) return;
+		selected = Object.fromEntries(
+			selectedIds.filter((id) => listed.has(id)).map((id) => [id, true as const])
+		);
+	}
+
 	/** The end of the list came into view; the observer repeats until it leaves. */
 	function more() {
 		if (hasMore && !loading) {
@@ -361,7 +422,9 @@
 	onMount(() => {
 		searchEl?.focus();
 		void load(true);
+		const stopFollowing = onChatChanges(follow);
 		return () => {
+			stopFollowing();
 			clearTimeout(debounce);
 			clearTimeout(idle);
 		};

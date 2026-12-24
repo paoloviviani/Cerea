@@ -65,6 +65,7 @@
 	import { listChats } from "#lib/utils/chatApi.ts";
 	import { chatDrag } from "#lib/stores/chatDrag.svelte.ts";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
+	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import LucideSettings from "~icons/lucide/settings";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
 	import { useComputers } from "#lib/stores/codeComputers.svelte.ts";
@@ -107,8 +108,12 @@
 		onregenerateTitle,
 	}: Props = $props();
 
+	// The pages read on are kept by the store where there is one, so that a list read again from
+	// the top does not drop them.
+	const convs = useConversationsStore();
 	// Where the next page starts. Undefined: not known, so the first page is read again.
-	let after = $state(untrack(() => nextCursor));
+	let ownAfter = $state(untrack(() => nextCursor));
+	const after = $derived(convs ? nextCursor : ownAfter);
 	const hasMore = $derived(after !== null);
 
 	const moveConversation = useMoveConversation();
@@ -147,12 +152,16 @@
 				// A list refreshed while waiting has another cursor: this page was the old list's.
 				if (after === from) break;
 			}
-			after = result?.nextCursor ?? null;
+			const newConvs = result?.chats ?? [];
+			if (convs) {
+				convs.append(newConvs, result?.nextCursor ?? null);
+				return;
+			}
+			ownAfter = result?.nextCursor ?? null;
 
 			// A list that shifted between pages can hand back a chat already shown:
 			// keep one row per id (the keyed list would throw on a duplicate).
 			const seen = new Set(conversations.map((c) => String(c.id)));
-			const newConvs = result?.chats ?? [];
 			conversations = [...conversations, ...newConvs.filter((c) => !seen.has(String(c.id)))];
 			paged = conversations.length;
 		} finally {
@@ -165,7 +174,7 @@
 	const listed = $derived(conversations.length);
 	$effect(() => {
 		// Back to one page of content, which a data invalidation causes: page on from it again.
-		if (listed !== paged && listed <= CONV_NUM_PER_PAGE) after = nextCursor;
+		if (listed !== paged && listed <= CONV_NUM_PER_PAGE) ownAfter = nextCursor;
 	});
 
 	// Ask `/status` once the sidebar is live: nothing may ask a computer (the server refuses it to

@@ -8,6 +8,8 @@ import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { chatListBody } from "../__tests__/chatList.ts";
 
 import ChatsList from "./ChatsList.svelte";
+import { fakeEventFeed } from "#lib/stores/__tests__/fakeEventFeed.ts";
+import { followChats } from "#lib/stores/chatFollow.ts";
 import { renderWithApp, setPage } from "../__tests__/renderWithApp";
 import {
 	CONVERSATIONS_CONTEXT_KEY,
@@ -310,5 +312,43 @@ describe("ChatsList archive", () => {
 		});
 		await vi.waitFor(() => expect(text()).not.toContain("Budget talk"));
 		expect(text()).toContain("No archived chats");
+	});
+});
+
+describe("ChatsList following changes made elsewhere", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.body.innerHTML = "";
+	});
+
+	it("takes out a deleted chat and reads the others again", async () => {
+		let rows = ROWS;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) =>
+				String(input).includes("/api/v3/projects")
+					? Response.json({ items: [], nextCursor: null })
+					: Response.json(chatListBody(rows))
+			)
+		);
+		const feed = fakeEventFeed((url) =>
+			url.includes("/api/v3/projects")
+				? Response.json({ items: [], nextCursor: null })
+				: Response.json(chatListBody(rows))
+		);
+		const convsStore = newConversationsStore();
+		const stop = followChats(convsStore);
+		await renderWithApp(ChatsList, {} as never, {
+			context: new Map<unknown, unknown>([[CONVERSATIONS_CONTEXT_KEY, convsStore]]),
+		});
+		await vi.waitFor(() => expect(text()).toContain("Trip plan"));
+		await vi.waitFor(() => expect(feed.open()).toBe(1));
+
+		rows = [{ ...ROWS[0], title: "Budget, renamed" }];
+		feed.send("conversation", { conversationId: "a2", change: "deleted" });
+		feed.send("conversation", { conversationId: "a1", change: "renamed" });
+		await vi.waitFor(() => expect(text()).toContain("Budget, renamed"), { timeout: 3000 });
+		expect(text()).not.toContain("Trip plan");
+		stop();
 	});
 });

@@ -17,6 +17,7 @@ import { base } from "#lib/utils/base.ts";
 
 export type FeedEvent =
 	| { kind: "resync" }
+	| { kind: "conversation"; conversationId: string; change: string }
 	| { kind: "agent"; computerId: string; agentId: string; state: string }
 	| { kind: "agent_approval"; computerId: string; agentId: string; state: string }
 	| { kind: "computer"; computerId: string }
@@ -220,6 +221,11 @@ function take(raw: string): boolean {
 		case "agent_approval": {
 			const { computerId, agentId, state } = data as Record<string, string>;
 			emit({ kind, computerId, agentId, state });
+			break;
+		}
+		case "conversation": {
+			const { conversationId, change } = data as Record<string, string>;
+			emit({ kind, conversationId, change });
 			break;
 		}
 		case "computer":

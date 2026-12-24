@@ -1,4 +1,8 @@
 import NavMenu from "./NavMenu.svelte";
+import {
+	CONVERSATIONS_CONTEXT_KEY,
+	newConversationsStore,
+} from "#lib/stores/conversations.svelte.ts";
 import { chatListBody } from "./__tests__/chatList.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
@@ -757,6 +761,39 @@ describe("NavMenu's paging", () => {
 		await vi.waitFor(() => expect(host.textContent).toContain("Next chat"));
 		expect(asked[1]).toMatch(/cursor=after-refresh$/);
 		expect(host.textContent).not.toContain("Stale chat");
+		screen.unmount();
+	});
+
+	it("leaves the pages it reads on to the store, where a fresh read of the top keeps them", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) =>
+				String(input).includes("/api/v3/conversations")
+					? Response.json(chatListBody([{ id: "old", title: "Older chat", updatedAt: at }]))
+					: Response.json({})
+			)
+		);
+		const convsStore = newConversationsStore();
+		convsStore.init([{ id: "c1", title: "Newer chat", updatedAt: new Date() }], "after-first");
+		const screen = await renderWithApp(
+			NavMenu,
+			{
+				conversations: convsStore.list,
+				nextCursor: "after-first",
+				user: { username: "ada" },
+				gatewayIsAdmin: false,
+			} as never,
+			{
+				page: { data: { models: [] } },
+				baseElement: host,
+				context: new Map<unknown, unknown>([
+					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false }],
+					[CONVERSATIONS_CONTEXT_KEY, convsStore],
+				]),
+			}
+		);
+		await vi.waitFor(() => expect(convsStore.list.map((chat) => chat.id)).toEqual(["c1", "old"]));
+		expect(convsStore.nextCursor).toBeNull();
 		screen.unmount();
 	});
 
