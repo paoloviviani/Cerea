@@ -10,6 +10,14 @@
 export const FILE_REF_SCHEME = "cerea-file:";
 const FILE_REF = /^cerea-file:([0-9a-f]{64})$/;
 
+/** What can be placed in a document: pictures a browser and the exports both show. */
+export const PICTURE_MIMES: ReadonlySet<string> = new Set([
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+]);
+
 export function fileRef(sha256: string): string {
 	return `${FILE_REF_SCHEME}${sha256}`;
 }
@@ -30,9 +38,10 @@ export function fileUrl(base: string, conversationId: string, sha256: string): s
  * only by the pattern needing a full 64-hex reference, which never occurs in prose by accident.
  */
 export function showFileRefs(markdown: string, base: string, conversationId: string): string {
-	return markdown.replace(/\(cerea-file:([0-9a-f]{64})\)/g, (_all, sha: string) => {
-		return `(${fileUrl(base, conversationId, sha)})`;
-	});
+	return markdown.replace(
+		/\(cerea-file:([0-9a-f]{64})((?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?)\)/g,
+		(_all, sha: string, title: string) => `(${fileUrl(base, conversationId, sha)}${title})`
+	);
 }
 
 /** The reverse of `showFileRefs` for one address: the page address back to its reference. */
@@ -50,5 +59,8 @@ export function hideFileUrl(url: string, base: string, conversationId: string): 
  * files (a public share link shows the words of a document, not its pictures).
  */
 export function withoutFileRefs(markdown: string): string {
-	return markdown.replace(/!\[([^\]]*)\]\(cerea-file:[0-9a-f]{64}\)/g, (_all, alt: string) => alt);
+	return markdown.replace(
+		/!\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*cerea-file:[0-9a-f]{64}(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?\s*\)/g,
+		(_all, alt: string) => alt
+	);
 }

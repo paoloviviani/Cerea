@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fallbackBlocks, highlightCode, processBlocksSync, processTokensSync } from "./marked";
+import { safeLinkTarget } from "./markedLight";
 
 function renderHtml(md: string): string {
 	const tokens = processTokensSync(md, []);
@@ -502,5 +503,15 @@ describe("link and image target allowlist", () => {
 			expect(html).not.toContain("<img");
 			expect(html).toContain("<span>the alt</span>");
 		}
+	});
+});
+
+describe("pictures that name a sandbox file", () => {
+	test("shows the alt text: the page does not serve /mnt/data or /mnt/output", () => {
+		for (const path of ["/mnt/data/a.png", "/mnt/output/my%20a.png", "a.png"]) {
+			expect(safeLinkTarget(path, "image")).toBeUndefined();
+		}
+		expect(safeLinkTarget("/static/a.png", "image")).toBe("/static/a.png");
+		expect(safeLinkTarget("/mnt/data/a.png")).toBe("/mnt/data/a.png");
 	});
 });
