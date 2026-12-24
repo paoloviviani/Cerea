@@ -1,5 +1,6 @@
 /** `/api/v3/tools`, through the real request hook. The models are stubbed; storage is real. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
 import type { RequestHandler } from "@sveltejs/kit";
 
 const state = vi.hoisted(() => ({
@@ -221,6 +222,33 @@ describe("/api/v3/tools", () => {
 
 		// The upload is used up: the other tool cannot take it.
 		expect((await transcript(who.app, { uploadId: id })).status).toBe(409);
+	});
+
+	it("keeps one entry whole when a second call takes over a silent upload", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, PDF);
+		const done = await state.extract();
+		state.extract.mockClear();
+		let finish = () => {};
+		state.extract.mockImplementationOnce(
+			() => new Promise((resolve) => (finish = () => resolve(done)))
+		);
+		const first = extract(who.app, { uploadId: id });
+		await vi.waitFor(() => expect(state.extract).toHaveBeenCalledTimes(1));
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { "userUpload.claim.at": new Date(Date.now() - 3_600_000) } }
+		);
+		expect((await extract(who.app, { uploadId: id, pages: "1" })).status).toBe(200);
+		finish();
+		expect((await first).status).toBe(200);
+
+		const detail = await json(await entry(who.app, id));
+		expect(detail.run.results).toHaveLength(2);
+		for (const { key } of detail.run.results) {
+			expect((await json(await entry(who.app, id, `?result=${key}`))).result.text).toBe("# Title");
+		}
+		expect((await json(await extract(who.app, { runId: id, pages: "2" }))).cached).toBe(false);
 	});
 
 	it("frees the upload when the reader fails, and quotes no gateway text", async () => {

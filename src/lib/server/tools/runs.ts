@@ -80,19 +80,23 @@ async function putBlob(
 	filename: string,
 	bytes: Uint8Array,
 	extra: Record<string, unknown>
-): Promise<void> {
-	await collections.blobStore.put(
+): Promise<ObjectId> {
+	const blob = await collections.blobStore.put(
 		"files",
 		{ filename, metadata: { conversation: toolRunOwnerKey(id), toolRun: true, ...extra } },
 		bytes
 	);
+	return blob.id;
 }
 
 function resultFilename(id: ObjectId, key: string): string {
 	return `${toolRunOwnerKey(id)}:result:${key}`;
 }
 
-/** Store a new entry: the file and its first result. Returns the entry. */
+/**
+ * Store a new entry: the file and its first result. Returns the entry. Where one of this user's
+ * already has the chosen id (two calls on one upload), the result goes to that one.
+ */
 export async function createToolRun(input: {
 	/** Chosen by a caller that must find the entry again; else a new one. */
 	id?: ObjectId;
@@ -110,12 +114,18 @@ export async function createToolRun(input: {
 	const key = resultKey(options);
 	const body = Buffer.from(JSON.stringify(input.payload), "utf-8");
 	const now = new Date();
+	// What this call wrote: another entry may hold the same tag, so a cleanup goes by blob id.
+	const written: ObjectId[] = [];
 	try {
-		await putBlob(_id, `${toolRunOwnerKey(_id)}:file`, input.bytes, {
-			kind: "file",
-			mime: input.mime,
-		});
-		await putBlob(_id, resultFilename(_id, key), body, { kind: "result", resultKey: key });
+		written.push(
+			await putBlob(_id, `${toolRunOwnerKey(_id)}:file`, input.bytes, {
+				kind: "file",
+				mime: input.mime,
+			})
+		);
+		written.push(
+			await putBlob(_id, resultFilename(_id, key), body, { kind: "result", resultKey: key })
+		);
 		const run: ToolRun = {
 			_id,
 			userId: await writeOwnerKey(input.userId),
@@ -139,8 +149,13 @@ export async function createToolRun(input: {
 		await collections.toolRuns.insertOne(run);
 		return run;
 	} catch (err) {
-		await deleteConversationAttachments(toolRunOwnerKey(_id)).catch(() => undefined);
-		throw err;
+		await collections.blobStore.deleteMany("files", written).catch(() => undefined);
+		if ((err as { code?: number }).code !== 11000) throw err;
+		const existing = await getToolRun(input.userId, _id.toString(), input.tool);
+		if (!existing) throw err;
+		return existing.results.some((r) => r.key === key)
+			? existing
+			: addToolRunResult(existing, input);
 	}
 }
 
