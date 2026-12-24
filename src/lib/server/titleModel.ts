@@ -20,15 +20,17 @@ export function storedTitleModel(): string | null {
 const matches = (m: TitleModelCandidate, ref: string) => m.id === ref || m.name === ref;
 
 /**
- * Which model writes a chat's title.
+ * Which model writes a chat's title. `catalogue` is what this user may run
+ * (`callableModels`): a title is sent as them, so nothing outside it is chosen.
  *
- *  1. The administrator's choice (Administration -> Assistant), when the
- *     catalogue still lists it.
- *  2. `TASK_MODEL`, when set.
+ *  1. The administrator's choice (Administration -> Assistant), when the user
+ *     has it.
+ *  2. `TASK_MODEL`, when set and the user has it.
  *  3. Automatic: a hidden model that does not reason (an administrator set it
  *     aside for internal tasks), else the conversation's own model when it does
  *     not reason, else the first listed model that does not, else the
- *     conversation's model.
+ *     conversation's model. "First listed" never means a user's own-key model:
+ *     a chat on another model is not sent to their provider for its title.
  *     A reasoning model spends the small title budget thinking and returns
  *     nothing, which is what left chats with their first five words.
  *
@@ -46,11 +48,17 @@ export function pickTitleModel(args: {
 		const chosen = catalogue.find((m) => matches(m, stored));
 		if (chosen) return chosen.id;
 	}
-	if (env?.trim()) return env;
+	const taskRef = env?.trim();
+	if (taskRef) {
+		const task = catalogue.find((m) => matches(m, taskRef));
+		if (task) return task.id;
+	}
 	const aside = catalogue.find((m) => m.unlisted && !m.supportsReasoning);
 	if (aside) return aside.id;
 	const own = catalogue.find((m) => matches(m, convModel));
-	if (own && !own.supportsReasoning) return convModel;
-	const plain = catalogue.find((m) => !m.supportsReasoning && !m.unlisted);
+	if (own && !own.supportsReasoning) return own.id;
+	const plain = catalogue.find(
+		(m) => !m.supportsReasoning && !m.unlisted && !m.id.startsWith("my/")
+	);
 	return plain?.id ?? convModel;
 }

@@ -121,7 +121,7 @@ personal tokens off; the other presets write no key.
 | Variable            | Default          | What it does                                                                           |
 | ------------------- | ---------------- | -------------------------------------------------------------------------------------- |
 | `MODELS`            | empty            | JSON overrides for models in the catalogue.                                            |
-| `TASK_MODEL`        | the chat's model | Model for internal tasks such as titles.                                               |
+| `TASK_MODEL`        | the chat's model | Model for internal tasks such as titles, for users who can use it.                     |
 | `TITLE_MODEL`       | empty            | Model for chat titles; wins over `TASK_MODEL`. Also under Administration.              |
 | `HIDDEN_MODELS`     | empty            | Model ids hidden from the picker, comma-separated. The default model cannot be hidden. |
 | `LLM_SUMMARIZATION` | `true` in `.env` | Generate chat titles with a model.                                                     |

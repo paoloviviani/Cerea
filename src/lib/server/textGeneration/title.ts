@@ -6,11 +6,8 @@ import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { getReturnFromGenerator } from "#lib/utils/getReturnFromGenerator.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
-import {
-	pickTitleModel,
-	storedTitleModel,
-	type TitleModelCandidate,
-} from "#lib/server/titleModel.ts";
+import { pickTitleModel, storedTitleModel } from "#lib/server/titleModel.ts";
+import type { ProcessedModel } from "#lib/server/models.ts";
 import { fallbackTitle } from "./titleFallback";
 import { sanitiseTitle } from "./titleSanitize";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -122,33 +119,36 @@ export async function regenerateTitle(
 	return generated ? { ok: true, title: generated } : { ok: false, reason: "unavailable" };
 }
 
-/** The catalogue as title-model candidates; empty when it cannot be read. */
-async function catalogue(): Promise<TitleModelCandidate[]> {
-	try {
-		const { models } = await import("#lib/server/models.ts");
-		return models.map((m) => ({
+/**
+ * The model that writes this title, among those the user may run: the title is sent with their
+ * token and billing account. Undefined when there is none to send it to, never a stand-in.
+ *
+ * Never the custom id, which the gateway has not heard of, and never the
+ * person's prompts: a title is an internal completion, not a chat turn.
+ */
+async function titleModelFor(
+	conv: Conversation,
+	locals: App.Locals | undefined
+): Promise<ProcessedModel | undefined> {
+	const convModel = isCustomModelId(conv.model) ? await baseModelOf(conv) : conv.model;
+	// Loaded here: they bring the model list, which summarising off has no use for.
+	const { models } = await import("#lib/server/models.ts");
+	const { callableModels } = await import("#lib/server/visibleModels.ts");
+	// The same account `endpointOai` bills the title to.
+	const usable = await callableModels(locals, locals?.billingOrganization ?? null);
+	const id = pickTitleModel({
+		stored: storedTitleModel(),
+		env: appConfig.TASK_MODEL,
+		convModel,
+		catalogue: usable.map((m) => ({
 			id: m.id,
 			name: m.name,
 			supportsReasoning: m.supportsReasoning,
 			unlisted: isUnlistedForUsers(m),
-		}));
-	} catch {
-		return [];
-	}
-}
-
-/**
- * Never the custom id, which the gateway has not heard of, and never the
- * person's prompts: a title is an internal completion, not a chat turn.
- */
-async function titleModelFor(conv: Conversation): Promise<string> {
-	const convModel = isCustomModelId(conv.model) ? await baseModelOf(conv) : conv.model;
-	return pickTitleModel({
-		stored: storedTitleModel(),
-		env: appConfig.TASK_MODEL,
-		convModel,
-		catalogue: await catalogue(),
+		})),
 	});
+	// The shared list covers the conversation's model when the user's could not be read.
+	return usable.find((m) => m.id === id) ?? models.find((m) => m.id === id);
 }
 
 /** Loaded on demand: only a custom model needs the database to name its base. */
@@ -165,9 +165,10 @@ async function attemptTitle(
 	locals: App.Locals | undefined
 ): Promise<string | undefined> {
 	const work = (async () => {
-		const modelId = await titleModelFor(conv);
+		const model = await titleModelFor(conv, locals);
+		if (!model) return undefined;
 		for (const budget of TOKEN_BUDGETS) {
-			const title = await runTitleModel(prompt, reply, modelId, budget, locals);
+			const title = await runTitleModel(prompt, reply, model, budget, locals);
 			if (title) return title;
 		}
 		return undefined;
@@ -186,7 +187,7 @@ async function attemptTitle(
 async function runTitleModel(
 	prompt: string,
 	reply: string | undefined,
-	modelId: string,
+	model: ProcessedModel,
 	maxTokens: number,
 	locals: App.Locals | undefined
 ): Promise<string | undefined> {
@@ -228,7 +229,7 @@ Return only the title text.`,
 				// enough that the title usually completes; non-reasoning models
 				// ignore the parameter.
 				reasoningEffort: "low",
-				modelId,
+				model,
 				locals,
 			})
 		);

@@ -3,39 +3,87 @@ import { ObjectId } from "mongodb";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 
+type Model = { id: string; name: string; supportsReasoning: boolean; unlisted?: boolean };
+
+/** What one title request reached a model with. */
+type Sent = {
+	modelId: string;
+	messages: { content: string }[];
+	preprompt: string;
+	generateSettings: { max_tokens: number };
+	reasoningEffort: string;
+};
+
 const mocks = vi.hoisted(() => ({
-	generateFromDefaultEndpoint: vi.fn(),
-	config: { LLM_SUMMARIZATION: "true", TASK_MODEL: "" } as Record<string, string | undefined> & {
+	/** Stands for the model: gets the request, answers with the text. */
+	complete: vi.fn<(sent: unknown) => string>(),
+	gatewayFetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
+	config: {
+		LLM_SUMMARIZATION: "true",
+		TASK_MODEL: "",
+		OPENAI_BASE_URL: "http://gateway.test/v1",
+	} as Record<string, string | undefined> & {
 		getSaved?: (k: string) => string | undefined;
 	},
 	saved: undefined as string | undefined,
-	catalogue: [
-		{ id: "test-model", name: "test-model", supportsReasoning: false },
-		{ id: "reasoner", name: "reasoner", supportsReasoning: true },
-		{ id: "plain", name: "plain", supportsReasoning: false },
-	] as { id: string; name: string; supportsReasoning: boolean }[],
+	catalogue: [] as unknown[],
 }));
 mocks.config.getSaved = () => mocks.saved;
+
+/** A catalogue model that records what it is asked to do. */
+function model(id: string, supportsReasoning = false, extra: Partial<Model> = {}) {
+	return {
+		id,
+		name: id,
+		supportsReasoning,
+		...extra,
+		getEndpoint: async () => async (args: object) => {
+			const text = mocks.complete({ ...args, modelId: id });
+			return (async function* () {
+				yield { generated_text: text, token: { text: "" } };
+			})();
+		},
+	};
+}
+
+const SHARED = [model("test-model"), model("reasoner", true), model("plain")];
+
 vi.mock("#lib/server/models.ts", () => ({
 	get models() {
 		return mocks.catalogue;
 	},
+	get taskModel() {
+		return mocks.catalogue[0];
+	},
+	defaultModel: undefined,
+	ensureModelsFresh: async () => mocks.catalogue,
+	buildByokModels: async (json: { data: { id: string; byok?: boolean }[] }) =>
+		json.data.filter((m) => m.byok).map((m) => model(m.id)),
 }));
-
 vi.mock("#lib/server/config.ts", () => ({ config: mocks.config }));
-vi.mock("#lib/server/logger.ts", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
-vi.mock("#lib/server/generateFromDefaultEndpoint.ts", () => ({
-	generateFromDefaultEndpoint: mocks.generateFromDefaultEndpoint,
+vi.mock("#lib/server/logger.ts", () => ({
+	logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
+}));
+vi.mock("#lib/server/gatewayFetch.ts", () => ({
+	gatewayFetch: mocks.gatewayFetch,
+	pystinoRequestIdOf: () => ({}),
+}));
+vi.mock("#lib/server/hiddenModels.ts", () => ({
+	isUnlistedForUsers: (m: Model) => !!m.unlisted,
+}));
+vi.mock("#lib/server/auth.ts", () => ({ authCondition: () => ({}) }));
+vi.mock("#lib/server/settingsStore.ts", () => ({
+	findSettings: async () => ({ billingOrganization: "stored-account" }),
 }));
 
 const { generateTitleForConversation, regenerateTitle } = await import("./title");
 
-/** Endpoint stub: yields nothing, returns `text` as the generated title. */
+/** What each title request reached a model with, in order. */
+const sent = () => mocks.complete.mock.calls.map((c) => c[0] as Sent);
+
+/** The model answers every request with `text`. */
 function endpointReturning(text: string) {
-	// eslint-disable-next-line require-yield
-	return async function* () {
-		return text;
-	};
+	mocks.complete.mockImplementation(() => text);
 }
 
 function newConversation(content: string, extra: Partial<Conversation> = {}): Conversation {
@@ -56,19 +104,14 @@ async function collect(conv: Conversation, opts?: { afterReply?: Promise<unknown
 	return out;
 }
 
-/** Endpoint stub answering from a script, one entry per call. */
+/** The model answers from a script, one entry per call. */
 function endpointScript(...answers: string[]) {
 	let n = 0;
-	mocks.generateFromDefaultEndpoint.mockImplementation(
-		// eslint-disable-next-line require-yield
-		async function* () {
-			return answers[Math.min(n++, answers.length - 1)];
-		}
-	);
+	mocks.complete.mockImplementation(() => answers[Math.min(n++, answers.length - 1)] ?? "");
 }
 
 async function titleFor(generated: string, userMessage = "how do I reverse a string in Python?") {
-	mocks.generateFromDefaultEndpoint.mockImplementation(endpointReturning(generated));
+	endpointReturning(generated);
 	const updates = [];
 	for await (const u of generateTitleForConversation(newConversation(userMessage), undefined)) {
 		updates.push(u);
@@ -77,13 +120,16 @@ async function titleFor(generated: string, userMessage = "how do I reverse a str
 	return titleUpdate && "title" in titleUpdate ? titleUpdate.title : undefined;
 }
 
+function reset() {
+	vi.clearAllMocks();
+	mocks.config.LLM_SUMMARIZATION = "true";
+	mocks.config.TASK_MODEL = "";
+	mocks.saved = undefined;
+	mocks.catalogue = SHARED;
+}
+
 describe("generateTitleForConversation", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.config.LLM_SUMMARIZATION = "true";
-		mocks.config.TASK_MODEL = "";
-		mocks.saved = undefined;
-	});
+	beforeEach(reset);
 
 	it("uses the model's title when it returns plain text", async () => {
 		expect(await titleFor("Python string reversal")).toBe("Python string reversal");
@@ -116,14 +162,8 @@ describe("generateTitleForConversation", () => {
 		endpointScript("<think>still thinking", "Python string reversal");
 		const [update] = await collect(newConversation("how do I reverse a string in Python?"));
 		expect(update).toMatchObject({ title: "Python string reversal", source: "model" });
-		const budgets = mocks.generateFromDefaultEndpoint.mock.calls.map(
-			(c) => (c[0] as { generateSettings: { max_tokens: number } }).generateSettings.max_tokens
-		);
-		expect(budgets).toEqual([64, 512]);
-		expect(
-			(mocks.generateFromDefaultEndpoint.mock.calls[0]?.[0] as { reasoningEffort: string })
-				.reasoningEffort
-		).toBe("low");
+		expect(sent().map((s) => s.generateSettings.max_tokens)).toEqual([64, 512]);
+		expect(sent()[0]?.reasoningEffort).toBe("low");
 	});
 
 	it("retries once the first reply is complete, showing the model the start of it", async () => {
@@ -132,7 +172,7 @@ describe("generateTitleForConversation", () => {
 		let finish!: () => void;
 		const afterReply = new Promise<void>((r) => (finish = r));
 		const done = collect(conv, { afterReply });
-		await vi.waitFor(() => expect(mocks.generateFromDefaultEndpoint).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(2));
 		// The first attempt (two token budgets) has fallen back; the reply is not in yet.
 		conv.messages.push({
 			id: "2",
@@ -146,10 +186,7 @@ describe("generateTitleForConversation", () => {
 			["model", 2],
 		]);
 		expect(updates[1]?.title).toBe("Giorni lavorativi in Italia");
-		const last = mocks.generateFromDefaultEndpoint.mock.calls.at(-1)?.[0] as {
-			messages: { content: string }[];
-		};
-		expect(last.messages[0]?.content).toContain("circa 250");
+		expect(sent().at(-1)?.messages[0]?.content).toContain("circa 250");
 	});
 
 	it("tries again on a later turn while the title is a fallback, up to three times", async () => {
@@ -165,10 +202,10 @@ describe("generateTitleForConversation", () => {
 			expect.objectContaining({ title: "Python string reversal", source: "model", attempts: 3 }),
 		]);
 
-		mocks.generateFromDefaultEndpoint.mockClear();
+		mocks.complete.mockClear();
 		const spent = newConversation("x", { title: "x", titleSource: "fallback", titleAttempts: 3 });
 		expect(await collect(spent)).toEqual([]);
-		expect(mocks.generateFromDefaultEndpoint).not.toHaveBeenCalled();
+		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 
 	it("keeps the shown title when a retry also fails", async () => {
@@ -192,40 +229,29 @@ describe("generateTitleForConversation", () => {
 			[]
 		);
 		expect(await collect(newConversation("x", { title: "Old chat but not New Chat" }))).toEqual([]);
-		expect(mocks.generateFromDefaultEndpoint).not.toHaveBeenCalled();
+		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 
 	it("uses the administrator's model, then TASK_MODEL, for titles", async () => {
 		endpointScript("A title");
-		mocks.config.TASK_MODEL = "task-one";
+		mocks.config.TASK_MODEL = "test-model";
 		mocks.saved = "plain";
-		await collect(newConversation("hello"));
-		expect(
-			(mocks.generateFromDefaultEndpoint.mock.calls[0]?.[0] as { modelId: string }).modelId
-		).toBe("plain");
+		await collect(newConversation("hello", { model: "reasoner" }));
 		mocks.saved = undefined;
-		await collect(newConversation("hello"));
-		expect(
-			(mocks.generateFromDefaultEndpoint.mock.calls[1]?.[0] as { modelId: string }).modelId
-		).toBe("task-one");
+		await collect(newConversation("hello", { model: "reasoner" }));
+		expect(sent().map((s) => s.modelId)).toEqual(["plain", "test-model"]);
 	});
 
 	it("automatic prefers a non-reasoning model over a reasoning conversation model", async () => {
 		endpointScript("A title");
 		await collect(newConversation("hello", { model: "reasoner" }));
-		expect(
-			(mocks.generateFromDefaultEndpoint.mock.calls[0]?.[0] as { modelId: string }).modelId
-		).toBe("test-model");
 		await collect(newConversation("hello", { model: "plain" }));
-		expect(
-			(mocks.generateFromDefaultEndpoint.mock.calls[1]?.[0] as { modelId: string }).modelId
-		).toBe("plain");
+		expect(sent().map((s) => s.modelId)).toEqual(["test-model", "plain"]);
 	});
 
 	it("asks for the user's language", async () => {
 		await titleFor("x");
-		const args = mocks.generateFromDefaultEndpoint.mock.calls[0]?.[0] as { preprompt: string };
-		expect(args.preprompt).toContain("language of the user's message");
+		expect(sent()[0]?.preprompt).toContain("language of the user's message");
 	});
 
 	it("makes no model call when summarization is off", async () => {
@@ -233,17 +259,12 @@ describe("generateTitleForConversation", () => {
 		expect(await collect(newConversation("Cosa puoi fare per me?"))).toEqual([
 			expect.objectContaining({ title: "Cosa puoi fare per me?" }),
 		]);
-		expect(mocks.generateFromDefaultEndpoint).not.toHaveBeenCalled();
+		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 });
 
 describe("regenerateTitle", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.config.LLM_SUMMARIZATION = "true";
-		mocks.config.TASK_MODEL = "";
-		mocks.saved = undefined;
-	});
+	beforeEach(reset);
 
 	it("never replaces a title the user typed, and does not call the model", async () => {
 		endpointScript("Something else");
@@ -252,7 +273,7 @@ describe("regenerateTitle", () => {
 			undefined
 		);
 		expect(result).toEqual({ ok: false, reason: "user-title" });
-		expect(mocks.generateFromDefaultEndpoint).not.toHaveBeenCalled();
+		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 
 	it("replaces a model's or a fallback's title, showing the model the start of the reply", async () => {
@@ -267,7 +288,7 @@ describe("regenerateTitle", () => {
 			content: "Use slicing: s[::-1].",
 		} as Conversation["messages"][number]);
 		expect(await regenerateTitle(conv, undefined)).toEqual({ ok: true, title: "Better title" });
-		const prompt = JSON.stringify(mocks.generateFromDefaultEndpoint.mock.calls[0]?.[0]);
+		const prompt = JSON.stringify(sent()[0]);
 		expect(prompt).toContain("s[::-1]");
 
 		endpointScript("Another");
@@ -297,5 +318,92 @@ describe("regenerateTitle", () => {
 		const conv = newConversation("x");
 		conv.messages = [];
 		expect(await regenerateTitle(conv, undefined)).toEqual({ ok: false, reason: "no-messages" });
+	});
+});
+
+describe("the models a title may run on", () => {
+	beforeEach(() => {
+		reset();
+		endpointReturning("A title");
+	});
+
+	/** The gateway lists these for the caller; an id starting `my/` is their own model. */
+	function lists(...ids: string[]) {
+		mocks.gatewayFetch.mockImplementation(async () =>
+			Response.json({ data: ids.map((id) => ({ id, byok: id.startsWith("my/") })) })
+		);
+	}
+
+	const user = (billingOrganization?: string) =>
+		({ token: "user-token", sessionId: "s", billingOrganization }) as unknown as App.Locals;
+
+	async function titledBy(conversationModel: string, locals = user()) {
+		mocks.complete.mockClear();
+		const conv = newConversation("hello", { model: conversationModel });
+		await regenerateTitle(conv, locals);
+		return sent().map((s) => s.modelId);
+	}
+
+	it("skips a model the user is not granted", async () => {
+		lists("reasoner", "plain");
+		expect(await titledBy("reasoner")).toEqual(["plain"]);
+	});
+
+	it("skips an administrator's choice and a TASK_MODEL the user is not granted", async () => {
+		lists("reasoner", "plain");
+		mocks.saved = "test-model";
+		mocks.config.TASK_MODEL = "test-model";
+		expect(await titledBy("reasoner")).toEqual(["plain"]);
+	});
+
+	it("still uses a granted model that is hidden from the picker", async () => {
+		mocks.catalogue = [...SHARED, model("aside", false, { unlisted: true })];
+		lists("plain", "aside");
+		expect(await titledBy("plain")).toEqual(["aside"]);
+	});
+
+	it("uses the shared catalogue when the gateway cannot be asked", async () => {
+		mocks.gatewayFetch.mockRejectedValue(new Error("down"));
+		expect(await titledBy("reasoner")).toEqual(["test-model"]);
+	});
+
+	it("keeps to the conversation's model when the list is refused", async () => {
+		mocks.gatewayFetch.mockResolvedValue(new Response("{}", { status: 403 }));
+		mocks.saved = "plain";
+		mocks.config.TASK_MODEL = "test-model";
+		expect(await titledBy("reasoner")).toEqual(["reasoner"]);
+	});
+
+	it("asks under the account the title is sent with, not the stored one", async () => {
+		lists("plain");
+		await titledBy("plain", user("turn-account"));
+		await titledBy("plain");
+		const billed = mocks.gatewayFetch.mock.calls.map(
+			(c) => (c[1]?.headers as Record<string, string>)["x-bill-to"]
+		);
+		expect(billed).toEqual(["turn-account", undefined]);
+	});
+
+	it("titles a chat on the user's own model with that model", async () => {
+		lists("reasoner", "my/own");
+		expect(await titledBy("my/own")).toEqual(["my/own"]);
+	});
+
+	it("never sends another chat's title to the user's own model", async () => {
+		lists("reasoner", "my/own");
+		expect(await titledBy("reasoner")).toEqual(["reasoner"]);
+	});
+
+	it("sends nothing for an own model that cannot be found, not even to the task model", async () => {
+		mocks.catalogue = [model("reasoner", true)];
+		mocks.gatewayFetch.mockRejectedValue(new Error("down"));
+		expect(await titledBy("my/own")).toEqual([]);
+	});
+
+	it("asks for the list once for both token budgets", async () => {
+		lists("plain");
+		endpointScript("<think>still thinking", "A title");
+		expect(await titledBy("plain")).toEqual(["plain", "plain"]);
+		expect(mocks.gatewayFetch).toHaveBeenCalledTimes(1);
 	});
 });

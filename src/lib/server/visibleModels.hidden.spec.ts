@@ -60,3 +60,43 @@ describe("admin-hidden models", () => {
 		expect(found?.model.id).toBe("org/beta");
 	});
 });
+
+describe("callableModels (internal completions)", () => {
+	const realFetch = globalThis.fetch;
+	const user = { token: "user-token", sessionId: "s", isAdmin: false } as never;
+	let billed: (string | undefined)[];
+
+	function gateway(answer: () => Response) {
+		billed = [];
+		globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+			const headers = (init?.headers ?? {}) as Record<string, string>;
+			if (headers.Authorization !== "Bearer user-token") {
+				return Response.json({ object: "list", data: SHARED });
+			}
+			billed.push(headers["x-bill-to"]);
+			return answer();
+		}) as unknown as typeof fetch;
+	}
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+
+	const ids = async (locals: never, account: string | null = null) =>
+		(await (await import("./visibleModels")).callableModels(locals, account)).map((m) => m.id);
+
+	it("lists what the user is granted, hidden models included, under the given account", async () => {
+		gateway(() => Response.json({ data: [{ id: "org/beta" }, { id: "org/gamma" }] }));
+		expect(await ids(user, "team")).toEqual(["org/beta", "org/gamma"]);
+		expect(await ids(user)).toEqual(["org/beta", "org/gamma"]);
+		expect(billed).toEqual(["team", undefined]);
+	});
+
+	it("is the shared catalogue without a token or when the gateway fails, and none when refused", async () => {
+		gateway(() => new Response("{}", { status: 502 }));
+		const all = SHARED.map((m) => m.id);
+		expect(await ids(anon)).toEqual(all);
+		expect(await ids(user)).toEqual(all);
+		gateway(() => new Response("{}", { status: 403 }));
+		expect(await ids(user, "not-mine")).toEqual([]);
+	});
+});

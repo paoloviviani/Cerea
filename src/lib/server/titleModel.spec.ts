@@ -20,9 +20,31 @@ describe("pickTitleModel", () => {
 			"plain"
 		);
 	});
-	it("uses TASK_MODEL when nothing is chosen", () => {
+	it("uses TASK_MODEL when nothing is chosen, matched by id or name", () => {
+		const withTask = [...catalogue, { id: "t-1", name: "task" }];
+		for (const env of ["t-1", "task"]) {
+			expect(pickTitleModel({ stored: null, env, convModel: "thinker", catalogue: withTask })).toBe(
+				"t-1"
+			);
+		}
+	});
+	it("skips a TASK_MODEL the user does not have", () => {
 		expect(pickTitleModel({ stored: null, env: "task", convModel: "thinker", catalogue })).toBe(
-			"task"
+			"plain"
+		);
+	});
+	it("keeps the conversation's model when the user's list is empty", () => {
+		expect(
+			pickTitleModel({ stored: "plain", env: "plain", convModel: "thinker", catalogue: [] })
+		).toBe("thinker");
+	});
+	it("does not pick a user's own model for a chat on another one", () => {
+		const own = [catalogue[0], { id: "my/own", supportsReasoning: false }];
+		expect(pickTitleModel({ stored: null, env: "", convModel: "thinker", catalogue: own })).toBe(
+			"thinker"
+		);
+		expect(pickTitleModel({ stored: null, env: "", convModel: "my/own", catalogue: own })).toBe(
+			"my/own"
 		);
 	});
 	it("automatic keeps the conversation's own model when it does not reason", () => {

@@ -270,9 +270,12 @@ not forced to. Environment only: `CHAT_SLIDES_DEFAULTS`, for example
 
 ### Model for titles
 
-**Automatic** (default) uses `TASK_MODEL` if set, else a model that does not reason (a hidden one
-first), else the chat's own. A chosen model wins over `TASK_MODEL` and `TITLE_MODEL`. Titles are billed
-to the chat's user. If none can be written, the chat takes its first words and tries again later.
+A title is written by a model the chat's user can use, and billed to them. A chosen model wins over
+`TASK_MODEL` and `TITLE_MODEL`. **Automatic** (default) uses `TASK_MODEL` if set, else a model that does
+not reason: a hidden one first, else the chat's own, else another. If none of those will do, it uses the
+chat's model. A chosen model or `TASK_MODEL` that the user cannot use is skipped for them. A user's own
+model (on their own key) titles only chats that use it, unless you chose it or set it as `TASK_MODEL`.
+If no title can be written, the chat takes its first words and tries again later.
 
 ### Models hidden from the chat picker { #hiding-a-model-from-the-chat-picker }
 
