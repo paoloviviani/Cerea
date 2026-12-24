@@ -23,7 +23,12 @@ export interface AgentEditHooks {
 	 * when nothing changed) once the write landed and the new version is in the list; throws an
 	 * `AgentEditRefused` when it did not (the editor stays open with the user's changes).
 	 */
-	save(identifier: string, content: string, session: string, baseVersionId: string): Promise<string>;
+	save(
+		identifier: string,
+		content: string,
+		session: string,
+		baseVersionId: string
+	): Promise<string>;
 	/**
 	 * The id of the copy the version open is (1-based), read when an editor or grid opens: every
 	 * save of that editing session is guarded by it (the first) or by what the last save answered,

@@ -234,6 +234,8 @@ export const createAgentArtifactVersionEndpoint = defineEndpoint({
 	recentSignIn: true,
 	summary:
 		"Write your edit of a text file back to the computer. Refused with `file_changed` when the file moved on: nothing is overwritten.",
+	description:
+		"A `not_found` with `details.reason` `saving_off` means this instance does not save files.",
 	params: z.object({ id: z.string() }),
 	body: z.object({
 		baseVersionId: z

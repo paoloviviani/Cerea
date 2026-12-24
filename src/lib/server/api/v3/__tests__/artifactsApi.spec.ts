@@ -190,8 +190,7 @@ describe("the artifacts list", () => {
 	it("gives a produced file's digest to the web session alone", async () => {
 		const me = await caller();
 		await chatWithArtifacts(me);
-		const fileOf = async (as: As) =>
-			(await items(as)).items.find((item) => item.kind === "file");
+		const fileOf = async (as: As) => (await items(as)).items.find((item) => item.kind === "file");
 		expect((await fileOf(me.web))?.web).toEqual({ sha256: sha("v2") });
 		expect((await fileOf(me.app))?.web).toBeUndefined();
 	});

@@ -605,17 +605,17 @@ describe("an agent shows the user other kinds of file", () => {
 	});
 });
 
-/** What `/api/v2/code/artifacts` answers in these tests (and the computer's own downloads). */
+/** What `/api/v3/agents/artifacts` answers in these tests (and the computer's own downloads). */
 function stubCerea() {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
-		if (url.includes("/api/v2/code/artifacts")) {
-			const { pathname } = new URL(url, "http://localhost");
-			if (init?.method === "POST" && pathname.endsWith("/prune")) {
+		if (url.includes("/api/v3/agents/artifacts")) {
+			const { pathname, search } = new URL(url, "http://localhost");
+			if (init?.method === "DELETE") {
 				cerea.prunes.push(pathname);
-				return Response.json({ deleted: 1, keptShared: 1, kept: [SHA2] });
+				return Response.json({ deleted: 1, keptShared: 1, keptVersionIds: [`v${SHA2}`] });
 			}
-			if (init?.method === "POST" && pathname.endsWith("/edit")) {
+			if (init?.method === "POST" && pathname.endsWith("/versions")) {
 				cerea.edits.push(JSON.parse(String(init.body)));
 				return Response.json(cerea.editAnswer.body, { status: cerea.editAnswer.status });
 			}
@@ -623,14 +623,16 @@ function stubCerea() {
 				cerea.posts.push(JSON.parse(String(init.body)));
 				return Response.json(cerea.answer ?? { copied: false, reason: "unavailable" });
 			}
+			// /api/v3/agents/artifacts/<id>/versions/<versionId>/content
 			const parts = pathname.split("/");
-			if (parts.length > 6) {
-				// /api/v2/code/artifacts/<id>/<sha>
-				cerea.served.push(`${parts[5]}/${parts[6]}${new URL(url, "http://localhost").search}`);
-				const body = cerea.bodies[parts[6]];
+			if (pathname.endsWith("/content")) {
+				const sha = parts[7].slice(1);
+				cerea.served.push(`${parts[5]}/${sha}${search}`);
+				const body =
+					cerea.bodies[new URLSearchParams(search).get("file") ?? sha] ?? cerea.bodies[sha];
 				return body === undefined ? new Response("gone", { status: 404 }) : new Response(body);
 			}
-			return Response.json({ machine: cerea.machine, artifacts: cerea.list });
+			return Response.json({ computerName: cerea.machine, items: cerea.list, nextCursor: null });
 		}
 		const path = url.replace("/dl/", "");
 		const f = fake.files[path];
@@ -651,22 +653,26 @@ function copyOf(
 		revision?: string;
 		shownRevision?: string;
 		changedSinceShown?: boolean;
-		files?: { relPath: string; size: number }[];
+		files?: { path: string; size: number }[];
 		size?: number;
 	}>
 ) {
 	return {
 		id: "f1",
 		path,
-		versions: versions.map((v) => ({
+		versions: versions.map(({ sha256, ...v }) => ({
+			id: `v${sha256}`,
+			web: { sha256 },
 			size: 10,
-			mime: "text/html",
+			type: "text/html",
 			author: "agent",
-			at: "2026-12-20T10:00:00Z",
+			createdAt: "2026-12-20T10:00:00Z",
 			revision: "r1",
 			shownRevision: "r1",
 			changedSinceShown: false,
 			callId: "call_1",
+			callIds: [],
+			files: [],
 			...v,
 		})),
 	};
@@ -685,7 +691,7 @@ describe("a copy in Cerea of what the agent showed (ADR 0150 item 3)", () => {
 		await press(card);
 		await vi.waitFor(() => expect(cerea.posts).toHaveLength(1));
 		expect(cerea.posts[0]).toMatchObject({
-			device: "d1",
+			computerId: "d1",
 			workspaceId: "w1",
 			sessionId: "a1",
 			path: "out/report.html",
@@ -722,9 +728,7 @@ describe("a copy in Cerea of what the agent showed (ADR 0150 item 3)", () => {
 			'<html><head><link rel="stylesheet" href="style.css"></head><body><h1>Styled</h1></body></html>';
 		stubCerea();
 		cerea.list = [
-			copyOf("out/report.html", [
-				{ sha256: SHA1, files: [{ relPath: "out/style.css", size: 13 }] },
-			]),
+			copyOf("out/report.html", [{ sha256: SHA1, files: [{ path: "out/style.css", size: 13 }] }]),
 		];
 		cerea.bodies[SHA1] = page;
 		const screen = await mount();
@@ -807,7 +811,9 @@ describe("a copy in Cerea of what the agent showed (ADR 0150 item 3)", () => {
 		await expect.element(screen.getByTestId("version-author")).toMatchTextContent("Agent on Box");
 		await press(screen.getByTestId("delete-older-versions"));
 		await press(screen.getByRole("button", { name: "Delete", exact: true }));
-		await vi.waitFor(() => expect(cerea.prunes).toEqual(["/api/v2/code/artifacts/f1/prune"]));
+		await vi.waitFor(() =>
+			expect(cerea.prunes).toEqual(["/api/v3/agents/artifacts/f1/older-versions"])
+		);
 		await expect.element(screen.getByTestId("delete-older-note")).toBeVisible();
 		await expect
 			.element(screen.getByTestId("delete-older-note"))
@@ -1049,8 +1055,11 @@ describe("editing a copy and writing it back to the computer (ADR 0150 item 4)",
 		cerea.bodies[SHA_U] = "name,qty\nbolts,9\n";
 		await press(screen.getByTestId("table-edit-done"));
 		await vi.waitFor(() => expect(cerea.edits).toHaveLength(1));
-		expect(cerea.edits[0]).toMatchObject({ baseSha256: SHA_T, content: "name,qty\nbolts,9\n" });
-		expect(cerea.edits[0].session).toBeTruthy();
+		expect(cerea.edits[0]).toMatchObject({
+			baseVersionId: `v${SHA_T}`,
+			content: "name,qty\nbolts,9\n",
+		});
+		expect(cerea.edits[0].editSession).toBeTruthy();
 		// the saved edit is a version of its own, marked as the user's, and is the one on show
 		await expect.element(screen.getByTestId("version-author")).toBeVisible();
 		await vi.waitFor(() =>
@@ -1065,7 +1074,7 @@ describe("editing a copy and writing it back to the computer (ADR 0150 item 4)",
 		await open(screen);
 		await press(screen.getByTestId("table-edit"));
 		await screen.getByRole("textbox").nth(3).fill("9");
-		cerea.editAnswer = { status: 409, body: { saved: false, reason: "conflict", revision: "r7" } };
+		cerea.editAnswer = { status: 409, body: { code: "file_changed", status: 409, detail: "no" } };
 		// the agent has since rewritten the file
 		fake.files = { "data/t.csv": { revision: "r7", text: "name,qty\nnuts,1\n" } };
 		await press(screen.getByTestId("table-edit-done"));
@@ -1087,7 +1096,10 @@ describe("editing a copy and writing it back to the computer (ADR 0150 item 4)",
 		await open(screen);
 		await press(screen.getByTestId("table-edit"));
 		await screen.getByRole("textbox").nth(3).fill("9");
-		cerea.editAnswer = { status: 503, body: { saved: false, reason: "offline" } };
+		cerea.editAnswer = {
+			status: 503,
+			body: { code: "computer_offline", status: 503, detail: "no" },
+		};
 		await press(screen.getByTestId("table-edit-done"));
 		await expect.element(screen.getByTestId("agent-edit-failed")).toBeVisible();
 		expect(screen.getByTestId("agent-edit-failed").element().textContent).toContain("offline");

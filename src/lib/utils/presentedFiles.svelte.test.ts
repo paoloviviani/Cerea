@@ -404,12 +404,10 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 		const before = kept(version("a".repeat(64), "agent", "r1"));
 		store.copies["notes.md"] = before;
 		answer(409, refusal(409, "file_changed"));
-		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject(
-			{
-				name: "AgentEditRefused",
-				reason: "conflict",
-			}
-		);
+		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject({
+			name: "AgentEditRefused",
+			reason: "conflict",
+		});
 		expect(store.copies["notes.md"]).toEqual(before);
 		expect(store.live["notes.md"]).toBeUndefined();
 	});
@@ -442,9 +440,9 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 			version("c".repeat(64), "agent", "r2")
 		);
 		answer(409, refusal(409, "file_changed"));
-		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject(
-			{ reason: "conflict" }
-		);
+		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject({
+			reason: "conflict",
+		});
 		const sent = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
 		expect(sent.baseVersionId).toBe("v-a");
 	});

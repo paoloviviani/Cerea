@@ -156,7 +156,9 @@ describe("ArtifactsList", () => {
 		) as HTMLElement;
 		confirm.click();
 		await vi.waitFor(() =>
-			expect(asked.some((u) => u.pathname === "/api/v3/agents/artifacts/f1/older-versions")).toBe(true)
+			expect(asked.some((u) => u.pathname === "/api/v3/agents/artifacts/f1/older-versions")).toBe(
+				true
+			)
 		);
 		await vi.waitFor(() =>
 			expect(document.body.querySelector('[data-testid="artifacts-prune-note"]')).not.toBeNull()

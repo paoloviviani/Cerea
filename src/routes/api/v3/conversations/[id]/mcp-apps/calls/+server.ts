@@ -63,9 +63,7 @@ export const POST = apiRoute(callMcpAppToolEndpoint, async ({ event, locals, par
 	if (outcome.code === "denied") return { status: "denied" as const };
 	const refused = problem(outcome);
 	// The web page hands the page what the old route told it; an app gets the API's words alone.
-	throw web
-		? new ApiProblem(refused.code, outcome.message, { headers: refused.headers })
-		: refused;
+	throw web ? new ApiProblem(refused.code, outcome.message, { headers: refused.headers }) : refused;
 });
 
 export const fallback = apiMethodNotAllowed;
