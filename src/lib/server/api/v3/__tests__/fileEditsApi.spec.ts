@@ -566,7 +566,9 @@ describe("a preview found by content", () => {
 		}
 	});
 
+	/** Stored without the preview Cerea draws in the background, so a test counts only its own. */
 	const stored = async (conversationId: ObjectId, userId: ObjectId, bytes: Buffer) => {
+		services.gotenberg = false;
 		const saved = await storeDeliverable({
 			conversationId,
 			userId,
@@ -576,6 +578,7 @@ describe("a preview found by content", () => {
 			tool: "create_document",
 			summary: "made",
 		});
+		services.gotenberg = true;
 		if (!saved.ok) throw new Error(saved.error);
 		return saved.ref.sha256;
 	};
