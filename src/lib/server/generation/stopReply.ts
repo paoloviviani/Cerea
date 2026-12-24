@@ -38,9 +38,10 @@ export async function stopReply(
 	message: Message,
 	lastEvent?: number
 ): Promise<void> {
-	if (!isUnfinished(await replyStatus(conversationId, message))) return;
-	// First, so that the end of the run cannot send what waits for it.
+	// First, so that the end of the run cannot send what waits for it, and also when it has just
+	// ended: the user who pressed Stop does not want it sent.
 	await holdWaitingMessages(conversationId, message.id);
+	if (!isUnfinished(await replyStatus(conversationId, message))) return;
 	const runs = await collections.generations
 		.find({ conversationId, messageId: message.id, status: "running" })
 		.toArray();

@@ -36,6 +36,9 @@ const { deleteConversation, deleteChatMessage } =
 const { USER_KEYED_COLLECTIONS } = await import("#lib/server/identity/userKeyedCollections.ts");
 const { deliver, sweepWaitingMessages, waitingHooks, hasWaitingMessage } =
 	await import("#lib/server/generation/waitingMessages.ts");
+const { APP_SESSION_PREFIX } = await import("#lib/server/appSignIn/sessionId.ts");
+const { sendHooks } = await import("#lib/server/api/v3/send.ts");
+const { removeUpload, endUploadsOfSignIn } = await import("#lib/server/uploads/endUploads.ts");
 
 const messages =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/+server.ts");
@@ -82,6 +85,8 @@ const uuid = () => crypto.randomUUID();
 let owner: User;
 const releases: (() => void)[] = [];
 const claimed = waitingHooks.claimed;
+const planned = waitingHooks.planned;
+const reached = sendHooks.reached;
 
 beforeEach(async () => {
 	owner = await createTestUser();
@@ -92,6 +97,8 @@ beforeEach(async () => {
 afterEach(async () => {
 	for (const release of releases.splice(0)) release();
 	waitingHooks.claimed = claimed;
+	waitingHooks.planned = planned;
+	sendHooks.reached = reached;
 	// The runs, and what they deliver, go on after their request.
 	await collections.waitingMessages.updateMany({ state: "waiting" }, { $set: { state: "held" } });
 	await vi.waitFor(async () => {
@@ -189,15 +196,19 @@ async function left(extra: Body = {}) {
 	const made = await chat();
 	const { replyId } = await send(made.id);
 	await over(replyId);
+	return { ...made, replyId, messageId: await row(made._id, replyId, extra) };
+}
+
+async function row(conversationId: ObjectId, waitsFor: string, extra: Body = {}) {
 	const now = new Date();
 	const id = uuid();
 	await collections.waitingMessages.insertOne({
 		_id: new ObjectId(),
-		conversationId: made._id,
+		conversationId,
 		id,
 		userId: owner.user._id,
 		sessionId: owner.locals.sessionId,
-		waitsFor: replyId,
+		waitsFor,
 		state: "waiting",
 		fingerprint: "f",
 		text: "Then this",
@@ -208,7 +219,7 @@ async function left(extra: Body = {}) {
 		updatedAt: now,
 		...extra,
 	});
-	return { ...made, replyId, messageId: id };
+	return id;
 }
 
 describe("a message sent while a reply runs", () => {
@@ -522,5 +533,222 @@ describe("what the events stream says of waiting messages", () => {
 		while (next !== "closed" && next.event !== "waiting_messages") next = await reader.next();
 		expect(next).toMatchObject({ data: { conversationId: id, messages: [] } });
 		await reader.cancel();
+	});
+});
+
+const upload = async (name: string) => {
+	const bytes = Buffer.from("the file");
+	const made = await createUpload(owner.user._id, {
+		name,
+		type: "text/plain",
+		size: bytes.length,
+		metadata: "",
+	});
+	await appendToUpload(owner.user._id, made.id, 0, new Blob([bytes]).stream(), bytes.length);
+	return made.id;
+};
+
+/** A row beside the one `left` made, waiting for the same reply. */
+async function another(conversationId: ObjectId, extra: Body = {}) {
+	const first = await collections.waitingMessages.findOne({ conversationId });
+	if (!first) throw new Error("no first row");
+	const id = uuid();
+	await collections.waitingMessages.insertOne({
+		...first,
+		_id: new ObjectId(),
+		id,
+		createdAt: new Date(first.createdAt.getTime() + 1),
+		...extra,
+	});
+	return id;
+}
+
+const park = async (conversationId: ObjectId, messageId: string) => {
+	await collections.turnStates.updateOne({ messageId }, { $set: { status: "waiting" } });
+	await collections.parkedCalls.insertOne({
+		_id: new ObjectId(),
+		parkedCallId: uuid(),
+		conversationId,
+		messageId,
+		toolCallId: "call",
+		toolUuid: "tool",
+		kind: "timer",
+		status: "waiting",
+		resumeAt: new Date(Date.now() + 3_600_000),
+		reason: "wait",
+		attempts: 0,
+		createdAt: new Date(),
+		updatedAt: new Date(),
+	} as never);
+};
+
+const stopOverApi = (id: string, messageId: string) =>
+	call(stop.POST as RequestHandler, owner, { params: { id, messageId }, body: {} });
+
+const rows = () => collections.waitingMessages.find({}, { sort: { createdAt: 1 } }).toArray();
+
+describe("delivery", () => {
+	it("after a run takes the sender's current token, not the one the run started with", async () => {
+		const { id, replyId, release } = await running();
+		await add(id, replyId);
+		await collections.sessions.updateMany(
+			{ userId: owner.user._id },
+			{ $set: { "oauth.token": { value: "fresh", expiresAt: new Date(Date.now() + 3_600_000) } } }
+		);
+
+		release();
+
+		await vi.waitFor(() => expect(model.runs).toHaveLength(2));
+		expect(model.runs[1].locals?.token).toBe("fresh");
+	});
+
+	it("stops a batch at the size limit of one message", async () => {
+		const file = { id: "a".repeat(24), name: "a", type: "text/plain", size: 50 * 1024 * 1024 };
+		const { _id } = await left({ uploads: [file] });
+		await another(_id);
+		waitingHooks.claimed = async () => {
+			throw new Error("stop here");
+		};
+
+		await deliver(_id);
+
+		expect((await rows()).map((row) => row.state)).toEqual(["sending", "waiting"]);
+		await collections.waitingMessages.deleteMany({});
+	});
+
+	it("leaves an app's message while a reply above the one it follows is live", async () => {
+		await appToken(owner);
+		const signIn = await collections.appSignIns.findOne({});
+		const { id, _id } = await chat();
+		const { replyId } = await send(id);
+		await over(replyId);
+		// Sent from the web under it, and ended.
+		const later = await send(id, { parentId: replyId, text: "Under it" });
+		await over(later.replyId);
+		await park(_id, replyId);
+		await row(_id, replyId, { sessionId: `${APP_SESSION_PREFIX}${signIn?._id}` });
+
+		await deliver(_id);
+
+		expect((await list(id))[0].state).toBe("waiting");
+		expect(await userTexts(id)).toEqual(["First", "Under it"]);
+	});
+
+	it("is not sent when the reply it follows is stopped after it was chosen", async () => {
+		const { id, _id, replyId } = await left();
+		waitingHooks.claimed = async () => {
+			await stopOverApi(id, replyId);
+		};
+
+		await deliver(_id);
+
+		expect((await list(id))[0].state).toBe("held");
+		expect(await userTexts(id)).toEqual(["First"]);
+	});
+
+	it("has its reply stopped when Stop comes while it is being sent", async () => {
+		const { id, _id, replyId } = await left();
+		const gate = gated();
+		releases.push(() => gate.release());
+		model.script = gate.script;
+		sendHooks.reached = async (step) => {
+			if (step === "stored") await stopOverApi(id, replyId);
+		};
+
+		await deliver(_id);
+
+		await vi.waitFor(async () => {
+			const reply = (await conversation(id)).at(-1);
+			expect(reply?.from).toBe("assistant");
+			expect(reply?.interrupted).toBe(true);
+		});
+	});
+
+	it("looks again once claimed, so that it follows a reply made meanwhile", async () => {
+		const { id, _id, replyId } = await left();
+		let newer = "";
+		waitingHooks.planned = async () => {
+			waitingHooks.planned = planned;
+			const later = await send(id, { parentId: replyId, text: "Meanwhile" });
+			newer = later.replyId;
+			await over(newer);
+		};
+
+		await deliver(_id);
+
+		await vi.waitFor(async () => expect(await list(id)).toEqual([]));
+		const sent = (await conversation(id)).find((m) => m.content === "Then this");
+		expect(sent?.ancestors?.at(-1)).toBe(newer);
+	});
+
+	it("leaves the rows of a batch another call has taken over", async () => {
+		const { _id } = await left();
+		waitingHooks.claimed = async () => {
+			await collections.waitingMessages.updateMany({}, { $set: { holder: "another" } });
+		};
+		await collections.conversations.updateOne({ _id }, { $set: { model: "gone/model" } });
+
+		await deliver(_id);
+
+		expect((await rows())[0].state).toBe("sending");
+		await collections.waitingMessages.deleteMany({});
+	});
+
+	it("says why a refused message is held", async () => {
+		const { id, _id } = await left();
+		await collections.conversations.updateOne({ _id }, { $set: { model: "gone/model" } });
+
+		await deliver(_id);
+
+		expect((await list(id))[0]).toMatchObject({ state: "held", refusal: { code: "model_gone" } });
+	});
+
+	it("is finished by the sweeper when no row leads it any more", async () => {
+		const stale = {
+			state: "sending",
+			messageId: uuid(),
+			replyId: uuid(),
+			holder: "dead",
+			leaseUntil: new Date(0),
+		};
+		const { id, _id } = await left(stale);
+		// One whose message did reach the chat.
+		const there = (await conversation(id)).find((m) => m.from === "user")?.id;
+		await another(_id, { ...stale, messageId: there, replyId: uuid(), text: "Gone already" });
+
+		await sweepWaitingMessages();
+
+		await vi.waitFor(async () => expect(await list(id)).toEqual([]));
+		expect(await userTexts(id)).toEqual(["First", "Then this"]);
+	});
+});
+
+describe("Stop on a reply that has just ended", () => {
+	it("holds what still waits for it", async () => {
+		const { id, replyId } = await left();
+
+		await stopOverApi(id, replyId);
+
+		expect((await list(id))[0].state).toBe("held");
+	});
+});
+
+describe("an upload a message waits with", () => {
+	it("cannot be removed, but goes with the app sign-in that made it", async () => {
+		const uploadId = await upload("a.txt");
+		const { id, replyId } = await running();
+		await add(id, replyId, { uploads: [uploadId] });
+		const signInId = new ObjectId();
+		const where = { _id: new ObjectId(uploadId) };
+		const row = await collections.transferTickets.findOne(where);
+		if (!row) throw new Error("no upload");
+
+		expect(await removeUpload(row)).toBe(false);
+		await collections.transferTickets.updateOne(where, {
+			$set: { "userUpload.appSignInId": signInId.toString() },
+		});
+		await endUploadsOfSignIn(signInId);
+
+		expect(await collections.transferTickets.countDocuments(where)).toBe(0);
 	});
 });

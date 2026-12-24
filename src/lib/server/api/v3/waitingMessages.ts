@@ -35,6 +35,7 @@ const published = (row: WaitingMessage): z.input<typeof waitingMessageSchema> =>
 	// A withdrawn row is never published: a repeat of it answers `gone`.
 	state: row.state as Exclude<WaitingMessage["state"], "withdrawn">,
 	...(row.state === "sending" ? { sentMessageId: row.messageId, replyId: row.replyId } : {}),
+	...(row.state === "held" && row.refusal ? { refusal: row.refusal } : {}),
 });
 
 export async function listWaiting(locals: App.Locals, id: string) {

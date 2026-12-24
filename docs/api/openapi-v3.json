@@ -53277,6 +53277,21 @@
 					"replyId": {
 						"description": "While `sending`: the id of the reply to it.",
 						"type": "string"
+					},
+					"refusal": {
+						"description": "While `held` after a refused send: the problem it was refused with.",
+						"type": "object",
+						"properties": {
+							"code": {
+								"type": "string"
+							},
+							"detail": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"code"
+						]
 					}
 				},
 				"required": [
