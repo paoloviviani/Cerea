@@ -59,8 +59,8 @@ S3 alike.
 - `purpose` is given at creation: `message` (the default), `code_output`, a file a code run
   made, or `recording`, audio or video to transcribe. A run output may be of any type (an unknown
   one is typed by its name) and keeps every size limit; only a code run's answer takes it. A
-  recording is up to 25 MB, video included; only the transcription tool is meant for it. A send
-  refuses both.
+  recording is up to 25 MB, video included, refused at creation when larger; only the transcription
+  tool takes it. A send refuses both.
 - Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`), for
   apps together. The web interface's uploads (the session cookie's: no app sign-in) are counted apart,
   500 and 300 MB.
@@ -105,7 +105,8 @@ the sign-in's end and the limits treat the upload as free.
 
 ## A code run's files
 
-`takeUploadBytes(userId, ids, conversationId, claimKey)` claims finished uploads and gives their
+`takeUploadBytes(userId, ids, conversationId, claimKey, maxBytes, purposes)` claims finished uploads
+of those purposes and gives their
 bytes, with no extraction and no attachment: what an app's answer to a code run uses
 (`api/v3/codeRuns.ts`). Each file is read when the caller asks for it, one at a time, and identical
 answers in one process wait for the first instead of reading again. The same `confirm()` and `release()` duty applies; a repeat of an answer

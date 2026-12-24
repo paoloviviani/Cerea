@@ -8,8 +8,10 @@ What the contract (`src/lib/api/v3/tools.ts`, `account.ts`) cannot say.
   `/api/v3/tools/*` and the old `/api/v2/tools/*`. The routes differ in where the file comes from
   (an upload id, or a multipart part) and in how a refusal is worded.
 - A history entry made from an upload takes the upload's id. That is what makes a repeated call find
-  the entry instead of calling the model again. A call holds its upload under a claim of its own, so
-  a second call at the same time is refused.
+  the entry instead of calling the model again. A call holds its upload under a claim of its own, and
+  on an existing entry the result it makes (`claimToolResult`), so that a second call for the same
+  one at the same time is refused. The old routes take no claim.
+- A user has at most three runs at once, counted per server process: each holds its file in memory.
 - The upload purpose `recording` exists because a message takes no video and transcription does.
   Its bytes are judged by `classifyMedia`, as the run judges them, and no message can take it.
 - A reason that quotes the gateway or provider is marked `gatewayText` where it is made. The old

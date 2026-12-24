@@ -20007,7 +20007,7 @@
 			},
 			"post": {
 				"operationId": "createShare",
-				"summary": "Makes a public link to one artifact of the user's: **everyone in the chosen audience who has the address can see a frozen copy of that version**, its title, and the user's name. Nothing else of the chat is shown, and later versions are not until the link is moved to them. An artifact has one live link: a repeat answers `conflict` (the first answer's address cannot be read again, so replace it with `rotate`). Up to 200 live links.",
+				"summary": "Makes a public link to one artifact of the user's: **everyone in the chosen audience who has the address can see a frozen copy of that version**, its title, and the user's name. Nothing else of the chat is shown, and later versions are not until the link is moved to them. An artifact has one live link: a repeat answers `conflict` (the first answer's address cannot be read again, so replace it with `rotate`). Up to 200 live links. For an agent's file (`kind` `agent`), an app needs a sign-in from the last 7 days (`reauth_required`).",
 				"tags": [
 					"account"
 				],
@@ -20168,7 +20168,7 @@
 		"/api/v3/shares/{id}": {
 			"patch": {
 				"operationId": "updateShare",
-				"summary": "Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back.",
+				"summary": "Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back. `toLatest` on a link to an agent's file needs an app to have signed in within the last 7 days (`reauth_required`).",
 				"tags": [
 					"account"
 				],
@@ -21459,7 +21459,7 @@
 		"/api/v3/tools/extractions": {
 			"post": {
 				"operationId": "createExtraction",
-				"summary": "The text of a document. It is kept, with the file, in the user's history until they delete it. The answer comes when the reader has finished: up to the server's reader timeout (3 minutes unless the operator changed it), so give the request at least 5. A history entry made from an upload has the upload's id: sending the same `uploadId` again (after a lost answer, say) answers from that entry, so it is not billed twice. While the first call is still running, a second one answers `conflict`. An upload that was read is used up; a failed call leaves it free to try again.",
+				"summary": "The text of a document. It is kept, with the file, in the user's history until they delete it. The answer comes when the reader has finished: up to the server's reader timeout (3 minutes unless the operator changed it), so give the request at least 5. A history entry made from an upload has the upload's id: sending the same `uploadId` again with the same options (after a lost answer, say) answers the stored result, so it is not billed twice; other options are another run. While a call on an upload is running, another naming the same upload answers `conflict`. On a history entry, a call whose result is being made through this API answers `conflict` to a second one with the same options, while other options run alongside. An upload is used up once its result is kept; a call that failed, or whose answer has no `run`, leaves it free, and sending it again is billed again. At most 3 extractions and transcriptions of a user run at once: one more answers `rate_limited`.",
 				"tags": [
 					"files"
 				],
@@ -22235,7 +22235,7 @@
 		"/api/v3/tools/transcripts": {
 			"post": {
 				"operationId": "createTranscript",
-				"summary": "The transcript of a recording (audio or video), kept with the recording in the user's history. Not dictation: for the words of a short recording that is not to be kept, use `POST /transcriptions`. Upload a video with `purpose` `recording`. The answer comes when the model has finished: up to 6 minutes. A history entry made from an upload has the upload's id: sending the same `uploadId` again (after a lost answer, say) answers from that entry, so it is not billed twice. While the first call is still running, a second one answers `conflict`. An upload that was read is used up; a failed call leaves it free to try again.",
+				"summary": "The transcript of a recording (audio or video), kept with the recording in the user's history. Not dictation: for the words of a short recording that is not to be kept, use `POST /transcriptions`. Upload a video with `purpose` `recording`. The answer comes when the model has finished: up to 6 minutes. A history entry made from an upload has the upload's id: sending the same `uploadId` again with the same options (after a lost answer, say) answers the stored result, so it is not billed twice; other options are another run. While a call on an upload is running, another naming the same upload answers `conflict`. On a history entry, a call whose result is being made through this API answers `conflict` to a second one with the same options, while other options run alongside. An upload is used up once its result is kept; a call that failed, or whose answer has no `run`, leaves it free, and sending it again is billed again. At most 3 extractions and transcriptions of a user run at once: one more answers `rate_limited`.",
 				"tags": [
 					"files"
 				],
