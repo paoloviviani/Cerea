@@ -9,7 +9,13 @@ import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessio
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { releaseSession } from "#lib/server/code/chatWake.ts";
 import { isMachineOnline, type MachineLink } from "#lib/server/code/machines.ts";
-import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import {
+	markWithdrawn,
+	recordPromptOrigin,
+	recordSessionCreated,
+	type PromptSource,
+} from "#lib/server/code/messageOrigins.ts";
+import { unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import type { CodeChanges, CodeDevice } from "#lib/types/CodeAgent.ts";
 import {
 	sessionChangesResultSchema,
@@ -81,6 +87,8 @@ export async function createSession(
 			...(input.title ? { title: input.title } : {}),
 		})
 	);
+	// Cerea created it: the reviewer then knows no words reached it before Cerea's (ADR 0156).
+	await recordSessionCreated({ userId: device.userId, deviceId, sessionId: session.id });
 	return session;
 }
 
@@ -137,8 +145,41 @@ interface Sending {
 	messageId?: string;
 	/** The app sign-in that sent it; absent for the web interface. */
 	appSignInId?: string;
+	/** Whether the composer saw pasted or quoted text (ADR 0156); absent when nothing tracked it. */
+	pasted?: boolean;
 	/** The files that travel with it, read only once nothing else would refuse the send. */
 	attachments: () => Promise<Attachment[]>;
+}
+
+/** What the reviewer is told of a prompt the user wrote, besides its text (ADR 0156). */
+function ownWords(
+	origin: "typed" | "command",
+	input: Sending,
+	attachments: Attachment[]
+): PromptSource {
+	const files = unseenFiles(attachments);
+	return {
+		origin,
+		appSignInId: input.appSignInId,
+		files,
+		pictures: attachments.length - files,
+		...(input.pasted === undefined ? {} : { pasted: input.pasted }),
+	};
+}
+
+/** Withdraws a follow-up that still waits for the running turn (capability `queue`): `messageId` is
+ * the id it was sent with. A prompt already sent is a 404, as with a machine that cannot. */
+export async function withdrawPrompt(
+	link: MachineLink,
+	deviceId: string,
+	device: CodeDevice,
+	sessionId: string,
+	messageId: string
+): Promise<void> {
+	await callOp(() => link.sessionDequeue({ sessionId, id: messageId }));
+	// Only once the machine has let it go: its absence from the transcript then means nothing is
+	// missing from what the reviewer reads (ADR 0156).
+	await markWithdrawn({ userId: device.userId, deviceId, sessionId }, messageId);
 }
 
 /** A message the user typed. Answers the id it was sent with. */
@@ -153,10 +194,11 @@ export async function promptSession(
 	// The user typed it: recorded before the send, so the reviewer of this session's asks can
 	// tell the user's words from a model's (ADR 0156). Never the text.
 	const clientMessageId = input.messageId ?? randomUUID();
-	await recordPromptOrigin({ userId: device.userId, deviceId, sessionId }, clientMessageId, {
-		origin: "typed",
-		appSignInId: input.appSignInId,
-	});
+	await recordPromptOrigin(
+		{ userId: device.userId, deviceId, sessionId },
+		clientMessageId,
+		ownWords("typed", input, attachments)
+	);
 	await callOp(() =>
 		link.sessionPrompt({
 			sessionId,
@@ -205,10 +247,8 @@ export async function runSessionCommand(
 	// origin: the reviewer counts it only on a message the machine marked as a command, and then
 	// reads the marker's `/name arguments` (ADR 0156).
 	const commandMessageId = input.messageId ?? randomUUID();
-	await recordPromptOrigin({ userId: device.userId, deviceId, sessionId }, commandMessageId, {
-		origin: "command",
-		appSignInId: input.appSignInId,
-	});
+	const where = { userId: device.userId, deviceId, sessionId };
+	await recordPromptOrigin(where, commandMessageId, ownWords("command", input, attachments));
 	try {
 		await callOp(() =>
 			link.sessionCommand({
@@ -227,6 +267,11 @@ export async function runSessionCommand(
 			typeof err === "object" && err !== null && "status" in err
 				? (err as { status?: unknown }).status
 				: undefined;
+		// The machine refused it: nothing of this message is in the session. Not after an error or a
+		// timeout, when it may have gone through.
+		if (status === 403 || status === 404 || status === 409) {
+			await markWithdrawn(where, commandMessageId);
+		}
 		await auditCommand(
 			status === 409
 				? "conflict"

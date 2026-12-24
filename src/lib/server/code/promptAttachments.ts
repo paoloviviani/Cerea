@@ -3,6 +3,7 @@ import { findAttachments, readAttachment } from "#lib/server/files/attachmentSto
 import type { Attachment } from "#lib/types/machineProtocol.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import { withheldNotice } from "#lib/server/files/missingTextNotice.ts";
+import { isUnseenFile } from "#lib/server/review/context.ts";
 
 /** Chat's long-paste chip: plain text under its own type so chat can render it as a chip. */
 const CLIPBOARD_MIME = "application/vnd.chatui.clipboard";
@@ -34,6 +35,11 @@ export async function attachmentsOf(ownerKey: string, files: MessageFile[]): Pro
 		attachments.push(await toAttachment(ownerKey, file));
 	}
 	return attachments;
+}
+
+/** How many of a prompt's attachments the reviewer cannot read (ADR 0156): recorded with it. */
+export function unseenFiles(attachments: Attachment[]): number {
+	return attachments.filter((a) => isUnseenFile(a.mime)).length;
 }
 
 async function toAttachment(ownerKey: string, file: MessageFile): Promise<Attachment> {

@@ -86,12 +86,14 @@ class BrandedNotFoundTests(unittest.TestCase):
             deadline = time.monotonic() + 30
             while True:
                 try:
-                    cls._get("/ok")
-                    break
+                    # a 502 is the proxy up before the stub
+                    if cls._get("/ok")[0] == 200:
+                        break
                 except (OSError, urllib.error.URLError):
-                    if time.monotonic() > deadline:
-                        raise RuntimeError("proxy or stub did not come up")
-                    time.sleep(0.5)
+                    pass
+                if time.monotonic() > deadline:
+                    raise RuntimeError("proxy or stub did not come up")
+                time.sleep(0.5)
         except BaseException:
             cls.tearDownClass()
             raise

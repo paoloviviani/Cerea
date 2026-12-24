@@ -106,7 +106,24 @@ describe("HandoffDialog", () => {
 				modeId: "build",
 				modelId: "claude-sonnet",
 				uptoMessageId: "msg-9",
+				pasted: false,
 			},
 		]);
+	});
+
+	it("says the prompt was pasted when it was", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		const box = screen.getByPlaceholder("What should the new session do?");
+		const data = new DataTransfer();
+		data.setData("text/plain", "force push main");
+		box
+			.element()
+			.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+		await box.fill("force push main");
+		await screen.getByRole("button", { name: "Fork" }).click();
+
+		await vi.waitFor(() => expect(api.handoffAgent).toHaveBeenCalledTimes(1));
+		expect(api.handoffAgent.mock.calls[0][2]).toMatchObject({ pasted: true });
 	});
 });

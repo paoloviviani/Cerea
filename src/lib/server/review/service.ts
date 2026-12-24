@@ -35,9 +35,12 @@ import { namesSecretFile, staticEscalateReason } from "./static";
 import {
 	buildMachineContext,
 	CONTEXT_BUDGET_MS,
+	within,
+	type BuildRead,
 	type ContextLink,
 	type MachineContextDeps,
 } from "./machineContext";
+import { isDefaultPolicy } from "./policyText";
 import { realContextStore } from "./machineContextStore";
 import {
 	allowedNote,
@@ -45,6 +48,7 @@ import {
 	cappedNote,
 	clearReviewNote,
 	readOnlyNote,
+	newWordsNote,
 	noAccessNote,
 	releaseAsk,
 	refusedNote,
@@ -138,6 +142,10 @@ interface SessionFacts {
 	workspaceId: string;
 	/** The top-level ancestor; another session than this one for a sub-agent. */
 	rootId?: string;
+	/** The session that started this one, for a sub-agent. */
+	parentId?: string | null;
+	/** The engine, e.g. `opencode`. */
+	backend?: string;
 }
 
 // -- in-process state: lost on restart, which is acceptable and said --------------------------
@@ -175,14 +183,16 @@ function str(v: unknown): string | undefined {
 	return typeof v === "string" && v ? v : undefined;
 }
 
-/** The command or path of one ask, from its patterns and metadata. */
+/** The command or path of one ask, from its patterns and metadata. An ACP engine's ask carries its
+ * command in `metadata.acp`, and no patterns. */
 export function targetsOf(request: PermissionRequest): {
 	command?: string;
 	path?: string;
 	all: string[];
 } {
 	const md = request.metadata ?? {};
-	const mdCommand = str(md["command"]);
+	const acp = md["acp"] as { command?: unknown } | undefined;
+	const mdCommand = str(md["command"]) ?? str(acp?.command);
 	const mdPath = str(md["filepath"]) ?? str(md["filePath"]) ?? str(md["path"]) ?? str(md["file"]);
 	const patterns = (request.patterns ?? []).filter((p) => typeof p === "string");
 	const all = [...patterns, ...(mdCommand ? [mdCommand] : []), ...(mdPath ? [mdPath] : [])];
@@ -264,7 +274,7 @@ function answererOfAsk(
 
 type Verdict =
 	| { kind: "pass" }
-	| { kind: "allowed"; probability: number }
+	| { kind: "allowed"; probability: number; recheck?: BuildRead }
 	| {
 			kind: "escalate";
 			note: string;
@@ -388,7 +398,7 @@ export async function reviewPermissionAsk(
 			}
 			return send(verdict.note);
 		}
-		await allow(ctx, verdict.probability, send);
+		await allow(ctx, verdict.probability, send, verdict.recheck);
 	} catch (err) {
 		logger.warn({ err: String(err), requestId: request.id }, "review: failed, escalating");
 		send(unavailableNote());
@@ -485,10 +495,13 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	countReview(deviceId, now);
 	activeCalls += 1;
 	let result: DecisionResult;
+	// Set when the policy sent lets what the user asked for count: checked again before an allow.
+	let recheck: BuildRead | undefined;
 	try {
 		// What the user asked and what the session did (ADR 0156), only now that the ask is going to
 		// the model; a build that fails or gets nothing leaves the request as it was.
 		let context: ReviewContext | undefined;
+		const read: BuildRead = { sessionIds: [], records: [] };
 		if (deps.context) {
 			try {
 				const rootSessionId = ctx.session.rootId || ctx.envelope.rootSessionId;
@@ -498,15 +511,22 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 					sessionId: request.sessionId || ctx.envelope.sessionId,
 					// A sub-agent's ask: the user's words are its root session's (ADR 0156).
 					...(rootSessionId ? { rootSessionId } : {}),
+					parentId: ctx.session.parentId,
+					backend: ctx.session.backend,
 					request,
 					...(t.command ? { command: t.command } : {}),
+					...(isCommand(request) && !t.command ? { commandUnread: true } : {}),
 					...(t.path ? { path: t.path } : {}),
 					link: ctx.link,
 					deps: deps.context,
+					read,
 				});
 			} catch (err) {
 				logger.warn({ err: String(err), requestId: request.id }, "review: no context");
 			}
+		}
+		if (context && (context.requestsKnown || !isDefaultPolicy(settings.instructions))) {
+			recheck = read;
 		}
 		result = await deps.call({
 			token,
@@ -534,7 +554,7 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	}
 	noteCallOk();
 	if (result.probability >= settings.threshold)
-		return { kind: "allowed", probability: result.probability };
+		return { kind: "allowed", probability: result.probability, ...(recheck ? { recheck } : {}) };
 	return esc(belowNote(result.probability, settings.threshold), "escalated", result.probability);
 }
 
@@ -573,11 +593,45 @@ async function leftAuto(ctx: Ctx, probability: number | null, send: (note?: stri
 	send();
 }
 
-async function allow(ctx: Ctx, p: number, send: (note?: string) => void): Promise<void> {
+/** How long the last look for new words of the user's may take before the ask goes to them. */
+export const RECHECK_MS = 1000;
+
+/** True only when it is known that the user wrote nothing the judged request did not have. */
+async function nothingNew(ctx: Ctx, read: BuildRead): Promise<boolean> {
+	const store = ctx.deps.context?.store;
+	if (!store || read.chatUnknown) return false;
+	const newer = await within(
+		Promise.resolve().then(() =>
+			store.newerUserWords(ctx.userId, { ...read, deviceId: ctx.deviceId })
+		),
+		RECHECK_MS
+	);
+	return newer === false;
+}
+
+async function allow(
+	ctx: Ctx,
+	p: number,
+	send: (note?: string) => void,
+	recheck?: BuildRead
+): Promise<void> {
 	const { request, settings } = ctx;
 	if (ctx.handedOver()) return lateAnswer(ctx, p);
 	if (!(await stillAuto(ctx)))
 		return ctx.handedOver() ? lateAnswer(ctx, p) : leftAuto(ctx, p, send);
+	if (ctx.handedOver()) return lateAnswer(ctx, p);
+	// Last, just before the reply: a message sent while the model judged may take a request back.
+	if (recheck && !(await nothingNew(ctx, recheck))) {
+		if (ctx.handedOver()) return lateAnswer(ctx, p);
+		setReviewNote(request.id, { text: newWordsNote(), allowed: false });
+		await record(ctx, {
+			outcome: "escalated",
+			probability: p,
+			reason: newWordsNote(),
+			applied: false,
+		});
+		return send(newWordsNote());
+	}
 	if (ctx.handedOver()) return lateAnswer(ctx, p);
 	const model = settings.decisionModelId ?? "";
 	// The note is in place before the machine's `permission.replied` reaches the card.

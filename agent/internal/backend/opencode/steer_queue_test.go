@@ -19,7 +19,7 @@ import (
 func sse(b *Backend, typ string, data map[string]any) []backend.BackendEvent {
 	raw, _ := json.Marshal(map[string]any{"type": typ, "created": 1, "data": data})
 	out := make(chan backend.BackendEvent, 32)
-	b.handleSSEData(string(raw), out)
+	b.handleSSEData(context.Background(), string(raw), out)
 	close(out)
 	var evs []backend.BackendEvent
 	for e := range out {

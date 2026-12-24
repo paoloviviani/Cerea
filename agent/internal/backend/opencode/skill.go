@@ -9,9 +9,9 @@ import (
 )
 
 // galopin's delegation skill: procedure for the model, shipped beside the
-// coordination tools and only ever with them. opencode discovers
-// <OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md (verified against 1.18.32; the
-// folder name must equal the frontmatter name), so it lives in the same
+// coordination tools and only ever with them. opencode reads
+// skills/<name>/SKILL.md in the directory toolsConfig names (the folder name
+// must equal the frontmatter name), so it lives in the same
 // directory galopin owns for its tools and is written at the same moment: a
 // machine that opted out (no ToolsDir) gets neither. It teaches only what the
 // tools and opencode's own task tool do today.

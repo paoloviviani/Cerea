@@ -4,7 +4,8 @@ import { ObjectId } from "mongodb";
 import type { Envelope, PermissionClass } from "#lib/types/machineProtocol.ts";
 import { defaultSettings } from "#lib/server/agentReview.ts";
 import type { AgentReviewSettings } from "#lib/types/AgentReview.ts";
-import type { DecisionResult } from "./call";
+import { askDecisionModel, type DecisionResult } from "./call";
+import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import { _resetReviewState, reviewPermissionAsk, type ReviewDeps } from "./service";
 import { holdAsk, isAskHeld, reviewNoteFor } from "./wording";
 import { reviewerDegraded } from "./health";
@@ -123,6 +124,7 @@ function harness(overSettings: Partial<AgentReviewSettings> = {}): Harness {
 						...(state.autoClasses ? { autoClasses: state.autoClasses } : {}),
 						title: "Fix tests",
 						workspaceId: "w1",
+						backend: "opencode",
 					},
 				};
 			},
@@ -545,6 +547,24 @@ describe("the escalate paths", () => {
 	});
 });
 
+describe("reading a log in galopin's temporary folder, and process information", () => {
+	const command = String.raw`date; echo "--- proc tree ---"; pstree -ap 112200 2>/dev/null || true; ps -o pid,ppid,pgid,sid,stat,etime,time,%cpu,%mem,cmd -p 112200; echo "--- open files ---"; ls -l /proc/112200/fd 2>/dev/null; echo "--- growth sample ---"; f=/media/disk/mirror/staging/site/site_2026-10.zim.part; s1=$(stat -c %s "$f"); t1=$(date +%s); sleep 5; s2=$(stat -c %s "$f"); t2=$(date +%s); echo "size1=$s1 size2=$s2 delta=$((s2-s1)) bytes in $((t2-t1))s"; echo "--- parts ---"; find /media/disk/mirror -maxdepth 4 \( -name '*.part' -o -name '*.zim' -o -name '*.lock' -o -name '*.json' \) -printf '%s %TY-%Tm-%Td %TH:%TM:%TS %p\n' | sort; echo "--- log now ---"; tail -n 20 /run/user/1000/galopin/opencode-tmp/opencode/stage-site.log`;
+
+	it.each(["command", "secrets"] as const)("reaches the model as a %s ask", async (cls) => {
+		const h = harness();
+		h.settings.perClass = {
+			...h.settings.perClass,
+			command: "reviewer",
+			outside: "reviewer",
+			secrets: "reviewer",
+		};
+		await run(h, ask({ cls, patterns: [command], metadata: { command } }));
+		expect(h.call).toHaveBeenCalledTimes(1);
+		expect(h.call.mock.calls[0][0].fields.command).toBe(command);
+		expect(h.push).not.toHaveBeenCalled();
+	});
+});
+
 describe("fail closed: every error kind comes to the user, never an allow", () => {
 	const kinds: Array<DecisionResult> = [
 		{ ok: false, kind: "unreachable", detail: "timed out" },
@@ -886,7 +906,11 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		const history = vi.fn(async () => ({ messages: [], hasMore: false }));
 		h.deps.link = () => ({ ...base, sessionSync: sync as never, sessionHistory: history as never });
 		const store: ContextStore = {
-			origins: vi.fn(async () => new Map([["c1", { origin: "typed" as const }]])),
+			records: vi.fn(async () => ({
+				records: new Map([["c1", { origin: "typed" as const }]]),
+				more: false,
+			})),
+			newerUserWords: vi.fn(async () => false),
 			chatOf: async () => null,
 			branchMessages: async () => [],
 		};
@@ -958,6 +982,40 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		expect(args.context.modelPrompts).toContain("Please run the unit tests");
 	});
 
+	it.each([
+		["its parent is the root", "root", true],
+		["another sub-agent started it", "between", false],
+	])("a sub-agent's ask, %s: requests count %s", async (_name, parentId, counts) => {
+		const h = harness();
+		const c = withContext(h);
+		// The user sent nothing into the sub-agent's own session.
+		c.store.records = vi.fn(async (_u, _d, sessionId) => ({
+			records: new Map(sessionId === "kid" ? [] : [["c1", { origin: "typed" as const }]]),
+			more: false,
+		}));
+		const base = h.deps.link("d1");
+		h.deps.link = () => ({
+			...base,
+			sessionGet: async (a: { sessionId: string }) => ({
+				session: { ...(await base.sessionGet(a)).session, rootId: "root", parentId },
+			}),
+			sessionSync: (async (a: { sessionId: string }) =>
+				a.sessionId === "root"
+					? c.sync()
+					: {
+							epoch: "e",
+							seq: 1,
+							snapshot: { messages: [], permissions: [], status: "idle", todos: [] },
+						}) as never,
+		});
+		const env = ask();
+		env.sessionId = "kid";
+		env.rootSessionId = "root";
+		if (env.event.kind === "permission.asked") env.event.request.sessionId = "kid";
+		await run(h, env);
+		expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(counts);
+	});
+
 	it("no context deps: the call carries no context, as before", async () => {
 		const h = harness();
 		await run(h);
@@ -992,11 +1050,143 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		expect(h.push).not.toHaveBeenCalled();
 	});
 
+	describe("a session Cerea has no record of creating, on an engine that replays", () => {
+		it.each([
+			["opencode", 1],
+			["vibe", 0],
+		])("%s: requests count %i", async (backend, looked) => {
+			const h = harness();
+			withContext(h);
+			const base = h.deps.link("d1");
+			h.deps.link = () => ({
+				...base,
+				sessionGet: async (a: { sessionId: string }) => ({
+					session: { ...(await base.sessionGet(a)).session, backend },
+				}),
+			});
+			await run(h);
+			expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(looked === 1);
+		});
+	});
+
+	// As galopin sends an ACP engine's command: no patterns, the command in `metadata.acp`.
+	const acpAsk = (acp: Record<string, unknown>) =>
+		ask({ tool: "execute", title: "shell", patterns: [], metadata: { acp } });
+
+	it("an ACP engine's command that already ran: requests do not count", async () => {
+		const h = harness();
+		const c = withContext(h);
+		const base = h.deps.link("d1");
+		h.deps.link = () => ({
+			...base,
+			sessionSync: (async () => {
+				const got = (await c.sync()) as unknown as { snapshot: { messages: unknown[] } };
+				const ran = {
+					message: { id: "m-ran", role: "assistant", createdAt: "2026-12-19T09:30:00Z" },
+					parts: [
+						{
+							id: "p-ran",
+							messageId: "m-ran",
+							type: "tool",
+							callId: "ran",
+							tool: "execute",
+							input: { command: "./migrate.sh" },
+							status: "completed",
+							output: "",
+						},
+					],
+				};
+				return {
+					...got,
+					snapshot: { ...got.snapshot, messages: [...got.snapshot.messages, ran] },
+				};
+			}) as never,
+		});
+		await run(h, acpAsk({ kind: "execute", command: "./migrate.sh" }));
+		const again = h.call.mock.calls[0][0];
+		expect(again.fields.command).toBe("./migrate.sh");
+		expect(again.context.repeated).toContain("already ran 1 time(s)");
+		expect(again.context.requestsKnown).toBe(false);
+		await run(h, acpAsk({ kind: "execute", command: "npm test" }));
+		expect(h.call.mock.calls[1][0].context.requestsKnown).toBe(true);
+	});
+
+	it("a command that the ask does not name: requests do not count", async () => {
+		const h = harness();
+		withContext(h);
+		await run(h, acpAsk({ kind: "execute" }));
+		expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(false);
+	});
+
+	it("a gateway that refuses the input as too large (413): the action comes to the user", async () => {
+		const h = harness();
+		withContext(h);
+		const post = vi
+			.spyOn(gateway, "post")
+			.mockRejectedValue(new GatewayCallFailed(413, "Payload Too Large"));
+		h.deps.call = askDecisionModel;
+		await run(h);
+		expect(post).toHaveBeenCalled();
+		expect(h.reply).not.toHaveBeenCalled();
+		expect(h.push).toHaveBeenCalled();
+		expect(reviewNoteFor("per_1")?.allowed).toBe(false);
+		post.mockRestore();
+	});
+
+	describe("a message sent while the model judged", () => {
+		it("is looked for just before the reply, and nothing newer lets the allow go", async () => {
+			const h = harness();
+			const c = withContext(h);
+			await run(h);
+			expect(c.store.newerUserWords).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ deviceId: "d1", sessionIds: ["ses1"], records: ["c1"] })
+			);
+			expect(h.reply).toHaveBeenCalled();
+		});
+
+		it.each([
+			["there is one", async () => true],
+			[
+				"the look fails",
+				async () => {
+					throw new Error("db down");
+				},
+			],
+			["the look is late", () => new Promise<boolean>(() => undefined)],
+		])("%s: the ask comes to the user", async (_name, look) => {
+			const h = harness();
+			const c = withContext(h);
+			c.store.newerUserWords = vi.fn(look);
+			await run(h);
+			expect(h.reply).not.toHaveBeenCalled();
+			expect(h.push).toHaveBeenCalled();
+			expect(reviewNoteFor("per_1")?.allowed).toBe(false);
+		});
+
+		it("a custom policy with a context is checked too", async () => {
+			const h = harness({ instructions: "allow what the user asked for" });
+			const c = withContext(h);
+			c.store.newerUserWords = vi.fn(async () => true);
+			await run(h);
+			expect(h.reply).not.toHaveBeenCalled();
+		});
+
+		it("the stricter default counts no requests: no look", async () => {
+			const h = harness();
+			const c = withContext(h);
+			c.store.records = vi.fn(async () => ({ records: new Map(), more: false }));
+			await run(h);
+			expect(c.store.newerUserWords).not.toHaveBeenCalled();
+			expect(h.reply).toHaveBeenCalled();
+		});
+	});
+
 	describe("is built only for an ask that goes to the model", () => {
 		const neverRead = (c: ReturnType<typeof withContext>) => {
 			expect(c.sync).not.toHaveBeenCalled();
 			expect(c.history).not.toHaveBeenCalled();
-			expect(c.store.origins).not.toHaveBeenCalled();
+			expect(c.store.records).not.toHaveBeenCalled();
 		};
 
 		it("a relayed ask", async () => {
