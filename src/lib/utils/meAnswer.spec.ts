@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetMeAnswer, meAnswer } from "./meAnswer.ts";
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	forgetMeAnswer();
 });
@@ -16,6 +17,20 @@ describe("meAnswer", () => {
 		expect(a).toBe(b);
 		expect(await meAnswer()).toBe(a);
 		expect(asked).toHaveBeenCalledOnce();
+	});
+
+	it("asks again after a minute", async () => {
+		vi.useFakeTimers();
+		const asked = vi.fn(async () => Response.json({ features: {} }));
+		vi.stubGlobal("fetch", asked);
+
+		await meAnswer();
+		vi.advanceTimersByTime(59_000);
+		await meAnswer();
+		expect(asked).toHaveBeenCalledOnce();
+		vi.advanceTimersByTime(1_000);
+		await meAnswer();
+		expect(asked).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not keep a failed answer", async () => {
