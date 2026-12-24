@@ -25,6 +25,7 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 			Pick<Conversation, "_id" | "title" | "titleSource" | "model" | "updatedAt" | "lastActivityAt">
 		>({ title: 1, titleSource: 1, model: 1, updatedAt: 1, lastActivityAt: 1 })
 		.toArray();
+	const total = await collections.conversations.countDocuments({ projectId: project._id });
 	const listed = rows
 		.map((row) => ({
 			at: (row.lastActivityAt ?? row.updatedAt).getTime(),
@@ -44,6 +45,7 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 			updatedAt: row.updatedAt,
 			lastActivityAt: new Date(at),
 		})),
+		othersCount: Math.max(0, total - rows.length),
 		nextCursor:
 			last && listed.length > page.length
 				? encodeCursor("project-conversations", position, { at: last.at, id: last.id })
