@@ -6,13 +6,13 @@
 
 You don't need Microsoft's own server, Work IQ, or its billing: the community servers below use Microsoft's Graph API with your own account, and Cerea works with them as before. Which one fits depends on the account:
 
-| You have                                              | Use                                                                        | Needs                                                                                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A work or school account, and Microsoft's own service | [Work IQ](#work-iq-microsofts-own-server)                                  | A Global Administrator, once; Microsoft bills it by use                                           |
-| A work or school account, without Work IQ             | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server)                  | On your computer: nothing else, if your organization allows it. Hosted: an app in Microsoft Entra |
-| A personal account (Outlook.com, Hotmail, Live)       | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server) on your computer | Nothing else                                                                                      |
-| A personal account, mail and calendar only            | [outlook-mcp](#personal-accounts-mpalermitioutlook-mcp) on your computer   | Your own app in Azure                                                                             |
-| Any                                                   | [Microsoft Learn](#microsoft-learn-documentation), for documentation only  | Nothing                                                                                           |
+| You have                                              | Use                                                                        | Needs                                                                                                                    |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| A work or school account, and Microsoft's own service | [Work IQ](#work-iq-microsofts-own-server)                                  | A Global Administrator, once; Microsoft bills it by use                                                                  |
+| A work or school account, without Work IQ             | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server)                  | By default, an [administrator's approval](#work-and-school-accounts); hosted, also an app in Entra and a server with TLS |
+| A personal account (Outlook.com, Hotmail, Live)       | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server) on your computer | Nothing else                                                                                                             |
+| A personal account, mail and calendar only            | [outlook-mcp](#personal-accounts-mpalermitioutlook-mcp) on your computer   | Your own app in Azure                                                                                                    |
+| Any                                                   | [Microsoft Learn](#microsoft-learn-documentation), for documentation only  | Nothing                                                                                                                  |
 
 !!! note "What was checked"
 
@@ -67,7 +67,7 @@ If something fails:
 
 ## Softeria ms-365-mcp-server
 
-[`Softeria/ms-365-mcp-server`](https://github.com/Softeria/ms-365-mcp-server) (MIT license, Node) is a community project with more than 300 tools for Outlook mail and calendar, OneDrive, Excel, OneNote, To Do, Planner and contacts. With `--org-mode` it adds Teams, SharePoint and shared mailboxes, for work and school accounts only.
+[`Softeria/ms-365-mcp-server`](https://github.com/Softeria/ms-365-mcp-server) (MIT license, Node) is a community project with more than 300 tools for Outlook mail and calendar, OneDrive, Excel, OneNote, To Do, Planner and contacts. It also has tools for Teams, SharePoint and shared mailboxes, for [work and school accounts](#work-and-school-accounts) only.
 
 - **Fewer tools:** `--preset mail,calendar,files` (`--list-presets` shows them all), or `--read-only`. It asks Microsoft only for the permissions of the tools you keep.
 - **Files:** a file it returns is saved in the chat. See [Files a connector returns](connectors.md#files-a-connector-returns).
@@ -95,14 +95,47 @@ Then, in galopin's `mcp.json`:
 }
 ```
 
-`consumers` is for a personal account; without it, the sign-in ends after about an hour. For a work or school account, leave it out and add `--org-mode` to both. If your organization refuses the built-in app, register your own in Entra and turn on **Allow public client flows** for it, and set `MS365_MCP_CLIENT_ID` and `MS365_MCP_TENANT_ID` both for the sign-in command and under `env`.
+`consumers` is for a personal account; without it, the sign-in ends after about an hour. For a work or school account, leave it out and read the next section.
+
+### Work and school accounts
+
+**Which tools.** Mail, calendar and OneDrive need no further options. With them, `--org-mode` adds only shared calendars, meeting rooms and sensitivity labels, for wider permissions. For Teams, SharePoint and shared mailboxes, use `--org-mode` with a preset that has them: `--preset teams`, or `--preset work` for all, which asks for more than 50 permissions, some of them for the whole organization. Print the exact list for your options before you ask for approval:
+
+```sh
+npx -y @softeria/ms-365-mcp-server --preset mail,calendar,files --list-permissions
+```
+
+With `--preset mail,calendar,files`, version 0.207.6 asks for:
+
+| Options                  | Microsoft Graph permissions (delegated)                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--read-only`            | `Mail.Read`, `Calendars.Read`, `Files.Read`, `MailboxSettings.Read`, `User.Read`                                                               |
+| None                     | `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite`, `MailboxSettings.Read`, `MailboxSettings.ReadWrite`, `User.Read`      |
+| `--org-mode --read-only` | The read-only ones, and `Calendars.Read.Shared`, `Place.Read.All`, `SensitivityLabel.Read`                                                     |
+| `--org-mode`             | Those for reading and writing, and `Calendars.Read.Shared`, `Files.Read.All`, `Place.Read.All`, `Place.ReadWrite.All`, `SensitivityLabel.Read` |
+
+`--allowed-scopes "User.Read Mail.Read"` narrows it further: the server then hides the tools that need anything else. The permissions are delegated, so users reach only what their own account can.
+
+**Administrator approval.** With [Microsoft's default consent settings](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies), users cannot approve access to mail or calendars themselves, not even for reading. They see "Need admin approval", unless their organization has changed the settings. The clearest way is an app of your own, which an administrator registers in the [Entra admin center](https://entra.microsoft.com) under **App registrations → New registration**:
+
+1. Choose accounts in this organization only (single tenant).
+2. Under **API permissions**, add the Microsoft Graph **delegated** permissions that `--list-permissions` prints for your options, then **Grant admin consent**.
+3. For the server on users' computers: under **Authentication**, turn on **Allow public client flows**. No redirect URI and no secret are needed. For a hosted server, see the next section.
+4. Give users the **Application (client) ID** and the **Directory (tenant) ID**. They set them for the sign-in command and under `env` in `mcp.json`, with the same options in both places:
+
+   ```sh
+   MS365_MCP_CLIENT_ID=… MS365_MCP_TENANT_ID=… \
+     npx -y @softeria/ms-365-mcp-server --preset mail,calendar,files --login
+   ```
+
+This sign-in uses a code typed in the browser. Your organization may block that kind of sign-in: Microsoft offers a [policy](https://learn.microsoft.com/en-us/entra/identity/conditional-access/managed-policies) for it. The hosted server does not use it.
 
 ### Hosted, for several users
 
 One server can serve many users: each signs in with their own Microsoft account, and the server keeps no sign-ins. The project's [deployment guide](https://github.com/Softeria/ms-365-mcp-server/blob/main/docs/deployment.md) covers hosting. For Cerea:
 
-1. **In Entra**, register an app with Cerea's callback address, `https://<your Cerea address>/chat/mcp/callback`, as its **Web** redirect URI. Use Cerea's address and not the server's, which has no callback of its own. Add the Microsoft Graph permissions that `--list-permissions` prints for your options, grant admin consent, and create a client secret.
-2. **Run the server** behind TLS, with dynamic registration switched on, because Cerea registers itself:
+1. **In Entra**, register an app with Cerea's callback address, `https://<your Cerea address>/chat/mcp/callback`, as its **Web** redirect URI. Use Cerea's address and not the server's, which has no callback of its own. Choose this organization only (single tenant), add the Microsoft Graph permissions that `--list-permissions` prints for your options, grant admin consent, and create a client secret.
+2. **Run the server** behind TLS, with dynamic registration switched on. The server has it off by default, and Cerea needs it to register itself:
 
    ```sh
    docker run -p 3000:3000 \
@@ -112,10 +145,12 @@ One server can serve many users: each signs in with their own Microsoft account,
      -e MS365_MCP_PUBLIC_URL=https://mcp.example.com \
      -e MS365_MCP_ALLOWED_REDIRECT_URIS=https://chat.example.com/chat/mcp/callback \
      ghcr.io/softeria/ms-365-mcp-server:latest \
-     --http 3000 --org-mode --preset mail,calendar,files --enable-dynamic-registration
+     --http 3000 --preset mail,calendar,files --enable-dynamic-registration
    ```
 
 3. **In Cerea**, add `https://mcp.example.com/mcp` as a connector and choose **Sign in**. It needs no app details.
+
+`MS365_MCP_TENANT_ID` is your organization's tenant ID. To serve personal accounts instead, register the app for **Personal Microsoft accounts only**, set it to `consumers`.
 
 ## Personal accounts: mpalermiti/outlook-mcp
 
@@ -149,7 +184,7 @@ With `OUTLOOK_MCP_TRANSPORT=streamable-http` it serves MCP at `/mcp` and require
 
 [`MrFixit96/onedrive-mcp-server`](https://github.com/MrFixit96/onedrive-mcp-server) (MIT license, Python) lists, searches, uploads, downloads and shares OneDrive files, and nothing else. Use it as a local connector for a work account: install it with `pip install git+https://github.com/MrFixit96/onedrive-mcp-server.git`, run `onedrive-mcp auth` once, and set `"command": "onedrive-mcp"` in galopin's `mcp.json`.
 
-It signs in with the identity of a Microsoft Office app, by device code. Many organizations block or watch such sign-ins, so ask your IT department first. The Softeria server with an app of your own avoids this.
+It signs in with the identity of a Microsoft Office app, by device code. Many organizations block or watch such sign-ins, so ask your IT department first. The [hosted Softeria server](#hosted-for-several-users) avoids this.
 
 ## Microsoft Learn documentation
 

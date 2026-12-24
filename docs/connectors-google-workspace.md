@@ -8,6 +8,50 @@
     scope lists, prompts and troubleshooting are theirs; the parts that differ
     for Cerea are rewritten. See `NOTICE`.
 
+There are two ways to use Google Workspace from Cerea: Google's own servers, or a community server that you run yourself.
+
+## Which one to use
+
+| You have                                                                               | Use                                                                                                                        |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| A personal Google account, only for yourself                                           | Google's own servers, with its [personal setup](#set-up-google): one page, no app verification                             |
+| Several users with personal Google accounts                                            | Google's own servers, with an **External** app: up to 100 users until Google verifies the app                              |
+| A Google Workspace organization                                                        | Google's own servers, with an **Internal** app                                                                             |
+| A Workspace organization that needs Forms or Apps Script, or one server for everything | The [community server](#one-server-for-all-of-google-workspace), with Google's internal-use exception from 1 February 2027 |
+
+How they compare:
+
+|                                     | Google's own servers                                                                      | Community server                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Runs                                | At Google. One connector for each product                                                 | On your computer or your server. One connector for all products                                                 |
+| Products                            | Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks, Contacts                       | The same, and Forms and Apps Script                                                                             |
+| You need                            | A Google Cloud project and an OAuth client marked for AI agents                           | A Google Cloud project and an OAuth client; a server with TLS if several users share it                         |
+| Approval of actions                 | Google asks before sensitive ones, and Cerea too                                          | Cerea only                                                                                                      |
+| Cost at Google                      | None. [5,000 requests a day](#limits-and-cost) for each product; more only on a paid tier | None within the [limits of Google's APIs](https://developers.google.com/workspace/guides/quota-overview)        |
+| Cerea version                       | Later than 0.97.0, which does not find their sign-in                                      | Any                                                                                                             |
+| Google's terms from 1 February 2027 | Allowed                                                                                   | Only inside a Workspace organization that has the [internal-use exception](#googles-rules-from-1-february-2027) |
+
+### Google's rules from 1 February 2027
+
+Google's [AI tools terms](https://workspace.google.com/terms/ai-tools/) require tools that an AI model drives to reach Google Workspace through Google's own servers or its command-line tool. [They apply from 1 February 2027](https://developers.google.com/workspace/guides/quota-usage-tiers). The community server calls Google's APIs instead. Google does not name it: that the rule covers it is our reading.
+
+The exception is for use inside one Google Workspace organization. [Google's conditions](https://developers.google.com/workspace/guides/quota-dashboard#turn-on-internal):
+
+- A Workspace **super administrator** turns it on, in the Google Cloud console under **Google Workspace → Dashboard → Internal-use exception**.
+- The Google Cloud project belongs to that organization.
+- The project has only **Internal** OAuth clients or service accounts, and no **External** consent screen.
+- Only that organization uses the project, and no third party reaches Google Workspace data through it.
+
+A personal Google account cannot have the exception. Google calls 1 February 2027 the start of enforcement, but does not say how it will enforce the rule. Its [pricing page](https://developers.google.com/workspace/guides/quota-pricing) says only that such tools are held to the free limits. Without the exception, don't rely on the community server after that day: its use would be outside the terms, and Google can [end access](https://developers.google.com/terms) for that.
+
+Google's own servers have rules too. The same terms forbid, for example, training models on the data, and keeping it after you disconnect the tool.
+
+### Limits and cost
+
+For Google's own servers, a Google Cloud project gets at no cost up to 5,000 requests a day for each product, shared by all its users (Google gives no figure for the People API). Some tools count as several requests: a mail search counts as 10. Beyond the limit, Google refuses requests until the next day and charges nothing. You pay only if you move the project to Google's **Scaled Tier**: from 1 April 2027, every successful request to the Gmail, Drive and Calendar servers is then billed, from the first one ([prices](https://developers.google.com/workspace/guides/quota-pricing)). With the internal-use exception, an organization can ask for higher limits without the Scaled Tier.
+
+## Google's own servers
+
 Google runs a remote MCP server for each Google Workspace product. In Cerea, each one is a [connector](connectors.md) that users sign in to with their own Google account.
 
 | Product               | Server URL                                  | What it can do                                    |
@@ -181,8 +225,6 @@ Google's servers ask for approval themselves before sensitive actions, such as s
 
 In a scheduled chat there is nobody to answer. For those, you can add the server with `/mcp/v1self` at the end instead of `/mcp/v1`: it leaves out the tools that always need an answer. The People API has no such address.
 
-At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users (Google gives no figure for the People API). Some tools count as several requests: a mail search counts as 10. Beyond the limit, Google refuses requests until the next day and charges nothing. You pay only if you move the project to Google's **Scaled Tier**: from 1 April 2027, every successful request to the Gmail, Drive and Calendar servers is then billed, from the first one ([prices](https://developers.google.com/workspace/guides/quota-pricing)).
-
 Google Workspace administrators can restrict what agents may do in their organization, and those rules win over a user's approval.
 
 ## Try it
@@ -217,7 +259,7 @@ Treat mail, documents and messages as untrusted: they can contain text written t
 [`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a community project, not Google's: one server with more than 120 tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script. It calls Google's APIs with your own OAuth client, set up as above with these differences: use the server's own callback address instead of Cerea's, leave **Use this client for an AI-powered agent** off, and enable the APIs that its [README](https://github.com/taylorwilsdon/google_workspace_mcp#readme) lists for your products. Tasks, Forms and Apps Script each need one that is not in the command above.
 
 - **Fewer tools:** `--tool-tier core`, `extended` or `complete`; `--tools gmail drive calendar` for some products only; `--read-only`.
-- **Google's rules from 1 February 2027:** Google's [AI tools terms](https://workspace.google.com/terms/ai-tools/) then require AI agents to use Google's own servers or its command-line tool, and this one calls Google's APIs instead. As we read them, you can keep using it only inside your own Google Workspace organization, once a Workspace super administrator has certified the [internal-use exception](https://developers.google.com/workspace/guides/quota-dashboard#turn-on-internal). The project must belong to that organization, with the **Internal** audience. A personal Google account can't have that exception: use Google's servers above.
+- **Check first whether you may use it:** see [Google's rules from 1 February 2027](#googles-rules-from-1-february-2027).
 
 ### On your own computer
 
