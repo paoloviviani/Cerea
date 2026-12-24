@@ -96,6 +96,27 @@ export async function listedPicturesOf(scope: CacheScope, now = new Date()): Pro
 	return rows.flatMap((row) => row.pictures ?? []);
 }
 
+/** A listed address gave something else: it is asked about from now on, also in later turns. */
+export async function recordNotAPicture(scope: CacheScope, picture: string): Promise<void> {
+	await collections.webFetchCache.updateMany(
+		{
+			conversationId: scope.conversationId,
+			userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
+			pictures: picture,
+		},
+		{ $pull: { pictures: picture }, $addToSet: { notPictures: picture } }
+	);
+}
+
+/** Whether a page of this conversation listed the address as a picture and it was not one. */
+export async function knownNotAPicture(conversationId: ObjectId, url: string): Promise<boolean> {
+	const row = await collections.webFetchCache.findOne(
+		{ conversationId, notPictures: url },
+		{ projection: { _id: 1 } }
+	);
+	return row !== null;
+}
+
 export type NewCacheEntry = Pick<
 	WebFetchCacheEntry,
 	"finalUrl" | "title" | "text" | "pictures" | "contentHash" | "contentType" | "extractedBy"

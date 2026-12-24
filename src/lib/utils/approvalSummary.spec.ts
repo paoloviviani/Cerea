@@ -108,6 +108,18 @@ describe("summarizeApproval", () => {
 			tags: [],
 			detail: "https://a.test/x.jpg",
 		});
+		expect(
+			summarizeApproval({
+				tool: "web_fetch",
+				args: { url: "https://a.test/x.jpg" },
+				chat: true,
+				notAPicture: true,
+			})
+		).toMatchObject({
+			title: "Read a page on a.test",
+			reason: "A page listed this address as a picture, but it is something else.",
+		});
+		expect(ask("web_fetch", "http://a.test/page").reason).toBeUndefined();
 		expect(ask("web_fetch", "not an address").title).toBe("Use web_fetch");
 		// A connector may name a tool like the built-in one.
 		expect(ask("Notes:web_fetch", "https://a.test/").title).toBe("Notes wants to web fetch");

@@ -114,14 +114,6 @@ describe("web_fetch builtin", () => {
 	describe("pictures a page lists (ADR 0075)", () => {
 		const page = "https://recipes.example.test/bread";
 		const photo = "https://cdn.example.test/dough.jpg";
-		const pictureAt = (url: string) => ({
-			url,
-			title: null,
-			content: "",
-			contentType: "image/jpeg",
-			picture: { bytes: new ArrayBuffer(8), mime: "image/jpeg", ext: "jpg" },
-			backend: "direct",
-		});
 		const htmlAt = (url: string, content: string) => ({
 			url,
 			title: "T",
@@ -156,18 +148,6 @@ describe("web_fetch builtin", () => {
 			expect(asks("https://evil.example.test/said.jpg")).toBe(true);
 		});
 
-		it("gets it, and does not clear the address it redirected to", async () => {
-			const allowedUrls = new Set<string>();
-			const tool = createWebFetchBuiltin({ allowedUrls, listedPictures: new Set([photo]) });
-			fetchPage.mockResolvedValueOnce(pictureAt("https://other.example.test/x"));
-			const result = await run(tool, photo);
-			// It got as far as keeping the picture, which needs a chat.
-			expect(result.error).not.toContain("was not approved");
-			expect(result.error).not.toBe(NOT_A_PICTURE_MESSAGE);
-			expect(fetchPage).toHaveBeenCalledTimes(1);
-			expect([...allowedUrls]).toEqual([]);
-		});
-
 		it("withholds anything that is not a picture, and asks from then on", async () => {
 			const allowedUrls = new Set([page]);
 			const listedPictures = new Set([photo]);
@@ -196,6 +176,20 @@ describe("web_fetch builtin", () => {
 			// Now the reviewer's to decide, and what it lets through is read in full.
 			expect((await run(tool, photo)).resultText).toContain("text");
 			expect((await run(tool, other)).resultText).toContain("text");
+		});
+
+		it("keeps it from a sub-agent on Auto, whose calls nobody checks", async () => {
+			const tool = createWebFetchBuiltin({
+				allowedUrls: new Set(),
+				listedPictures: new Set([photo]),
+				toolApprovalPolicy: "always-allow",
+				autoReview: true,
+			}).forSubAgent?.(undefined, { used: 0 });
+			if (!tool) throw new Error("no sub-agent instance");
+			fetchPage.mockImplementation(async (url: string) => htmlAt(url, "<p>text</p>"));
+			expect((await run(tool, photo)).error).toBe(NOT_A_PICTURE_MESSAGE);
+			expect((await run(tool, photo)).error).toContain("was not approved");
+			expect(fetchPage).toHaveBeenCalledTimes(1);
 		});
 
 		it("reads it in full when the user allowed the tool for the chat", async () => {

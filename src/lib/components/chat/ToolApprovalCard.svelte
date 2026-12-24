@@ -275,6 +275,7 @@
 			? summarizeApproval({
 					tool: toolApproval.tool,
 					args: toolApproval.args ?? {},
+					notAPicture: toolApproval.notAPicture,
 					class: (request.permissionClass as PermissionClass | undefined) ?? null,
 					readOnly: request.readOnly ?? null,
 					chat: onanswer === undefined,

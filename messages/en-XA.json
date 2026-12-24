@@ -1526,6 +1526,7 @@
 	"chat.approval.title.get_picture": "[Ǧéť á þíćťúŕé ƒŕóḿ {site}]",
 	"chat.approval.title.read_page": "[Ŕéáď á þáǧé óń {site}]",
 	"chat.approval.web_reason": "[Ťȟíś éẋáćť áďďŕéśś íś ńóť íń ýóúŕ ḿéśśáǧéś óŕ íń ťȟíś ŕéþľý'ś śéáŕćȟ ŕéśúľťś.]",
+	"chat.approval.web_reason_not_picture": "[Á þáǧé ľíśťéď ťȟíś áďďŕéśś áś á þíćťúŕé, ƀúť íť íś śóḿéťȟíńǧ éľśé.]",
 	"chat.approval.title.tool": "[Úśé {tool}]",
 	"chat.approval.title.connector": "[{server} ŵáńťś ťó {action}]",
 	"chat.approval.title.connector_for": "[{action} ƒóŕ \"{query}\"]",

@@ -31,6 +31,8 @@ export interface WebFetchCacheEntry {
 	 * approval (ADR 0075). Kept apart from the text, whose words a page can write as it likes.
 	 */
 	pictures?: string[];
+	/** Addresses this page listed as pictures that gave something else: the approval card says so. */
+	notPictures?: string[];
 	/** UTF-8 size of `text`, for the per-conversation cap. */
 	textBytes: number;
 	/** sha256 (hex) of the fetched bytes: a changed document is extracted again. */

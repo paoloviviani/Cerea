@@ -10,6 +10,7 @@ import {
 	freshWindowMs,
 	getCachedFetch,
 	putCachedFetch,
+	recordNotAPicture,
 	refreshCachedFetch,
 	sha256Hex,
 	type CacheScope,
@@ -129,7 +130,7 @@ export interface PerformFetchOptions {
 	 * The conversation (and owner) whose persistent cache backs the per-turn
 	 * map: text read in an earlier turn is reused, within the freshness window
 	 * without downloading, after it when the downloaded bytes hash the same.
-	 * Absent means no persistent cache (the approval-resume path, tests).
+	 * Absent means no persistent cache.
 	 */
 	persist?: CacheScope;
 	/** The chat a picture is kept in. Without a conversation a picture cannot be kept, and the result says so. */
@@ -247,7 +248,10 @@ export async function performFetch(
 				logger.debug({ url, hit: "fresh" }, "web_fetch_cache_hit");
 				page = pageFromStored(stored);
 			} else {
-				const fetched = await fetchPage(url, { render });
+				const fetched = await fetchPage(
+					url,
+					options.pictureOnly ? { directOnly: true } : { render }
+				);
 				if (options.pictureOnly && !fetched.picture) {
 					return { result: { error: NOT_A_PICTURE_MESSAGE }, notAPicture: true };
 				}
@@ -578,6 +582,9 @@ export function createWebFetchBuiltin(
 		} else if (notAPicture) {
 			notPictures.add(requested);
 			params.listedPictures?.delete(requested);
+			if (params.persist) {
+				await quietly("not_a_picture", recordNotAPicture(params.persist, requested));
+			}
 		} else if (failure) {
 			failures.set(key, {
 				error: result.error,
@@ -620,7 +627,10 @@ export function createWebFetchBuiltin(
 				pictureOnly =
 					(params.listedPictures?.has(requested) ?? false) &&
 					!(params.autoReview ? granted : cleared);
-				if (!cleared && !pictureOnly) {
+				// On Auto a sub-agent's own calls have no gate, so what was withheld from it stays so.
+				const withheld =
+					subRun !== undefined && params.autoReview && !granted && notPictures.has(requested);
+				if ((!cleared && !pictureOnly) || withheld) {
 					return {
 						error:
 							"That URL was not supplied by the user or returned by web_search, and was not approved.",

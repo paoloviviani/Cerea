@@ -28,6 +28,7 @@ const {
 	getCachedFetch,
 	putCachedFetch,
 	listedPicturesOf,
+	knownNotAPicture,
 } = await import("#lib/server/webFetchCache.ts");
 const { deleteConversationStorage } = await import("#lib/server/conversationStorage.ts");
 const { runErasure } = await import("#lib/server/identity/erasure.ts");
@@ -104,6 +105,26 @@ describe("pictures listed by the pages a chat read", () => {
 		const again = await performFetch(page, { cache: new Map(), persist: conv });
 		expect(fetchPage).toHaveBeenCalledTimes(1);
 		expect(again.pictures).toEqual(["https://cdn.example.test/dough.jpg"]);
+	});
+
+	it("are asked about for good once one gives something else", async () => {
+		const photo = "https://cdn.example.test/dough.jpg";
+		await read(`<img src="${photo}"><img src="https://cdn.example.test/b.jpg">`);
+		fetchPage.mockResolvedValueOnce({
+			url: photo,
+			title: "Page",
+			content: "<p>text</p>",
+			contentType: "text/html",
+			backend: "direct",
+		});
+		await createWebFetchBuiltin({
+			allowedUrls: new Set(),
+			listedPictures: new Set([photo]),
+			persist: conv,
+		}).execute({ url: photo }, {} as never);
+		expect(await listedPicturesOf(conv)).toEqual(["https://cdn.example.test/b.jpg"]);
+		expect(await knownNotAPicture(conv.conversationId, photo)).toBe(true);
+		expect(await knownNotAPicture(new ObjectId(), photo)).toBe(false);
 	});
 
 	it("go when the page no longer lists them", async () => {

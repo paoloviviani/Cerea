@@ -94,6 +94,30 @@ const textOf = (result: BuiltinToolResult) => {
 };
 
 describe("web_fetch on a picture", () => {
+	it("gets a listed one without approval, plainly, and does not clear where it redirected to", async () => {
+		const { ctx } = await chat("m1");
+		const url = "https://a.test/dough.jpg";
+		const bytes = await paint("red");
+		fetchPage.mockResolvedValue({
+			url: "https://elsewhere.test/private",
+			title: null,
+			content: "",
+			contentType: "image/jpeg",
+			backend: "direct",
+			extracted: false,
+			picture: { bytes: new Uint8Array(bytes).buffer, mime: "image/jpeg", ext: "jpg" },
+		});
+		const allowedUrls = new Set<string>();
+		const result = await createWebFetchBuiltin({
+			allowedUrls,
+			listedPictures: new Set([url]),
+			renderAvailable: true,
+		}).execute({ url, render: true }, ctx("m1"));
+		expect(textOf(result as BuiltinToolResult)).toContain("now a file of this conversation");
+		expect(fetchPage).toHaveBeenCalledWith(url, { directOnly: true });
+		expect([...allowedUrls]).toEqual([]);
+	});
+
 	it("keeps the bytes unchanged as a file of the chat, names it, and lists it on the message", async () => {
 		const url = "https://a.test/up/Biscotti%20di%20frolla.jpg?w=800";
 		const bytes = await paint("red");

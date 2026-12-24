@@ -51,6 +51,8 @@ export interface ApprovalInput {
 	readOnly?: boolean | null;
 	/** The chat surface: `tool` is "‹connector›:‹tool›" and args are a model's own. */
 	chat?: boolean;
+	/** The address was listed as a picture and gave something else (`toolApproval.notAPicture`). */
+	notAPicture?: boolean;
 }
 
 export interface ApprovalSummary {
@@ -150,15 +152,22 @@ function webReadSummary(input: ApprovalInput): ApprovalSummary | null {
 	}
 	const fetches = input.tool === "web_fetch";
 	const title =
-		fetches && PICTURE_PATH.test(url.pathname)
+		fetches && !input.notAPicture && PICTURE_PATH.test(url.pathname)
 			? m["chat.approval.title.get_picture"]
 			: m["chat.approval.title.read_page"];
 	return {
 		title: title({ site: url.host }),
 		tags: [],
 		detail: url.href,
-		// The other one asks for every address, so this would not be its reason.
-		...(fetches ? { reason: m["chat.approval.web_reason"]() } : {}),
+		// Not for the other tool, which asks for every address, nor for an `http:` one, which the
+		// user may well have written.
+		...(fetches && url.protocol === "https:"
+			? {
+					reason: input.notAPicture
+						? m["chat.approval.web_reason_not_picture"]()
+						: m["chat.approval.web_reason"](),
+				}
+			: {}),
 	};
 }
 
