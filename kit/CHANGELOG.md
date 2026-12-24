@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **In Auto mode, reading a coding agent's temporary files no longer always asks you.** A command or file in the temporary folder galopin gives the agent, and a plain search for the word `galopin` (such as `pgrep -af galopin`), were taken for the agent's own configuration. They now follow your Auto settings. No action needed on update.
 - **Tools has a Speech page.** Users turn text into an audio file, with a choice of voice and speed, and play or download it. It needs a Pystino version with speech models, and a speech model granted to the user's group. `CHAT_SPEECH_MODEL` (optional) names the default model. No action needed on update.
 - **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
