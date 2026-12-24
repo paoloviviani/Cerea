@@ -9,7 +9,7 @@
  */
 import type { AgentMessage, AgentUpdate } from "#lib/api/v3/agentTimeline.ts";
 import type { Part, Update } from "#lib/api/v3/replyEvents.ts";
-import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
+import type { AgentStreamUpdate, AgentTranscriptUpdate } from "#lib/types/CodeAgent.ts";
 import type { Message } from "#lib/types/Message.ts";
 import {
 	MessageElicitationUpdateType,
@@ -197,7 +197,7 @@ export class AgentTimeline {
 			// A turn that ended here split what followed from it.
 			if (breaks(this.list[i]) && i + 1 < this.list.length) starts.add(this.startOf(i + 1));
 		}
-		const messages: Array<{ message: Message; after?: string }> = [];
+		const messages: AgentTranscriptUpdate["messages"] = [];
 		for (const start of [...starts].sort((a, b) => a - b)) {
 			messages.push(...this.build(start, target));
 		}
@@ -405,13 +405,13 @@ export class AgentTimeline {
 	private build(
 		start: number,
 		target: Run | undefined
-	): Array<{ message: Message; after?: string }> {
+	): AgentTranscriptUpdate["messages"] {
 		const message = this.list[start];
 		if (message.role === "assistant") {
 			const answer = this.answer(this.run(start), target);
 			return answer ? [answer] : [];
 		}
-		const out: Array<{ message: Message; after?: string }> = [];
+		const out: AgentTranscriptUpdate["messages"] = [];
 		let after = this.before(start);
 		const files = message.files.length ? message.files.map(storedFile) : undefined;
 		const sentBy = message.sentBy && {
@@ -435,6 +435,7 @@ export class AgentTimeline {
 					...(message.command ? { command: message.command } : {}),
 				},
 				after,
+				...(i === 0 && message.messageId ? { messageId: message.messageId } : {}),
 			});
 			after = id;
 		});

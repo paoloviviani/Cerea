@@ -313,7 +313,10 @@ export async function consumeAgentUpdates(
 			// Whole messages, already folded (`code/agentTimeline.ts`): each replaces its
 			// copy or takes its place under the one above it.
 			case "transcript": {
-				for (const { message, after } of update.messages) upsert(messages, message, after);
+				for (const { message, after, messageId } of update.messages) {
+					upsert(messages, message, after);
+					if (messageId) ctx.onUserMessage?.(messageId);
+				}
 				if (update.turn) ctx.onTurnEvent();
 				break;
 			}

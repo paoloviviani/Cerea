@@ -1618,9 +1618,14 @@
 	 * uses the same id, so that it is never sent twice. */
 	let unanswered: { key: string; messageId: string } | null = null;
 
+	/** The messages being sent, and whether the session has shown each: it may, before the send
+	 * itself fails. */
+	const sending = new Map<string, boolean>();
+
 	/** The session shows it: the same words sent later are a message of their own. */
 	function arrived(messageId: string) {
 		if (unanswered?.messageId === messageId) unanswered = null;
+		if (sending.has(messageId)) sending.set(messageId, true);
 	}
 
 	async function deliver(text: string, files: File[], pasted?: boolean) {
@@ -1644,6 +1649,7 @@
 		}
 		const messageId = again ?? crypto.randomUUID();
 		let uploads: string[] = [];
+		sending.set(messageId, false);
 		try {
 			// Files go up first; the message takes them.
 			if (files.length) uploads = await uploadFiles(files);
@@ -1652,12 +1658,20 @@
 			unanswered = null;
 		} catch (err) {
 			if (mayHaveArrived(err)) {
+				if (sending.get(messageId)) {
+					uploadsSent(uploads);
+					unanswered = null;
+					pending = false;
+					return;
+				}
 				unanswered = { key, messageId };
 			} else {
 				unanswered = null;
 				removeUploads(uploads);
 			}
 			throw err;
+		} finally {
+			sending.delete(messageId);
 		}
 	}
 

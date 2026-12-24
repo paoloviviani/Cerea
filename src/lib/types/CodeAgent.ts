@@ -217,6 +217,8 @@ export interface AgentTranscriptUpdate {
 		message: Message;
 		/** The message it follows, when it is new; absent for the first. */
 		after?: string;
+		/** Of a user message: the id it was sent with. */
+		messageId?: string;
 	}>;
 	/** Approvals and questions asked or settled by this change. */
 	asks?: Array<MessageElicitationRequestUpdate | MessageElicitationResolvedUpdate>;
