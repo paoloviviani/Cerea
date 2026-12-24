@@ -537,6 +537,53 @@ describe("previews", () => {
 	});
 });
 
+describe("a preview found by content", () => {
+	const preview = "conversations/[id]/previews/[contentKey]";
+	const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+	it("serves an attachment and a run's file, to the owner only", async () => {
+		const { user, conv, base, params } = await chat("a.docx", makeOffice("docx", "first"), DOCX);
+		const saved = await storeDeliverable({
+			conversationId: conv._id,
+			userId: user.user._id,
+			name: "made.docx",
+			mime: DOCX,
+			bytes: makeOffice("docx", "made"),
+			tool: "create_document",
+			summary: "made",
+		});
+		if (!saved.ok) throw new Error(saved.error);
+
+		for (const contentKey of [base.contentKey, saved.ref.sha256]) {
+			const at = { params: { id: params.id, contentKey }, query: { name: "a.docx" } };
+			const res = await call(user, "GET", preview, at);
+			expect(res.status).toBe(200);
+			expect(res.headers.get("content-disposition")).toContain("attachment");
+			expect(await res.text()).toBe("%PDF-preview");
+			expect((await call(await makeUser(), "GET", preview, at)).status).toBe(404);
+			expect((await call(null, "GET", preview, at)).status).toBe(401);
+		}
+	});
+
+	it("says why there is none", async () => {
+		const { user, base, params } = await chat();
+		const ask = async (contentKey: string) =>
+			(await call(user, "GET", preview, { params: { id: params.id, contentKey } })).json();
+
+		expect((await ask(base.contentKey)).code).toBe("unsupported_file_type");
+		expect((await ask(sha256("nothing"))).code).toBe("not_found");
+		services.gotenberg = false;
+		const docx = await chat("a.docx", makeOffice("docx", "first"), DOCX);
+		const res = await call(docx.user, "GET", preview, {
+			params: { id: docx.params.id, contentKey: docx.base.contentKey },
+		});
+		expect(await res.json()).toMatchObject({
+			code: "unavailable",
+			detail: "Previews are not enabled.",
+		});
+	});
+});
+
 describe("the Office editor", () => {
 	const open = "conversations/[id]/office-editor";
 	const docx = makeOffice("docx", "first");

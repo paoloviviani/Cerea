@@ -7,16 +7,17 @@ import type { FencePreview } from "#lib/stores/sidePane.svelte.ts";
  * The browser's half of Office previews. Two ways to a preview, one pane:
  *
  * - **With a converter** the server turns the file into a PDF (made on the
- *   first view and kept, `server/office/previewStore.ts`) and `<file url>/preview`
- *   serves it; it goes through the same PDF path as any PDF.
+ *   first view and kept, `server/office/previewStore.ts`) and
+ *   `/api/v3/conversations/{id}/previews/{contentKey}` serves it; it goes through the same PDF
+ *   path as any PDF.
  * - **Without one** a PowerPoint deck is drawn here, slide by slide, by
  *   pptx-glimpse (`pptxPreview.ts`), as images.
  */
 
-/** Where a stored file's PDF preview is served: the file's own URL plus `/preview`. */
-export function previewUrlFor(fileUrl: string, name?: string): string {
+/** Where the PDF preview of a chat's stored file is served, by the hash of its content. */
+export function previewUrlFor(conversationId: string, sha256: string, name?: string): string {
 	const query = name ? `?name=${encodeURIComponent(name)}` : "";
-	return `${fileUrl}/preview${query}`;
+	return `${base}/api/v3/conversations/${encodeURIComponent(conversationId)}/previews/${sha256}${query}`;
 }
 
 /** Whether the deployment converts Office files (the layout's flag). */
@@ -42,8 +43,8 @@ export async function fetchPreviewPdfBytes(previewUrl: string): Promise<Uint8Arr
 	if (!res.ok) {
 		let message = "the preview is unavailable; the download still works";
 		try {
-			const body = (await res.json()) as { message?: unknown };
-			if (typeof body.message === "string" && body.message) message = body.message;
+			const body = (await res.json()) as { detail?: unknown };
+			if (typeof body.detail === "string" && body.detail) message = body.detail;
 		} catch {
 			// Not JSON: the generic sentence stands.
 		}
@@ -62,8 +63,8 @@ export async function fetchPreviewPdfDataUrl(previewUrl: string): Promise<string
 	if (!res.ok) {
 		let message = "the preview is unavailable; the download still works";
 		try {
-			const body = (await res.json()) as { message?: unknown };
-			if (typeof body.message === "string" && body.message) message = body.message;
+			const body = (await res.json()) as { detail?: unknown };
+			if (typeof body.detail === "string" && body.detail) message = body.detail;
 		} catch {
 			// Not JSON: the generic sentence stands.
 		}

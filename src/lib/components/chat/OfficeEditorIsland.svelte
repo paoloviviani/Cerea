@@ -2,7 +2,7 @@
 	A Word, Excel or PowerPoint file in the connected Office editor (a Euro-Office server), inside
 	the side pane.
 
-	The page asks Cerea for a signed editor configuration (`POST /conversation/<id>/euro-office`),
+	The page asks Cerea for a signed editor configuration (`POST /api/v3/conversations/<id>/office-editor`),
 	loads the server's `api.js` from its public URL and mounts `DocsAPI.DocEditor`. Saving is the
 	server's: it calls Cerea back, and Cerea stores what it sends as a version of the file (one per
 	editing session: docs/dev/euro-office.md). This component only watches for what that did to the
@@ -20,7 +20,13 @@
 -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
-	import { base } from "#lib/utils/base.ts";
+	import type { z } from "zod";
+	import type {
+		getOfficeEditorStatusEndpoint,
+		openOfficeEditorEndpoint,
+		snapshotOfficeEditorEndpoint,
+	} from "#lib/api/v3/fileEdits.ts";
+	import { apiV3, apiV3Response } from "#lib/utils/apiV3.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { activeLocale } from "#lib/i18n/locale.ts";
 	import Skeleton from "#lib/components/skeleton/Skeleton.svelte";
@@ -39,12 +45,6 @@
 		type OfficeEditorPrefs,
 	} from "#lib/utils/officeEditorPrefs.ts";
 	import { loadEuroOfficeApi, type DocEditorHandle } from "./euroOffice/loadApi";
-
-	interface ListedVersion {
-		messageId: string;
-		runKey: string;
-		files: MessageCodeExecutionOutputsUpdate["files"];
-	}
 
 	interface Props {
 		conversationId: string;
@@ -110,7 +110,7 @@
 	// the real server), not keystroke by keystroke: after the lock, input stops at once and the editor
 	// is left this long to send before it is reopened in reading, so the last words are kept.
 	const FLUSH_MS = 10_000;
-	const endpoint = $derived(`${base}/conversation/${conversationId}/euro-office`);
+	const endpoint = $derived(`/conversations/${encodeURIComponent(conversationId)}/office-editor`);
 
 	function fail() {
 		if (gone || phase === "ready") return;
@@ -121,28 +121,21 @@
 	async function open(shaToOpen: string, messageToOpen: string) {
 		// The text view is the phone editor in the desktop pane: reflowed, with its own pencil.
 		const mobile = phone() || prefs.layout === "text";
-		const res = await fetch(endpoint, {
+		const res = await apiV3Response(endpoint, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
+			body: {
 				name,
-				sha256: shaToOpen,
+				contentKey: shaToOpen,
 				messageId: messageToOpen,
 				mode: editable && (editing || mobile) ? "edit" : "view",
 				mobile,
-				lang: activeLocale().startsWith("it") ? "it" : "en",
+				language: activeLocale().startsWith("it") ? "it" : "en",
 				dark: document.documentElement.classList.contains("dark"),
-			}),
+			},
 		});
 		if (!res.ok) throw new Error(`session ${res.status}`);
-		const session = (await res.json()) as {
-			apiUrl: string;
-			config: Record<string, unknown>;
-			keptBoth?: boolean;
-			sessionSha?: string;
-			assistantWorking?: boolean;
-		};
-		sessionSha = session.sessionSha ?? shaToOpen;
+		const session = (await res.json()) as z.infer<typeof openOfficeEditorEndpoint.response>;
+		sessionSha = session.sessionContentKey;
 		assistantWorking = session.assistantWorking === true;
 		keptBoth = session.keptBoth === true;
 		const DocsAPI = await loadEuroOfficeApi(session.apiUrl);
@@ -199,8 +192,12 @@
 		if (gone || !openedSha) return;
 		const asked = openedSha;
 		try {
-			const query = new URLSearchParams({ name, sha: sessionSha || openedSha, shown: sha256 });
-			const res = await fetch(`${endpoint}/status?${query}`);
+			const query = new URLSearchParams({
+				name,
+				sessionContentKey: sessionSha || openedSha,
+				shownContentKey: sha256,
+			});
+			const res = await apiV3Response(`${endpoint}/status?${query}`);
 			// A sign-in that ended answers with a redirect to the sign-in page (or a 401/403).
 			const signedOutNow =
 				res.status === 401 ||
@@ -214,19 +211,12 @@
 				return;
 			}
 			if (!res.ok || gone) return;
-			const body = (await res.json()) as {
-				shownOwn: boolean;
-				assistantWorking?: boolean;
-				sideKept?: string[];
-				update: ListedVersion | null;
-				/** Every version of this session the panel may not list yet, oldest first. */
-				updates?: ListedVersion[];
-			};
+			const body = (await res.json()) as z.infer<typeof getOfficeEditorStatusEndpoint.response>;
 			// The editor was reopened while this was in flight: the answer is about the one that went.
 			if (asked !== openedSha) return;
 			// All of the session's versions, oldest first: the panel numbers the ones it knows, so a
 			// version it missed (the user's own before the assistant's) would shift every number.
-			for (const listed of body.updates ?? (body.update ? [body.update] : [])) {
+			for (const listed of body.updates) {
 				const once = `${listed.messageId}:${listed.runKey}`;
 				if (listedKeys.has(once)) continue;
 				listedKeys.add(once);
@@ -234,11 +224,11 @@
 					type: MessageUpdateType.CodeExecution,
 					subtype: MessageCodeExecutionUpdateType.Outputs,
 					runKey: listed.runKey,
-					files: listed.files,
+					files: listed.files.map(({ contentKey, ...file }) => ({ ...file, sha256: contentKey })),
 				});
 			}
 			// The user's last typing arrived after the assistant had the file: kept as a version of its own.
-			for (const sha of body.sideKept ?? []) {
+			for (const sha of body.sideKept) {
 				if (!sideSeen.has(sha)) {
 					sideSeen.add(sha);
 					if (sideStarted) typingKept = true;
@@ -246,8 +236,8 @@
 			}
 			sideStarted = true;
 			// The assistant took the file, or gave it back: the editor changes with it.
-			if ((body.assistantWorking === true) !== assistantWorking) {
-				await turnChanged(body.assistantWorking === true);
+			if (body.assistantWorking !== assistantWorking) {
+				await turnChanged(body.assistantWorking);
 				return;
 			}
 			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
@@ -325,13 +315,10 @@
 		naming = false;
 		versionName = "";
 		try {
-			const res = await fetch(`${endpoint}/snapshot`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ name, ...(label ? { label } : {}) }),
-			});
-			if (!res.ok) throw new Error(String(res.status));
-			const body = (await res.json()) as { result: "saved" | "unchanged" };
+			const body = await apiV3<z.infer<typeof snapshotOfficeEditorEndpoint.response>>(
+				`${endpoint}/versions`,
+				{ method: "POST", body: { name, ...(label ? { label } : {}) } }
+			);
 			versionNote =
 				body.result === "saved"
 					? m["chat.file_view.editor_version_saved"]()

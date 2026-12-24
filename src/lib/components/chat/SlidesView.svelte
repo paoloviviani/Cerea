@@ -12,6 +12,9 @@
 	import LucideChevronDown from "~icons/lucide/chevron-down";
 	import ExternalLinkModal from "../ExternalLinkModal.svelte";
 	import { base } from "#lib/utils/base.ts";
+	import { apiV3, apiV3Response } from "#lib/utils/apiV3.ts";
+	import type { z } from "zod";
+	import type { meEndpoint } from "#lib/api/v3/me.ts";
 	import { PREVIEW_ALLOW, PREVIEW_SANDBOX } from "#lib/utils/previewSrcdoc.ts";
 	import { parseExternalUrl } from "#lib/utils/externalLink.ts";
 	import type { OrgSlideDefaults, OrgSlidePublic } from "#lib/utils/slides/themes.ts";
@@ -183,15 +186,16 @@
 
 	onMount(() => {
 		// Whether the server can make the PDF decides what the PDF button does
-		fetch(`${base}/api/v2/slides/pdf`)
-			.then((r) => (r.ok ? r.json() : { available: false }))
-			.then((d: { available?: boolean }) => (serverPdf = d.available === true))
-			// No answer means no server PDF; the button must not stay disabled for it
-			.catch(() => (serverPdf = false));
-		fetch(`${base}/api/v2/slides/pptx`)
-			.then((r) => (r.ok ? r.json() : { available: false }))
-			.then((d: { available?: boolean }) => (pptxAvailable = d.available === true))
-			.catch(() => (pptxAvailable = false));
+		apiV3<z.infer<typeof meEndpoint.response>>("/me")
+			.then(({ features }) => {
+				serverPdf = features.slidesPdf === true;
+				pptxAvailable = features.slidesPptx === true;
+			})
+			// No answer means no server export; the buttons must not stay disabled for it
+			.catch(() => {
+				serverPdf = false;
+				pptxAvailable = false;
+			});
 	});
 
 	$effect(() => {
@@ -209,23 +213,16 @@
 		pptxBusy = true;
 		try {
 			if (!confirmed) {
-				const check = await fetch(`${base}/api/v2/slides/pptx`, {
+				const { custom } = await apiV3<{ custom: number[] }>("/slides/pptx/check", {
 					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ content, check: true }),
+					body: { content },
 				});
-				if (!check.ok) throw new Error(String(check.status));
-				const { custom } = (await check.json()) as { custom?: number[] };
-				if (custom && custom.length > 0) {
+				if (custom.length > 0) {
 					pptxCustom = custom;
 					return;
 				}
 			}
-			const res = await fetch(`${base}/api/v2/slides/pptx`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ content }),
-			});
+			const res = await apiV3Response("/slides/pptx", { method: "POST", body: { content } });
 			if (!res.ok) throw new Error(String(res.status));
 			const { parseDeck, deckTitle } = await import("#lib/utils/slides/deck.ts");
 			const stem =
@@ -282,10 +279,9 @@
 		pdfAbort = abort;
 		serverBusy = true;
 		try {
-			const res = await fetch(`${base}/api/v2/slides/pdf`, {
+			const res = await apiV3Response("/slides/pdf", {
 				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ content, logo: await deckLogo() }),
+				body: { content, logo: await deckLogo() },
 				signal: abort.signal,
 			});
 			if (!res.ok) throw new Error(String(res.status));

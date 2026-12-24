@@ -2,6 +2,10 @@ import SlidesView from "./SlidesView.svelte";
 import { render } from "vitest-browser-svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/** What `/me` says about the server's deck PDF. */
+const me = (available: boolean) =>
+	new Response(JSON.stringify({ features: { slidesPdf: available } }), { status: 200 });
+
 const DECK = "---\ntheme: cerea\n---\n# One\n\n---\n\n# Two\n\nNote: hi\n";
 
 async function mount(props: Record<string, unknown> = {}) {
@@ -29,9 +33,7 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 	const pageFetch = globalThis.fetch;
 	beforeEach(() => {
 		vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) =>
-			String(url).endsWith("/api/v2/slides/pdf") && !init?.method
-				? new Response(JSON.stringify({ available: false }), { status: 200 })
-				: pageFetch(url, init)
+			String(url).endsWith("/api/v3/me") ? me(false) : pageFetch(url, init)
 		);
 	});
 	afterEach(() => vi.stubGlobal("fetch", pageFetch));
@@ -341,10 +343,8 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 			const calls: { url: string; init?: RequestInit }[] = [];
 			vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 				calls.push({ url: String(url), init });
-				if (String(url).endsWith("/api/v2/slides/pdf") && !init?.method) {
-					return new Response(JSON.stringify({ available }), { status: 200 });
-				}
-				if (String(url).endsWith("/api/v2/slides/pdf") && init?.method === "POST") {
+				if (String(url).endsWith("/api/v3/me")) return me(available);
+				if (String(url).endsWith("/api/v3/slides/pdf") && init?.method === "POST") {
 					return pdf?.(JSON.parse(String(init.body))) ?? new Response("nope", { status: 500 });
 				}
 				return realFetch(url, init);
@@ -426,7 +426,7 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 			const sent = captureForm();
 			const { screen } = await mount({ content: "<section><h1>Quarterly review</h1></section>" });
 			await expect.element(screen.getByTestId("slides-counter")).toMatchTextContent("1 / 1");
-			await vi.waitFor(() => expect(calls.some((c) => !c.init?.method)).toBe(true));
+			await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/v3/me"))).toBe(true));
 			await screen.getByRole("button", { name: "More ways to make a PDF" }).click();
 			const first = screen.baseElement.querySelector("[role=menuitem]");
 			expect(first?.textContent?.trim()).toBe("Download PDF");
@@ -441,12 +441,15 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 			let answer: (r: Response) => void = () => {};
 			const posts: string[] = [];
 			vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-				if (!String(url).endsWith("/api/v2/slides/pdf")) return realFetch(url, init);
+				if (String(url).endsWith("/api/v3/me")) {
+					return new Promise<Response>((resolve) => (answer = resolve));
+				}
+				if (!String(url).endsWith("/api/v3/slides/pdf")) return realFetch(url, init);
 				if (init?.method === "POST") {
 					posts.push(String(url));
 					return new Response("%PDF-1.7 vector", { status: 200 });
 				}
-				return new Promise<Response>((resolve) => (answer = resolve));
+				return realFetch(url, init);
 			});
 			vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:test");
 			vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -456,7 +459,7 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 			// The probe is still out: the button is not there to click yet
 			await expect.element(screen.getByRole("button", { name: "PDF", exact: true })).toBeDisabled();
 			expect(sent.length).toBe(0);
-			answer(new Response(JSON.stringify({ available: true }), { status: 200 }));
+			answer(me(true));
 			await expect.element(screen.getByRole("button", { name: "PDF", exact: true })).toBeEnabled();
 			await screen.getByRole("button", { name: "PDF", exact: true }).click();
 			await vi.waitFor(() => expect(posts.length).toBe(1));
@@ -465,7 +468,7 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 
 		it("lets the print tab take over when the server's answer never comes", async () => {
 			vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-				if (String(url).endsWith("/api/v2/slides/pdf") && !init?.method) {
+				if (String(url).endsWith("/api/v3/me")) {
 					throw new TypeError("network down");
 				}
 				return realFetch(url, init);
@@ -498,10 +501,8 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 		it("can cancel the server's PDF", async () => {
 			let release: (r: Response) => void = () => {};
 			vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-				if (String(url).endsWith("/api/v2/slides/pdf") && !init?.method) {
-					return new Response(JSON.stringify({ available: true }), { status: 200 });
-				}
-				if (!String(url).endsWith("/api/v2/slides/pdf")) return realFetch(url, init);
+				if (String(url).endsWith("/api/v3/me")) return me(true);
+				if (!String(url).endsWith("/api/v3/slides/pdf")) return realFetch(url, init);
 				return new Promise<Response>((resolve, reject) => {
 					release = resolve;
 					init?.signal?.addEventListener("abort", () =>

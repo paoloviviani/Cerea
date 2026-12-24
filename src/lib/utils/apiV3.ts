@@ -38,8 +38,16 @@ export interface ApiV3Options {
 
 /** `path` begins after `/api/v3`, its ids already encoded. Resolves with the body, if there is one. */
 export async function apiV3<T = void>(path: string, options: ApiV3Options = {}): Promise<T> {
+	const response = await apiV3Response(path, options);
+	const text = await response.text();
+	if (!response.ok) throw new ApiV3Error(response.status, parsed(text), response.statusText);
+	return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** The answer as it came, refused or not: for bytes, and for callers that read it themselves. */
+export function apiV3Response(path: string, options: ApiV3Options = {}): Promise<Response> {
 	const { method = "GET", body, signal, origin = "" } = options;
-	const response = await (options.fetch ?? fetch)(`${origin}${base}/api/v3${path}`, {
+	return (options.fetch ?? fetch)(`${origin}${base}/api/v3${path}`, {
 		method,
 		...(body === undefined
 			? options.headers
@@ -52,9 +60,6 @@ export async function apiV3<T = void>(path: string, options: ApiV3Options = {}):
 		...(options.keepalive ? { keepalive: true } : {}),
 		...(signal ? { signal } : {}),
 	});
-	const text = await response.text();
-	if (!response.ok) throw new ApiV3Error(response.status, parsed(text), response.statusText);
-	return (text ? JSON.parse(text) : undefined) as T;
 }
 
 function parsed(text: string): Partial<Problem> | null {
