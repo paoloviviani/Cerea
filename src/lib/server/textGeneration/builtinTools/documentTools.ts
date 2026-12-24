@@ -43,6 +43,7 @@ import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types
 import { syncOpenEditor } from "#lib/server/euroOffice/commandService.ts";
 import { lockForAssistantTurn } from "#lib/server/documents/live/turnLock.ts";
 import { EDITOR_TOOL, editorNewsFor } from "#lib/server/euroOffice/store.ts";
+import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
 import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
@@ -597,7 +598,7 @@ async function loadDocument(
 			? await pdfNewsFor(ctx.conversationId, file.name, file.sha256, await branchOfCall(ctx)).catch(
 					() => null
 				)
-			: file.origin === "output" && file.tool === EDITOR_TOOL
+			: file.origin === "output" && (file.tool === EDITOR_TOOL || file.tool === APP_EDIT_TOOL)
 				? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
 				: null;
 	return {
