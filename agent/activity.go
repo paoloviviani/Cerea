@@ -47,6 +47,8 @@ func opIsActivity(op string) bool {
 	switch {
 	case strings.HasSuffix(op, ".list"), strings.HasSuffix(op, ".get"), strings.HasSuffix(op, ".stat"),
 		strings.HasSuffix(op, ".status"), strings.HasSuffix(op, ".read"), strings.HasSuffix(op, ".suggest"),
+		// asked again every few minutes by the app's event feed
+		strings.HasSuffix(op, ".pending"),
 		strings.HasPrefix(op, "machine."), strings.HasPrefix(op, "mcp.") && !strings.HasSuffix(op, ".login"):
 		return false
 	}
