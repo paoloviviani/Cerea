@@ -510,20 +510,22 @@ function waitForHydrationAfterNavigation(page: Page): void {
 export async function stubCodeStatus(page: Page): Promise<void> {
 	// Only the sign-in and the agents are stood in for: other screens read the rest of `/me`.
 	await page.route(CODE_STATUS_GLOB, async (route) => {
-		// Refused for a session that signs in nobody, and then there is no rest to keep.
-		const response = await route.fetch().catch(() => null);
-		const me = (response?.ok() ? await response.json() : {}) as {
-			user?: unknown;
-			features?: Record<string, boolean>;
-		};
-		await route.fulfill({
-			json: {
-				...me,
-				user: me.user ?? { id: "e2e" },
-				recentSignInUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-				features: { ...me.features, agents: true },
-			},
-		});
+		// Refused for a session that signs in nobody, and then there is no rest to keep. Nor is
+		// there any when the test ends while the request is out.
+		const me = (await route
+			.fetch()
+			.then((response) => (response.ok() ? response.json() : {}))
+			.catch(() => ({}))) as { user?: unknown; features?: Record<string, boolean> };
+		await route
+			.fulfill({
+				json: {
+					...me,
+					user: me.user ?? { id: "e2e" },
+					recentSignInUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+					features: { ...me.features, agents: true },
+				},
+			})
+			.catch(() => {});
 	});
 }
 
