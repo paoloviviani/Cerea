@@ -4,15 +4,16 @@ import { page } from "vitest/browser";
 
 import ProjectPastChatsIndex from "./ProjectPastChatsIndex.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
-import type { PastChatsIndex } from "#lib/types/Project.ts";
+import type { z } from "zod";
+import type { getPastChatsEndpoint } from "#lib/api/v3/projectContent.ts";
 
-const ROOT = "/api/v2/projects/691111111111111111111aaa/past-chats";
-let state: PastChatsIndex & { canManage: boolean };
+const ROOT = "/api/v3/projects/691111111111111111111aaa/past-chats";
+let state: z.input<typeof getPastChatsEndpoint.response>;
 const MODELS = {
-	embeddingModel: "bge-m3",
-	embeddingChosen: false,
-	models: ["bge-m3", "e5-large"],
-	defaultModel: "bge-m3",
+	embeddingModelId: "bge-m3",
+	embeddingModelChosen: false,
+	embeddingModelIds: ["bge-m3", "e5-large"],
+	defaultEmbeddingModelId: "bge-m3",
 };
 let calls: { url: string; method: string }[] = [];
 
@@ -26,7 +27,7 @@ beforeEach(() => {
 			if (method === "POST") {
 				state = { ...state, state: "indexed", indexed: 3, failed: 0, error: null };
 			}
-			return Response.json({ data: state });
+			return Response.json(state);
 		})
 	);
 });
@@ -99,7 +100,7 @@ describe("ProjectPastChatsIndex", () => {
 			.toBeVisible();
 		expect(bodies).toEqual([]);
 		await page.getByRole("button", { name: "Change and reindex" }).click();
-		await expect.poll(() => bodies).toEqual([{ embedding_model: "e5-large" }]);
+		await expect.poll(() => bodies).toEqual([{ embeddingModelId: "e5-large" }]);
 	});
 
 	it("shows the model as text to a member who cannot manage", async () => {
@@ -126,7 +127,7 @@ describe("ProjectPastChatsIndex", () => {
 			error: null,
 			canManage: true,
 			...MODELS,
-			embeddingModel: null,
+			embeddingModelId: null,
 		};
 		await mount();
 		await expect.element(page.getByText("Not searchable yet")).toBeVisible();
@@ -142,8 +143,8 @@ describe("ProjectPastChatsIndex", () => {
 			error: null,
 			canManage: true,
 			...MODELS,
-			embeddingChosen: true,
-			embeddingModel: "e5-large",
+			embeddingModelChosen: true,
+			embeddingModelId: "e5-large",
 		};
 		await mount(true);
 		await expect
@@ -160,7 +161,7 @@ describe("ProjectPastChatsIndex", () => {
 			error: null,
 			canManage: true,
 			...MODELS,
-			embeddingModel: null,
+			embeddingModelId: null,
 		};
 		const bodies: unknown[] = [];
 		const inner = fetch;
@@ -177,7 +178,7 @@ describe("ProjectPastChatsIndex", () => {
 		await select.selectOptions("e5-large");
 		// Nothing is indexed, so there is nothing to confirm: it applies at once.
 		expect(page.getByTestId("embedding-confirm").elements()).toHaveLength(0);
-		await expect.poll(() => bodies).toEqual([{ embedding_model: "e5-large" }]);
+		await expect.poll(() => bodies).toEqual([{ embeddingModelId: "e5-large" }]);
 	});
 
 	it("hides the embedding model while the past-chats box is not ticked", async () => {
@@ -211,5 +212,29 @@ describe("ProjectPastChatsIndex", () => {
 		await mount();
 		await expect.element(page.getByText("Searchable (3)")).toBeVisible();
 		expect(page.getByText("Read documents with").elements()).toHaveLength(0);
+	});
+
+	it("shows the server's sentence for a refused reindex", async () => {
+		state = {
+			state: "indexed",
+			indexed: 1,
+			indexing: 0,
+			failed: 0,
+			error: null,
+			canManage: true,
+			...MODELS,
+		};
+		const inner = fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) =>
+			init?.method === "POST"
+				? Response.json(
+						{ code: "unavailable", detail: "No search model is set up yet." },
+						{ status: 503 }
+					)
+				: inner(url, init as never)
+		);
+		await mount();
+		await page.getByRole("button", { name: "Reindex" }).click();
+		await expect.element(page.getByText("No search model is set up yet.")).toBeVisible();
 	});
 });
