@@ -2,7 +2,10 @@
 
 package terminal
 
-import "syscall"
+import (
+	"os"
+	"syscall"
+)
 
 // shellProcAttr makes the shell a session leader on its PTY. There is no
 // Pdeathsig outside Linux: a shell outlives a galopin that crashed hard
@@ -11,3 +14,6 @@ import "syscall"
 func shellProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true, Setctty: true}
 }
+
+// interruptible is Linux's: here the master stays as it was opened.
+func interruptible(f *os.File) (*os.File, error) { return f, nil }
