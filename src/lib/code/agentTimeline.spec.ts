@@ -110,6 +110,16 @@ describe("AgentTimeline", () => {
 		expect(states(r.messages[3])).toEqual(["running"]);
 	});
 
+	it("opens an answer under the last prompt of a history whose turn runs", async () => {
+		const r = reader();
+		r.timeline.apply("message", message("a1", "assistant", "Done"));
+		r.timeline.apply("message", message("u2", "user", "Again"));
+		r.timeline.apply("state", state("running"));
+		await r.take("ready");
+		expect(r.messages.map((m) => m.from)).toEqual(["assistant", "user", "assistant"]);
+		expect(states(r.messages[2])).toEqual(["running"]);
+	});
+
 	it("waits under a prompt sent after a turn that ended", async () => {
 		const r = reader();
 		await r.take("message", message("u1", "user", "Go"));

@@ -42,6 +42,7 @@ export async function* codeAgentStream(
 	const stop = new AbortController();
 	let lastEventId = "";
 	let refusals = 0;
+	let reopenMs = REOPEN_MS;
 	let noticed = false;
 	let scheduled = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +84,7 @@ export async function* codeAgentStream(
 			if (line.startsWith("id: ")) id = line.slice(4);
 			else if (line.startsWith("event: ")) event = line.slice(7);
 			else if (line.startsWith("data: ")) text += line.slice(6);
+			else if (line.startsWith("retry: ")) reopenMs = Number(line.slice(7)) || reopenMs;
 		}
 		if (!event) return true;
 		if (event === "reauth_required") {
@@ -166,7 +168,7 @@ export async function* codeAgentStream(
 			// What folded before the connection ended is shown.
 			flush();
 			if (!refused) {
-				await wait(REOPEN_MS);
+				await wait(reopenMs);
 				continue;
 			}
 			const problem = await refused.json().catch(() => null);

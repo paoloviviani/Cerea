@@ -86,7 +86,8 @@ export class AgentTimeline {
 	private turnTold = false;
 	/** The answer the turn state is on. */
 	private holder: string | undefined;
-	/** Answers whose turn was seen ending. */
+	/** Answers seen at the end of a running turn, and those whose turn was seen ending. */
+	private ran = new Set<string>();
 	private ended = new Set<string>();
 	/** Answers and prompts given out. */
 	private given = new Set<string>();
@@ -183,7 +184,10 @@ export class AgentTimeline {
 			if (target) this.mark(target);
 		} else if (this.turnTold && target) this.mark(target);
 		this.holder = target?.id;
-		if (target && this.turn && !runningState(this.turn.state)) this.ended.add(target.id);
+		if (target && this.turn) {
+			if (!runningState(this.turn.state)) this.ended.add(target.id);
+			else if (target.end === this.list.length - 1) this.ran.add(target.id);
+		}
 
 		const starts = new Set<number>();
 		for (const id of this.dirty) {
@@ -224,6 +228,7 @@ export class AgentTimeline {
 		this.asked.clear();
 		this.told.clear();
 		this.asks = [];
+		this.ran.clear();
 		this.ended.clear();
 		this.given.clear();
 		this.compacted.clear();
@@ -394,7 +399,7 @@ export class AgentTimeline {
 		const under: Run = { id, start: this.list.length, end: this.list.length - 1 };
 		if (this.given.has(id)) return under;
 		if (this.turn && !runningState(this.turn.state)) return run;
-		return run && !this.ended.has(run.id) ? run : under;
+		return run && this.ran.has(run.id) && !this.ended.has(run.id) ? run : under;
 	}
 
 	private build(
