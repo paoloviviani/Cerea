@@ -6,7 +6,11 @@ import { codeDeviceList, type CodeDeviceView } from "#lib/stores/codeDeviceList.
 import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import AgentsStart from "./AgentsStart.svelte";
 
-const api = vi.hoisted(() => ({ agents: vi.fn(), workspaces: vi.fn() }));
+const api = vi.hoisted(() => ({
+	agents: vi.fn(),
+	workspaces: vi.fn(),
+	confirm: vi.fn(async () => ({ confirmed: true })),
+}));
 
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
@@ -16,6 +20,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	listAgents: api.agents,
 	listWorkspaces: api.workspaces,
+	confirmDevice: api.confirm,
 }));
 
 const device = (online: boolean) =>
@@ -53,6 +58,24 @@ afterEach(async () => {
 });
 
 describe("the Agents start page", () => {
+	it("shows a computer that waits for the user's Confirm, which confirms it", async () => {
+		const waiting = { ...device(true), id: "d2", name: "New Mac", status: "pending" as const };
+		codeDeviceList.devices = [waiting];
+		const screen = await mount();
+		await expect
+			.element(screen.getByTestId("pending-computers"))
+			.toMatchTextContent("Waiting for confirmation");
+		await expect.element(screen.getByText("New Mac")).toBeVisible();
+		await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+		expect(api.confirm).toHaveBeenCalledWith("d2");
+	});
+
+	it("says nothing of waiting computers when there are none", async () => {
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start")).toBeVisible();
+		expect(screen.getByTestId("pending-computers").elements()).toHaveLength(0);
+	});
+
 	it("opens when a computer lists one session under two workspaces", async () => {
 		const twice = agent("a1", "Listed twice", "idle");
 		api.agents.mockResolvedValue({ agents: [twice, { ...twice, workspaceId: "w2" }] });

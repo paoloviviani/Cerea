@@ -341,10 +341,10 @@ test("an app runs a coding session on a real computer", async ({ browser, mockOp
 		(await api("GET", "/computers")).items.find((c: Item) => c.name === machine?.name);
 	await expect.poll(async () => (await computer())?.pending, { timeout: 60_000 }).toBe(true);
 	const computerId: string = (await computer()).id;
-	const [refused, problem] = await send("POST", "/computers/confirm", { id: computerId });
-	expect([refused, problem.code]).toEqual([403, "confirm_in_browser"]);
+	const [refused, refusal] = await send("POST", "/computers/confirm", { id: computerId });
+	expect([refused, refusal.code]).toEqual([403, "confirm_in_browser"]);
 	await page.goto(`${second.server}/code`);
-	await page.getByRole("button", { name: "Confirm this computer" }).click();
+	await page.getByRole("button", { name: "Confirm", exact: true }).click();
 	await expect.poll(async () => (await computer()).pending, { timeout: 60_000 }).toBe(false);
 	await context.close();
 	await expect.poll(async () => (await computer()).online, { timeout: 60_000 }).toBe(true);
