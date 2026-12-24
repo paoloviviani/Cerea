@@ -9,8 +9,9 @@ import type { Message, MessageFile } from "#lib/types/Message.ts";
 import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import { MOUNT_ROOT } from "#lib/utils/execution/protocol.ts";
 import { AbortedGenerations } from "#lib/server/abortedGenerations.ts";
+import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { saveCompaction } from "#lib/server/conversation/messageStore.ts";
-import { mountNamesFor } from "#lib/server/endpoints/preprocessMessages.ts";
+import { mountNamesFor, stagedMountNames } from "#lib/server/endpoints/preprocessMessages.ts";
 import { compactionPercent } from "#lib/server/compactionPercent.ts";
 import { logger } from "#lib/server/logger.ts";
 import { artifactsEnabledForTurn } from "../artifacts";
@@ -51,7 +52,7 @@ export function withoutCoveredFiles(messages: Message[]): Message[] {
 }
 
 /** The files attached in `covered`, as the summary lists them. */
-async function attachedFiles(
+export async function attachedFiles(
 	ctx: TextGenerationContext,
 	covered: Message[],
 	earlier: string[]
@@ -59,9 +60,11 @@ async function attachedFiles(
 	const files = covered.flatMap((message) =>
 		message.from === "user" ? (message.files ?? []) : []
 	);
-	const mounts = files.length
-		? await mountNamesFor(ctx.conv.messages, ctx.conv._id)
-		: new Map<string, { name: string }>();
+	const mounts = !files.length
+		? new Map<string, { name: string }>()
+		: executionBackend(ctx.clientAbilities).kind === "server"
+			? await stagedMountNames(ctx.conv._id, ctx.messageId, ctx.conv.messages)
+			: await mountNamesFor(ctx.conv.messages, ctx.conv._id);
 	const listed = files.map((file) => {
 		const mount = file.type === "hash" ? mounts.get(file.value) : undefined;
 		return mount ? `${file.name} (sandbox: ${MOUNT_ROOT}/${mount.name})` : file.name;

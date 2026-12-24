@@ -26,9 +26,11 @@ encrypted PDFs are refused with `conflict`), so a save never overwrites.
   PDF viewer's note): a small text file is quoted in the turn (less on a small context window),
   other files name the tool that reads them, and a version a privacy rule withheld is only said to
   be there. So is an app saving an earlier version again. A server sandbox stages attachments only:
-  where an app's save replaced one, the saved version is staged under its name (the attachment's
-  caps, never a withheld file); any other saved file is not there, and the note does not say code
-  reads it.
+  once an app has saved a version of one, its name holds the current stored version, whoever wrote it
+  (the attachment's caps; if that one is withheld, the newest readable one), and the prompt names no
+  extracted text for it. That holds after the app's version has expired or been deleted
+  (`appSavedName` on later rows). Any other saved file is not there, and the note does not say code
+  reads it. A run that writes the bytes of an earlier version makes that version the current one.
 - **Type**: the bytes must be taken, under the file's name, as the same type as the base version.
   Limits are an attachment's. A document is read by the user's document reader, so a privacy rule
   withholds it as it would an upload; bytes already withheld in the chat are refused.

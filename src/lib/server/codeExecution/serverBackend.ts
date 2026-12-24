@@ -167,6 +167,8 @@ export async function buildOutcome(
 				bytes,
 				tool: "execute_code",
 				messageId: request.call.messageId,
+				// /mnt/data holds what the code wrote, so the store does too.
+				current: true,
 			})
 			.catch((err: unknown) => {
 				logger.warn({ err }, "[execute_code] storing a sandbox output failed");

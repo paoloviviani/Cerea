@@ -37,6 +37,7 @@ import {
 import { appConfig } from "#lib/server/appConfig.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
+import { APP_SAVED_NAME } from "#lib/utils/appEditTool.ts";
 
 /**
  * Server-side, per-user persistence for `execute_code` deliverables (ADR
@@ -185,6 +186,7 @@ async function storeDeliverableOnce(
 		rowFields,
 		withheld,
 		appSave,
+		current,
 	}: {
 		conversationId: Conversation["_id"];
 		userId?: User["_id"];
@@ -212,6 +214,8 @@ async function storeDeliverableOnce(
 		withheld?: WithheldByPrivacy;
 		/** An app's save (`/api/v3`): kept by the write that stores or finds its version. */
 		appSave?: NonNullable<CodeExecutionOutput["appSaves"]>[number];
+		/** Bytes an earlier version of the name has make that version the current one (`markCurrentVersion`). */
+		current?: true;
 	},
 	/** Set when `messageId` is a turn that follows one-version-per-turn: see `storeDeliverable`. */
 	turnId?: string
@@ -250,6 +254,26 @@ async function storeDeliverableOnce(
 		);
 	};
 
+	const appSavedName =
+		!appPage &&
+		Boolean(
+			await collections.codeExecutionOutputs.findOne(
+				{ conversationId, name, ...APP_SAVED_NAME },
+				{ projection: { _id: 1 } }
+			)
+		);
+	// A version that already has these bytes is the one this write ends on.
+	const reuse = async (rowId: ObjectId) => {
+		await noteProducer(rowId, messageId);
+		if (appSavedName) {
+			await collections.codeExecutionOutputs.updateOne(
+				{ _id: rowId },
+				{ $set: { appSavedName: true } }
+			);
+		}
+		if (current) await markCurrentVersion(conversationId, name, sha256);
+	};
+
 	// One row per (name, content): the same bytes under another name are another file with
 	// its own version history, never this one's row.
 	const existing = await collections.codeExecutionOutputs.findOne({ conversationId, name, sha256 });
@@ -284,11 +308,11 @@ async function storeDeliverableOnce(
 		);
 		await collections.codeExecutionOutputs.deleteOne({ _id: own._id });
 		await freeBytes(own);
-		await noteProducer(existing._id, messageId);
+		await reuse(existing._id);
 		return { ok: true, ref: { name: existing.name, size: existing.size, sha256 }, existing: true };
 	}
 	if (existing) {
-		await noteProducer(existing._id, messageId);
+		await reuse(existing._id);
 		await claim(existing._id);
 		if (appPage) {
 			// Used again: newest for the pruning below.
@@ -347,6 +371,7 @@ async function storeDeliverableOnce(
 					size: bytes.byteLength,
 					gridFsId,
 					latestAt: new Date(),
+					...(appSavedName ? { appSavedName } : {}),
 					earlierShas: earlierShasOf(own, sha256),
 					...(derivedFrom
 						? { derivedFromSha256: derivedFrom.sha256, derivedFromName: derivedFrom.name }
@@ -429,6 +454,7 @@ async function storeDeliverableOnce(
 					? { derivedFromSha256: derivedFrom.sha256, derivedFromName: derivedFrom.name }
 					: {}),
 				version,
+				...(appSavedName ? { appSavedName } : {}),
 				...rowFields,
 				...(appSave ? { appSaves: [appSave] } : {}),
 				...((withheld ?? refused?.withheld) ? { withheld: withheld ?? refused?.withheld } : {}),
@@ -444,7 +470,7 @@ async function storeDeliverableOnce(
 			if (!isDuplicateKeyError(err) || attempt >= MAX_VERSION_RETRIES) throw err;
 			const twin = await collections.codeExecutionOutputs.findOne({ conversationId, name, sha256 });
 			if (twin) {
-				await noteProducer(twin._id, messageId);
+				await reuse(twin._id);
 				await claim(twin._id);
 				return { ok: true, ref: { name: twin.name, size: twin.size, sha256 }, existing: true };
 			}
