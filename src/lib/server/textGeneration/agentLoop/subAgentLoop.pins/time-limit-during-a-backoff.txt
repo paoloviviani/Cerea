@@ -4,14 +4,14 @@
 #3 deadline-armed 5000
 #4 observer-activity "started"
 #5 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
-#6 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user+deadline"}
+#6 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user+deadline"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #7 observer-activity "Rate limited — retrying in 10s"
 #8 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"Rate limited — retrying in 10s"}
 #9 observer-activity "Time limit reached — wrapping up"
 #10 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"Time limit reached — wrapping up"}
-#11 model-request {"at":5000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#11 model-request {"at":5000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
   {"role":"user","content":"STOP:time"}

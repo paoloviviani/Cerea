@@ -3,17 +3,17 @@
   {"role":"user","content":"the brief"}
 #3 observer-activity "started"
 #4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
-#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #6 observer-activity "Upstream error — retrying in 10s"
 #7 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"Upstream error — retrying in 10s"}
-#8 model-request {"at":10000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#8 model-request {"at":10000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #9 observer-activity "Upstream error — retrying in 25s"
 #10 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"Upstream error — retrying in 25s"}
-#11 model-request {"at":35000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#11 model-request {"at":35000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #12 usage {"inputTokens":9,"outputTokens":1}
