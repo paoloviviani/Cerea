@@ -31,6 +31,10 @@ const SILENCE_MS = 20_000;
 const REOPEN_MS = 1000;
 /** A connection that lasted less than this counts as failed, so that waits grow. */
 const STABLE_MS = 10_000;
+/** A connection this new is not replaced yet: `online` can fire many times over. */
+const REPLACE_MIN_MS = 3000;
+/** Why an attempt was dropped to be made again at once. */
+const REPLACED = "replaced";
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 60_000;
 
@@ -60,6 +64,8 @@ let stopWatching: (() => void) | null = null;
 let connection: AbortController | null = null;
 /** The attempt that is connecting or connected, not one being waited for. */
 let current: AbortController | null = null;
+let currentSince = 0;
+let replacing: ReturnType<typeof setTimeout> | undefined;
 /** Ends a wait between two connections early. */
 let wake: (() => void) | null = null;
 
@@ -82,8 +88,26 @@ function open() {
 function close() {
 	connection?.abort();
 	connection = null;
+	clearReplacing();
 	eventFeed.healthy = false;
 	busy.clear();
+}
+
+function clearReplacing() {
+	clearTimeout(replacing);
+	replacing = undefined;
+}
+
+/** Drops the current attempt for a new one, once it is old enough. The failures so far stay. */
+function replace() {
+	if (!current || replacing) return;
+	const attempt = current;
+	const wait = currentSince + REPLACE_MIN_MS - Date.now();
+	if (wait <= 0) return attempt.abort(REPLACED);
+	replacing = setTimeout(() => {
+		replacing = undefined;
+		attempt.abort(REPLACED);
+	}, wait);
 }
 
 export function subscribeFeed(
@@ -97,16 +121,11 @@ export function subscribeFeed(
 		const onVisibility = () => (document.hidden ? close() : open());
 		document.addEventListener("visibilitychange", onVisibility);
 		// Another network: the connection may be dead without saying so.
-		const onOnline = () => {
-			if (!current) return;
-			close();
-			open();
-		};
-		window.addEventListener("online", onOnline);
+		window.addEventListener("online", replace);
 		const offResume = onAppResume(() => wake?.());
 		stopWatching = () => {
 			document.removeEventListener("visibilitychange", onVisibility);
-			window.removeEventListener("online", onOnline);
+			window.removeEventListener("online", replace);
 			offResume();
 		};
 		open();
@@ -209,6 +228,7 @@ async function follow(signal: AbortSignal) {
 	while (!signal.aborted) {
 		const attempt = new AbortController();
 		current = attempt;
+		currentSince = Date.now();
 		const drop = () => attempt.abort();
 		signal.addEventListener("abort", drop);
 		let silent = false;
@@ -253,7 +273,11 @@ async function follow(signal: AbortSignal) {
 		} finally {
 			clearTimeout(quiet);
 			signal.removeEventListener("abort", drop);
-			if (current === attempt) current = null;
+			if (current === attempt) {
+				current = null;
+				// It ended by itself: the one that follows is new anyway.
+				clearReplacing();
+			}
 		}
 		if (signal.aborted) return;
 		const wasHealthy = eventFeed.healthy;
@@ -261,8 +285,10 @@ async function follow(signal: AbortSignal) {
 		busy.clear();
 		// Nothing was heard for a while: read now rather than at the next tick.
 		if (silent && wasHealthy) emit({ kind: "resync" });
-		if (openedAt !== null && Date.now() - openedAt >= STABLE_MS) failures = 0;
-		else failures += 1;
+		const stable = openedAt !== null && Date.now() - openedAt >= STABLE_MS;
+		if (stable) failures = 0;
+		if (attempt.signal.reason === REPLACED) continue;
+		if (!stable) failures += 1;
 		const delay = failures
 			? Math.max(retryAfterMs, Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS))
 			: REOPEN_MS;

@@ -84,11 +84,56 @@ describe("the one event stream", () => {
 		document.dispatchEvent(new Event("visibilitychange"));
 		await tick();
 		expect(server.state.attempts).toBe(1);
+		await tick(3000);
 		window.dispatchEvent(new Event("online"));
-		expect(eventFeed.healthy).toBe(false);
 		await tick();
+		expect(eventFeed.healthy).toBe(false);
 		expect(server.state.attempts).toBe(2);
 		expect(server.open()).toBe(1);
+	});
+
+	it("replaces a new connection once, when it is 3 s old, however often the network changes", async () => {
+		listen();
+		await tick(1000);
+		for (let i = 0; i < 20; i++) window.dispatchEvent(new Event("online"));
+		await tick(1900);
+		expect(server.state.attempts).toBe(1);
+		await tick(200);
+		expect(server.state.attempts).toBe(2);
+		await tick(10_000);
+		expect(server.state.attempts).toBe(2);
+		expect(server.open()).toBe(1);
+	});
+
+	it("drops a delayed replacement with the last subscriber", async () => {
+		const release = listen();
+		await tick();
+		window.dispatchEvent(new Event("online"));
+		release();
+		listen();
+		await tick(10_000);
+		expect(server.state.attempts).toBe(2);
+	});
+
+	it("keeps the wait after failures when the network changes", async () => {
+		server.state.refuse = { status: 502 };
+		listen();
+		await tick(2000 + 4000);
+		expect(server.state.attempts).toBe(3);
+		server.state.refuse = null;
+		await tick(8000);
+		expect(server.state.attempts).toBe(4);
+		await tick(3000);
+		window.dispatchEvent(new Event("online"));
+		await tick();
+		expect(server.state.attempts).toBe(5);
+		server.state.refuse = { status: 502 };
+		server.end();
+		// The fourth failure in a row, not the first.
+		await tick(15_900);
+		expect(server.state.attempts).toBe(5);
+		await tick(100);
+		expect(server.state.attempts).toBe(6);
 	});
 
 	it("is closed while the tab is hidden", async () => {

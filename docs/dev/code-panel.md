@@ -211,9 +211,10 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   reads again. Two things keep 8 s with a healthy stream: a computer with a session running or
   waiting (its asks, since a computer whose event buffer fills drops events and the server only
   asks it again every 3 minutes; its tree, since the stream says nothing of sub-agents, titles'
-  age or modes), and a computer whose tree is offline or not whole. Events ask for a computer's
+  age or modes), and a computer whose tree is offline or not whole. News of a computer that
+  nothing on screen wants is not read; its tree is read at the next tick once something does. Events ask for a computer's
   tree at most every 2.5 s; asks are never held back. A network change (`online`) opens the stream
-  anew.
+  anew, at most once per 3 s and without resetting the wait after failures.
 - **Connections.** Without HTTP/2 a browser allows about six per host, over all tabs. A healthy
   stream replaces the two background tails of waiting sessions (`codeAsks`), so a tab holds no
   more long-lived connections than before when something waits, and hidden tabs drop it.
