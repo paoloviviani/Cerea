@@ -3,7 +3,7 @@
  * the repairs' retry counters, the model call's backoff, running the calls, and the last call
  * without tools. What differs between kinds of run is the policy (`types.ts`).
  *
- * A round is: the kept round of a resumed run, or else: abort check, steering messages, limits,
+ * A round is: the kept round of a resumed run, or else: abort check, making way, steering messages, limits,
  * nudges, model call, usage, repairs, then the calls (completed by `recoverCalls`) or the end.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
@@ -126,6 +126,11 @@ export async function* runAgentLoop<U, R, K>(
 		} else {
 			const stopped = policy.abort.stopped(state);
 			if (stopped !== undefined) return stopped;
+			const { makeWay } = policy;
+			if (makeWay && (makeWay.resumed || state.roundsWithCalls > 0)) {
+				const ended = await makeWay.due(state, messages);
+				if (ended !== undefined) return ended;
+			}
 
 			const steering = (await thread.steering?.()) ?? [];
 			if (steering.length > 0) {

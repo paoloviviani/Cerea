@@ -418,6 +418,18 @@ describe("a run in the same chat", () => {
 		}
 	});
 
+	it("says nothing of a reply that only made way for the user's message", async () => {
+		flags.turn.mockImplementation(async () => ({
+			ended: Promise.resolve({ finished: true, madeWay: true }),
+		}));
+		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
+
+		await runNow(person.user._id, schedule._id.toString());
+
+		expect(flags.turn).toHaveBeenCalled();
+		expect(flags.notify).not.toHaveBeenCalled();
+	});
+
 	it("tells the person it answered, and leaves the unread mark to the turn", async () => {
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		await runNow(person.user._id, schedule._id.toString());

@@ -88,6 +88,13 @@ export type Message = Partial<Timestamps> & {
 	dictated?: boolean | null;
 
 	/**
+	 * On an answer: it ended between two rounds of tools for a message the user sent meanwhile
+	 * (ADR 0172), so the model is told with that message to carry on (`prepareFiles.ts`). Never
+	 * sent to a client.
+	 */
+	madeWay?: true;
+
+	/**
 	 * The coding-agent panel's own id for this message, on the machine's own
 	 * transcript (`consumeAgentUpdates`, from an `AgentMessageBoundaryUpdate`).
 	 * Absent for an ordinary chat message — nothing sets it outside `/code`.

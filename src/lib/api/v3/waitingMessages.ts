@@ -89,7 +89,7 @@ export const addWaitingMessageEndpoint = defineEndpoint({
 	recentSignIn: false,
 	status: 201,
 	summary:
-		"Send a message while a reply runs: it waits and is sent when that reply ends, at once when it already has. Consecutive messages go as one, a blank line between. Safe to repeat with the same id and content. `limit_reached`: too many wait already.",
+		"Send a message while a reply runs: it waits and is sent when that reply ends, at once when it already has. A reply working with tools ends after its current round of calls for it. Consecutive messages go as one, a blank line between. Safe to repeat with the same id and content. `limit_reached`: too many wait already.",
 	errors: [
 		"not_found",
 		"message_not_found",

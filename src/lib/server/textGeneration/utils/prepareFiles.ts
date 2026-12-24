@@ -414,6 +414,13 @@ export const DICTATED_NOTE =
 	"(This message was dictated by voice and transcribed automatically: it may contain recognition errors (wrong words, missing punctuation, misheard names). Infer the intended meaning from context; ask only if it is really ambiguous.)";
 
 /**
+ * Sent with a user message that a working reply ended for (`Message.madeWay`): without it the model
+ * may take it as a new request and drop the one before.
+ */
+export const SENT_WHILE_WORKING_NOTE =
+	"(Sent while you were still working on the request before it. Take it into account and carry on with that work, unless this message replaces or stops it.)";
+
+/**
  * How a stored summary of the earlier messages reaches the model (compaction). Fixed text, so the
  * request's beginning is the same bytes on every turn and the provider's prompt cache holds.
  */
@@ -580,8 +587,16 @@ export async function prepareMessagesWithFiles(
 			// on every replay (it is a fixed string chosen by a stored flag), so the
 			// provider's prompt cache holds from turn to turn.
 			const dictation = message.from === "user" && message.dictated === true;
+			// Likewise: a stored flag on the reply before it chooses a fixed string.
+			const previous = messages[index - 1];
+			const sentWhileWorking =
+				message.from === "user" && previous?.from === "assistant" && previous.madeWay === true;
 			const stamped = (text: string) => {
-				const prefixes = [marker, dictation ? DICTATED_NOTE : null].filter(Boolean);
+				const prefixes = [
+					marker,
+					sentWhileWorking ? SENT_WHILE_WORKING_NOTE : null,
+					dictation ? DICTATED_NOTE : null,
+				].filter(Boolean);
 				return prefixes.length ? `${prefixes.join("\n")}\n${text}` : text;
 			};
 			if (message.from === "user" && message.files && message.files.length > 0) {

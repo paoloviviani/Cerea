@@ -683,6 +683,20 @@ describe("approvals in the woken turn", () => {
 		);
 	});
 
+	it("says nothing of a reply that only made way for the user's message", async () => {
+		const a = await seedConversation();
+		const s1 = await startFrom(a);
+		flags.turn.mockImplementation(async () => ({
+			ended: Promise.resolve({ finished: true, madeWay: true }),
+		}));
+		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
+		await runDueWakes(later());
+
+		expect(flags.turn).toHaveBeenCalled();
+		expect(flags.notify).not.toHaveBeenCalled();
+		expect((await collections.chatWakes.findOne({}))?.result).toBe("turn");
+	});
+
 	it("tells the user when the woken turn ends on an error", async () => {
 		const a = await seedConversation();
 		const s1 = await startFrom(a);

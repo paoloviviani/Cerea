@@ -144,6 +144,12 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
   question or code; at once if it has ended. A message that waited behind another follows the reply
   that one got. It goes as an ordinary send with `parentId` that reply, so the user's model, spend and
   limits are checked then.
+- **Steering.** A message that waits for a reply working with tools ends that reply when its current
+  round of calls is done. An app sees nothing new: the reply ends `done` (never `stopped` or
+  `failed`), with the text and tool results it had and possibly no text at all, then the message is
+  sent and the next reply starts under it and carries on. A reply that has run no tool yet, or is
+  only writing, goes to its end first; a parked one ends once it is resumed. The model is told with
+  that message that it came while it was working. The mark on the reply (`madeWay`) is not published.
 - **Merging.** Consecutive messages of one session go as one, texts joined by a blank line. Another
   session's go in the turn after.
 - **Who it runs as.** The sender, never the run it waited for: after a scheduled or woken run it is

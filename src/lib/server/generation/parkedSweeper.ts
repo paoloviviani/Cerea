@@ -740,6 +740,10 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			generationId,
 			messageId: message.id,
 			clientAbilities: message.clientAbilities,
+			resumed: true,
+			onMadeWay: () => {
+				message.madeWay = true;
+			},
 		};
 
 		// Helpers (sub-agents) that paused on an approval carry on first, now that the round is

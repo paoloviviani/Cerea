@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **You can send while a reply is being written.** The message waits above the box and is sent when the reply ends, with the page open or not; you can edit or cancel it, or use **Stop and send**. Apps get the same through `/api/v3`. No action needed on update.
+- **You can send while a reply is being written.** The message waits above the box and is sent with the page open or not; you can edit or cancel it, or use **Stop and send**. While the assistant works with tools it reads your message at the next step and carries on; otherwise the message goes when the reply ends. Apps get the same through `/api/v3`. No action needed on update.
 - **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
 
 ## v0.98.0 — 2026-12-24

@@ -661,6 +661,8 @@ async function announceTurn(
 		}).catch(() => undefined);
 		return;
 	}
+	// It ended for a message the user sent meanwhile: they are here, and it has no answer yet.
+	if (report.madeWay) return;
 	// A tool that needs approval is parked as a card: the user is the one who can go on.
 	const parked = await collections.mcpElicitations
 		.countDocuments({ conversationId, status: "pending" }, { limit: 1 })
