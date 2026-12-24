@@ -9,6 +9,7 @@ const flags = vi.hoisted(() => ({
 	generate: vi.fn(),
 	route: vi.fn(),
 	endThrows: false,
+	atEnd: undefined as (() => Promise<void>) | undefined,
 	limits: {} as { messagesPerMinute?: number; messages?: number; messageLength?: number },
 }));
 vi.mock("../../../routes/conversation/[id]/+server", () => ({ POST: flags.route }));
@@ -19,6 +20,7 @@ vi.mock("#lib/server/generation/turnState.ts", async (original) => {
 		...real,
 		turnEnded: async (...args: Parameters<typeof real.turnEnded>) => {
 			if (flags.endThrows) throw new Error("cannot end");
+			await flags.atEnd?.();
 			return real.turnEnded(...args);
 		},
 	};
@@ -48,6 +50,7 @@ import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testH
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { TextGenerationContext } from "#lib/server/textGeneration/types.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
+import { markConversationRead } from "#lib/server/conversation/manage.ts";
 import { driveTurn } from "./chatTurn";
 
 const U = "11111111-1111-4111-8111-111111111111";
@@ -69,6 +72,7 @@ beforeEach(async () => {
 	flags.generate.mockReset().mockImplementation(() => answers("done"));
 	flags.route.mockReset();
 	flags.endThrows = false;
+	flags.atEnd = undefined;
 	for (const key of Object.keys(flags.limits))
 		delete flags.limits[key as keyof typeof flags.limits];
 	person = await createTestUser();
@@ -145,6 +149,22 @@ describe("a turn nobody sends", () => {
 		expect(flags.route).not.toHaveBeenCalled();
 	});
 
+	it("has marked the chat unread by the time its end is told, and never after", async () => {
+		const unread = async () =>
+			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread;
+		let atEnd: boolean | undefined;
+		// The page that has the chat open reads it as soon as it hears of the end.
+		flags.atEnd = async () => {
+			atEnd = await unread();
+			await markConversationRead({ user: person.user } as App.Locals, conversationId);
+		};
+		await (
+			await run()
+		).ended;
+		expect(atEnd).toBe(true);
+		expect(await unread()).toBeUndefined();
+	});
+
 	it("carries no token where there is none", async () => {
 		await (
 			await run({ token: undefined })
@@ -176,6 +196,7 @@ describe("a turn nobody sends", () => {
 		const { ended } = await run();
 		expect(await ended).toEqual({
 			finished: false,
+			broken: true,
 			error: { message: "The turn's stream broke off: cannot start" },
 		});
 		register.mockRestore();

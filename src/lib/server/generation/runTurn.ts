@@ -101,13 +101,13 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 
 	// `turnEnded` is true only for the save that closes the turn: that moves
 	// `lastActivityAt`. The save on a detached client is a mid-turn checkpoint.
-	const persistConversation = async (turnEnded = false) => {
+	const persistConversation = async (turnEnded = false, unread = false) => {
 		// Stamp materializedSeq from the same synchronous instant as the content saved below,
 		// or a reader resumes from a stale point and replays text the message already contains.
 		if (generationWriter) messageToWriteTo.materializedSeq = generationWriter.currentSeq();
 		// Only the answer: the title is saved where it is generated, never here, or the save
 		// would undo a rename the user made during the turn.
-		if (!(await saveTurnMessage(convId, messageToWriteTo, { turnEnded }))) {
+		if (!(await saveTurnMessage(convId, messageToWriteTo, { turnEnded, unread }))) {
 			logger.warn(
 				{ conversationId: convId.toString(), messageId: messageToWriteTo.id },
 				"[generation] the message was deleted during its turn; nothing saved"
@@ -582,7 +582,9 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			} else {
 				// Content first: whoever sees the turn end must find the answer already saved.
 				try {
-					await persistConversation(true);
+					// Nobody typed a scheduled or woken turn: its answer is unread until the chat is
+					// read. Only here, before the end is told: a later save could come after the reading.
+					await persistConversation(true, locals.scheduledRun !== undefined);
 				} catch (err) {
 					// The turn must not end done without its answer saved: it ends failed.
 					saveFailed = true;

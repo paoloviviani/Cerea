@@ -640,7 +640,7 @@ function pushEnded(
 	}).catch(() => undefined);
 }
 
-/** After a turn: the unread mark, and the push that says what the user needs to know. */
+/** After a turn: the push that says what the user needs to know. */
 async function announceTurn(
 	userId: ObjectId,
 	conversationId: ObjectId,
@@ -649,7 +649,7 @@ async function announceTurn(
 ): Promise<void> {
 	// A task's end is background work like a scheduled run: the user's setting for those decides.
 	const event = after === "a background task" ? "scheduleRun" : "agentTurn";
-	await markUnread(conversationId);
+	if (report.broken) await markUnread(conversationId);
 	const path = `/conversation/${conversationId.toString()}`;
 	const tag = `wake-${conversationId.toString()}`;
 	if (report.error) {
@@ -903,7 +903,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		});
 		report = await turn.ended;
 	} catch (err) {
-		report = { finished: false, error: { message: httpMessage(err).message } };
+		report = { finished: false, broken: true, error: { message: httpMessage(err).message } };
 	} finally {
 		stopBeating();
 		releaseTurnSlot();

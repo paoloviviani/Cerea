@@ -157,16 +157,18 @@ async function projectLabel(
 	return access ? access.project.name || "Project" : null;
 }
 
-/** What a turn that outlived the run (or any turn) leaves behind: the unread mark and the push. */
+/** What a turn that outlived the run (or any turn) leaves behind: the push. */
 async function announce(
 	schedule: Schedule,
 	conversationId: ObjectId,
 	report: TurnReport,
 	options: { push: boolean }
 ): Promise<void> {
-	await collections.conversations
-		.updateOne({ _id: conversationId }, { $set: { scheduledUnread: true } })
-		.catch((err) => logger.warn({ err }, "scheduled_chat_unread_failed"));
+	if (report.broken) {
+		await collections.conversations
+			.updateOne({ _id: conversationId }, { $set: { scheduledUnread: true } })
+			.catch((err) => logger.warn({ err }, "scheduled_chat_unread_failed"));
+	}
 	if (!options.push) return;
 	await notifyUser(schedule.userId, "scheduleRun", {
 		title: report.error ? "Scheduled chat failed" : "Scheduled chat answered",
