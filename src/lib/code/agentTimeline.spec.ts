@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentStreamUpdate, AgentTranscriptUpdate } from "#lib/types/CodeAgent.ts";
 import type { Message } from "#lib/types/Message.ts";
+import { isConversationGenerationActive } from "#lib/utils/generationState.ts";
 import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
 import { AgentTimeline } from "./agentTimeline.ts";
 
@@ -130,6 +131,28 @@ describe("AgentTimeline", () => {
 		await r.take("state", state("running"));
 		expect(r.messages).toHaveLength(4);
 		expect(states(r.messages[3])).toEqual(["running"]);
+	});
+
+	it.each([
+		["stopped", true],
+		["overtaken", false],
+	])("leaves a prompt %s before any answer above the next one", async (_name, ended) => {
+		const r = reader();
+		await r.take("message", message("u1", "user", "Go"));
+		await r.take("state", state("running"));
+		if (ended) await r.take("state", state("done"));
+		await r.take("message", message("u2", "user", "Again"));
+		await r.take("state", state("running"));
+		await r.take("message", message("a2", "assistant", "Yes"));
+		expect(r.messages.filter((m) => m.content).map((m) => m.content)).toEqual([
+			"Go",
+			"Again",
+			"Yes",
+		]);
+		expect(r.messages[r.messages.length - 1].content).toBe("Yes");
+		expect(isConversationGenerationActive(r.messages)).toBe(true);
+		await r.take("state", state("done"));
+		expect(isConversationGenerationActive(r.messages)).toBe(false);
 	});
 
 	it("drops nothing on a first connect, and says reset after", async () => {

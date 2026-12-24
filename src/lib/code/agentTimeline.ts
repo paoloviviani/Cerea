@@ -452,6 +452,10 @@ export class AgentTimeline {
 		}
 		const out: AgentTranscriptUpdate["messages"] = [];
 		let after = this.before(start);
+		// The answer opened under the prompt above stays above this one, though nothing was written.
+		const above = this.list[start - 1];
+		const opened = above?.role === "user" && `agent:after:${above.id}`;
+		if (opened && this.given.has(opened)) after = opened;
 		const files = message.files.length ? message.files.map(storedFile) : undefined;
 		const sentBy = message.sentBy && {
 			sessionId: message.sentBy.agentId,
