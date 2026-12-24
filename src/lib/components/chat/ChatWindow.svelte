@@ -977,6 +977,7 @@
 		{providerRecovery}
 		{onshowAlternateMsg}
 		centerIntroWhenEmpty
+		rail
 		bind:this={column}
 	>
 		{#snippet afterMessage(message)}

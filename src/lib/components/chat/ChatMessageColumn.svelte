@@ -21,6 +21,7 @@
 	import type { ComponentProps, Snippet } from "svelte";
 
 	import ChatMessage from "./ChatMessage.svelte";
+	import ChatRail from "./ChatRail.svelte";
 	import ScrollToBottomBtn from "../ScrollToBottomBtn.svelte";
 	import ScrollToPreviousBtn from "../ScrollToPreviousBtn.svelte";
 	import { createChatScroll } from "#lib/utils/scroll/chatScroll.svelte.ts";
@@ -122,6 +123,8 @@
 		centerIntroWhenEmpty?: boolean;
 		/** The column is a narrow pane in a wide window (see `ChatScroll.narrowPane`). */
 		narrowPane?: boolean;
+		/** The rail of the user's messages at the right edge (the chat; see ChatRail). */
+		rail?: boolean;
 	}
 
 	let {
@@ -157,6 +160,7 @@
 		composer,
 		centerIntroWhenEmpty = false,
 		narrowPane = false,
+		rail = false,
 	}: Props = $props();
 
 	const introCentered = $derived(
@@ -197,12 +201,14 @@
 	/** For callers that must land the view with their own send (the send is
 	 * the request to see the exchange). */
 	export function notifySend() {
+		releaseJump();
 		// A hold on the last prepend has no say in where a send takes the view.
 		endHold();
 		chatScroll.notifySend();
 	}
 
 	export function notifyBranchSwitch() {
+		releaseJump();
 		endHold();
 		branchSwitched = true;
 		chatScroll.notifyBranchSwitch();
@@ -246,7 +252,15 @@
 		// shifted the position, and this same target is correct either way.
 		const shift = anchor && anchorShift(container, anchor);
 		writeScroll(top + (shift ?? container.scrollHeight - height));
-		if (!messagesEl || typeof ResizeObserver === "undefined") return;
+		holdCurrentView();
+	}
+
+	/** Keep what is at the top of the view where it is while heights settle. */
+	function holdCurrentView() {
+		const container = scrollContainerEl;
+		if (!container || !messagesEl || typeof ResizeObserver === "undefined") return;
+		// Never two holds: each would correct every change.
+		endHold();
 		// Native anchoring would compensate the same growth a second time.
 		chatScroll.holdAnchoring(true);
 		endHold = holdView(container, messagesEl, {
@@ -327,6 +341,7 @@
 	function handleScroll() {
 		const container = scrollContainerEl;
 		if (!container) return;
+		releaseJumpIfGone();
 		scrolledOffTop = container.scrollTop > 0;
 		if (ownTop === undefined || Math.abs(container.scrollTop - ownTop) >= 1) revealed = false;
 		scheduleReveal();
@@ -426,12 +441,16 @@
 	$effect(() => () => {
 		if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
 		clearTimeout(revealRetry);
+		releaseJump();
 		endHold();
 	});
 	// A hold belongs to the chat it started in.
 	$effect(() => {
 		void conversationKey;
-		untrack(() => endHold());
+		untrack(() => {
+			releaseJump();
+			endHold();
+		});
 	});
 
 	/** Also covers a window too short to scroll. A glide is left to land first:
@@ -439,6 +458,8 @@
 	function revealIfNearTop() {
 		const container = scrollContainerEl;
 		if (!container || !messagesEl || firstDrawn === 0 || chatScroll.state.gliding) return;
+		// A jump draws its own way up.
+		if (drawingForJump) return;
 		// A followed view is, or is about to be, at the end: right after a chat
 		// switch the scroll position still belongs to what was there before.
 		const top = chatScroll.state.pinned
@@ -475,7 +496,10 @@
 		const frame = requestAnimationFrame(() => {
 			// Looked up again: the list may have changed since.
 			const ask = openAskBefore(turns, firstDrawn);
-			if (ask < firstDrawn) revealFrom(ask);
+			if (ask >= firstDrawn) return;
+			// A jump on its way would not know that the view is being held.
+			cancelJump();
+			revealFrom(ask);
 		});
 		return () => cancelAnimationFrame(frame);
 	});
@@ -491,6 +515,8 @@
 		if (firstDrawn === 0) return;
 		const onFind = (event: KeyboardEvent) => {
 			if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+				// A jump on its way stops here, where the reader pressed.
+				cancelJump();
 				revealFrom(0);
 			}
 		};
@@ -498,7 +524,133 @@
 		return () => window.removeEventListener("keydown", onFind);
 	});
 
+	/** A jump is drawing older turns, one batch per frame. */
+	let drawingForJump = false;
+	/** A jump has not got to its message yet. */
+	let jumpUnderWay = false;
+	let busyJumpId = $state<Message["id"] | null>(null);
+	/** The message jumped to, whose tick stays the current one until the reader
+	 * moves on. By position: the server's copy of a turn has other ids. */
+	let jumpedAt = $state<number | null>(null);
+	let jumpedId = $derived(jumpedAt === null ? null : (messages[jumpedAt]?.id ?? null));
+	/** Ends the jump under way, leaving the view where it is. */
+	let cancelJump = () => {};
+	const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
+	/** Below this a jump does not look like waiting. */
+	const BUSY_AFTER_MS = 150;
+
+	/** The reader moved on: no jump goes on, and none holds its tick. */
+	function releaseJump() {
+		cancelJump();
+		jumpedAt = null;
+	}
+
+	/** Some scrolls come with no input (find in page, focus moving): the tick is
+	 * let go once its message is out of view. */
+	function releaseJumpIfGone() {
+		const container = scrollContainerEl;
+		if (jumpUnderWay || jumpedId === null || !container) return;
+		const target = container.querySelector(`[data-message-id="${CSS.escape(jumpedId)}"]`);
+		if (!target) return;
+		const view = container.getBoundingClientRect();
+		const box = target.getBoundingClientRect();
+		if (box.bottom <= view.top || box.top >= view.bottom) jumpedAt = null;
+	}
+
+	// The reader takes over: a scrolling gesture, not a click in the text.
+	$effect(() => {
+		const container = scrollContainerEl;
+		if (!rail || !container) return;
+		const onGesture = (event: Event) => {
+			if (event instanceof KeyboardEvent && !SCROLL_KEYS.includes(event.key)) return;
+			if (event.type === "pointerdown" && event.target !== container) return;
+			releaseJump();
+		};
+		const gestures = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+		for (const type of gestures) container.addEventListener(type, onGesture, { passive: true });
+		return () => {
+			for (const type of gestures) container.removeEventListener(type, onGesture);
+		};
+	});
+
+	// Following the end again is moving on too.
+	$effect(() => {
+		if (chatScroll.state.pinned) untrack(() => (jumpedAt = null));
+	});
+
+	/** Bring the user message `id` to where "previous message" would put it,
+	 * drawing the turns down to it first. */
+	function jumpToMessage(id: Message["id"]) {
+		cancelJump();
+		const container = scrollContainerEl;
+		const key = conversationKey;
+		const turnOf = () => turns.findIndex((turn) => turn.messages.some((m) => m.id === id));
+		if (!container || turnOf() < 0) return;
+		jumpedAt = messages.findIndex((m) => m.id === id);
+		jumpUnderWay = true;
+
+		let frame = 0;
+		const busyTimer = setTimeout(() => (busyJumpId = id), BUSY_AFTER_MS);
+		const finish = () => {
+			cancelAnimationFrame(frame);
+			clearTimeout(busyTimer);
+			busyJumpId = null;
+			drawingForJump = false;
+			jumpUnderWay = false;
+			cancelJump = () => {};
+		};
+		/** It did not get there: nothing to show as reached. */
+		const giveUp = () => {
+			finish();
+			jumpedAt = null;
+		};
+		cancelJump = () => {
+			giveUp();
+			chatScroll.detach();
+		};
+
+		const land = (behavior: "instant" | "animate") => {
+			const target = container.querySelector(
+				`[data-message-id="${CSS.escape(id)}"][data-message-type="user"]`
+			);
+			if (!target) return giveUp();
+			endHold();
+			let landed = false;
+			chatScroll.scrollToElement(target, behavior, () => (landed = true));
+			// Markdown above may still be taking its height: hold once there.
+			const settle = () => {
+				if (chatScroll.state.gliding) {
+					frame = requestAnimationFrame(settle);
+					return;
+				}
+				// Stopped on the way (something else moved the view): leave it be.
+				if (!landed) return giveUp();
+				finish();
+				ownTop = container.scrollTop;
+				holdCurrentView();
+			};
+			settle();
+		};
+
+		// The first drawn turn has nothing above it to scroll into, and would land high.
+		const canLand = (turn: number) => turn > firstDrawn || firstDrawn === 0;
+		if (canLand(turnOf())) return land("animate");
+		drawingForJump = true;
+		// A followed view would be taken back to the end by the next reveal.
+		chatScroll.detach();
+		const step = () => {
+			const turn = turnOf();
+			// Another chat or branch: the message is not here any more.
+			if (turn < 0 || conversationKey !== key) return giveUp();
+			if (canLand(turn)) return land("instant");
+			revealFrom(batchStart(turns, firstDrawn));
+			frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+	}
+
 	function scrollToPrevious() {
+		releaseJump();
 		const container = scrollContainerEl;
 		if (container && firstDrawn > 0) {
 			const top = container.getBoundingClientRect().top;
@@ -737,11 +889,25 @@
 			class="fixed right-4 bottom-36 lg:right-10 {hideJumps}"
 			visible={chatScroll.showJumpToBottom}
 			onclick={() => {
+				releaseJump();
 				endHold();
 				chatScroll.scrollToBottom();
 			}}
 		/>
 	</div>
+
+	{#if rail && !narrowPane && !historyPending}
+		<ChatRail
+			{messages}
+			scroller={scrollContainerEl}
+			{composerHeight}
+			revision={shownTurns}
+			busyId={busyJumpId}
+			currentId={jumpedId}
+			following={chatScroll.state.pinned}
+			onjump={jumpToMessage}
+		/>
+	{/if}
 
 	<!-- The bottom margin is 8px on a phone, where the shell's safe-area padding
 	     adds the home indicator's room. A narrow desktop window (the desktop

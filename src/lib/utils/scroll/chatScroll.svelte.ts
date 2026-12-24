@@ -24,7 +24,12 @@
  * streaming during them, so nothing latches.
  */
 
-import { StickToBottomController, type StickToBottomState } from "./stickToBottom";
+import {
+	StickToBottomController,
+	LONG_JUMP_LANDING_PX,
+	LONG_JUMP_PX,
+	type StickToBottomState,
+} from "./stickToBottom";
 import { DESKTOP_MEDIA_QUERY } from "#lib/utils/isDesktop.svelte.ts";
 import {
 	anchorMinHeight,
@@ -531,6 +536,49 @@ export class ChatScroll {
 	/** A finger or the scrollbar is held, or a scrolling input was just seen. */
 	get gestureActive(): boolean {
 		return this.controller?.gestureActive ?? false;
+	}
+
+	// --- jumps ------------------------------------------------------------------------
+
+	/** Stop following the end, and any glide: the view stays where it is. */
+	detach() {
+		this.controller?.unpin();
+	}
+
+	/**
+	 * Put `element` where "previous message" lands, without following the end
+	 * afterwards. A long glide starts most of the way there, as the one to the
+	 * bottom does. `onLanded` runs once the view is there, and not if the move
+	 * is stopped on its way.
+	 */
+	scrollToElement(element: Element, behavior: "instant" | "animate", onLanded: () => void) {
+		const container = this.container;
+		const controller = this.controller;
+		if (!container || !controller) return;
+		controller.setReaderScrolled(true);
+		// Read every frame: what is above may still be taking its height.
+		let target = container.scrollTop;
+		const resolve = () => {
+			// A node replaced mid-glide keeps the last position it gave.
+			if (element.isConnected) {
+				target =
+					container.scrollTop +
+					element.getBoundingClientRect().top -
+					container.getBoundingClientRect().top -
+					PREVIOUS_TOP_OFFSET_PX;
+			}
+			return target;
+		};
+		if (behavior === "instant") {
+			controller.scrollTo(resolve());
+			onLanded();
+			return;
+		}
+		const distance = resolve() - container.scrollTop;
+		if (Math.abs(distance) > LONG_JUMP_PX) {
+			controller.scrollTo(resolve() - Math.sign(distance) * LONG_JUMP_LANDING_PX);
+		}
+		controller.animateTo(resolve, onLanded);
 	}
 
 	// --- buttons ----------------------------------------------------------------------
