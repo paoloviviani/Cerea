@@ -54,7 +54,7 @@ The second command refuses, changing nothing, while something is left that Pysti
 - **A coding session's transcript stays whole after a dropped connection.** No action needed on update.
 - **A terminal that cannot connect now says so,** and tries again less and less often instead of every second. No action needed on update.
 - **`galopin launch opencode` leaves no background service behind.** Update galopin on computers that use it.
-- **galopin: staging a folder that holds files hidden on that computer** (keys, credential files and what `--file-deny` names) is refused with a message; stage its other files one by one. Update galopin on computers that run coding agents.
+- **galopin: staging a folder is refused, with a message, when that would stage files hidden on that computer** (keys, credential files and what `--file-deny` names); stage its other files one by one. Update galopin on computers that run coding agents.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
 - **With an alias of several models, a chat stays with the provider that answered it.** It moves when that provider fails, or after a pause in the chat (30 to 60 minutes by default). Replies can then be quicker and cost less, because the provider's prompt cache is kept. After an administrator puts a new model first, chats in use do not move at once, unless the alias had only one model before. Coding sessions in Mistral Vibe do the same with Pystino 0.48.0, which this release brings. No action needed on update.
 - **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
