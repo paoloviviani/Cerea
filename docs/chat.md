@@ -84,6 +84,10 @@ more, you see the current one and your recent picks (six at most), a search fiel
 models**. Choosing a model there changes it **for that chat** only. To set the model new chats start
 on, use **Set as default** in **Resources → Models**.
 
+Some names in the list stand for several models ([aliases](https://paoloviviani.github.io/Pystino/model-aliases/),
+Pystino). A chat stays with the one that answered it, and moves if it fails or after a pause of 30 to
+60 minutes by default.
+
 For a model that thinks, **Effort** in the same menu offers the levels it takes, plus **Default**
 (the model's own). Effort is per chat.
 
@@ -172,8 +176,8 @@ goes on from there.
 
 When a chat gets close to what the model can read at once (its context window), the assistant
 writes a summary of the oldest messages and, from then on, is sent that summary instead of them. The
-answer where it happened says **Earlier messages were summarized for the assistant**, and you can
-open the summary there.
+answer where it happened says **Earlier messages were summarized for the assistant**. Press **Show
+summary** there to read it.
 
 Your chat is unchanged: you still see every message. The assistant no longer does. A summary can
 lose details, so if one matters, attach the file again or say it again. The summary is written by
@@ -181,6 +185,10 @@ the same model, on your usage, like any other reply. Your administrator sets how
 gets first.
 
 This needs a model whose context window is known.
+
+A long chat opens on its newest messages, and older ones appear as you scroll up. Ctrl+F (⌘F on a
+Mac) brings in all of them. Find from the browser's menu, printing and **Select all** cover only the
+messages shown so far, so press Ctrl+F first.
 
 ## Tool approvals
 
