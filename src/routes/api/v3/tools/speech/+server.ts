@@ -2,6 +2,7 @@ import { createSpeechEndpoint } from "#lib/api/v3/tools.ts";
 import { signedIn } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import { UPSTREAM_FAILED, upstreamCode } from "#lib/server/api/v3/tools.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { attachmentDisposition } from "#lib/server/files/contentDisposition.ts";
@@ -24,7 +25,7 @@ export const POST = apiRoute(createSpeechEndpoint, async ({ event, locals, body 
 	if (!result.ok) {
 		logger.info({ kind: result.kind, status: result.status }, "tools_speech_failed");
 		// The web interface shows what the gateway said; an app is not given it.
-		const hidden = result.gatewayText && Boolean(locals.appSignIn);
+		const hidden = result.gatewayText && !isWebSession(locals);
 		const detail = hidden ? UPSTREAM_FAILED : result.reason;
 		if (result.status === 400 && !result.gatewayText) {
 			throw new ApiProblem("invalid_request", detail);

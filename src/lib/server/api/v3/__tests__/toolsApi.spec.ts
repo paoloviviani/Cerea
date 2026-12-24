@@ -307,6 +307,72 @@ describe("/api/v3/tools", () => {
 		expect((await extract(who.app, { uploadId: ids[3] })).status).toBe(200);
 	});
 
+	it("no longer counts a run the web has cleared, nor holds it against the next", async () => {
+		const who = await testCaller();
+		const ids: string[] = [];
+		for (let i = 0; i < 4; i++) ids.push(await uploaded(who.app, PDF, `${i}.pdf`));
+		// A stored file to run again: the claim on its result.
+		const stored = ids[3];
+		await extract(who.app, { uploadId: stored });
+		const done = await state.extract();
+		state.extract.mockClear();
+		const waiting: (() => void)[] = [];
+		const held = () => new Promise((resolve) => waiting.push(() => resolve(done)));
+		for (let i = 0; i < 3; i++) state.extract.mockImplementationOnce(held);
+		const cleared = new AbortController();
+		const from = (body: unknown) =>
+			who.web(extractions.POST, "/api/v3/tools/extractions", {
+				method: "POST",
+				body,
+				signal: cleared.signal,
+			});
+		const calls = [
+			from({ runId: stored, pages: "1" }),
+			from({ uploadId: ids[0] }),
+			from({ uploadId: ids[1] }),
+		];
+		await vi.waitFor(() => expect(waiting).toHaveLength(3));
+
+		cleared.abort();
+
+		// The same run of the stored file, and one more file, while the three are still reading.
+		await vi.waitFor(async () =>
+			expect((await extract(who.web, { runId: stored, pages: "1" })).status).toBe(200)
+		);
+		expect((await extract(who.web, { uploadId: ids[2] })).status).toBe(200);
+		waiting.forEach((finish) => finish());
+		await Promise.all(calls);
+	});
+
+	it("keeps gateway words from a session that is not the web's", async () => {
+		const who = await testCaller();
+		const failed = {
+			ok: false as const,
+			kind: "refused",
+			status: 400,
+			reason: "raw upstream words",
+			gatewayText: true,
+		};
+		state.extract.mockResolvedValue(failed);
+		state.transcribe.mockResolvedValue(failed);
+		state.synthesize.mockResolvedValue(failed);
+		const file = await uploaded(who.app, PDF);
+		const sound = await uploaded(who.app, PDF, "b.pdf");
+		const not = { locals: { ...who.locals, token: "t", webSession: false } };
+		for (const [handler, path, body] of [
+			[extractions.POST, "extractions", { uploadId: file }],
+			[transcripts.POST, "transcripts", { uploadId: sound }],
+			[speech.POST, "speech", { input: "x" }],
+		] as const) {
+			const res = await who.web(handler, `/api/v3/tools/${path}`, {
+				method: "POST",
+				body,
+				...not,
+			});
+			expect(await res.text()).not.toContain("raw upstream words");
+		}
+	});
+
 	it("frees the upload when the reader fails, and quotes no gateway text", async () => {
 		const who = await testCaller();
 		const id = await uploaded(who.app, PDF);

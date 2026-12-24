@@ -562,6 +562,14 @@ describe("a project's files", () => {
 		const shown = web.body.items.find((f: { id: string }) => f.id === theirs.fileId).error;
 		expect(shown).toBeTruthy();
 		expect(shown).not.toBe(UNKNOWN_INDEX_ERROR);
+		// A session the hook did not mark as the web's is told what an app is told.
+		const unmarked = await send(owner.web, routes.files.GET, {
+			params,
+			locals: { webSession: false },
+		});
+		expect(unmarked.body.items.find((f: { id: string }) => f.id === theirs.fileId).error).toBe(
+			UNKNOWN_INDEX_ERROR
+		);
 
 		const remove = (who: As, fileId: string) =>
 			send(who, routes.file.DELETE, { params: { id, fileId } });
