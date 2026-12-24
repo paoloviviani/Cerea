@@ -1,8 +1,7 @@
 /**
  * Which parts of the sidebar's Projects tree are open, remembered per browser
- * across remounts and reloads. The chat sidebar is unmounted whenever the
- * Agents view is shown, so state kept in the component alone collapsed every
- * project on the way back to Chats. Mirrors `codeTreeCollapse.ts` for the
+ * across remounts and reloads: state kept in the component alone would collapse
+ * every project whenever the sidebar is mounted again. Mirrors `codeTreeCollapse.ts` for the
  * agents tree; here the default is closed, so only what is open is stored.
  */
 

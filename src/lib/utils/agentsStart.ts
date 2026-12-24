@@ -1,10 +1,14 @@
-import { topLevelSessions, type RecentMachine } from "#lib/utils/recentItems.ts";
+import { sessionMark, topLevelSessions } from "#lib/utils/sessionMark.ts";
 import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 
 /** How many sessions the Recent group of the Agents start page holds. */
 export const START_RECENT_MAX = 10;
 
-export interface StartMachine extends RecentMachine {
+export interface StartMachine {
+	id: string;
+	name: string;
+	online: boolean;
+	agents: CodeAgentSession[];
 	workspaces: CodeWorkspace[];
 }
 
@@ -52,14 +56,19 @@ export function groupSessions(machines: StartMachine[], pending: Set<string>): S
 	);
 	rows.sort((a, b) => time(b) - time(a));
 	const groups: StartGroups = { waiting: [], working: [], recent: [] };
+	const agentsOf = new Map(machines.map((m) => [m.id, m.agents]));
 	for (const row of rows) {
 		const { machine, session } = row;
-		if (
-			machine.online &&
-			(session.state === "waiting-permission" || pending.has(`${machine.id}:${session.id}`))
-		)
-			groups.waiting.push(row);
-		else if (machine.online && session.state === "running") groups.working.push(row);
+		const mark = sessionMark({
+			deviceId: machine.id,
+			sessionId: session.id,
+			online: machine.online,
+			session,
+			agents: agentsOf.get(machine.id) ?? [],
+			pending,
+		});
+		if (mark === "needs-you") groups.waiting.push(row);
+		else if (mark === "working") groups.working.push(row);
 		else if (groups.recent.length < START_RECENT_MAX) groups.recent.push(row);
 	}
 	return groups;

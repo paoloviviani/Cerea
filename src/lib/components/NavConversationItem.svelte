@@ -3,7 +3,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
-	import { goto } from "$app/navigation";
+	import { goto, onNavigate } from "$app/navigation";
 	import { tick } from "svelte";
 	import { DropdownMenu } from "bits-ui";
 
@@ -23,6 +23,10 @@
 	import { requireAuthUser } from "#lib/utils/auth.ts";
 	import { useArchiveConversation } from "#lib/utils/useArchiveConversation.ts";
 	import { useActiveGenerationsStore } from "#lib/stores/activeGenerations.svelte.ts";
+	import LucideFolder from "~icons/lucide/folder";
+	import SessionMark from "./nav/SessionMark.svelte";
+	import { markOfChat } from "#lib/stores/codeComputers.svelte.ts";
+	import { requestReveal } from "#lib/stores/revealAsk.svelte.ts";
 
 	const activeGenerations = useActiveGenerationsStore();
 	const archiver = useArchiveConversation();
@@ -34,10 +38,24 @@
 		oneditConversationTitle?: (payload: { id: string; title: string }) => void;
 		/** Ask for the title to be written again; the caller shows the result. */
 		onregenerateTitle?: (id: string) => void;
+		/** The chat's project, shown where the list is not already inside it. */
+		projectName?: string;
+		/** The row is in the sidebar's date list (see `chatDrag`). */
+		inList?: boolean;
 	}
 
-	let { conv, readOnly, ondeleteConversation, oneditConversationTitle, onregenerateTitle }: Props =
-		$props();
+	let {
+		conv,
+		readOnly,
+		ondeleteConversation,
+		oneditConversationTitle,
+		onregenerateTitle,
+		projectName,
+		inList = false,
+	}: Props = $props();
+
+	// What the coding-agent sessions this chat started ask of the user.
+	const mark = $derived(markOfChat(conv.id.toString()));
 
 	/**
 	 * The chat the row's menu was opened on, captured when it opens: every
@@ -86,6 +104,22 @@
 		inputEl?.select();
 	}
 
+	// The first click of the double click that starts an edit also opens the chat, and the router takes
+	// the focus away when that page arrives. That blur is not the user leaving: the edit stays, with
+	// its focus and caret. Any other page that opens ends the edit, which saves it.
+	let pageArriving = false;
+	onNavigate(({ to, type }) => {
+		if (!inlineEditing || document.activeElement !== inputEl) return;
+		if (type !== "link" || to?.params?.id !== conv.id.toString()) return;
+		const caret = [inputEl?.selectionStart ?? null, inputEl?.selectionEnd ?? null] as const;
+		pageArriving = true;
+		return () => {
+			pageArriving = false;
+			inputEl?.focus({ preventScroll: true });
+			inputEl?.setSelectionRange(...caret);
+		};
+	});
+
 	function commitInlineEdit() {
 		if (!inlineEditing || inlineCancelled) return;
 		const trimmed = inlineTitle.trim();
@@ -107,7 +141,13 @@
 	ondragstart={(event) => {
 		if (readOnly || !event.dataTransfer) return;
 		const id = conv.id.toString();
-		chatDrag.current = { id, title: conv.title, model: conv.model, projectId: conv.projectId };
+		chatDrag.current = {
+			id,
+			title: conv.title,
+			model: conv.model,
+			projectId: conv.projectId,
+			...(inList ? { fromList: true } : {}),
+		};
 		event.dataTransfer.setData(CHAT_DRAG_TYPE, id);
 		event.dataTransfer.setData("text/plain", conv.title);
 		event.dataTransfer.effectAllowed = "move";
@@ -148,7 +188,9 @@
 					cancelInlineEdit();
 				}
 			}}
-			onblur={commitInlineEdit}
+			onblur={() => {
+				if (!pageArriving) commitInlineEdit();
+			}}
 			class="my-0 h-full min-w-0 flex-1 truncate border-none bg-transparent p-0 text-inherit outline-hidden first-letter:uppercase focus:ring-0"
 		/>
 	{:else}
@@ -161,11 +203,26 @@
 				if (e.detail >= 2) {
 					e.preventDefault();
 					startInlineEdit();
+				} else if (mark === "needs-you" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+					requestReveal(conv.id.toString());
 				}
 			}}
 		>
 			<span>{conv.title}</span>
 		</a>
+
+		{#if projectName}
+			<span
+				class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 text-xs leading-5 font-normal text-ink-faint"
+				title={projectName}
+				data-testid="conv-project"
+			>
+				<LucideFolder class="size-3 shrink-0" aria-hidden="true" />
+				<!-- Beside a mark there is no room for both names and a title: the folder stays. -->
+				<span class={mark ? "sr-only" : "truncate"}>{projectName}</span>
+			</span>
+		{/if}
+		{#if mark}<SessionMark {mark} />{/if}
 
 		{#if !readOnly}
 			<DropdownMenu.Root
@@ -180,7 +237,11 @@
 				}}
 			>
 				<DropdownMenu.Trigger
-					class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-selected hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-selected data-[state=open]:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100"
+					class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-selected hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-selected data-[state=open]:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100 {mark ||
+					projectName
+						? // A badge or mark sits at the row's edge until the menu is wanted.
+							'md:-ml-2 md:w-0.5 md:group-hover:ml-0 md:group-hover:w-6 md:focus-visible:ml-0 md:focus-visible:w-6 md:data-[state=open]:ml-0 md:data-[state=open]:w-6 md:[@media(hover:none)]:ml-0 md:[@media(hover:none)]:w-6 md:[@media(hover:none)]:opacity-100'
+						: ''}"
 					aria-label={m["app.nav_item.actions"]()}
 					title={m["app.nav_item.more_options"]()}
 				>

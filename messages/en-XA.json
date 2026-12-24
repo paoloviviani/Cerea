@@ -623,7 +623,7 @@
 	"code.pair.docker_keep_text": "[Śáǚéś íť íń á Ďóćķéŕ ǚóľúḿé, śó ťȟé ćóńťáíńéŕ ďóéś ńóť ńééď ťó ƀé þáíŕéď áǧáíń.]",
 	"code.pair.docker_label": "[Éńŕóľľ áńď ŕúń íń Ďóćķéŕ]",
 	"code.pair.docker_name_label": "[Ćóḿþúťéŕ ńáḿé]",
-	"code.pair.docker_name_text": "[Śȟóŵń íń ťȟé Áǧéńťś þáńéľ. Ĺéťťéŕś, ďíǧíťś áńď ȟýþȟéńś.]",
+	"code.pair.docker_name_text": "[Śȟóŵń úńďéŕ Ćóḿþúťéŕś. Ĺéťťéŕś, ďíǧíťś áńď ȟýþȟéńś.]",
 	"code.pair.docker_no_detach": "[Ŕúń ťȟíś ƒíŕśť ćóḿḿáńď áś íť íś, íń ťȟé ƒóŕéǧŕóúńď: ďó ńóť áďď {#code}-ď{/code} óŕ {#code}--ŕéśťáŕť{/code}, ƀéćáúśé á ćóńťáíńéŕ ťȟáť ćáńńóť śíǧń íń ŵóúľď ŕéśťáŕť íń á ľóóþ.]",
 	"code.pair.docker_paths": "[Ŵóŕķśþáćé ƒóľďéŕś áŕé þáťȟś íńśíďé ťȟé ćóńťáíńéŕ. Ýóúŕ þŕóĵéćť íś ḿóúńťéď áť {#code}/ŵóŕķśþáćé{/code}.]",
 	"code.pair.download": "[Ďóŵńľóáď ḿáńúáľľý]",
@@ -670,10 +670,8 @@
 	"code.first_run.title": "[Áǧéńťś ŵóŕķ óń ýóúŕ ćóḿþúťéŕ]",
 	"code.first_run.body": "[Áń áǧéńť ŕéáďś ýóúŕ ƒíľéś, ḿáķéś ćȟáńǧéś áńď ŕúńś ćóḿḿáńďś óń á ćóḿþúťéŕ ýóú ćóńńéćť, áńď áśķś ýóú ƀéƒóŕé áńýťȟíńǧ ťȟáť ḿáťťéŕś. Ćóńńéćť óńé ťó śťáŕť ýóúŕ ƒíŕśť śéśśíóń.]",
 	"code.first_run.connect": "[Þáíŕ á ćóḿþúťéŕ]",
-	"code.panel.no_devices": "[Ńó þáíŕéď ćóḿþúťéŕś]",
-	"code.panel.open_agents": "[Óþéń Áǧéńťś þáńéľ]",
-	"code.panel.pair_prompt": "[Þáíŕ ťȟé ćóḿþúťéŕ ýóúŕ ćóďíńǧ áǧéńťś ŕúń óń ťó ƀéǧíń.]",
-	"code.panel.pending": "[Ťȟíś ćóḿþúťéŕ ćȟéćķéď íń áńď íś ŵáíťíńǧ ƒóŕ ýóú ťó ćóńƒíŕḿ íť íń ťȟé Áǧéńťś þáńéľ.]",
+	"code.panel.open_agents": "[Óþéń Ćóḿþúťéŕś]",
+	"code.panel.pending": "[Ťȟíś ćóḿþúťéŕ ćȟéćķéď íń áńď íś ŵáíťíńǧ ƒóŕ ýóú ťó ćóńƒíŕḿ íť úńďéŕ Ćóḿþúťéŕś.]",
 	"code.permission_mode.allow": "[Áľľóŵ]",
 	"code.permission_mode.ask": "[Áśķ]",
 	"code.permission_mode.plan": "[Þľáń]",
@@ -1226,22 +1224,14 @@
 	"app.move_to_project.search": "[Śéáŕćȟ þŕóĵéćťś]",
 	"app.move_to_project.title": "[Ḿóǚé ťó þŕóĵéćť]",
 	"app.nav.admin": "[Áďḿíń]",
-	"app.nav.agents": "[Áǧéńťś]",
-	"app.nav.agents_needs_you": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "[Áǧéńťś, {count} ńééďś ýóú]",
-				"countPlural=other": "[Áǧéńťś, {count} ńééď ýóú]"
-			}
-		}
-	],
+	"app.nav.all_chats": "[Áľľ ćȟáťś]",
+	"app.nav.computers": "[Ćóḿþúťéŕś]",
+	"app.nav.computers_online": "[{count} óńľíńé]",
+	"app.nav.computers_sign_in": "[Śíǧń íń áǧáíń]",
+	"app.nav.new_chat_detail": "[Áśķ ťȟé áśśíśťáńť]",
+	"app.nav.new_menu": "[Śťáŕť á ćȟáť óŕ á śéśśíóń]",
+	"app.nav.new_session_detail": "[Áń áǧéńť ŵóŕķś íń á ƒóľďéŕ óń óńé óƒ ýóúŕ ćóḿþúťéŕś]",
+	"app.nav.session_row": "[Áǧéńť śéśśíóń]",
 	"app.nav.chats": "[Ćȟáťś]",
 	"app.nav.group_month": "[Ťȟíś ḿóńťȟ]",
 	"app.nav.group_older": "[Óľďéŕ]",
@@ -1250,11 +1240,6 @@
 	"app.nav.new_chat": "[Ńéŵ ćȟáť]",
 	"app.nav.new_chat_shortcut": "[Ćťŕľ/Ćḿď + Śȟíƒť + Ó]",
 	"app.nav.no_chats": "[Ńó ćȟáťś ýéť]",
-	"app.nav.no_recent": "[Ńóťȟíńǧ ŕéćéńť ýéť]",
-	"app.nav.recent": "[Ŕéćéńť]",
-	"app.nav.recent_agent": "[Áǧéńť śéśśíóń]",
-	"app.nav.recent_chat": "[Ćȟáť]",
-	"app.nav.recent_sign_in": "[Śíǧń íń áǧáíń ťó śéé áǧéńť śéśśíóńś]",
 	"app.nav.schedules": "[Śćȟéďúľéś]",
 	"app.nav.settings": "[Śéťťíńǧś]",
 	"app.nav.workspace": "[Ŕéśóúŕćéś]",
@@ -5495,7 +5480,7 @@
 	"chat.panel.export.working": "[Ḿáķíńǧ ťȟé ƒíľé…]",
 	"chat.panel.edit.before_assistant_short": "[Ɓéƒóŕé ťȟé áśśíśťáńť]",
 	"workspace.agents.start_title": "[Ńéŵ ćóďíńǧ śéśśíóńś]",
-	"workspace.agents.start_lede": "[Úśéď ƒóŕ éǚéŕý ńéŵ śéśśíóń, ƒŕóḿ ťȟé Áǧéńťś þáńéľ óŕ á ćȟáť. Ýóú ćáń ćȟáńǧé ťȟéḿ þéŕ śéśśíóń.]",
+	"workspace.agents.start_lede": "[Úśéď ƒóŕ éǚéŕý ńéŵ śéśśíóń, ƒŕóḿ Ćóḿþúťéŕś óŕ á ćȟáť. Ýóú ćáń ćȟáńǧé ťȟéḿ þéŕ śéśśíóń.]",
 	"workspace.agents.rows_lede": "[Ŵȟáť ȟáþþéńś ťó éáćȟ ķíńď óƒ áćťíóń óń Áúťó.]",
 	"workspace.agents.rows_always": "[Ŵȟáť áľŵáýś ćóḿéś ťó ýóú]",
 	"workspace.agents.reviewer_title": "[Ŕéǚíéŵéŕ]",
