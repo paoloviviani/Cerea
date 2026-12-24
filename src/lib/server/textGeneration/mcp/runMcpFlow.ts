@@ -457,6 +457,8 @@ async function* runMcpFlowInner({
 		// A scheduled run has nobody to park on: its sandbox and questions are withheld, and
 		// it never proposes a schedule of its own.
 		...(locals?.scheduledRun ? { unattended: true } : {}),
+		// Nor may a resume of such a turn delete: the answer to its card is not a send.
+		...(locals?.forSchedule ? { noDeletes: true } : {}),
 		clientAbilities,
 		...(locals?.user && schedulesEnabled() ? { scheduling: { timezone: locals.timezone } } : {}),
 		...(agentSessions ? { agentSessions } : {}),
