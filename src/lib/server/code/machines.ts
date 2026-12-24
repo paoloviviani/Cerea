@@ -90,7 +90,12 @@ import {
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { resolveUpgradeOnHello } from "#lib/galopinUpgrade.ts";
 import { observeMachineEvent, safely } from "#lib/server/push/watch.ts";
-import { agentFeedEvent, closeAgentFeed, openAgentFeed } from "#lib/server/code/agentFeed.ts";
+import {
+	agentFeedEvent,
+	agentFeedSession,
+	closeAgentFeed,
+	openAgentFeed,
+} from "#lib/server/code/agentFeed.ts";
 import {
 	handleMachineCall,
 	MACHINE_CALL_FEATURES,
@@ -825,7 +830,13 @@ export class MachineLink {
 		modeId?: string;
 		modelId?: string;
 	}): Promise<{ session: Session }> {
-		return this.call("session.create", args);
+		return this.announced(this.call("session.create", args));
+	}
+	/** An ACP engine sends no event for a session made here, so the event feed is told. */
+	private async announced(answer: Promise<{ session: Session }>): Promise<{ session: Session }> {
+		const made = await answer;
+		agentFeedSession(this.deviceId, made.session);
+		return made;
 	}
 	sessionPrompt(args: {
 		sessionId: string;
@@ -844,7 +855,7 @@ export class MachineLink {
 		messageId?: string;
 		title?: string;
 	}): Promise<{ session: Session }> {
-		return this.call("session.fork", args);
+		return this.announced(this.call("session.fork", args));
 	}
 	/** Withdraw a follow-up still waiting for the running turn to end (capability `queue`). */
 	sessionDequeue(args: { sessionId: string; id: string }): Promise<Record<string, never>> {

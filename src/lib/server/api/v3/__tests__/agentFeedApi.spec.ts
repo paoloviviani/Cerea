@@ -56,6 +56,7 @@ const { releaseAsk, setReviewNote, clearReviewNote } =
 	await import("#lib/server/review/wording.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
+const { MachineLink } = await import("#lib/server/code/machines.ts");
 const { removeOwnedDevice } = await import("#lib/server/code/removeDevice.ts");
 const { setAgentUse } = await import("#lib/server/code/agentUse.ts");
 const { agentFeedOf } = await import("#lib/server/code/agentFeed.ts");
@@ -523,6 +524,16 @@ describe("agent sessions in the event feed", () => {
 		expect(await take(stream, 1)).toEqual([agent(c, "n", "running")]);
 		status(m, "n", "idle");
 		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+
+		// Created and forked here, which this computer sends no event for either.
+		const link = new MachineLink(c);
+		const { session: made } = await link.sessionCreate({ workspaceId: "ws1", title: "Made" });
+		expect(await take(stream, 1)).toEqual([agent(c, made.id, "idle")]);
+		heard(made.id, "Made");
+		await quiet(stream);
+		m.onOp("session.fork", () => ({ session: fakeSession("fork") }));
+		await link.sessionFork({ sessionId: made.id });
+		expect(await take(stream, 1)).toEqual([agent(c, "fork", "idle")]);
 
 		// Renames made here, which this computer sends no event for.
 		m.model.sessions.push(fakeSession("acp"));

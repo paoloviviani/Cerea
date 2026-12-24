@@ -138,9 +138,10 @@ the computer was being asked is applied again to its answer.
 
 - An `agent` event is also sent with an unchanged state, so a client compares with what it holds
   before telling its user anything. That happens when a session or sub-agent is new or renamed (the
-  computer's `session` event, or a rename made here, since an ACP engine sends none) and when a
-  session is deleted, idle ones included (`gone`). Only to tell a new title from a repeated one,
-  the titles are kept, in memory, up to 1000 a computer.
+  computer's `session` event, or a create, fork or rename made here, since an ACP engine sends
+  none) and when a session is deleted or its folder archived, idle ones included (`gone`; of a
+  folder, at most 200 sessions are named). The titles and folders are kept for that, in memory, up
+  to 1000 a computer.
 - A computer drops events when its buffer is full, so one that holds anything is asked again about
   every 3 minutes, with jitter.
 - A question that failed, or a list that was not whole (`complete: false`), is asked again alone:

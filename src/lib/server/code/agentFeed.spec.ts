@@ -5,6 +5,7 @@ import {
 	agentFeedForgetWorkspace,
 	agentFeedLeft,
 	agentFeedOf,
+	agentFeedSession,
 	closeAgentFeed,
 	MAX_ASKING,
 	MAX_PER_OWNER,
@@ -198,6 +199,42 @@ describe("the agent feed's table", () => {
 		answers = false;
 		agentFeedForgetWorkspace("d1", "w1");
 		expect(ids()).toEqual(["b"]);
+	});
+
+	const touched = () => [...agentFeedOf(["me"]).touched.values()];
+
+	it("says the idle sessions of an archived folder are gone, however many", async () => {
+		const rows = Array.from({ length: 250 }, (_, i) => ({
+			id: `s${i}`,
+			status: "idle",
+			workspaceId: "w1",
+		}));
+		const kept = { id: "kept", status: "idle", workspaceId: "w2" };
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [...rows, kept] }))
+		);
+		await settle();
+		agentFeedSession("d1", { id: "new", title: "New", workspaceId: "w1" });
+		agentFeedForgetWorkspace("d1", "w1");
+		const gone = touched();
+		expect(gone).toHaveLength(200);
+		expect(gone.map((t) => t.agentId)).toContain("new");
+		expect(gone.map((t) => t.agentId)).not.toContain("kept");
+		expect(new Set(gone.map(agentFeedLeft))).toEqual(new Set(["gone"]));
+	});
+
+	it("announces the root already known when a rename names none", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [] }))
+		);
+		await settle();
+		agentFeedSession("d1", { id: "kid", title: "Task", rootId: "top" });
+		agentFeedSession("d1", { id: "kid", title: "Renamed" });
+		expect(touched().map((t) => t.agentId)).toEqual(["top"]);
 	});
 
 	it("says idle, not gone, for a session that started while the list was made", async () => {

@@ -72,7 +72,7 @@ interface Computer {
 	/** Root sessions that were deleted, as opposed to idle. */
 	removed: Set<string>;
 	/** By session, to tell a new or renamed one from one heard of again. */
-	titles: Map<string, { title: string; root: string }>;
+	titles: Map<string, { title: string; root: string; workspaceId?: string }>;
 	/** Root sessions to announce whether or not their state differs, each with when. */
 	touched: Map<string, number>;
 	/** While the computer is asked: what happened meanwhile, to be done again on its answer. */
@@ -141,33 +141,50 @@ function markRemoved(c: Computer, root: string) {
 }
 
 /** Keeps a session's title. True when the session is new or its title differs. */
-function noteTitle(c: Computer, sessionId: string, root: string, title: string): boolean {
+function noteTitle(
+	c: Computer,
+	sessionId: string,
+	root: string,
+	title: string,
+	workspaceId?: string
+): boolean {
 	const kept = title.slice(0, MAX_TITLE);
 	const before = c.titles.get(sessionId);
 	c.titles.delete(sessionId);
 	if (c.titles.size >= MAX_TITLES) c.titles.delete(c.titles.keys().next().value as string);
-	c.titles.set(sessionId, { title: kept, root });
+	c.titles.set(sessionId, {
+		title: kept,
+		root,
+		workspaceId: workspaceId ?? before?.workspaceId,
+	});
 	return before?.title !== kept;
 }
 
 /** Something of a root session changed that its state does not tell: the feed says it again. */
-function announce(c: Computer, root: string) {
+function touch(c: Computer, root: string) {
 	c.touched.delete(root);
 	if (c.touched.size >= MAX_REMOVED) c.touched.delete(c.touched.keys().next().value as string);
 	c.touched.set(root, ++touches);
+}
+
+function announce(c: Computer, root: string) {
+	touch(c, root);
 	ringAgents(c.owner);
 }
 
-/** A session was created or renamed: by the computer's event, or by a rename made here, since not
+/** A session was created or renamed: by the computer's event, or by a change made here, since not
  * every engine sends one for that. */
 export function agentFeedSession(
 	deviceId: string,
-	session: { id: string; title: string; rootId?: string },
-	root = session.rootId || session.id
+	session: { id: string; title: string; rootId?: string; workspaceId?: string },
+	eventRoot?: string
 ): void {
 	const c = computers.get(deviceId);
-	if (!c || !fits(session.id, root) || c.removed.has(session.id)) return;
-	if (noteTitle(c, session.id, root, session.title)) announce(c, root);
+	if (!c) return;
+	// An old galopin's rename answer names no root: the one already known holds.
+	const root = eventRoot || session.rootId || c.titles.get(session.id)?.root || session.id;
+	if (!fits(session.id, root) || c.removed.has(session.id)) return;
+	if (noteTitle(c, session.id, root, session.title, session.workspaceId)) announce(c, root);
 }
 
 function setStatus(
@@ -240,8 +257,21 @@ function apply(c: Computer, change: Change): boolean {
 			return roots.size > 0;
 		}
 		case "archive": {
-			const roots = removeWhere(c, (_, row) => row.workspaceId === change.workspaceId);
-			for (const root of roots) markRemoved(c, root);
+			const { workspaceId } = change;
+			// Idle sessions are known only by their titles.
+			const titled: string[] = [];
+			for (const [id, known] of c.titles) {
+				if (known.workspaceId !== workspaceId) continue;
+				c.titles.delete(id);
+				if (known.root === id) titled.push(id);
+			}
+			const listed = removeWhere(c, (_, row) => row.workspaceId === workspaceId);
+			// Those with a state to take back last: the bounds keep the latest.
+			const roots = new Set([...titled.filter((id) => !listed.has(id)), ...listed]);
+			for (const root of roots) {
+				markRemoved(c, root);
+				touch(c, root);
+			}
 			return roots.size > 0;
 		}
 	}
@@ -398,7 +428,9 @@ async function ask(c: Computer): Promise<void> {
 		for (const s of sessions) {
 			c.removed.delete(s.id);
 			// What an event said meanwhile is newer than the list.
-			if (!c.titles.has(s.id)) noteTitle(c, s.id, s.rootId || s.id, s.title ?? "");
+			if (!c.titles.has(s.id)) {
+				noteTitle(c, s.id, s.rootId || s.id, s.title ?? "", s.workspaceId);
+			}
 			// A failure first heard of here may be long past: it is not news.
 			if (s.status === "error" && !c.sessions.has(s.id)) continue;
 			setStatus(c, s.id, s.rootId || s.id, s.status, { workspaceId: s.workspaceId });
