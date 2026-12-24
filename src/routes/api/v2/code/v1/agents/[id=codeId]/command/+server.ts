@@ -3,9 +3,9 @@ import { error } from "@sveltejs/kit";
 import { agentsCommand } from "#lib/codeContract.ts";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
-import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import { markWithdrawn, recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
-import { promptAttachments } from "#lib/server/code/promptAttachments.ts";
+import { promptAttachments, unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 
 // A slash command run (PROTOCOL.md §6 session.command): accepted at once, the turn streams as
@@ -45,6 +45,9 @@ export const POST = codeRoute(agentsCommand, async (ctx) => {
 	const commandMessageId = body.messageId ?? randomUUID();
 	await recordPromptOrigin({ userId: ctx.device.userId, deviceId, sessionId }, commandMessageId, {
 		origin: "command",
+		files: unseenFiles(attachments),
+		pictures: attachments.length - unseenFiles(attachments),
+		...(body.pasted === undefined ? {} : { pasted: body.pasted }),
 	});
 	try {
 		await callOp(() =>
@@ -64,6 +67,11 @@ export const POST = codeRoute(agentsCommand, async (ctx) => {
 			typeof err === "object" && err !== null && "status" in err
 				? (err as { status?: unknown }).status
 				: undefined;
+		// The machine refused it: nothing of this message is in the session. Not after an error or a
+		// timeout, when it may have gone through.
+		if (status === 403 || status === 404 || status === 409) {
+			await markWithdrawn({ userId: ctx.device.userId, deviceId, sessionId }, commandMessageId);
+		}
 		await auditCommand(
 			status === 409
 				? "conflict"
