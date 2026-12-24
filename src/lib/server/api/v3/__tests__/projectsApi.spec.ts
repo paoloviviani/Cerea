@@ -10,6 +10,27 @@ const mocks = vi.hoisted(() => ({
 	start: vi.fn(),
 	reindex: vi.fn(async () => ({ data: [] })),
 	retry: vi.fn(),
+	// What the gateway answers to `/me`; unset, it is not asked.
+	me: undefined as undefined | ((token: string) => Promise<unknown>),
+	derived: vi.fn(),
+}));
+
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...real,
+		appConfig: new Proxy(real.appConfig, {
+			get: (target, key) => {
+				if (mocks.me && key === "OPENAI_BASE_URL") return "http://gateway.invalid/v1";
+				if (mocks.me && key === "USE_USER_TOKEN") return true;
+				return Reflect.get(target, key);
+			},
+		}),
+	};
+});
+vi.mock("#lib/server/identity/gatewayIdentity.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/identity/gatewayIdentity.ts")>()),
+	me: async (token: string) => mocks.me?.(token),
 }));
 
 vi.mock("#lib/server/auth.ts", async (original) => ({
@@ -23,10 +44,14 @@ vi.mock("#lib/server/schedules/grants.ts", async (original) => ({
 		expiresAt: new Date(Date.now() + 3_600_000),
 	}),
 }));
-vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
-	...(await original<typeof import("#lib/server/gatewaySession.ts")>()),
-	gatewaySessionCheck: async () => undefined,
-}));
+vi.mock("#lib/server/gatewaySession.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/gatewaySession.ts")>();
+	return {
+		...real,
+		gatewaySessionCheck: async (...args: Parameters<typeof real.gatewaySessionCheck>) =>
+			mocks.me ? real.gatewaySessionCheck(...args) : undefined,
+	};
+});
 vi.mock("#lib/server/gatewayServer.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/gatewayServer.ts")>()),
 	gateway: {
@@ -48,7 +73,9 @@ vi.mock("#lib/server/knowledge/service.ts", async (original) => ({
 // The passages live in Postgres, which is not here: only the rows go.
 vi.mock("#lib/server/knowledge/deleteDerived.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/knowledge/deleteDerived.ts")>()),
-	deleteDerived: async ({ documentIds }: { documentIds?: unknown }) => {
+	deleteDerived: async (target: { documentIds?: unknown }) => {
+		mocks.derived(target);
+		const { documentIds } = target;
 		const { collections } = await import("#lib/server/database.ts");
 		if (documentIds) await collections.knowledgeDocuments.deleteMany({ _id: documentIds as never });
 	},
@@ -125,6 +152,8 @@ beforeEach(() => {
 	mocks.start.mockReset();
 	mocks.reindex.mockClear();
 	mocks.retry.mockReset();
+	mocks.me = undefined;
+	mocks.derived.mockClear();
 });
 
 afterEach(async () => {
@@ -176,7 +205,7 @@ async function chat(owner: Caller, projectId: string, title: string, at: number,
 	return _id.toString();
 }
 
-async function upload(who: Caller, name: string, content: string) {
+async function upload(who: Caller, name: string, content: string | Buffer) {
 	const bytes = Buffer.from(content);
 	const { id } = await createUpload(who.user._id, {
 		name,
@@ -197,56 +226,53 @@ async function upload(who: Caller, name: string, content: string) {
 	return id;
 }
 
-async function addFile(who: Caller, id: string, name: string, content: string) {
+async function addFile(who: Caller, id: string, name: string, content: string | Buffer) {
 	const uploadId = await upload(who, name, content);
 	const added = await send(who.app, routes.files.POST, { params: { id }, body: { uploadId } });
 	expect(added.status).toBe(201);
 	return { uploadId, fileId: added.body.file.id as string };
 }
 
+/** Every call on one project, with what a member is answered. */
+function projectCalls(id: string) {
+	const none = new ObjectId().toString();
+	const params = { id, fileId: none, noteId: none, conversationId: none };
+	const pick = (...names: (keyof typeof params)[]) =>
+		Object.fromEntries(names.map((name) => [name, params[name]]));
+	const calls: [string, RequestHandler, Parameters<typeof send>[2], number?][] = [
+		["get", routes.one.GET, { params: pick("id") }, 200],
+		["change", routes.one.PATCH, { params: pick("id"), body: { name: "x" } }, 403],
+		["delete", routes.one.DELETE, { params: pick("id") }, 403],
+		["chats", routes.chats.GET, { params: pick("id") }, 200],
+		["take out", routes.chat.DELETE, { params: pick("id", "conversationId") }, 404],
+		["files", routes.files.GET, { params: pick("id") }, 200],
+		["add file", routes.files.POST, { params: pick("id"), body: { uploadId: none } }, 404],
+		["pin", routes.file.PATCH, { params: pick("id", "fileId"), body: { pinned: true } }, 404],
+		["remove file", routes.file.DELETE, { params: pick("id", "fileId") }, 404],
+		["retry file", routes.retry.POST, { params: pick("id", "fileId") }, 404],
+		["notes", routes.notes.GET, { params: pick("id") }, 200],
+		["add note", routes.notes.POST, { params: pick("id"), body: { text: "n" } }, 201],
+		["edit note", routes.note.PATCH, { params: pick("id", "noteId"), body: { text: "n" } }, 404],
+		["delete note", routes.note.DELETE, { params: pick("id", "noteId") }, 404],
+		["index", routes.past.GET, { params: pick("id") }, 200],
+		["reindex", routes.past.POST, { params: pick("id"), body: {} }, 403],
+		["retry index", routes.pastRetry.POST, { params: pick("id") }, 403],
+		["share", routes.members.POST, { params: pick("id"), body: { kind: "group", name: "g" } }, 403],
+		[
+			"unshare",
+			routes.members.DELETE,
+			{ params: pick("id"), query: "?kind=group&principal=g" },
+			403,
+		],
+	];
+	return calls;
+}
+
 describe("who may", () => {
 	it("answers 404 to another user, 401 signed out, and 403 to a member for the owner's calls", async () => {
 		const { member, outsider, id } = await setup();
-		const none = new ObjectId().toString();
-		const params = { id, fileId: none, noteId: none, conversationId: none };
-		const pick = (...names: (keyof typeof params)[]) =>
-			Object.fromEntries(names.map((name) => [name, params[name]]));
-		const calls: [string, RequestHandler, Parameters<typeof send>[2], number?][] = [
-			["get", routes.one.GET, { params: pick("id") }, 200],
-			["change", routes.one.PATCH, { params: pick("id"), body: { name: "x" } }, 403],
-			["delete", routes.one.DELETE, { params: pick("id") }, 403],
-			["chats", routes.chats.GET, { params: pick("id") }, 200],
-			["take out", routes.chat.DELETE, { params: pick("id", "conversationId") }, 404],
-			["files", routes.files.GET, { params: pick("id") }, 200],
-			["add file", routes.files.POST, { params: pick("id"), body: { uploadId: none } }, 404],
-			["pin", routes.file.PATCH, { params: pick("id", "fileId"), body: { pinned: true } }, 404],
-			["remove file", routes.file.DELETE, { params: pick("id", "fileId") }, 404],
-			["retry file", routes.retry.POST, { params: pick("id", "fileId") }, 404],
-			["notes", routes.notes.GET, { params: pick("id") }, 200],
-			["add note", routes.notes.POST, { params: pick("id"), body: { text: "n" } }, 201],
-			["edit note", routes.note.PATCH, { params: pick("id", "noteId"), body: { text: "n" } }, 404],
-			["delete note", routes.note.DELETE, { params: pick("id", "noteId") }, 404],
-			["index", routes.past.GET, { params: pick("id") }, 200],
-			["reindex", routes.past.POST, { params: pick("id"), body: {} }, 403],
-			["retry index", routes.pastRetry.POST, { params: pick("id") }, 403],
-			[
-				"share",
-				routes.members.POST,
-				{ params: pick("id"), body: { kind: "group", name: "g" } },
-				403,
-			],
-			[
-				"unshare",
-				routes.members.DELETE,
-				{ params: pick("id"), query: "?kind=group&principal=g" },
-				403,
-			],
-		];
-		for (const [name, handler, options, asMember] of calls) {
+		for (const [name, handler, options, asMember] of projectCalls(id)) {
 			expect([name, (await send(outsider.app, handler, options)).status]).toEqual([name, 404]);
-			// An app is never an administrator, whatever its user is.
-			const admin = await send(outsider.app, handler, { ...options, locals: { isAdmin: true } });
-			expect([name, admin.status]).toEqual([name, 404]);
 			expect([name, (await send(outsider.signedOut, handler, options)).status]).toEqual([
 				name,
 				401,
@@ -258,6 +284,47 @@ describe("who may", () => {
 			401
 		);
 		expect(await collections.projects.countDocuments()).toBe(1);
+	});
+
+	it("gives an app no administrator rights when the gateway calls its user one", async () => {
+		const { member, outsider, id } = await setup();
+		mocks.me = vi.fn(async () => ({
+			ok: true,
+			value: { id: "gw", is_admin: true, groups: [] },
+		}));
+		for (const [name, handler, options, asMember] of projectCalls(id)) {
+			expect([name, (await send(outsider.app, handler, options)).status]).toEqual([name, 404]);
+			expect([name, (await send(member.app, handler, options)).status]).toEqual([name, asMember]);
+		}
+		expect(mocks.me).toHaveBeenCalled();
+		expect(await collections.projects.countDocuments()).toBe(1);
+	});
+
+	it("answers a member whose share was withdrawn as another user, reading and writing", async () => {
+		const { owner, member, id, email } = await setup();
+		const params = { id };
+		const note = await send(member.app, routes.notes.POST, { params, body: { text: "mine" } });
+		const { fileId } = await addFile(member, id, "a.txt", "mine");
+		const withdrawn = await send(owner.app, routes.members.DELETE, {
+			params,
+			query: `?kind=user&principal=${encodeURIComponent(email)}`,
+		});
+		expect(withdrawn.status).toBe(200);
+		for (const [name, handler, options] of projectCalls(id)) {
+			expect([name, (await send(member.app, handler, options)).status]).toEqual([name, 404]);
+		}
+		// Nor what they had added themselves.
+		const own: [RequestHandler, Parameters<typeof send>[2]][] = [
+			[routes.note.PATCH, { params: { id, noteId: note.body.id }, body: { text: "x" } }],
+			[routes.note.DELETE, { params: { id, noteId: note.body.id } }],
+			[routes.file.PATCH, { params: { id, fileId }, body: { pinned: true } }],
+			[routes.file.DELETE, { params: { id, fileId } }],
+		];
+		for (const [handler, options] of own) {
+			expect((await send(member.app, handler, options)).status).toBe(404);
+		}
+		expect(await collections.projectMemories.countDocuments()).toBe(1);
+		expect(await collections.knowledgeDocuments.countDocuments()).toBe(1);
 	});
 });
 
@@ -349,7 +416,32 @@ describe("a project", () => {
 	});
 });
 
+describe("a project's deletion", () => {
+	it("takes its notes, and its search space with the files in it", async () => {
+		const { owner, member, id } = await setup();
+		const params = { id };
+		await addFile(member, id, "a.txt", "first");
+		await send(member.app, routes.notes.POST, { params, body: { text: "n" } });
+		const project = await collections.projects.findOne({ _id: new ObjectId(id) });
+		const space = new ObjectId(project?.memoryBaseId);
+		expect(await collections.knowledgeDocuments.countDocuments({ storeId: space })).toBe(1);
+
+		expect((await send(owner.app, routes.one.DELETE, { params })).status).toBe(204);
+		expect(await collections.projectMemories.countDocuments()).toBe(0);
+		// What dropping a space removes is `deleteDerived.spec.ts`'s.
+		expect(mocks.derived).toHaveBeenCalledWith({ storeIds: space, dropStores: true });
+	});
+});
+
 describe("a project's chats", () => {
+	it("lists one that has no title or model yet", async () => {
+		const { owner, id } = await setup();
+		await chat(owner, id, "t", 1000, { title: undefined, model: undefined });
+		const listed = await send(owner.app, routes.chats.GET, { params: { id } });
+		expect(listed.status).toBe(200);
+		expect(listed.body.items).toMatchObject([{ title: "", model: "" }]);
+	});
+
 	it("lists only the user's own, in pages, and takes one out", async () => {
 		const { owner, member, id } = await setup();
 		const old = await chat(owner, id, "old", 1000, { lastActivityAt: undefined });
@@ -441,6 +533,49 @@ describe("a project's files", () => {
 		expect((await remove(owner.app, theirs.fileId)).status).toBe(404);
 	});
 
+	it("takes one upload once: two adds at once, and again after its file is removed", async () => {
+		const { owner, id } = await setup();
+		const params = { id };
+		const uploadId = await upload(owner, "a.txt", "once");
+		const add = () => send(owner.app, routes.files.POST, { params, body: { uploadId } });
+		const both = await Promise.all([add(), add()]);
+		expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+		expect(both.find((res) => res.status === 409)?.body.code).toBe("conflict");
+		expect(await collections.knowledgeDocuments.countDocuments()).toBe(1);
+		expect(mocks.start).toHaveBeenCalledOnce();
+
+		const fileId = both.find((res) => res.status === 201)?.body.file.id as string;
+		const removed = await send(owner.app, routes.file.DELETE, { params: { id, fileId } });
+		expect(removed.status).toBe(204);
+		const again = await add();
+		expect([again.status, again.body.code]).toEqual([409, "conflict"]);
+		expect(await collections.knowledgeDocuments.countDocuments()).toBe(0);
+	});
+
+	it("pages on past files removed after they were read", async () => {
+		const { owner, id } = await setup();
+		for (const n of [1, 2, 3, 4, 5]) await addFile(owner, id, `${n}.txt`, `file ${n}`);
+		const seen: string[] = [];
+		let cursor = "";
+		do {
+			const page = await send(owner.app, routes.files.GET, {
+				params: { id },
+				query: `?limit=2${cursor}`,
+			});
+			for (const file of page.body.items as { id: string; name: string }[]) {
+				seen.push(file.name);
+				await send(owner.app, routes.file.DELETE, { params: { id, fileId: file.id } });
+			}
+			cursor = page.body.nextCursor ? `&cursor=${page.body.nextCursor}` : "";
+		} while (cursor);
+		expect(seen).toEqual(["1.txt", "2.txt", "3.txt", "4.txt", "5.txt"]);
+	});
+
+	it("takes text that is not UTF-8 when the upload declared it text", async () => {
+		const { owner, id } = await setup();
+		await addFile(owner, id, "latin.txt", Buffer.from("café, señor", "latin1"));
+	});
+
 	it("gives the upload back when the project refuses the file", async () => {
 		const { owner, id } = await setup();
 		await addFile(owner, id, "a.txt", "same");
@@ -487,6 +622,58 @@ describe("a project's notes", () => {
 		expect((await remove(member.app, mine)).status).toBe(403);
 		expect((await remove(member.app, theirs.body.id)).status).toBe(204);
 		expect(await collections.projectMemories.countDocuments()).toBe(1);
+	});
+});
+
+describe("a project's notes, read", () => {
+	it("page on past notes removed after they were read, two of one moment among them", async () => {
+		const { owner, id } = await setup();
+		const params = { id };
+		for (const n of [1, 2, 3, 4, 5]) {
+			const made = await send(owner.app, routes.notes.POST, { params, body: { text: `${n}` } });
+			await collections.projectMemories.updateOne(
+				{ _id: new ObjectId(made.body.id as string) },
+				{ $set: { createdAt: new Date(n < 4 ? 1000 : 2000) } }
+			);
+		}
+		const seen: string[] = [];
+		let cursor = "";
+		do {
+			const page = await send(owner.app, routes.notes.GET, {
+				params,
+				query: `?limit=2${cursor}`,
+			});
+			for (const note of page.body.items as { id: string; text: string }[]) {
+				seen.push(note.text);
+				await send(owner.app, routes.note.DELETE, { params: { id, noteId: note.id } });
+			}
+			cursor = page.body.nextCursor ? `&cursor=${page.body.nextCursor}` : "";
+		} while (cursor);
+		expect(seen).toEqual(["1", "2", "3", "4", "5"]);
+	});
+
+	it("name the conversation of a note to its author alone", async () => {
+		const { owner, member, id } = await setup();
+		const params = { id };
+		const made = await send(member.app, routes.notes.POST, { params, body: { text: "n" } });
+		const noteId = made.body.id as string;
+		const conversationId = new ObjectId();
+		await collections.projectMemories.updateOne(
+			{ _id: new ObjectId(noteId) },
+			{ $set: { source: "model", conversationId } }
+		);
+		const theirs = await send(member.app, routes.notes.GET, { params });
+		expect(theirs.body.items).toMatchObject([
+			{ source: "model", conversationId: conversationId.toString() },
+		]);
+		const others = await send(owner.app, routes.notes.GET, { params });
+		expect(others.body.items[0]).not.toHaveProperty("conversationId");
+		const edited = await send(owner.app, routes.note.PATCH, {
+			params: { id, noteId },
+			body: { text: "changed" },
+		});
+		expect(edited.status).toBe(200);
+		expect(edited.body).not.toHaveProperty("conversationId");
 	});
 });
 
