@@ -5,7 +5,8 @@
  *
  * A doorbell rung by another process while the bus was away is lost, so the ringer also leaves the
  * mark in the bus's short-lived keys, and a stream reads it when the bus is back. A mark that could
- * not be left, the ringer's own bus being away, is kept, and stored and rung on its next "up". The
+ * not be left, the ringer's own bus being away, is kept, and stored and rung on its next "up" or
+ * after the next mark that is stored. The
  * keys have a connection of their own, which may fail or come back apart from the doorbells', so a
  * write or read of a mark that fails is tried again for a few seconds, and rung once stored.
  *
@@ -60,9 +61,28 @@ async function store(bus: Bus, key: string, mark: string): Promise<void> {
 	if (!keys) throw new Error("The bus is away.");
 	await keys.hashSet(stored(key), "mark", mark, SHARED_TTL_MS);
 	if (unstored.get(key) === mark) unstored.delete(key);
-	if (unstored.size) return;
+	// The keys take writes again: the marks still kept go now.
+	if (unstored.size) return flush(bus);
 	waiting?.();
 	waiting = undefined;
+}
+
+const flushing = new Set<string>();
+
+function flush(bus: Bus): void {
+	for (const [key, mark] of unstored) {
+		if (flushing.has(key)) continue;
+		flushing.add(key);
+		void retried(
+			() => store(bus, key, mark),
+			() => unstored.get(key) !== mark
+		)
+			.then(
+				() => bus.publish(key),
+				() => undefined
+			)
+			.finally(() => flushing.delete(key));
+	}
 }
 
 function keep(bus: Bus, key: string, mark: string): void {
@@ -70,16 +90,7 @@ function keep(bus: Bus, key: string, mark: string): void {
 	unstored.set(key, mark);
 	if (unstored.size > KEPT) unstored.delete(unstored.keys().next().value as string);
 	waiting ??= bus.subscribe(WAITING, (state) => {
-		if (state !== "up") return;
-		for (const [key, mark] of unstored) {
-			void retried(
-				() => store(bus, key, mark),
-				() => unstored.get(key) !== mark
-			).then(
-				() => bus.publish(key),
-				() => undefined
-			);
-		}
+		if (state === "up") flush(bus);
 	});
 }
 
