@@ -32,8 +32,9 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   card or an `agent.start` row), and refuses one another conversation prompted (`agent.send` rows and `prompted`
   cards), checked again as the last thing before the delete, right after a last look that the session is
   still idle. In a turn the user did not send (a scheduled run, a woken chat, and the resume of either after
-  an approval card) it refuses first, before any lookup, stop or audit row. A question a connector asks and the
-  web page answers is not covered: that resume counts as the user's. One deadline covers the reads, the stop and the delete. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
+  an approval card) it refuses after the access and sign-in checks, before it looks up the session, stops
+  anything or writes an audit row. Not covered: once the user answers, on the web page, a question that a connector or
+  the assistant (`ask_user_question`) asks in such a turn, it counts as the user's. One deadline covers the reads, the stop and the delete. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
   of stopped deletes nothing. The delete itself is `code/deleteSession.ts`, shared with the panel's delete and
   archive routes (run tokens, attachments, review marks, origins, file copies). It emits a `deleted` `agentSession` update, which
   the chat's earlier cards read and the side pane's lists drop, and writes an `agent.delete` row.

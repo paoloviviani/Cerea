@@ -517,6 +517,10 @@ describe("runMcpFlow and deletes in a turn the user did not send", () => {
 		expect(resumed.unattended).toBeUndefined();
 		expect((await built({})).noDeletes).toBeUndefined();
 	});
+
+	it("marks a scheduled or woken turn itself as unattended", async () => {
+		expect((await built({ scheduledRun: { permissionMode: "allow" } })).unattended).toBe(true);
+	});
 });
 
 describe("runMcpFlow never sends a request that ends on an assistant message", () => {
