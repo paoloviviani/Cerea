@@ -127,6 +127,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
 | `/api/v3/agents`                                                         | GET POST PATCH DELETE | agent sessions: list, start, change, delete | 3     |
 | `/api/v3/agents/detail`                                                  | GET                   | one session                                 | 3     |
+| `/api/v3/agents/conversations`                                           | GET                   | which chat started each session             | 3     |
 | `/api/v3/agents/messages`                                                | GET POST DELETE       | transcript page; send; withdraw             | 3     |
 | `/api/v3/agents/stop`                                                    | POST                  | stop the turn                               | 3     |
 | `/api/v3/agents/compact`                                                 | POST                  | compact the context                         | 3     |
@@ -320,7 +321,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/auto-approval/settings`                                         | GET PUT     | the user's auto-approval settings †  | 3     |
 | `/api/v2/code/auto-approval/test`                                             | POST        | try the reviewer on standard cases † | 3     |
 | `/api/v2/code/review-log`                                                     | GET         | the reviewer's decisions †           | 3     |
-| `/api/v2/code/session-chats`                                                  | GET         | which chat started each session      | 3     |
+| `/api/v2/code/session-chats`                                                  | GET         | which chat started each session †    | 3     |
 | `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline †               | 3     |
 | `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage †          | 3     |
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |

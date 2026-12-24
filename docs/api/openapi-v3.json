@@ -2858,6 +2858,141 @@
 				}
 			}
 		},
+		"/api/v3/agents/conversations": {
+			"get": {
+				"operationId": "listAgentConversations",
+				"summary": "Which of the user's conversations started, or last prompted, each session, on all computers at once; computers need not be online. A session with no entry that another one started (`startedBy`, on the same computer) belongs to that one's conversation. Entries of archived and deleted conversations are left out. The entry is written once the conversation has sent its prompt, so a session that has just appeared may not have it yet, and it goes 30 days after the last prompt. In the order of `computerId` and `agentId`.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 100,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 500
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/AgentConversation"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/detail": {
 			"get": {
 				"operationId": "getAgent",
@@ -26787,6 +26922,25 @@
 					"name",
 					"kind",
 					"summary"
+				]
+			},
+			"AgentConversation": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string"
+					},
+					"conversationId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId",
+					"agentId",
+					"conversationId"
 				]
 			},
 			"AgentEngine": {

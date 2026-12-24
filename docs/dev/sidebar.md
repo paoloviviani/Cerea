@@ -85,8 +85,8 @@ the message box offers its ask. Opening a chat from a "Needs you" row opens the 
 once (`stores/revealAsk.svelte.ts`); a user who scrolls or presses anything first is left alone, as
 is one whose side panel shows that session already.
 
-- **Which chat started a session** comes from `GET /api/v2/code/session-chats`: the caller's own
-  links only, without deleted or archived chats. The link is written whenever coding agents are on;
+- **Which chat started a session** comes from `GET /api/v3/agents/conversations`, read to the last
+  page: the caller's own links only, without deleted or archived chats. The link is written whenever coding agents are on;
   stopping a session keeps it (flagged `stopped`, which only stops the wake), deleting the session
   removes it. `stores/codeSessionChats.svelte.ts` keeps them in memory and reads again for a session
   it has not asked about, on window focus, when a chat's answer ends, and when a chat is archived,

@@ -256,6 +256,10 @@ export const GET = agentRoute(
 - **No paging by position over a computer's answer.** It is asked again for each page and its order
   can change (ACP engines list from a map). `GET /agents` pages in id order, the cursor being the
   last id (`pageById`); engines, models, modes and commands are answered whole.
+- **Which conversation started a session** is its own list, `GET /agents/conversations`, not a
+  field of the session: the links are Cerea's, so one call covers every computer, offline ones
+  included, and a chat archived or a link written after a session was listed needs no computer
+  asked again. Its pages go by computer and session id, the order of the unique index.
 - **`PATCH /agents` takes one field.** Each is its own call to the computer, and two could half
   succeed.
 - **Repeats.** `POST /agents/messages` takes the sender's `messageId` (the machine's

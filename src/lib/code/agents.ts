@@ -47,7 +47,7 @@ import {
 	type CommandRow,
 	type SubagentRow,
 } from "#lib/code/sessionRow.ts";
-import type { AgentModelItem } from "#lib/api/v3/agentSessions.ts";
+import type { AgentConversationItem, AgentModelItem } from "#lib/api/v3/agentSessions.ts";
 import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import type { getAgentProfilesEndpoint } from "#lib/api/v3/agentSettings.ts";
 import type { getAgentRulesEndpoint } from "#lib/api/v3/agentApprovals.ts";
@@ -1064,11 +1064,22 @@ export async function getAgentGatewayUsage(
 	) as Promise<GatewayUsageResponse>;
 }
 
-/** Which chat started each session, for the sidebar (`/api/v2/code/session-chats`). */
+/** Which chat started each session, for the sidebar (`/api/v3/agents/conversations`). */
 export async function listSessionChats(): Promise<{
 	links: { deviceId: string; sessionId: string; conversationId: string }[];
 }> {
-	return unwrap(
-		await fetch(`${root()}/session-chats`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
-	);
+	const items = await allPages<AgentConversationItem>(
+		"/agents/conversations",
+		new URLSearchParams({ limit: "500" }),
+		{ signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) }
+	).catch((err: unknown) => {
+		throw panelRefusal(err);
+	});
+	return {
+		links: items.map(({ computerId, agentId, conversationId }) => ({
+			deviceId: computerId,
+			sessionId: agentId,
+			conversationId,
+		})),
+	};
 }
