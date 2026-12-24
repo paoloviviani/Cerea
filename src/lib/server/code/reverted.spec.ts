@@ -83,6 +83,21 @@ describe("a revert while only the keys fail", () => {
 	});
 });
 
+describe("a mark that could not be stored for a long while", () => {
+	it("is stored and rung after the next mark that is", async () => {
+		const { a, ta, hub } = processes();
+		setBusForTests(a);
+		ta.failing = true;
+		ringReverted("d", "first");
+		await vi.advanceTimersByTimeAsync(10_000);
+		ta.failing = false;
+		ringReverted("d", "second");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(hub.hashes.has("cerea:reverted:agent-reverted:d:first")).toBe(true);
+		expect(ta.published).toContainEqual([expect.stringContaining("d:first"), expect.anything()]);
+	});
+});
+
 describe("a listener whose bus is back before the keys are", () => {
 	it("reads the mark again rather than taking the session as reverted", async () => {
 		const { b, tb } = processes();

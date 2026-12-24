@@ -71,6 +71,13 @@ vi.mock("openid-client", async (original) => {
 		refreshTokenGrant: async (_config: unknown, presented: string) => {
 			idp.calls.push(presented);
 			await new Promise((r) => setTimeout(r, 40));
+			// openid-client reads error bodies on 4xx only: a 500 arrives as the response itself.
+			if (idp.refuse && idp.refuseWith === "server_error") {
+				throw Object.assign(new Error("unexpected HTTP response status code"), {
+					name: "ClientError",
+					cause: Response.json({ error: idp.refuseWith }, { status: 500 }),
+				});
+			}
 			if (idp.refuse || presented !== idp.current) {
 				throw Object.assign(new Error(idp.refuseWith), {
 					name: "ResponseBodyError",
@@ -329,6 +336,29 @@ describe("a session that keeps its own refresh token", () => {
 	});
 });
 
+describe("signing in again on the same browser", () => {
+	it("drops the tokens kept for the session it replaces", async () => {
+		const saved = process.env.CHAT_SECRET_KEY;
+		delete process.env.CHAT_SECRET_KEY;
+		try {
+			const { sessions } = await login({ refresh: "rt-1", ageMs: 2 * 60_000 });
+			const { sessionId } = sessions[0];
+			const write = vi
+				.spyOn(collections.sessions, "updateOne")
+				.mockRejectedValue(new Error("database away"));
+			await findUser(sessionId, undefined, url);
+			write.mockRestore();
+			const kept = { key: `oauth.token.refresh:${sessionId}` };
+			expect(await collections.semaphores.countDocuments(kept)).toBe(1);
+
+			await login({ refresh: "rt-9", sessionId });
+			expect(await collections.semaphores.countDocuments(kept)).toBe(0);
+		} finally {
+			process.env.CHAT_SECRET_KEY = saved;
+		}
+	});
+});
+
 describe("a refused grant", () => {
 	it("ends the session, drops the grant, revokes it at the IdP; the chat schedules stay enabled", async () => {
 		const { user, sessions } = await login({ refresh: "rt-1", ageMs: 60_000 });
@@ -400,8 +430,8 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 		return { user, sessions };
 	}
 
-	it.each(["server_error", "invalid_client", "temporarily_unavailable"])(
-		"any OAuth error response (%s) from the token endpoint means the chain is dead: dropped, schedules stay on",
+	it.each(["invalid_grant", "server_error"])(
+		"a refusal (%s) means the chain is dead: dropped, schedules stay on",
 		async (error) => {
 			const { user, sessions } = await nearExpiry();
 			const _id = await chatSchedule(user._id);
@@ -413,6 +443,18 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 			expect(found.invalidateSession).toBe(true);
 			expect(await hasGrant(user._id)).toBe(false);
 			expect((await collections.schedules.findOne({ _id }))?.enabled).toBe(true);
+		}
+	);
+
+	it.each(["invalid_client", "temporarily_unavailable"])(
+		"%s says nothing about the grant: it stays",
+		async (error) => {
+			const { user } = await nearExpiry();
+			idp.refuse = true;
+			idp.refuseWith = error;
+
+			await expect(accessTokenFor(user._id)).rejects.toThrow(error);
+			expect(await hasGrant(user._id)).toBe(true);
 		}
 	);
 
