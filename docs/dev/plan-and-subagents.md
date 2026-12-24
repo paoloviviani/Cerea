@@ -95,7 +95,7 @@ erased with it (no TTL, like a background task's thread). It is not the log in
 - **Reading**: `GET /api/v3/conversations/:id/subagents/:uuid`, the conversation's owner only
   (404 otherwise), never through a share link. With `?since=<updatedAt>` it answers
   `unchanged: true` and no entries when there is nothing newer; the pane also retries a failed read
-  three times. The list in **In this chat** and the pane's header
+  three times. The list in **In this chat** (done ones folded under **Completed**) and the pane's header
   come from the messages' `SubAgent` updates, so they work for older calls too; a call with no
   row shows its steps and answer and says the transcript was not kept. The card offers the
   transcript only under the `SUBAGENT_TRANSCRIPTS` context that `ChatWindow` sets.

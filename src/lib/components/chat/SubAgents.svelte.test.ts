@@ -172,15 +172,41 @@ describe("Helpers in In this chat", () => {
 
 	it("puts no 0 on a panel that holds only helpers", async () => {
 		const screen = await mount([row()]);
-		await expect.element(screen.getByTestId("helpers-heading")).toBeVisible();
+		await expect.element(screen.getByTestId("completed-toggle")).toBeVisible();
+		await expect.element(screen.getByText("No files yet")).not.toBeInTheDocument();
 		await expect.element(screen.getByText("0", { exact: true })).not.toBeInTheDocument();
 		await unmountRendered();
 		const empty = await mount([]);
 		await expect.element(empty.getByText("0", { exact: true })).toBeVisible();
 	});
 
+	it("folds the ones that are done under Completed, and keeps the others in view", async () => {
+		const screen = await mount([
+			row({ uuid: "u1", title: "Done one", phase: "done" }),
+			row({ uuid: "u2", title: "Working one", phase: "working" }),
+			row({ uuid: "u3", title: "Waiting one", phase: "waiting" }),
+			row({ uuid: "u4", title: "Failed one", phase: "failed" }),
+			row({ uuid: "u5", title: "Stopped one", phase: "stopped" }),
+		]);
+		const toggle = screen.getByRole("button", { name: "Completed (1)" });
+		await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(screen.getByTestId("subagent-row").elements()).toHaveLength(4);
+		await expect.element(screen.getByText("Done one")).not.toBeInTheDocument();
+		await toggle.click();
+		await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+		const entries = screen.getByTestId("completed-entries");
+		await expect.element(entries).toMatchTextContent("Done one");
+		expect(entries.getByTestId("subagent-row").elements()).toHaveLength(1);
+		await entries.getByRole("button", { name: "Open Done one" }).click();
+		expect(sidePane.subAgentUuid).toBe("u1");
+		// Back on the list, it is as the user left it.
+		sidePane.openLibrary();
+		await expect.element(screen.getByTestId("completed-entries")).toBeVisible();
+	});
+
 	it("shows no section when there is none", async () => {
 		const screen = await mount([]);
+		await expect.element(screen.getByTestId("completed-toggle")).not.toBeInTheDocument();
 		await expect.element(screen.getByText("No files yet")).toBeVisible();
 		await expect.element(screen.getByTestId("helpers-heading")).not.toBeInTheDocument();
 	});
@@ -354,17 +380,18 @@ describe("archiving and deleting a helper", () => {
 
 	it("archives without asking, lists it under Archived, and brings it back", async () => {
 		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Completed (1)" }).click();
 		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
 		await screen.getByTestId("entry-archive").click();
 		expect(api.archiveSubAgent).toHaveBeenCalledWith("conv1", "u1", true);
-		await expect.element(screen.getByTestId("helpers-heading")).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("completed-toggle")).not.toBeInTheDocument();
 		await expect.element(screen.getByTestId("subagent-row")).not.toBeInTheDocument();
 
 		await screen.getByRole("button", { name: "Archived (1)" }).click();
 		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
 		await screen.getByRole("menuitem", { name: "Unarchive" }).click();
 		expect(api.archiveSubAgent).toHaveBeenLastCalledWith("conv1", "u1", false);
-		await expect.element(screen.getByTestId("helpers-heading")).toBeInTheDocument();
+		await expect.element(screen.getByRole("button", { name: "Completed (1)" })).toBeInTheDocument();
 		await expect.element(screen.getByTestId("archived-toggle")).not.toBeInTheDocument();
 		screen.unmount();
 	});
@@ -372,6 +399,7 @@ describe("archiving and deleting a helper", () => {
 	it("keeps the row and says so when archiving fails", async () => {
 		api.archiveSubAgent.mockRejectedValue(new Error("status 500"));
 		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Completed (1)" }).click();
 		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
 		await screen.getByTestId("entry-archive").click();
 		await expect.element(screen.getByRole("alert")).toMatchTextContent("could not be changed");
@@ -382,6 +410,7 @@ describe("archiving and deleting a helper", () => {
 	it("deletes only after the question, and keeps a refusal in the dialog", async () => {
 		api.deleteSubAgent.mockResolvedValueOnce("busy");
 		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Completed (1)" }).click();
 		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
 		await screen.getByTestId("entry-delete").click();
 		expect(api.deleteSubAgent).not.toHaveBeenCalled();

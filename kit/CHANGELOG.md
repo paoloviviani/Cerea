@@ -9,6 +9,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 - **Chat titles are written by the chat's own model, unless you choose one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** if you used it for that, set `TITLE_MODEL`.
 - **"Regenerate title" bills the group the user chose.** It billed their default billing group instead. No action needed on update.
+- **Users download the browser extension from Cerea.** Under **Resources**, **Connectors**, the browser card now has **Download the extension** and install steps, in place of the galopin commands. The download matches the server's version. Browsers already set up with galopin keep working. If your own reverse proxy passes only listed paths, add `/chat/api/v2/browser-extension/download` (without `/chat` at the root). No other action needed on update.
 - **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
 
 ## v0.98.0 — 2026-12-24

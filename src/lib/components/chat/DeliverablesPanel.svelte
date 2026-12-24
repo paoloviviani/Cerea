@@ -112,19 +112,28 @@
 	let listedSubAgents = $derived(
 		allSubAgents.filter((s) => s.phase !== "background" && !subAgentMarks.isDeleted(s.uuid))
 	);
-	let subAgents = $derived(listedSubAgents.filter((s) => !subAgentMarks.isArchived(s.uuid)));
+	let keptSubAgents = $derived(listedSubAgents.filter((s) => !subAgentMarks.isArchived(s.uuid)));
+	// Only what is done goes under Completed: one that failed, was stopped or waits stays in view.
+	let subAgents = $derived(keptSubAgents.filter((s) => s.phase !== "done"));
+	let completedSubAgents = $derived(keptSubAgents.filter((s) => s.phase === "done"));
 	let archivedSubAgents = $derived(listedSubAgents.filter((s) => subAgentMarks.isArchived(s.uuid)));
 
 	// Background work (ADR 0143): the chat's background tasks and schedules, read while the pane is
 	// open on this list, and again every few seconds while one task is working.
 	let allTasks = $state<BackgroundTaskView[]>([]);
-	let tasks = $derived(allTasks.filter((task) => !task.archived));
+	let tasks = $derived(allTasks.filter((task) => !task.archived && task.state !== "done"));
+	let completedTasks = $derived(allTasks.filter((task) => !task.archived && task.state === "done"));
 	let archivedTasks = $derived(allTasks.filter((task) => task.archived));
 	let archivedCount = $derived(archivedSubAgents.length + archivedTasks.length);
 	let archivedOpen = $state(false);
+	let completedCount = $derived(completedSubAgents.length + completedTasks.length);
+	let completedOpen = $state(false);
 	let archiveError = $state<string | null>(null);
 	let schedules = $state<ScheduleView[]>([]);
 	let backgroundFailed = $state(false);
+	let nothingLoaded = $derived(
+		backgroundFailed && tasks.length === 0 && completedTasks.length === 0
+	);
 	let cancelling = $state<Record<string, boolean>>({});
 	let cancelError = $state(false);
 	const BACKGROUND_POLL_MS = 4_000;
@@ -220,6 +229,17 @@
 		if (onsend?.(m["chat.background.resume_message"]({ title: task.title }))) sidePane.close();
 	}
 
+	/** A closed-by-default part at the end of the panel. */
+	interface FoldedGroup {
+		name: "completed" | "archived";
+		label: string;
+		toggle: string;
+		open: boolean;
+		ontoggle: () => void;
+		helpers: SubAgentRow[];
+		tasks: BackgroundTaskView[];
+	}
+
 	interface DeliverableFile {
 		name: string;
 		mime: string;
@@ -244,7 +264,7 @@
 	// No "0" over a list that holds only helpers or agent sessions.
 	let showCount = $derived(
 		(unified || loadState === "ready") &&
-			(headerCount > 0 || (subAgents.length === 0 && agentSessions.length === 0))
+			(headerCount > 0 || (keptSubAgents.length === 0 && agentSessions.length === 0))
 	);
 	let hasFileRows = $derived(paneList.some((item) => item.kind === "file"));
 
@@ -279,6 +299,13 @@
 			// re-reads rather than showing the previous chat's list.
 			void load(id);
 		}
+	});
+
+	// Another chat starts with both parts closed; coming back from a transcript keeps them.
+	$effect(() => {
+		void conversationId;
+		completedOpen = false;
+		archivedOpen = false;
 	});
 
 	$effect(() => {
@@ -460,6 +487,47 @@
 					</li>
 				{/snippet}
 
+				<!-- Completed and Archived: closed until clicked. An archived task has no Resume. -->
+				{#snippet foldedEntries(group: FoldedGroup)}
+					<section class="mt-6" aria-label={group.label}>
+						<button
+							type="button"
+							class="flex items-center gap-1 text-xs text-ink-muted hover:text-ink"
+							aria-expanded={group.open}
+							data-testid="{group.name}-toggle"
+							onclick={group.ontoggle}
+						>
+							<LucideChevronRight
+								class="size-3.5 transition-transform duration-200 {group.open ? 'rotate-90' : ''}"
+							/>
+							{group.toggle}
+						</button>
+						{#if group.open}
+							<ul class="mt-2 space-y-2" data-testid="{group.name}-entries">
+								{#each group.helpers as subAgent (subAgent.uuid)}
+									<SubAgentRowItem
+										{subAgent}
+										archived={group.name === "archived"}
+										onopen={(uuid) => sidePane.openSubAgent(uuid)}
+										onarchive={archiveHelper}
+										ondelete={deleteHelper}
+									/>
+								{/each}
+								{#each group.tasks as task (task.id)}
+									<BackgroundTaskRow
+										{task}
+										onopen={(row) => sidePane.openBackgroundTask(row.id)}
+										onresume={group.name === "completed" && onsend ? resumeTask : undefined}
+										oncancel={cancelTask}
+										onarchive={archiveTask}
+										ondelete={deleteTask}
+									/>
+								{/each}
+							</ul>
+						{/if}
+					</section>
+				{/snippet}
+
 				{#if unified}
 					{@const list = paneList}
 					{#if list.length === 0 && loadState === "loading"}
@@ -489,7 +557,7 @@
 								{@render fileRow(file)}
 							{/each}
 						</ul>
-					{:else if list.length === 0 && (agentSessions.length > 0 || subAgents.length > 0)}
+					{:else if list.length === 0 && (agentSessions.length > 0 || keptSubAgents.length > 0)}
 						<!-- Only helpers or agent sessions: the sections below are the content. -->
 					{:else if list.length === 0}
 						<div class={styles.EMPTY}>
@@ -657,12 +725,12 @@
 					</section>
 				{/if}
 
-				{#if unified && (tasks.length > 0 || agentSessions.length > 0 || schedules.length > 0 || backgroundFailed)}
+				{#if unified && (tasks.length > 0 || agentSessions.length > 0 || schedules.length > 0 || nothingLoaded)}
 					<section class="mt-6" aria-label={m["chat.background.heading"]()}>
 						<p class={styles.SECTION_TITLE} data-testid="background-work-heading">
 							{m["chat.background.heading"]()}
 						</p>
-						{#if backgroundFailed && tasks.length === 0}
+						{#if nothingLoaded}
 							<p class="mb-2 text-xs text-ink-muted" data-testid="background-work-failed">
 								{m["chat.background.load_failed"]()}
 							</p>
@@ -697,43 +765,27 @@
 				{#if unified && archiveError}
 					<p class="mt-4 text-xs text-danger" role="alert">{archiveError}</p>
 				{/if}
+				{#if unified && completedCount > 0}
+					{@render foldedEntries({
+						name: "completed",
+						label: m["chat.entries.completed_label"](),
+						toggle: m["chat.entries.completed"]({ count: completedCount }),
+						open: completedOpen,
+						ontoggle: () => (completedOpen = !completedOpen),
+						helpers: completedSubAgents,
+						tasks: completedTasks,
+					})}
+				{/if}
 				{#if unified && archivedCount > 0}
-					<section class="mt-6" aria-label={m["chat.list.tab.archived"]()}>
-						<button
-							type="button"
-							class="flex items-center gap-1 text-xs text-ink-muted hover:text-ink"
-							aria-expanded={archivedOpen}
-							data-testid="archived-toggle"
-							onclick={() => (archivedOpen = !archivedOpen)}
-						>
-							<LucideChevronRight
-								class="size-3.5 transition-transform duration-200 {archivedOpen ? 'rotate-90' : ''}"
-							/>
-							{m["chat.entries.archived"]({ count: archivedCount })}
-						</button>
-						{#if archivedOpen}
-							<ul class="mt-2 space-y-2" data-testid="archived-entries">
-								{#each archivedSubAgents as subAgent (subAgent.uuid)}
-									<SubAgentRowItem
-										{subAgent}
-										archived
-										onopen={(uuid) => sidePane.openSubAgent(uuid)}
-										onarchive={archiveHelper}
-										ondelete={deleteHelper}
-									/>
-								{/each}
-								{#each archivedTasks as task (task.id)}
-									<BackgroundTaskRow
-										{task}
-										onopen={(row) => sidePane.openBackgroundTask(row.id)}
-										oncancel={cancelTask}
-										onarchive={archiveTask}
-										ondelete={deleteTask}
-									/>
-								{/each}
-							</ul>
-						{/if}
-					</section>
+					{@render foldedEntries({
+						name: "archived",
+						label: m["chat.list.tab.archived"](),
+						toggle: m["chat.entries.archived"]({ count: archivedCount }),
+						open: archivedOpen,
+						ontoggle: () => (archivedOpen = !archivedOpen),
+						helpers: archivedSubAgents,
+						tasks: archivedTasks,
+					})}
 				{/if}
 
 				<div class="mt-6 border-t border-line pt-4">
