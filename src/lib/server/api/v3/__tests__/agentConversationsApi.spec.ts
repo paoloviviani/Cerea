@@ -21,6 +21,18 @@ vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
 	gatewaySessionCheck: async () => undefined,
 }));
 
+const ownerLookups = vi.hoisted(() => vi.fn());
+vi.mock("#lib/server/identity/personKey.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/identity/personKey.ts")>();
+	return {
+		...real,
+		ownerFilterValue: (...args: Parameters<typeof real.ownerFilterValue>) => {
+			ownerLookups();
+			return real.ownerFilterValue(...args);
+		},
+	};
+});
+
 const database = await import("#lib/server/database.ts");
 const { ready } = database;
 const db = () => database.collections;
@@ -173,6 +185,54 @@ describe("pages", () => {
 		}
 		const got = await pages(2);
 		expect(got.map(names)).toEqual([["d1:a", "d1:c"], ["d1:e", "d2:b"], ["d2:d"]]);
+	});
+
+	it("reads many left-out links in batches, whatever the limit", async () => {
+		const live = [0, 1, 199, 200, 201, 650, 999];
+		const id = (n: number) => `s${String(n).padStart(3, "0")}`;
+		const liveChat = await conversationOf(owner);
+		const archived = await conversationOf(owner, { archivedAt: new Date() });
+		await db().agentSessionChats.insertMany(
+			Array.from({ length: 1000 }, (_, n) => ({
+				_id: new ObjectId(),
+				userId: owner.user._id,
+				deviceId: "d1",
+				sessionId: id(n),
+				conversationId: live.includes(n) ? liveChat : archived,
+				title: "t",
+				machine: "m",
+				workspaceId: "w",
+				workspace: "repo",
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			}))
+		);
+		const reads = vi.spyOn(db().agentSessionChats, "find");
+		const perPage: { reads: number; lookups: number }[] = [];
+		const got: Item[][] = [];
+		let cursor: string | null = null;
+		try {
+			do {
+				reads.mockClear();
+				ownerLookups.mockClear();
+				const res: Awaited<ReturnType<typeof list>> = await list(
+					owner,
+					`limit=2${cursor ? `&cursor=${cursor}` : ""}`
+				);
+				got.push(res.body.items);
+				perPage.push({ reads: reads.mock.calls.length, lookups: ownerLookups.mock.calls.length });
+				cursor = res.body.nextCursor;
+			} while (cursor);
+		} finally {
+			reads.mockRestore();
+		}
+		expect(got.map((items) => items.map((item) => item.agentId))).toEqual([
+			[id(0), id(1)],
+			[id(199), id(200)],
+			[id(201), id(650)],
+			[id(999)],
+		]);
+		expect(perPage).toEqual([1, 1, 4, 2].map((n) => ({ reads: n, lookups: 1 })));
 	});
 
 	it("says there is no more when only left-out links follow a full page", async () => {

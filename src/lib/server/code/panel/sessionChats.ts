@@ -19,14 +19,17 @@ export interface SessionChatLink extends SessionChatPosition {
 	conversationId: string;
 }
 
+/** The fewest links a page reads at a time, so that left-out ones do not cost two queries each. */
+const BATCH = 200;
+
 async function rowsAfter(
-	userId: ObjectId,
+	owner: Awaited<ReturnType<typeof ownerFilterValue>>,
 	after: SessionChatPosition | undefined,
 	limit: number | undefined
 ) {
 	const cursor = collections.agentSessionChats
 		.find({
-			userId: await ownerFilterValue(userId),
+			userId: owner,
 			// The first condition bounds the index scan; the second is the position itself.
 			...(after
 				? {
@@ -76,7 +79,8 @@ export async function sessionChatLinks(
 	locals: App.Locals,
 	userId: ObjectId
 ): Promise<SessionChatLink[]> {
-	return withLiveChat(locals, await rowsAfter(userId, undefined, undefined));
+	const owner = await ownerFilterValue(userId);
+	return withLiveChat(locals, await rowsAfter(owner, undefined, undefined));
 }
 
 /**
@@ -90,11 +94,13 @@ export async function sessionChatPage(
 ): Promise<{ links: SessionChatLink[]; next: SessionChatPosition | null }> {
 	const links: SessionChatLink[] = [];
 	let from = after;
+	const owner = await ownerFilterValue(userId);
+	const batch = Math.max(limit + 1, BATCH);
 	// One link more than asked for says whether another page follows.
 	while (links.length <= limit) {
-		const rows = await rowsAfter(userId, from, limit + 1);
+		const rows = await rowsAfter(owner, from, batch);
 		links.push(...(await withLiveChat(locals, rows)));
-		if (rows.length <= limit) break;
+		if (rows.length < batch) break;
 		from = rows[rows.length - 1];
 	}
 	const page = links.slice(0, limit);
