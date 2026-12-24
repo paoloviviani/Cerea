@@ -1272,6 +1272,27 @@
 		}
 	});
 
+	// Deleted elsewhere while open: nothing more comes for a reply that was running. The page
+	// and the text in it stay.
+	let toldDeleted = "";
+	$effect(() => {
+		if (!data.deleted) return;
+		const id = convId;
+		untrack(() => {
+			if (toldDeleted === id) return;
+			toldDeleted = id;
+			reattachController?.abort();
+			reattachController = undefined;
+			clearTimeout(reattachRetryTimer);
+			for (const reply of messages) {
+				if (!isAssistantGenerationTerminal(reply)) reply.interrupted = true;
+			}
+			pending = false;
+			$loading = false;
+			$error = m["chat.page.deleted_elsewhere"]();
+		});
+	});
+
 	$effect(() => {
 		// No staleness heuristic: the reaper marks a dead run terminal, flipping this false.
 		const reply = messages.find((m) => m.id === followedId);

@@ -2040,6 +2040,7 @@
 	"chat.mounted.unavailable_title": "{name} is not shared with the code: {reason}",
 	"chat.no_answer": "I couldn't reach an answer this time. Try narrowing the request or breaking it into smaller steps.",
 	"chat.page.attachments_not_kept": "The files attached to your unsent message were not kept. Attach them again when you send it.",
+	"chat.page.deleted_elsewhere": "This chat was deleted.",
 	"chat.page.not_found": "Message not found",
 	"chat.page.stop_failed": "Could not stop the reply. Try again.",
 	"chat.page.too_many_files": "A message takes up to {max} files.",

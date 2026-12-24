@@ -31,7 +31,11 @@ describe("a chat deleted elsewhere while it is open", () => {
 
 	it("keeps the page as it is when read again, and only then", async () => {
 		const first = await run(there);
-		expect(await run(gone)).toBe(first);
+		const again = await run(gone);
+		expect(again).toEqual({ ...(first as object), deleted: true });
+		expect((again as { messages: unknown }).messages).toBe(
+			(first as { messages: unknown }).messages
+		);
 		// Coming to it from another page goes home, as for any chat that is not there.
 		page.params = { id: "other" };
 		await expect(run(gone)).rejects.toMatchObject({ status: 302 });

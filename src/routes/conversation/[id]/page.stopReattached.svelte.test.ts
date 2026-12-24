@@ -1,3 +1,4 @@
+import { error } from "#lib/stores/errors.ts";
 import ConversationPage from "./+page.svelte";
 import { renderWithApp, appNavigation, setPage } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -216,6 +217,35 @@ async function mount() {
 		vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(suffix)).length;
 	return { screen, allow, stop, calls };
 }
+
+describe("a chat deleted elsewhere while its reply streams", () => {
+	it("stops generating, says so, and keeps the text", async () => {
+		const data = dataFor(treeWith([running], { content: "half a reply" }));
+		setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
+		const store = newConversationsStore();
+		const screen = await renderWithApp(ConversationPage, { data } as never, {
+			page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
+			context: new Map<unknown, unknown>([
+				["settings", writable({ directPaste: false, activeModel: "m", streamingMode: "raw" })],
+				[CONVERSATIONS_CONTEXT_KEY, store],
+				[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
+			]),
+		});
+		const stopButton = () => screen.container.querySelector(".stop-generating-btn");
+		await vi.waitFor(() => expect(stopButton()).not.toBeNull());
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
+		// What the page's load answers once the chat is gone.
+		appNavigation().invalidate.mockImplementation(async () => {
+			await screen.rerender({ data: { ...data, deleted: true } } as never);
+		});
+		error.set(undefined);
+		FakeReplyStream.opened[0].emit("end", { status: "done" });
+		await vi.waitFor(() => expect(stopButton()).toBeNull());
+		expect(get(error)).toBe("This chat was deleted.");
+		await expect.element(screen.getByText("half a reply")).toBeInTheDocument();
+		screen.unmount();
+	});
+});
 
 describe("Stop on a reloaded page with a waiting approval", () => {
 	it("refreshes once the stopped turn is saved, so the card closes", async () => {
