@@ -123,7 +123,9 @@ caller's own, paired. Things that bite:
   guarded on the one it replaced, and caches the access token. Only a refusal ends a sign-in or a grant:
   `invalid_grant`, or a 500 `server_error` (a revoked chain); and a changed subject drops the grant. The
   chat schedules stay on and skip until a new login. With no verdict on an expired session, `/login*` and
-  `/logout` are served with no user and everything else answers 503, cookie and session kept;
+  `/logout` (with `/healthcheck` and `/.well-known/`) are served with no user and everything else answers
+  503, a page load with a link to `/login`, cookie and session kept; a copy of a token stops being used a
+  minute before its end, or half of the time left when received if less (`tokenUseEnd`);
   logout keeps it; erase and merge drop it (IdP revocation best effort); the settings "Stop"
   (`/api/v2/user/schedule-grant`) and deleting the last chat schedule only clear `scheduleUse`, because the
   grant is the sessions' refresh credential (dropping it would sign everyone out within the hour);
