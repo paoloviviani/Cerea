@@ -9,6 +9,8 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
   prompt): [Chat basics](chat.md).
 - **Chats**: a searchable list, and select several chats or projects at once to archive or delete
   them: [Chat basics](chat.md).
+- **Long chats** are summarized for the model before its context window is full:
+  [Chat basics](chat.md#long-chats).
 - **Attachments**: PDFs, Office files, images and text, sent with or without a message, plus voice
   dictation: [Files, images and dictation](attachments.md).
 - **Web search** _(Pystino)_ and reading web pages: [Search, tools and helpers](chat-tools.md).
@@ -64,6 +66,8 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
 
 - **Agents on your computers**, driven from the chat or your phone: [Getting
   started](agent-machines.md), [The Agents panel](agents-panel.md).
+- **Follow a session inside a chat** that started it, and answer what it asks: [Follow a session from
+  a chat](agents-panel.md#follow-a-session-from-a-chat).
 - **Permissions** (Plan, Ask, Auto, Allow) with approval cards: [Permissions](agent-permissions.md).
 - **Delegating** to other sessions and models: [Delegating work](agent-delegation.md).
 - **Engines** (opencode, goose, Claude Code and others): [Coding engines](agent-engines.md).

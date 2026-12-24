@@ -139,7 +139,8 @@ here** or **All connectors** (default). Each connector also has **Allow apps fro
   connector is not used in their chats. You see only how many added one. Removing the connector removes
   every key. This mode cannot be set in `MCP_SERVERS`.
 
-**Check** lists the connector's tools (with a **Test key** you can type once). For connectors users
+**Check** lists the connector's tools (with a **Test key** you can type once), and asks a connector
+without a sign-in whether it needs one now. For connectors users
 sign in to, **Re-check** asks again how they sign in and **Add app details** takes a client ID and
 secret from providers that do not register apps themselves. Changing such a connector's address signs
 everybody out of it. Do not put a key in the address.
@@ -211,7 +212,8 @@ same checks and approval cards. Variable: `CHAT_CODE_MODE`.
 ### Long chats
 
 A long chat is summarized for the assistant when it reaches a share of the model's context window:
-80 per cent unless you set another number from 30 to 90. Users still see every message. It applies
+80 per cent unless you set another number from 30 to 90, or a little earlier if the reply needs the
+room. Users still see every message. Coding agents and background tasks are not summarized. It applies
 to every model whose context window is known; there is no off switch. Variable:
 `CHAT_COMPACTION_PERCENT`. The deploy kit does not pass it to the chat by itself: set the number
 here, or the variable in `compose.override.yaml`.
@@ -244,6 +246,9 @@ Variables: `CHAT_BROWSER_ENABLED`, `CHAT_BROWSER_MAX_FILE_MB`, `CHAT_BROWSER_SIT
 `CHAT_TRANSCRIPTION_MODEL`, else the first one each user may use; grant it to groups in the console.
 `CHAT_DICTATION` is the environment default. A deprecated `TRANSCRIPTION_BASE_URL` setup sends
 dictation with the deployment's key, not the user's ([Configuration](configuration.md)).
+
+**Speech** (**Tools → Speech**) has no setting here: grant a speech model to the groups in the console.
+[`CHAT_SPEECH_MODEL`](configuration.md#speech) names the default.
 
 ### Images
 

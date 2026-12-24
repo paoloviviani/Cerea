@@ -432,8 +432,8 @@ To remove galopin completely, do it in this order:
    Ctrl-C).
 3. **Undo changes to other tools:** `galopin browser disable --remove-profile`
    (deletes the browser profile and its saved logins), and
-   `galopin goose setup --remove` if you ran it. `galopin setup TOOL --remove` for
-   each tool you set up.
+   `galopin setup TOOL --remove` for each tool you set up (for goose,
+   `galopin setup goose --desktop --remove`).
 4. **Delete the binaries:** `~/.local/bin/galopin`, `galopin-goose/` and
    `galopin-vibe/` beside it. Delete `~/.opencode/bin/opencode` only if the
    installer put it there and you use it nowhere else.

@@ -154,24 +154,24 @@ personal tokens off; the other presets write no key.
 | `CODE_PAUSED_WAIT_MS`           | `900000`          | How long an answer waits for code while the user's page is in the background (2 to 60 minutes).                                          |
 | `CHAT_PYODIDE_PYPI_DISABLED`    | off               | `true` stops browser code installing packages from PyPI, for everyone. Built-in packages still work.                                     |
 | `CHAT_CODE_MODE`                | on                | `false` stops server sandbox code calling the chat's tools.                                                                              |
-| `CHAT_COMPACTION_PERCENT`       | `80`              | How full the model's context window gets (30 to 90) before a long chat is summarised for the model.                                      |
 
 ### Assistant
 
-| Variable                               | Default   | What it does                                                                                                   |
-| -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `CHAT_MEMORY_ENABLED`                  | on        | `false` removes [memory](chat-tools.md#memory), including projects' shared memory.                             |
-| `CHAT_ASK_USER_QUESTION_ENABLED`       | on        | `false` stops the assistant asking questions with clickable options.                                           |
-| `CHAT_DELEGATION`                      | on        | `false` removes sub-agents.                                                                                    |
-| `CHAT_SKILLS_DISABLED`                 | empty     | Skill names to switch off, comma-separated.                                                                    |
-| `ADMIN_INSTRUCTIONS`                   | empty     | Instructions added to every chat, up to 4,000 characters.                                                      |
-| `ADMIN_INSTRUCTIONS_VISIBLE`           | shown     | `false` hides them from users; they still apply.                                                               |
-| `STARTER_SUGGESTIONS`                  | off       | `true` shows four suggestions on a new chat (desktop only).                                                    |
-| `CHAT_SLIDES_DEFAULTS`                 | empty     | Brand settings for slide decks, as JSON (also under Administration).                                           |
-| `MCP_APPS`                             | `all`     | Where [apps from connectors](connectors.md) may show: `off`, `deployment` or `all`. Unknown values mean `off`. |
-| `CHAT_STREAM_IDLE_TIMEOUT_MS`          | `300000`  | Silence from a model before the answer stops; at least 30000. Includes the wait before the first word.         |
-| `CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS` | `1200000` | The same for steps using tools; some servers send nothing while writing a long tool call.                      |
-| `CHAT_TURN_MAX_MINUTES`                | `30`      | Longest one answer may run, not counting sub-agents (30 minutes each).                                         |
+| Variable                               | Default   | What it does                                                                                                        |
+| -------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_COMPACTION_PERCENT`              | `80`      | Share of the context window (30 to 90) at which a long chat is summarised for the model. Also under Administration. |
+| `CHAT_MEMORY_ENABLED`                  | on        | `false` removes [memory](chat-tools.md#memory), including projects' shared memory.                                  |
+| `CHAT_ASK_USER_QUESTION_ENABLED`       | on        | `false` stops the assistant asking questions with clickable options.                                                |
+| `CHAT_DELEGATION`                      | on        | `false` removes sub-agents.                                                                                         |
+| `CHAT_SKILLS_DISABLED`                 | empty     | Skill names to switch off, comma-separated.                                                                         |
+| `ADMIN_INSTRUCTIONS`                   | empty     | Instructions added to every chat, up to 4,000 characters.                                                           |
+| `ADMIN_INSTRUCTIONS_VISIBLE`           | shown     | `false` hides them from users; they still apply.                                                                    |
+| `STARTER_SUGGESTIONS`                  | off       | `true` shows four suggestions on a new chat (desktop only).                                                         |
+| `CHAT_SLIDES_DEFAULTS`                 | empty     | Brand settings for slide decks, as JSON (also under Administration).                                                |
+| `MCP_APPS`                             | `all`     | Where [apps from connectors](connectors.md) may show: `off`, `deployment` or `all`. Unknown values mean `off`.      |
+| `CHAT_STREAM_IDLE_TIMEOUT_MS`          | `300000`  | Silence from a model before the answer stops; at least 30000. Includes the wait before the first word.              |
+| `CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS` | `1200000` | The same for steps using tools; some servers send nothing while writing a long tool call.                           |
+| `CHAT_TURN_MAX_MINUTES`                | `30`      | Longest one answer may run, not counting sub-agents (30 minutes each).                                              |
 
 ### Models for pictures and audio
 

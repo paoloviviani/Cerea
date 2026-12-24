@@ -161,14 +161,20 @@ MP3 or WAV file to play or download, charged to you. If the model lists no voice
 leave **Voice** empty for the default one. The audio is not kept: download it before you leave the
 page. It needs a speech model, and a Pystino version with speech support.
 
+## Steps in an answer
+
+What the assistant does shows as short lines in plain words, such as **Searched the web**. Open one
+for what went in, what came back and the tool's own name. Connector tools are shown under their own
+names.
+
 ## Turn details
 
 The small **i** under an answer shows the model, input, output and reasoning tokens, time to the first
 token, speed, cost and total time. In an answer with helpers, the token counts include theirs, and a
 **Helpers** row shows their share. Time to first token and speed are the chat model's only.
 
-The **cost** may appear a moment after the answer ends. It covers the answer's model calls, helpers and
-generated images, but not the chat title, coding agent work or your own-key models. "—" means it is not
+The **cost** may appear a moment after the answer ends. It covers the answer's model calls, helpers,
+[summaries of a long chat](chat.md#long-chats) and generated images, but not the chat title, coding agent work or your own-key models. "—" means it is not
 available.
 
 The **i** turns yellow or red when [redaction](chat.md#redaction) acted on the turn.

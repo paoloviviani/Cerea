@@ -51,7 +51,7 @@ without the kit.
   and secrets, or refuse the request, for chat, embeddings and document
   reading, before anything reaches a provider.
 - **Coding agents on your own computers.** The `/code` panel drives agents on
-  machines you pair, in Plan, Ask, Auto or Allow mode, with approval cards for what
+  computers you pair, in Plan, Ask, Auto or Allow mode, with approval cards for what
   they want to do, which you can answer from a phone.
 - **Office work in the chat.** The assistant writes documents, decks and tables
   you edit right in the side pane, with a word-processor toolbar, on a computer
