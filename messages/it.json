@@ -5049,7 +5049,7 @@
 	"workspace.agents.instructions_reset": "Ripristina il predefinito",
 	"workspace.agents.instructions_follows": "Usi la policy predefinita: segue i suoi aggiornamenti futuri.",
 	"workspace.agents.instructions_empty": "Il campo è vuoto, quindi si usa la policy predefinita. Ripristina il predefinito per vederla e modificarla.",
-	"workspace.agents.frame_intro": "Il revisore riceve esattamente questo testo, con la tua policy al centro.",
+	"workspace.agents.frame_intro": "Il revisore riceve questo testo con la tua policy al centro. Con la policy predefinita, quando Cerea non è riuscita a leggere tutti i tuoi messaggi, o non può essere certa che siano tutti parole tue, al suo posto va un testo più severo e più azioni ti arrivano come schede: tra gli altri casi, quando hai scritto direttamente sul computer (di solito Cerea se ne accorge, non sempre), allegato un file che non è un'immagine, incollato o citato del testo in un messaggio, scritto messaggi molto lunghi o una sessione molto lunga, risposto a una scheda con una domanda, creato un fork da un messaggio precedente o scritto nella sessione anche da un'altra chat, quando l'agente ha riaperto la sessione o quando lo stesso comando è già stato eseguito.",
 	"workspace.agents.sees_title": "Cosa vede il revisore per ogni azione",
 	"workspace.agents.sees_detail": "Il computer ricava il tipo di azione e il suo ambito. Tutto ciò che sta nel blocco delimitato è testo non fidato dell'agente, che il revisore tratta come dati.",
 	"workspace.agents.sees_example": "Esempio, per {command} in un workspace:",
