@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
-import type { MessageFile } from "#lib/types/Message.ts";
+import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { GalopinUpgradeCapability, UpgradeRun } from "#lib/galopinUpgrade.ts";
 import type { Backend, CredentialState, Machine, Policy } from "#lib/types/machineProtocol.ts";
 import {
@@ -208,7 +208,32 @@ export interface AgentQueuedUpdate {
 	queued: Array<{ id: string; text: string; files?: number }>;
 }
 
+/**
+ * Made by the page from `/api/v3`'s messages (`code/agentTimeline.ts`), never sent over a wire:
+ * messages as they now are, to add or to put in the place of the ones with the same id.
+ */
+export interface AgentTranscriptUpdate {
+	type: "transcript";
+	messages: Array<{
+		message: Message;
+		/** The message it follows, when it is new; absent for the first. */
+		after?: string;
+	}>;
+	/** Approvals and questions asked or settled by this change. */
+	asks?: Array<MessageElicitationRequestUpdate | MessageElicitationResolvedUpdate>;
+	/** The turn's state was told: whatever waited for the first sign of it can stop. */
+	turn?: boolean;
+}
+
+/** A sentence to show while the stream cannot be had; none once it is back. */
+export interface AgentStreamNoticeUpdate {
+	type: "streamNotice";
+	message?: string;
+}
+
 export type AgentStreamUpdate =
+	| AgentTranscriptUpdate
+	| AgentStreamNoticeUpdate
 	| AgentUserMessageUpdate
 	| AgentResetUpdate
 	| AgentUsageUpdate
@@ -235,6 +260,8 @@ export type AgentStreamUpdate =
  * message sent mid-turn never showed as waiting).
  */
 const AGENT_STREAM_UPDATE_TYPE_SET: Record<AgentStreamUpdate["type"], true> = {
+	transcript: true,
+	streamNotice: true,
 	user: true,
 	reset: true,
 	usage: true,

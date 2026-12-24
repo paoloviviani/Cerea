@@ -71,6 +71,36 @@ export interface AgentConsumeContext {
 	 * behind it, and the cursor they continue from. Fires only when the
 	 * machine trimmed; a whole snapshot yields neither marker nor paging. */
 	onHistoryMeta?: (meta: { hasMore: boolean; before?: string }) => void;
+	/** A `streamNotice`: why the stream is waiting, or nothing once it is back. */
+	onStreamNotice?: (message: string | undefined) => void;
+}
+
+/** The fields a transcript frame owns; `id`, `from` and the rest stay as they were. */
+const FRAME_FIELDS = [
+	"content",
+	"updates",
+	"files",
+	"command",
+	"sentBy",
+	"machineMessageId",
+] as const;
+
+/** Looked for from the end, where a live transcript changes. */
+function upsert(messages: Message[], next: Message, after: string | undefined): void {
+	const at = messages.findLastIndex((message) => message.id === next.id);
+	if (at < 0) {
+		const above =
+			after === undefined ? -1 : messages.findLastIndex((message) => message.id === after);
+		if (above < 0) messages.push(next);
+		else messages.splice(above + 1, 0, next);
+		return;
+	}
+	// In place, field by field, so only what changed renders again.
+	const held = messages[at] as unknown as Record<string, unknown>;
+	for (const field of FRAME_FIELDS) {
+		if (next[field] === undefined) delete held[field];
+		else held[field] = next[field];
+	}
 }
 
 export async function consumeAgentUpdates(
@@ -278,6 +308,17 @@ export async function consumeAgentUpdates(
 		// Only the frame right after a repeated boundary is its echo.
 		if (update.type !== "user" && update.type !== "messageBoundary") repeatedUserId = undefined;
 		switch (update.type) {
+			// Whole messages, already folded (`code/agentTimeline.ts`): each replaces its
+			// copy or takes its place under the one above it.
+			case "transcript": {
+				for (const { message, after } of update.messages) upsert(messages, message, after);
+				if (update.turn) ctx.onTurnEvent();
+				break;
+			}
+			case "streamNotice": {
+				ctx.onStreamNotice?.(update.message);
+				break;
+			}
 			case "reset": {
 				// The whole transcript is discarded and rebuilt from what
 				// follows — a plain clear, not a close, since the same

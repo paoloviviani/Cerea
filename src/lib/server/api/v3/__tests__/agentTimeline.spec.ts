@@ -4,6 +4,9 @@
  */
 import { ObjectId } from "mongodb";
 import type { RequestHandler } from "@sveltejs/kit";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
+import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
+import type { Message } from "#lib/types/Message.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ access: true }));
@@ -30,6 +33,8 @@ const { apiRouteEntry } = await import("../route.ts");
 const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
 const { appToken, call, twoUsers } = await import("./apiHarness.ts");
 const harness = await import("./agentStreamHarness.ts");
+const { AgentTimeline, pageFrames } = await import("#lib/code/agentTimeline.ts");
+const { consumeAgentUpdates } = await import("#lib/utils/consumeAgentUpdates.ts");
 
 const events = await import("../../../../../routes/api/v3/agents/events/+server.ts");
 const messages = await import("../../../../../routes/api/v3/agents/messages/+server.ts");
@@ -273,6 +278,168 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 			expect(harness.view(client), `after ${half}`).toEqual(expected);
 		}
 		expect(replayed).toBeGreaterThan(0);
+	}, 120_000);
+});
+
+/** The panel's own reader of this stream (`code/agentTimeline.ts`), folded event by event. */
+function panelReader() {
+	const timeline = new AgentTimeline();
+	const messages: Message[] = [];
+	const fold = async (frames: AgentStreamUpdate[]) => {
+		await consumeAgentUpdates(
+			(async function* () {
+				yield* frames;
+			})(),
+			messages,
+			{ isAborted: () => false, onAbort: () => {}, onTurnEvent: () => {} }
+		);
+	};
+	return {
+		messages,
+		async apply({ event, data }: { event: string; data: Record<string, unknown> }) {
+			await fold(timeline.apply(event, structuredClone(data)));
+			await fold(timeline.flush());
+		},
+	};
+}
+
+const connectWeb = (at: { deviceId: string; agentId: string }, lastEventId = "") =>
+	harness.openStream(events.GET, {
+		path: `/api/v3/agents/events?${query(at)}`,
+		routeId: "/api/v3/agents/events" as never,
+		headers: { cookie: owner.cookie, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
+	});
+
+const shownOf = (messages: Message[]) => ({
+	turns: harness.turnsOfOld(messages),
+	bubbles: messages.map((x) => [x.from, x.machineMessageId ?? null]),
+});
+
+describe.each(RECORDINGS)("the panel's reader, on %s", (_name, steps) => {
+	async function panelFold(updates: never[]) {
+		return shownOf(await harness.oldFold(updates));
+	}
+
+	it("shows what the panel's stream shows, live, resumed, loaded and paged", async () => {
+		const s = await start();
+		const panel = await connectOld(s);
+		const updates: never[] = [];
+		const until = async (test: (update: { type: string }) => boolean) => {
+			for (;;) {
+				const event = await panel.next();
+				if (!event) throw new Error("the panel's stream ended");
+				updates.push(event.data as never);
+				if (test(event.data as { type: string })) return;
+			}
+		};
+		await until((u) => u.type === "historyDone");
+
+		const reader = panelReader();
+		const client = harness.v3Client();
+		let stream = await connectWeb(s);
+		const take = async (test: (e: { event: string }) => boolean) => {
+			for (;;) {
+				const event = await stream.next();
+				if (!event) throw new Error("the stream ended early");
+				client.apply(event);
+				await reader.apply(event);
+				if (test(event)) return;
+			}
+		};
+		await take(ready);
+		const half = Math.ceil(steps.length / 2);
+		for (const step of steps.slice(0, half)) s.emit(step);
+		mark(s);
+		await take(marked as never);
+		stream.cancel();
+		stream = await connectWeb(s, client.lastEventId);
+		await take(ready);
+		for (const step of steps.slice(half)) s.emit(step);
+		mark(s);
+		await take(marked as never);
+		stream.cancel();
+		let marks = 0;
+		await until(
+			(u) =>
+				u.type === "usage" &&
+				(u as never as { usage: { used: number } }).usage.used === MARK &&
+				++marks === 2
+		);
+		panel.cancel();
+		const expected = await panelFold(updates);
+		expect(shownOf(reader.messages).turns).toEqual(expected.turns);
+		expect(new Set(reader.messages.map((x) => x.id)).size).toBe(reader.messages.length);
+
+		const loaded = panelReader();
+		const again = await connectWeb(s);
+		for (;;) {
+			const event = await again.next();
+			if (!event) throw new Error("the stream ended early");
+			await loaded.apply(event);
+			if (ready(event)) break;
+		}
+		again.cancel();
+		const snapshot: never[] = [];
+		const reopened = await connectOld(s);
+		for (;;) {
+			const event = await reopened.next();
+			if (!event) throw new Error("the panel's stream ended");
+			snapshot.push(event.data as never);
+			if ((event.data as { type: string }).type === "historyDone") break;
+		}
+		reopened.cancel();
+		expect(shownOf(loaded.messages)).toEqual(await panelFold(snapshot));
+
+		const page = await call(messages.GET, owner, { query: query(s) });
+		const paged: Message[] = [];
+		await consumeAgentUpdates(
+			(async function* () {
+				yield* pageFrames((page.body as { items: AgentMessage[] }).items);
+			})(),
+			paged,
+			{ isAborted: () => false, onAbort: () => {}, onTurnEvent: () => {} }
+		);
+		expect(shownOf(paged).turns).toEqual((await panelFold(snapshot)).turns);
+	});
+
+	it("loses and doubles nothing wherever its stream is cut", async () => {
+		const first = await start();
+		const run = async (at: Session & typeof first, cut?: number) => {
+			const reader = panelReader();
+			const client = harness.v3Client();
+			let stream = await connectWeb(at);
+			let count = 0;
+			const take = async (test: (e: { event: string }) => boolean) => {
+				for (;;) {
+					const event = await stream.next();
+					if (!event) throw new Error("the stream ended early");
+					client.apply(event);
+					await reader.apply(event);
+					count++;
+					if (test(event)) return;
+				}
+			};
+			await take(ready);
+			const opened = count;
+			for (const step of steps) at.emit(step);
+			mark(at);
+			if (cut === undefined) await take(marked as never);
+			else {
+				if (cut > 0) await take(() => count - opened === cut);
+				stream.cancel();
+				stream = await connectWeb(at, client.lastEventId);
+				await take(ready);
+			}
+			stream.cancel();
+			// Answered asks are not history: one answered while away is not shown again.
+			const turns = shownOf(reader.messages).turns.map((turn) => ({ ...turn, approvals: {} }));
+			return { turns, events: count - opened };
+		};
+		const whole = await run(first);
+		for (let cut = 0; cut < whole.events; cut++) {
+			const at = { ...first, ...first.another(`${first.agentId}-${cut}`) };
+			expect((await run(at, cut)).turns, `cut ${cut}`).toEqual(whole.turns);
+		}
 	}, 120_000);
 });
 

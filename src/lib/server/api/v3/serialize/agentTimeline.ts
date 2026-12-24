@@ -559,6 +559,12 @@ export class AgentTranscript {
 				};
 		const fields: Record<string, unknown> = { ...update };
 		delete fields.type;
+		// A closed one replaces the request: the web still draws the card it answered.
+		if (!asked) {
+			const card = holder?.updates.get(key)?.web;
+			const request = card?.request ?? card?.asked;
+			if (request) fields.asked = request;
+		}
 		const published: AgentUpdate = {
 			type: "approval",
 			id,
