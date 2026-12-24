@@ -42,6 +42,11 @@ import { onAccessEnded, takeStreamSlot } from "./streams.ts";
 
 /** The client reconnects, and its token is checked again. */
 const LIFETIME_MS = 10 * 60_000;
+/** Each stream ends up to this much sooner, so that those opened together do not return so. */
+const LIFETIME_SPREAD_MS = 2 * 60_000;
+
+export const streamLifetimeMs = (random: () => number = Math.random) =>
+	LIFETIME_MS - Math.floor(random() * LIFETIME_SPREAD_MS);
 export const HEARTBEAT_MS = 15_000;
 /** Doorbells may not drive sweeps closer together than this. */
 const MIN_GAP_MS = 1_000;
@@ -512,6 +517,7 @@ export interface EventTimings {
 	computerHoldMs?: number;
 	minGapMs?: number;
 	grantCheckMs?: number;
+	random?: () => number;
 }
 
 interface Subscriber {
@@ -782,7 +788,7 @@ export function eventStream(
 			if (!sse.closed) follow(locals, sse, timings);
 		},
 		{
-			lifetimeMs: LIFETIME_MS,
+			lifetimeMs: streamLifetimeMs(timings.random),
 			idleHeartbeat: { afterMs: HEARTBEAT_MS },
 			closeOnReturn: false,
 			wellFormed: true,

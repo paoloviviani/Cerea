@@ -12,7 +12,7 @@ await database.ready;
 const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { conversationOf, eventReader, twoUsers } = await import("./apiHarness.ts");
-const { eventStream } = await import("../events.ts");
+const { eventStream, streamLifetimeMs } = await import("../events.ts");
 const { getBus } = await import("#lib/server/bus/index.ts");
 const { chatsChannel } = await import("#lib/server/bus/channels.ts");
 const { moveConversationToProject, removeFromProject } =
@@ -50,6 +50,14 @@ function ringsFor(userId: ObjectId | string) {
 	const off = getBus().subscribe(chatsChannel({ userId }), rung);
 	return { rung, off };
 }
+
+describe("the stream's lifetime", () => {
+	it("is spread, ten minutes at most", () => {
+		expect(streamLifetimeMs(() => 0)).toBe(10 * 60_000);
+		expect(streamLifetimeMs(() => 0.5)).toBe(9 * 60_000);
+		expect(streamLifetimeMs(() => 1)).toBe(8 * 60_000);
+	});
+});
 
 describe("conversation events", () => {
 	it("says moved when a chat enters a project and when it leaves, at once", async () => {
