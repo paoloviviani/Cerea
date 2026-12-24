@@ -741,7 +741,7 @@ export async function prepareMessagesWithFiles(
 	if (options?.turnContext) {
 		appendToLastUserMessage(
 			out,
-			`[Retrieved by the app for this question; not written by the user.]\n${options.turnContext}`
+			`[Added by the app for this question; not a message from the user.]\n${options.turnContext}`
 		);
 	}
 	if (options?.now) appendToLastUserMessage(out, currentTimeLine(options.now, options.timezone));
