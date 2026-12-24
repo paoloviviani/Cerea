@@ -36,14 +36,19 @@ const matches = (m: TitleModelCandidate, ref: string) => m.id === ref || m.name 
  *
  * `convModel` is the conversation's model with a custom id already resolved to
  * its base: the gateway has never heard of the custom id.
+ *
+ * Undefined, so nothing is sent, when `convModel` is a user's own (`my/`) model
+ * and `catalogue` does not have it (it could not be read, or the model is gone):
+ * any other model would send that chat's text to another provider.
  */
 export function pickTitleModel(args: {
 	stored: string | null;
 	env: string | undefined;
 	convModel: string;
 	catalogue: TitleModelCandidate[];
-}): string {
+}): string | undefined {
 	const { stored, env, convModel, catalogue } = args;
+	if (convModel.startsWith("my/") && !catalogue.some((m) => matches(m, convModel))) return;
 	if (stored) {
 		const chosen = catalogue.find((m) => matches(m, stored));
 		if (chosen) return chosen.id;

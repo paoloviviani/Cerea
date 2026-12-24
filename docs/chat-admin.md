@@ -275,7 +275,8 @@ A title is written by a model the chat's user can use, and billed to them. A cho
 not reason: a hidden one first, else the chat's own, else another. If none of those will do, it uses the
 chat's model. A chosen model or `TASK_MODEL` that the user cannot use is skipped for them. A user's own
 model (on their own key) titles only chats that use it, unless you chose it or set it as `TASK_MODEL`.
-If no title can be written, the chat takes its first words and tries again later.
+A chat on a user's own model that cannot be found (for example, the model list cannot be read) sends
+nothing to any model. If no title can be written, the chat takes its first words and tries again later.
 
 ### Models hidden from the chat picker { #hiding-a-model-from-the-chat-picker }
 

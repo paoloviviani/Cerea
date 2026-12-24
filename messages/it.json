@@ -4443,7 +4443,7 @@
 	"admin.titles.label": "Modello per i titoli",
 	"admin.titles.automatic": "Automatico",
 	"admin.titles.reasoning": "ragionamento",
-	"admin.titles.hint": "Si scelgono solo modelli che l'utente della chat può usare. Automatico usa il modello impostato in TASK_MODEL se l'utente può usarlo, altrimenti un modello che non ragiona (un modello di ragionamento spesso spende il piccolo budget del titolo a pensare e non restituisce nulla), altrimenti il modello della chat stessa. Un titolo che non è stato possibile scrivere viene ritentato dopo la prima risposta, e ancora una volta al messaggio successivo.",
+	"admin.titles.hint": "I titoli usano solo modelli che l'utente della chat può usare. Automatico sceglie TASK_MODEL se l'utente può usarlo, altrimenti un modello che non ragiona (prima uno nascosto, poi quello della chat, poi un altro), altrimenti il modello della chat stessa. Se non è possibile scrivere un titolo, si riprova dopo la prima risposta e al messaggio successivo.",
 	"admin.titles.task_model": "TASK_MODEL è impostato su {model}.",
 	"admin.titles.env_only": "Questa installazione conserva la configurazione solo nell'ambiente: imposta lì TITLE_MODEL per scegliere un modello per i titoli.",
 	"admin.titles.saved": "Modello per i titoli salvato.",

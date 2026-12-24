@@ -96,9 +96,12 @@ function newConversation(content: string, extra: Partial<Conversation> = {}): Co
 	} as unknown as Conversation;
 }
 
-async function collect(conv: Conversation, opts?: { afterReply?: Promise<unknown> }) {
+async function collect(
+	conv: Conversation,
+	opts: { afterReply?: Promise<unknown>; locals?: App.Locals } = {}
+) {
 	const out: { title: string; source?: string; attempts?: number }[] = [];
-	for await (const u of generateTitleForConversation(conv, undefined, opts)) {
+	for await (const u of generateTitleForConversation(conv, opts.locals, opts)) {
 		if (u.type === MessageUpdateType.Title) out.push(u);
 	}
 	return out;
@@ -395,9 +398,20 @@ describe("the models a title may run on", () => {
 	});
 
 	it("sends nothing for an own model that cannot be found, not even to the task model", async () => {
-		mocks.catalogue = [model("reasoner", true)];
 		mocks.gatewayFetch.mockRejectedValue(new Error("down"));
+		mocks.saved = "plain";
+		mocks.config.TASK_MODEL = "test-model";
 		expect(await titledBy("my/own")).toEqual([]);
+	});
+
+	it("keeps the fallback title when choosing the model fails", async () => {
+		mocks.gatewayFetch.mockImplementation(async () => Response.json({ data: {} }));
+		const conv = newConversation("Cosa puoi fare per me?", { model: "plain" });
+		expect(await collect(conv, { locals: user() })).toEqual([
+			expect.objectContaining({ title: "Cosa puoi fare per me?", source: "fallback" }),
+		]);
+		expect(await regenerateTitle(conv, user())).toEqual({ ok: false, reason: "unavailable" });
+		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 
 	it("asks for the list once for both token budgets", async () => {

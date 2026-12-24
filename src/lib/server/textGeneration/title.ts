@@ -172,7 +172,11 @@ async function attemptTitle(
 			if (title) return title;
 		}
 		return undefined;
-	})();
+	})().catch((cause) => {
+		// Choosing the model can fail too: the chat still gets its fallback title.
+		logger.warn(cause, "Could not generate a title");
+		return undefined;
+	});
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => resolve(undefined), ATTEMPT_TIMEOUT_MS);

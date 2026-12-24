@@ -26,10 +26,11 @@ import { appConfig } from "#lib/server/appConfig.ts";
  * What is on for this caller: the answer of `/api/v2/feature-flags`, also read by `/api/v3/me`.
  */
 export async function featureFlagsFor(locals: App.Locals): Promise<FeatureFlags> {
-	// Mirror the title-generation resolution (generateFromDefaultEndpoint): the
-	// live TASK_MODEL value wins over the startup-resolved task model, so the
-	// reported id stays correct when TASK_MODEL changes via the config manager.
-	// With LLM_SUMMARIZATION off, titles never invoke a model, so report none.
+	// The task model the settings page shows: the live TASK_MODEL value (matched by
+	// id in the shared catalogue) wins over the startup-resolved task model, so it
+	// stays correct when TASK_MODEL changes via the config manager. Not necessarily
+	// the model that titles a chat: that is chosen per user (`titleModelFor`).
+	// With LLM_SUMMARIZATION off, report none.
 	let taskModelId: string | null = null;
 	const configuredTaskModel = appConfig.TASK_MODEL;
 	if (appConfig.LLM_SUMMARIZATION && configuredTaskModel?.trim()) {
