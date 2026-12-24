@@ -117,6 +117,9 @@ no event. Like the conversation list it is read on its doorbell
 every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
 a reconnect, list the connectors again.
 
+The web follows this stream too (`src/lib/stores/eventFeed.svelte.ts`, see
+[code-panel.md](code-panel.md)); it takes 20 seconds without a byte for a dead connection.
+
 A new kind of thing is one more source: a field of the snapshot and an event kind, added without
 changing the others.
 

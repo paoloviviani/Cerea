@@ -13,7 +13,9 @@ request when nothing can have changed.
   Prefer an existing stream (SSE) over a poll; keep a poll only as the safety
   net behind it.
 - **Shared polls are ref-counted** (`useCodeDevicePoll`): one interval however
-  many components use it, and it skips hidden tabs.
+  many components use it, and it skips hidden tabs. The coding-agent lists slow to
+  about a minute while the tab's one event stream is healthy
+  ([code-panel.md](code-panel.md)).
 - **Animations are for something happening.** Loops (`infinite`) only while a
   thing is loading or running; `prefers-reduced-motion` is handled globally in
   `src/styles/tokens.css` and again beside any `animation:` in a component.
