@@ -15,6 +15,7 @@ vi.mock("#lib/server/auth.ts", async (original) => ({
 vi.mock("#lib/server/generation/parkedSweeper.ts", () => ({ sweepParkedCalls: sweep }));
 
 const database = await import("#lib/server/database.ts");
+const { storeDeliverable } = await import("#lib/server/execution/deliverables.ts");
 await database.ready;
 const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
@@ -106,6 +107,24 @@ describe("POST /api/v3/conversations/{id}/code-runs/{executionId}", { concurrent
 		const ticket = await collections.transferTickets.findOne({ _id: new ObjectId(id) });
 		expect(ticket?.userUpload?.claim?.sentAt).toBeInstanceOf(Date);
 		expect(sweep).toHaveBeenCalled();
+	});
+
+	it("makes an earlier version current when the run made its bytes again", async () => {
+		const { owner, params, conversationId } = await parked();
+		for (const content of ["one", "second"]) {
+			await storeDeliverable({
+				conversationId,
+				name: "result.csv",
+				mime: "text/csv",
+				bytes: Buffer.from(content),
+			});
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		const id = await upload(owner.user._id, "result.csv", "one");
+		await call(POST, await appToken(owner), { params, body: { ...answer, uploads: [id] } });
+
+		const first = await collections.codeExecutionOutputs.findOne({ conversationId, size: 3 });
+		expect(first?.latestAt).toBeInstanceOf(Date);
 	});
 
 	it("takes the same answer twice and refuses another one", async () => {

@@ -131,6 +131,7 @@ async function record(
 				mime: file.mime,
 				bytes,
 				messageId: run.messageId,
+				current: true,
 			});
 			// Over a limit: recorded as produced and not kept, as the web does.
 			fileRefs.push(

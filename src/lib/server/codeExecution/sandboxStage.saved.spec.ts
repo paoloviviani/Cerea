@@ -9,11 +9,15 @@ import { collections, ready } from "#lib/server/database.ts";
 import {
 	deleteConversationDeliverables,
 	storeDeliverable,
+	sweepExpiredDeliverables,
 	withholdDeliverable,
 } from "#lib/server/execution/deliverables.ts";
 import { storeUserVersion } from "#lib/server/execution/userVersion.ts";
 import { preprocessMessages } from "#lib/server/endpoints/preprocessMessages.ts";
-import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
+import { APP_EDIT_TOOL, APP_SAVED } from "#lib/utils/appEditTool.ts";
+import type { Message } from "#lib/types/Message.ts";
+import { listFileVersions } from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
+import { buildOutcome } from "./serverBackend";
 import { attachmentsToStage } from "./sandboxStage";
 import { SandboxSessions, type SandboxApi } from "./sandboxSessions";
 
@@ -35,23 +39,34 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 function sandbox() {
 	const files = new Map<string, Uint8Array>();
 	let writes: Array<[string, string]> = [];
-	const done = (stdout: string) => ({
-		exit_code: 0,
+	let failingRemovals = 0;
+	let leases = 0;
+	const done = (stdout: string, code = 0) => ({
+		exit_code: code,
 		stdout,
 		stderr: "",
 		truncated: false,
 		timed_out: false,
 	});
 	const api = {
-		lease: async () => ({ id: "lease", kind: "exec", owner: "u", state: "ready" }),
+		lease: vi.fn(async () => {
+			files.clear(); // a new sandbox is empty
+			return { id: `lease-${++leases}`, kind: "exec", owner: "u", state: "ready" };
+		}),
 		status: async () => ({ id: "lease", kind: "exec", owner: "u", state: "ready" }),
-		release: async () => undefined,
+		release: vi.fn(async () => undefined),
 		putFile: vi.fn(async (_id: string, path: string, data: Uint8Array) => {
 			files.set(path, data);
 		}),
 		getFile: async (_id: string, path: string) => files.get(path) as Uint8Array,
-		exec: async (_id: string, req: { cmd?: string[] }) => {
-			if (req.cmd?.[0] === "rm") files.delete(String(req.cmd.at(-1)).replace("/workspace/", ""));
+		exec: vi.fn(async (_id: string, req: { cmd?: string[] }) => {
+			if (req.cmd?.[0] === "rm") {
+				if (failingRemovals > 0) {
+					failingRemovals -= 1;
+					return done("", 1);
+				}
+				files.delete(String(req.cmd.at(-1)).replace("/workspace/", ""));
+			}
 			if (req.cmd?.[0] !== "python") return done("");
 			const outputs = writes.filter(([path]) => path.startsWith("output/"));
 			for (const [path, text] of writes) files.set(path, Buffer.from(text));
@@ -64,12 +79,13 @@ function sandbox() {
 					files: outputs.map(([path, text]) => ({ path: `/mnt/${path}`, size: text.length })),
 				})
 			);
-		},
+		}),
 	};
 	return {
 		api,
 		sessions: new SandboxSessions(api as unknown as SandboxApi),
 		write: (next: Array<[string, string]>) => (writes = next),
+		failRemovals: (times: number) => (failingRemovals = times),
 		read: (name: string) => {
 			const bytes = files.get(`data/${name}`);
 			return bytes && Buffer.from(bytes).toString();
@@ -100,7 +116,7 @@ async function chat(name = "data.csv", text?: string) {
 		mime: "text/csv",
 		...(text ? { extracted: { value: await put(text), pages: 1 } } : {}),
 	};
-	const messages = [
+	const messages: Message[] = [
 		{
 			id: "m1",
 			from: "user" as const,
@@ -108,6 +124,8 @@ async function chat(name = "data.csv", text?: string) {
 			createdAt: new Date(Date.now() - 60_000),
 			files: [file],
 		},
+		// A reply whose writes to one name are one version.
+		{ id: "m3", from: "assistant" as const, content: "", oneVersionPerTurn: true },
 	];
 	await collections.conversations.insertOne({
 		_id: conversationId,
@@ -137,7 +155,7 @@ async function chat(name = "data.csv", text?: string) {
 		if (!saved.ok) throw new Error("store failed");
 	};
 	/** One run; `code` is what it writes over the file, stored as the backend stores an output. */
-	const run = async (code?: string) => {
+	const run = async (code?: string, messageId = "m2") => {
 		if (code) {
 			box.write([
 				[`output/${name}`, code],
@@ -152,19 +170,37 @@ async function chat(name = "data.csv", text?: string) {
 			figuresSource: "",
 			files: await attachmentsToStage(conversationId),
 		});
-		for (const output of result.outputs) {
-			await tick();
-			await storeDeliverable({
-				conversationId,
-				name: output.name,
-				mime: "text/csv",
-				bytes: Buffer.from(output.bytes),
-				tool: "execute_code",
-				messageId: "m2",
-			});
-		}
+		await tick();
+		await buildOutcome(
+			{ store: storeDeliverable },
+			{ call: { conversationId, messageId } } as never,
+			result
+		);
 	};
-	return { ...box, conversationId, messages, save, run, held: () => box.read(name) };
+	/** The stored version that is current, by its hash. */
+	const current = async () => {
+		const listing = await listFileVersions(conversationId, name, undefined, true);
+		return listing?.versions.find((v) => v.current)?.sha256;
+	};
+	/** The retention sweep, after every row an app saved has aged past it. */
+	const expireSaves = async () => {
+		const old = new Date(Date.now() - 40 * 24 * 3600_000);
+		await collections.codeExecutionOutputs.updateMany(
+			{ conversationId, ...APP_SAVED },
+			{ $set: { createdAt: old, latestAt: old } }
+		);
+		expect(await sweepExpiredDeliverables(Date.now(), 30)).toBeGreaterThan(0);
+	};
+	return {
+		...box,
+		conversationId,
+		messages,
+		save,
+		run,
+		current,
+		expireSaves,
+		held: () => box.read(name),
+	};
 }
 
 describe("an attachment an app saved, over several runs", () => {
@@ -242,5 +278,166 @@ describe("an attachment an app saved, over several runs", () => {
 
 		await save("second");
 		expect(await mount()).toEqual(["report.csv", undefined]);
+	});
+});
+
+const identities = async (conversationId: ObjectId) =>
+	(await attachmentsToStage(conversationId)).map((f) => f.identity);
+
+describe("a name an app has saved, once the saved row is gone", () => {
+	it("still holds what code wrote after the save", async () => {
+		const { conversationId, save, run, expireSaves } = await chat();
+		await save("second");
+		await run("third");
+		await expireSaves();
+
+		expect(await identities(conversationId)).toEqual([`output:${shaOf("third")}`]);
+	});
+
+	it("still holds an earlier version that code made current again", async () => {
+		const { conversationId, save, run, expireSaves } = await chat();
+		await run("first");
+		await save("second");
+		await run("first");
+		await expireSaves();
+
+		expect(await identities(conversationId)).toEqual([`output:${shaOf("first")}`]);
+	});
+});
+
+describe("bytes an earlier version already has", () => {
+	it("make that version current when code writes them", async () => {
+		const { run, current } = await chat();
+		await run("first");
+		await run("second");
+		await run("first");
+
+		expect(await current()).toBe(shaOf("first"));
+	});
+
+	it("do so when a reply is back at them after writing others", async () => {
+		const { save, run, current, held } = await chat();
+		await run("first");
+		await save("second");
+		await run("third", "m3");
+		await run("first", "m3");
+
+		expect(await current()).toBe(shaOf("first"));
+		await run();
+		expect(held()).toBe("first");
+	});
+});
+
+describe("a staged file whose replacement cannot be had", () => {
+	/** The sandbox holds "second"; the files of the next run name a version that is then withheld. */
+	async function replaced() {
+		const made = await chat();
+		await made.save("second");
+		await made.run();
+		await made.save("third");
+		const files = await attachmentsToStage(made.conversationId);
+		await withholdDeliverable(made.conversationId, shaOf("third"), { rule: "r" });
+		const next = () =>
+			made.sessions.run({
+				conversationId: made.conversationId.toString(),
+				owner: "u",
+				code: "1",
+				timeoutSeconds: 10,
+				figuresSource: "",
+				files,
+			});
+		expect(made.held()).toBe("second");
+		return { ...made, next };
+	}
+
+	it("is removed", async () => {
+		const { next, held, api } = await replaced();
+		await next();
+		expect(held()).toBeUndefined();
+		expect(api.lease).toHaveBeenCalledTimes(1);
+	});
+
+	it("is removed at the second try", async () => {
+		const { next, held, api, failRemovals } = await replaced();
+		failRemovals(1);
+		await next();
+		expect(held()).toBeUndefined();
+		expect(api.lease).toHaveBeenCalledTimes(1);
+	});
+
+	it("is left in no sandbox that runs code when it cannot be removed", async () => {
+		const { next, held, api, failRemovals } = await replaced();
+		const before = api.exec.mock.calls.length;
+		failRemovals(2);
+		const result = await next();
+
+		expect(api.release).toHaveBeenCalledWith("lease-1", "u");
+		expect(held()).toBeUndefined();
+		expect(result.notice).toBeDefined();
+		const ran = api.exec.mock.calls.slice(before).filter((c) => c[1].cmd?.[0] === "python");
+		expect(ran.map((c) => c[0])).toEqual(["lease-2"]);
+	});
+
+	it("keeps the entry of an unwanted file until its removal succeeds", async () => {
+		const { conversationId, save, run, held, failRemovals, sessions, api } = await chat();
+		await save("second");
+		await run();
+		await withholdDeliverable(conversationId, shaOf("second"), { rule: "r" });
+		failRemovals(2);
+		await sessions.prepare({
+			conversationId: conversationId.toString(),
+			owner: "u",
+			code: "1",
+			timeoutSeconds: 10,
+			figuresSource: "",
+			files: await attachmentsToStage(conversationId),
+		});
+
+		expect(api.release).toHaveBeenCalledWith("lease-1", "u");
+		expect(held()).toBeUndefined();
+	});
+
+	it("is removed when a run's output could not be put in its place", async () => {
+		const { conversationId, save, run, held, api } = await chat();
+		await save("second");
+		await run();
+		api.putFile.mockRejectedValueOnce(new Error("manager busy"));
+		await run("third");
+		await withholdDeliverable(conversationId, shaOf("third"), { rule: "r" });
+		await withholdDeliverable(conversationId, shaOf("second"), { rule: "r" });
+
+		await run();
+		expect(held()).toBeUndefined();
+	});
+});
+
+describe("a version kept beside the file", () => {
+	it("never stands in for a withheld current version", async () => {
+		const { conversationId, save } = await chat();
+		await save("first");
+		await tick();
+		await storeDeliverable({
+			conversationId,
+			name: "data.csv",
+			mime: "text/csv",
+			bytes: Buffer.from("beside"),
+			author: "user",
+			rowFields: { sideVersion: true },
+		});
+		await save("secret");
+		await withholdDeliverable(conversationId, shaOf("secret"), { rule: "r" });
+
+		expect(await identities(conversationId)).toEqual([`output:${shaOf("first")}`]);
+	});
+});
+
+describe("a chat with no file", () => {
+	it("is not asked what a sandbox holds", async () => {
+		const read = vi.spyOn(collections.conversations, "findOne");
+		const messages: Message[] = [{ id: "m1", from: "user", content: "q" }];
+		await preprocessMessages(messages, new ObjectId(), false, messages, undefined, {});
+
+		expect(read).not.toHaveBeenCalled();
+		read.mockRestore();
 	});
 });

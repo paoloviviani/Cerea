@@ -4,7 +4,7 @@ import { downloadFile, storedSizes } from "#lib/server/files/downloadFile.ts";
 import { branchOf, onBranch, type Branch } from "#lib/server/execution/fileVersions.ts";
 import { checkAttachmentCaps, planAttachments } from "#lib/utils/execution/attachmentNames.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
-import { APP_SAVED } from "#lib/utils/appEditTool.ts";
+import { APP_SAVED_NAME } from "#lib/utils/appEditTool.ts";
 import type { StageFile } from "./sandboxSessions";
 
 /**
@@ -19,7 +19,8 @@ import type { StageFile } from "./sandboxSessions";
  * Once a save from the user's own app is among an attachment's versions, the attachment's name
  * holds the current stored version, whichever tool made it, within the same caps. If a privacy rule
  * withheld that one, the newest readable stored version; the attachment's own bytes only while the
- * attachment itself is current. The text extracted from the old bytes is left out then.
+ * attachment itself is current. The text extracted from the old bytes is left out then. This holds
+ * after the app's version itself is gone (`APP_SAVED_NAME`).
  *
  * Not staged yet: files the document tools produced (the browser mounts those too).
  */
@@ -103,12 +104,12 @@ export async function attachmentsToStage(
 }
 
 /**
- * By an attachment's hash, for names with an app's save on the branch: the stored version to hold in
+ * By an attachment's hash, for names an app has saved on the branch: the stored version to hold in
  * its place, or null when none can be read. No entry where the attachment itself is current.
  */
 async function savedOverAttachments(conversationId: ObjectId, branch: Branch | undefined) {
 	const rows = await collections.codeExecutionOutputs
-		.find({ conversationId, ...APP_SAVED })
+		.find({ conversationId, ...APP_SAVED_NAME })
 		.project<{ name: string; messageIds?: string[] }>({ name: 1, messageIds: 1 })
 		.toArray();
 	const replaced = new Map<string, { sha256: string; size: number } | null>();
@@ -131,10 +132,11 @@ async function savedOverAttachments(conversationId: ObjectId, branch: Branch | u
 			);
 			if (withheld) continue;
 			const row = await collections.codeExecutionOutputs.findOne(
-				{ conversationId, sha256 },
-				{ projection: { size: 1 } }
+				{ conversationId, name, sha256 },
+				{ projection: { size: 1, sideVersion: 1 } }
 			);
-			if (!row) continue;
+			// A version kept beside the file is never what stands in for the current one.
+			if (!row || (row.sideVersion && sha256 !== current.sha256)) continue;
 			held = { sha256, size: row.size };
 			break;
 		}
