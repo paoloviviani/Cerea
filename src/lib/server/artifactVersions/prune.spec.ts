@@ -346,6 +346,19 @@ describe("which file version is current", () => {
 		expect(await countBlobs({}, "codeOutputs")).toBe(2);
 	});
 
+	it("keeps a version made current again although the newest one has the later time", async () => {
+		const { owner, chat, refs } = await fileChat();
+		// Recorded by a server whose clock is ahead; in the same millisecond is the same case.
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: chat._id, sha256: refs[2].sha256 },
+			{ $set: { createdAt: new Date(Date.now() + 60_000) } }
+		);
+		await restore(chat._id, refs[0].sha256);
+
+		expect(await prune(owner.user._id, chat._id)).toMatchObject({ deleted: 1, freedFiles: 1 });
+		expect(await remaining(chat._id)).toEqual([refs[0].sha256, refs[2].sha256].sort());
+	});
+
 	it("never counts a side version as the newest", async () => {
 		const { owner, chat, refs } = await fileChat();
 		// The third one recorded is late typing, kept beside the current second one.
