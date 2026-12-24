@@ -574,20 +574,25 @@ export async function withholdDeliverable(
  * The stored file with these bytes, or the one whose turn last wrote them: a card of an
  * assistant turn that named an earlier state of a file still opens the turn's version.
  */
-async function rowBySha(conversationId: Conversation["_id"], sha256: string) {
+async function rowBySha(
+	conversationId: Conversation["_id"],
+	sha256: string,
+	options?: { exact?: boolean }
+) {
 	const filter = { conversationId, tool: { $ne: MCP_APP_FILE_TOOL } };
-	return (
-		(await collections.codeExecutionOutputs.findOne({ ...filter, sha256 })) ??
-		(await collections.codeExecutionOutputs.findOne({ ...filter, earlierShas: sha256 }))
-	);
+	const now = await collections.codeExecutionOutputs.findOne({ ...filter, sha256 });
+	if (now || options?.exact) return now;
+	return collections.codeExecutionOutputs.findOne({ ...filter, earlierShas: sha256 });
 }
 
 /** Read one deliverable's bytes back. The caller is responsible for the access check. Throws `WithheldDeliverableError`. */
 export async function downloadDeliverable(
 	conversationId: Conversation["_id"],
-	sha256: string
+	sha256: string,
+	/** Only a file whose bytes these are now, not one that had them in an earlier state. */
+	options?: { exact?: boolean }
 ): Promise<{ buffer: Buffer; name: string; mime: string } | undefined> {
-	const meta = await rowBySha(conversationId, sha256);
+	const meta = await rowBySha(conversationId, sha256, options);
 	if (!meta) return undefined;
 	await refuseWithheld(conversationId, meta.sha256, meta);
 
