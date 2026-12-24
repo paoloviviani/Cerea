@@ -159,6 +159,14 @@ export async function createToolRun(input: {
 	}
 }
 
+async function resultBlobIds(id: ObjectId, key: string): Promise<ObjectId[]> {
+	const blobs = await collections.blobStore.find("files", {
+		filename: resultFilename(id, key),
+		"metadata.conversation": toolRunOwnerKey(id),
+	});
+	return blobs.map((blob) => blob.id);
+}
+
 /** Add (or replace) the result for these options on an existing entry. */
 export async function addToolRunResult(
 	run: ToolRun,
@@ -166,11 +174,8 @@ export async function addToolRunResult(
 ): Promise<ToolRun> {
 	const options = normalizeOptions(input.options);
 	const key = resultKey(options);
-	const existing = await collections.blobStore.findOne("files", {
-		filename: resultFilename(run._id, key),
-		"metadata.conversation": toolRunOwnerKey(run._id),
-	});
-	if (existing) await collections.blobStore.delete("files", existing.id).catch(() => undefined);
+	// Listed before the new one is written, so that two writers never remove each other's.
+	const replaced = await resultBlobIds(run._id, key);
 	await putBlob(
 		run._id,
 		resultFilename(run._id, key),
@@ -184,19 +189,36 @@ export async function addToolRunResult(
 		chars: typeof input.payload.text === "string" ? input.payload.text.length : 0,
 		createdAt: new Date(),
 	};
-	let results = [...run.results.filter((r) => r.key !== key), row];
-	const evicted = results.slice(0, Math.max(0, results.length - TOOL_RUN_MAX_RESULTS));
-	results = results.slice(evicted.length);
 	const updatedAt = new Date();
-	await collections.toolRuns.updateOne({ _id: run._id }, { $set: { results, updatedAt } });
-	for (const old of evicted) {
-		const blob = await collections.blobStore.findOne("files", {
-			filename: resultFilename(run._id, old.key),
-			"metadata.conversation": toolRunOwnerKey(run._id),
-		});
-		if (blob) await collections.blobStore.delete("files", blob.id).catch(() => undefined);
-	}
-	return { ...run, results, updatedAt };
+	// Made from the results as they are now, not as the caller read them: others may have added some.
+	const found = await collections.toolRuns.findOneAndUpdate(
+		{ _id: run._id },
+		[
+			{
+				$set: {
+					results: {
+						$slice: [
+							{
+								$concatArrays: [
+									{ $filter: { input: "$results", cond: { $ne: ["$$this.key", key] } } },
+									[{ $literal: row }],
+								],
+							},
+							-TOOL_RUN_MAX_RESULTS,
+						],
+					},
+					updatedAt,
+				},
+			},
+		],
+		{ returnDocument: "before" }
+	);
+	const all = [...(found ?? run).results.filter((r) => r.key !== key), row];
+	const past = Math.max(0, all.length - TOOL_RUN_MAX_RESULTS);
+	const stale = [...replaced];
+	for (const old of all.slice(0, past)) stale.push(...(await resultBlobIds(run._id, old.key)));
+	await collections.blobStore.deleteMany("files", stale).catch(() => undefined);
+	return { ...run, results: all.slice(past), updatedAt };
 }
 
 /** An entry of this user, or null (also for somebody else's, or a malformed id). */
