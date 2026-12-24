@@ -72,11 +72,12 @@ The kit's proxy handles these. If you put your own in front:
 - Allow request bodies of up to 100 MB: attachments, and at least 51 MB on
   `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
 - Pass `/chat/api/v3/` with `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, without buffering the
-  answers. The web interface uses it for chats, attachments, settings, connectors, computers,
-  schedules, cloud environments and coding agents.
+  answers. The web interface uses it for chats, files, artifacts, projects, knowledge bases, memory,
+  skills, tools, settings, connectors, computers, schedules, cloud environments and coding agents.
 - Do not buffer `text/event-stream` answers on any other path either.
 - Speak HTTPS with HTTP/2 or later to browsers. Over HTTP/1.1 the web interface opens no live event
-  stream, so lists of sessions and approvals update more slowly.
+  stream, so lists of sessions and approvals update more slowly, and chats changed in another window
+  show so only on a reload.
 - For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
   and `Last-Event-ID` headers.
 - Pass `/chat/api/v2/browser-extension/config`, `/chat/api/v2/browser-extension/download` and
