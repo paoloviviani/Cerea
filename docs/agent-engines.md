@@ -46,6 +46,9 @@ galopin writes its own `opencode.json` for the gateway, so your
 your gateway's models are offered, unless you add `--allow-free-models` or
 `--allow-opencode-provider`.
 
+opencode's own automations are off in galopin's sessions: Cerea's schedules do
+that job.
+
 ### A repository's own setup
 
 A cloned repository is someone else's input. It can carry an `opencode.json`, an

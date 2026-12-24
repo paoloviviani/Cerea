@@ -139,15 +139,14 @@ for (const size of SIZES) {
 			await open(page);
 
 			const bands = page.locator('[data-testid="device-band"]:visible');
-			const first = await bands.first().boundingBox();
-			const rowBox = await page
-				.getByTestId("device-band")
-				.first()
-				.getByTestId("device-row")
-				.boundingBox();
-			if (!first || !rowBox) throw new Error("no boxes");
+			// layout widths, not boxes on screen: the phone's drawer is still sliding in, and two
+			// boxes read at different moments of a transform round differently
+			const width = (el: HTMLElement) => el.offsetWidth;
+			const bandWidth = await bands.first().evaluate(width);
+			const rowWidth = await bands.first().getByTestId("device-row").evaluate(width);
+			expect(rowWidth).toBeGreaterThan(0);
 			// a machine is a heading with its own ground-less group: no band, no full-bleed wash
-			expect(first.width).toBeGreaterThanOrEqual(rowBox.width);
+			expect(bandWidth).toBeGreaterThanOrEqual(rowWidth);
 			const bg = await bands.first().evaluate((el) => getComputedStyle(el).backgroundColor);
 			expect(bg).toBe("rgba(0, 0, 0, 0)");
 

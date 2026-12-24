@@ -453,7 +453,13 @@ export async function listAgentCommands(
 export async function runAgentCommand(
 	deviceId: string,
 	agentId: string,
-	input: { name: string; arguments: string; messageId?: string; templateHash?: string }
+	input: {
+		name: string;
+		arguments: string;
+		messageId?: string;
+		templateHash?: string;
+		pasted?: boolean;
+	}
 ): Promise<{ ok: boolean }> {
 	return call(agentsCommand, { params: { id: agentId }, query: { device: deviceId }, body: input });
 }
@@ -525,12 +531,18 @@ export async function sendFollowUp(
 	/** The client's own id for the user message this creates — the key
 	 * attachments (images/files) will key off once the attachment store
 	 * lands. Left unset, the server mints one. */
-	messageId?: string
+	messageId?: string,
+	/** Whether the text holds pasted or quoted words; absent when not known (ADR 0156). */
+	pasted?: boolean
 ): Promise<{ ok: boolean }> {
 	return call(agentsMessages, {
 		params: { id: agentId },
 		query: { device: deviceId },
-		body: { text, ...(messageId ? { messageId } : {}) },
+		body: {
+			text,
+			...(messageId ? { messageId } : {}),
+			...(pasted === undefined ? {} : { pasted }),
+		},
 	});
 }
 
@@ -755,6 +767,7 @@ export async function handoffAgent(
 		modeId?: string;
 		modelId?: string;
 		uptoMessageId?: string;
+		pasted?: boolean;
 		/** A native fork on the same computer and workspace (capability `fork`). */
 		native?: boolean;
 	}

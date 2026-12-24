@@ -178,6 +178,14 @@ func Classify(p Policy, r Request) (cat Category, sensitive bool) {
 	return MCP, false
 }
 
+// NamedKeys are the permission names Classify reads as something other than an
+// MCP tool.
+var NamedKeys = []string{
+	"read", "glob", "grep", "list", "lsp", "skill", "edit", "bash", "webfetch", "websearch", "codesearch",
+	"external_directory", "task", "todowrite", "todoread", "question", "plan_enter", "plan_exit", "doom_loop",
+	"session_list", "session_read", "session_send", "session_spawn", "session_cleanup", "schedule",
+}
+
 // Known reports whether key is a permission name the function classifies on
 // purpose, as opposed to the cautious default every other name gets (MCP: an
 // effectful tool). The live canary fails when opencode adds a name that is not
@@ -188,12 +196,11 @@ func Known(key string) bool {
 	// get the cautious default, and its `opencode_*` utility tools (session
 	// rename/move, worktrees, MCP resource and model lists) likewise ask like any
 	// effectful tool, because session_move and worktree_* can leave the workspace.
-	// opencode 2.4's `automation_*` tools (list, create, delete, pause, resume) manage
-	// opencode's own scheduled automations: a created automation later runs an agent
-	// prompt with no one watching, so create/delete/pause/resume must never be silently
-	// allowed. All five take the cautious default (MCP, class Tools, a card on Ask)
-	// rather than Read: even `automation_list` returns the saved prompts, and a wrong
-	// "read" for the others would be the dangerous direction.
+	// opencode 2's `automation_*` tools (list, create, delete, pause, resume) manage
+	// opencode's own scheduled automations. They do not ask by themselves, and an
+	// automation runs later with no one there, so galopin turns the feature off
+	// (`automations: false`). Were one offered anyway, the permission plugin asks
+	// for it, and it takes the cautious default (MCP, class Tools) rather than Read.
 	if key == "execute" || key == "browser" || strings.HasPrefix(key, "opencode_") || strings.HasPrefix(key, "automation_") {
 		return true
 	}
