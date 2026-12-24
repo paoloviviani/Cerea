@@ -1867,7 +1867,6 @@
 	"chat.errors.timeout": "the code did not finish within {seconds} s and was stopped. Anything it kept in memory is gone; your attached files are available again",
 	"chat.errors.unexpected_message": "the code stopped unexpectedly",
 	"chat.errors.unknown": "Unknown error",
-	"chat.errors.upload_failed": "Upload failed ({status})",
 	"chat.exec_files.button_title": "Make knowledge files available to the code",
 	"chat.exec_files.heading": "Knowledge files for the code",
 	"chat.exec_files.list_failed": "could not load the knowledge files",
