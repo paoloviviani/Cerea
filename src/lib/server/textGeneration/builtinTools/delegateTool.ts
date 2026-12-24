@@ -1,3 +1,4 @@
+import { requestedAddress } from "#lib/utils/webAddress.ts";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import {
 	APPROVAL_REFUSAL_PREFIX,
@@ -182,8 +183,8 @@ function createCardState(
 			if (at !== undefined && steps[at]) steps[at] = entry;
 			else steps.push(entry);
 			if (step.outcome === "ok" && step.name === WEB_FETCH_TOOL_NAME) {
-				const url = parseJson(step.arguments).url;
-				if (typeof url === "string" && !fetched.includes(url)) fetched.push(url);
+				const url = requestedAddress(parseJson(step.arguments).url);
+				if (url && !fetched.includes(url)) fetched.push(url);
 			}
 			if (step.error?.startsWith(APPROVAL_REFUSAL_PREFIX)) {
 				const named = /\(([^)]+)\)/.exec(step.error)?.[1];

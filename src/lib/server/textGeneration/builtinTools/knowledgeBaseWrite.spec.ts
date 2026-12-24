@@ -553,7 +553,7 @@ describe("from_url, under web_fetch's rules", () => {
 		const result = ok(
 			await run(ADD_KNOWLEDGE_FILE_TOOL_NAME, {
 				knowledge_base: "Field notes",
-				from_url: "https://example.org/heron",
+				from_url: "example.org/heron",
 			})
 		);
 		expect(result.extraUpdates?.[0]).toMatchObject({

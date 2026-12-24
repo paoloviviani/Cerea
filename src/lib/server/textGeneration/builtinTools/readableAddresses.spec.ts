@@ -4,8 +4,14 @@ import { ObjectId } from "mongodb";
 import { collections, ready } from "#lib/server/database.ts";
 
 const fetchPage = vi.fn();
-vi.mock("#lib/server/fetching/index.ts", () => ({ fetchPage }));
+vi.mock("#lib/server/fetching/index.ts", () => ({ fetchPage, rendererConfigured: () => false }));
+const search = vi.fn();
+vi.mock("#lib/server/gatewayServer.ts", async (importOriginal) => {
+	const real = await importOriginal<typeof import("#lib/server/gatewayServer.ts")>();
+	return { ...real, gateway: { ...real.gateway, post: search } };
+});
 
+const { getEnabledBuiltinTools } = await import("./index");
 const { createWebFetchBuiltin, webFetchNeedsApproval } = await import("./webFetchTool");
 const {
 	MAX_ADDRESS_CHARS,
@@ -118,5 +124,22 @@ describe("web_fetch and the addresses it read", () => {
 			);
 		}
 		expect(new Set(fetchPage.mock.calls.map(([url]) => url))).toEqual(new Set([PAGE]));
+	});
+});
+
+describe("web_search", () => {
+	it("keeps the addresses it found on the conversation", async () => {
+		search.mockResolvedValue({
+			results: [{ title: "A", url: "https://found.test/a", snippet: "see https://named.test/" }],
+		});
+		const tool = getEnabledBuiltinTools({
+			conv: { _id: conversationId },
+			token: "t",
+			webSearchEnabled: true,
+			searchModelIds: ["exa"],
+			allowedFetchUrls: new Set<string>(),
+		}).find(({ name }) => name === "web_search");
+		await tool?.execute({ query: "x" }, { uuid: "u" } as never);
+		expect(await readableAddressesOf(conversationId)).toEqual(["https://found.test/a"]);
 	});
 });

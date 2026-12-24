@@ -14,6 +14,7 @@
  * gives the form without an object. A command is always the command itself, never
  * the model's own description of it, which could pass for Cerea's words.
  */
+import { requestedAddress } from "./webAddress";
 import { m } from "#lib/paraglide/messages.js";
 
 export type ToolStepState = "running" | "done" | "failed";
@@ -400,8 +401,9 @@ const textOf = (input: Input, ...keys: string[]): Found => ({ object: line(first
 
 /** A page by its host, "example.org". */
 function hostOf(input: Input): Found {
-	const raw = first(input, ["url"]);
-	if (typeof raw !== "string") return { object: "" };
+	const given = first(input, ["url"]);
+	if (typeof given !== "string") return { object: "" };
+	const raw = /^[a-z][a-z0-9+.-]*:/i.test(given) ? given : (requestedAddress(given) ?? given);
 	try {
 		const url = new URL(raw);
 		if (url.protocol !== "http:" && url.protocol !== "https:") return { object: "" };

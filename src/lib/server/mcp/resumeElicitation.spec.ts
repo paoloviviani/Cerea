@@ -452,7 +452,8 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 		});
 		const id = await parkToolApproval(conversationId, "accept", {
 			tool: "web_fetch",
-			args: { url },
+			// Written without `https://`, as a model may: read as the HTTPS address the card showed.
+			args: { url: "unseen.test/page" },
 			scope: "once",
 		});
 
@@ -467,6 +468,7 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 			undefined | { result: { call: { name: string }; outputs: { text?: string }[] } };
 		expect(result?.result.call.name).toBe("web_fetch");
 		expect(result?.result.outputs[0]?.text).toContain("hello");
+		expect(fetchPageMock.mock.lastCall?.[0]).toBe(url);
 
 		const conv = await collections.conversations.findOne({ _id: conversationId });
 		expect(conv?.approvedTools ?? []).toEqual([]);

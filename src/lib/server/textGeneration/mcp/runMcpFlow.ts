@@ -209,7 +209,8 @@ async function* runMcpFlowInner({
 	// set, so an assistant cannot manufacture a fetch target by writing a URL into its response.
 	const allowedFetchUrls = new Set([
 		...messages
-			.filter((message) => message.from === "user")
+			// A wake's header is the server's own message, with titles a model chose.
+			.filter((message) => message.from === "user" && message.origin !== "wake")
 			.flatMap((message) => addressesInText(message.content)),
 		...(await readableAddressesOf(conv._id)),
 	]);
