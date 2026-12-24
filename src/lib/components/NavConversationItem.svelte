@@ -26,6 +26,7 @@
 	import { useActiveGenerationsStore } from "#lib/stores/activeGenerations.svelte.ts";
 	import LucideFolder from "~icons/lucide/folder";
 	import SessionMark from "./nav/SessionMark.svelte";
+	import { LIST_ROW_TRIGGER, LIST_ROW_TRIGGER_BESIDE_BADGE } from "./nav/rowTrigger.ts";
 	import { markOfChat } from "#lib/stores/codeComputers.svelte.ts";
 	import { requestReveal } from "#lib/stores/revealAsk.svelte.ts";
 
@@ -243,11 +244,7 @@
 				}}
 			>
 				<DropdownMenu.Trigger
-					class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-selected hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-selected data-[state=open]:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100 {mark ||
-					projectName
-						? // A badge or mark sits at the row's edge until the menu is wanted.
-							'md:-ml-2 md:w-0.5 md:group-hover:ml-0 md:group-hover:w-6 md:focus-visible:ml-0 md:focus-visible:w-6 md:data-[state=open]:ml-0 md:data-[state=open]:w-6 md:[@media(hover:none)]:ml-0 md:[@media(hover:none)]:w-6 md:[@media(hover:none)]:opacity-100'
-						: ''}"
+					class="{LIST_ROW_TRIGGER} {mark || projectName ? LIST_ROW_TRIGGER_BESIDE_BADGE : ''}"
 					aria-label={m["app.nav_item.actions"]()}
 					title={m["app.nav_item.more_options"]()}
 				>

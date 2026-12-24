@@ -1,7 +1,8 @@
 <!--
 	The sidebar's one list, under the date headings: the chats (project chats included, with their
 	project's name) and the agent sessions no chat started, newest first (`utils/sidebarList.ts`).
-	A chat's sessions are not listed: its row carries their mark. It is also where a project chat is
+	A chat's sessions are not listed: its row carries their mark. A session's row has the menu it has
+	under Computers. It is also where a project chat is
 	dropped to take it out of its project. "All chats" (search) sits on the first heading's line.
 -->
 <script lang="ts">
@@ -16,6 +17,12 @@
 	import InfiniteScroll from "../InfiniteScroll.svelte";
 	import TreeLeaf from "./TreeLeaf.svelte";
 	import SessionMark from "./SessionMark.svelte";
+	import RowMenu from "../code/RowMenu.svelte";
+	import SessionMenuItems from "../code/SessionMenuItems.svelte";
+	import SessionDialogs, { type SessionRequest } from "../code/SessionDialogs.svelte";
+	import { LIST_ROW_TRIGGER, LIST_ROW_TRIGGER_BESIDE_BADGE } from "./rowTrigger.ts";
+	import { longPress } from "#lib/utils/longPress.ts";
+	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import type { ConversationGroup } from "#lib/utils/conversationGroups.ts";
@@ -137,6 +144,11 @@
 		}
 	});
 
+	/** The session row whose ⋯ menu is open, by key: the button and a long press open the same. */
+	let menuOpenKey = $state<string | null>(null);
+	/** What that menu asked for. Held here, not on the row, which may move or go. */
+	let sessionRequest = $state<SessionRequest | null>(null);
+
 	let dropOver = $state(false);
 	// Only a drag from somewhere else: a project chat is listed here too, and a small drag of its
 	// own row must not take it out of its project.
@@ -197,38 +209,66 @@
 			{@const mark = markOfSession(row.machine.id, row.session.id)}
 			{@const active =
 				page.route.id === "/code" && page.url.searchParams.get("agent") === row.session.id}
-			<a
-				href="{base}/code?device={row.machine.id}&ws={row.session.workspaceId}&agent={row.session
-					.id}"
-				class="flex h-9 min-w-0 flex-none items-center gap-2 rounded-lg pr-2 pl-2.5 text-smd no-underline max-sm:h-10 sm:text-sm {active
+			{@const device = codeDeviceList.devices.find((d) => d.id === row.machine.id)}
+			<!-- The menu's button is beside the link, not inside it. -->
+			<div
+				class="group flex h-9 min-w-0 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm {active
 					? 'bg-selected font-medium text-ink'
 					: 'text-ink-muted hover:bg-hover hover:text-ink'}"
-				{title}
-				data-testid="session-list-row"
+				data-testid="session-list-item"
+				use:longPress={() => (menuOpenKey = row.key)}
 			>
-				<LucideCodeXml class="size-3.5 shrink-0" aria-hidden="true" />
-				<span class="sr-only">{m["app.nav.session_row"]()}</span>
-				<span class="min-w-0 flex-1 truncate">{title}</span>
-				{#if mark}
-					<SessionMark {mark} />
-				{:else}
-					<span
-						class="inline-flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 text-xs leading-5 font-normal text-ink-faint"
-						title={row.machine.name}
-						data-testid="session-computer"
+				<a
+					href="{base}/code?device={row.machine.id}&ws={row.session.workspaceId}&agent={row.session
+						.id}"
+					class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm no-underline focus-visible:shadow-focus focus-visible:outline-hidden"
+					{title}
+					data-testid="session-list-row"
+				>
+					<LucideCodeXml class="size-3.5 shrink-0" aria-hidden="true" />
+					<span class="sr-only">{m["app.nav.session_row"]()}</span>
+					<span class="min-w-0 flex-1 truncate">{title}</span>
+					{#if mark}
+						<SessionMark {mark} />
+					{:else}
+						<span
+							class="inline-flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 text-xs leading-5 font-normal text-ink-faint"
+							title={row.machine.name}
+							data-testid="session-computer"
+						>
+							{#if row.machine.cloud}
+								<LucideCloud class="size-3 shrink-0" aria-hidden="true" />
+							{:else}
+								<LucideLaptop class="size-3 shrink-0" aria-hidden="true" />
+							{/if}
+							<span class="truncate">{row.machine.name}</span>
+						</span>
+					{/if}
+				</a>
+				{#if device}
+					<RowMenu
+						open={menuOpenKey === row.key}
+						onOpenChange={(open) => {
+							if (open) menuOpenKey = row.key;
+							else if (menuOpenKey === row.key) menuOpenKey = null;
+						}}
+						label={m["code.nav.session_actions"]()}
+						triggerClass="{LIST_ROW_TRIGGER} {LIST_ROW_TRIGGER_BESIDE_BADGE}"
+						iconClass="size-4"
 					>
-						{#if row.machine.cloud}
-							<LucideCloud class="size-3 shrink-0" aria-hidden="true" />
-						{:else}
-							<LucideLaptop class="size-3 shrink-0" aria-hidden="true" />
-						{/if}
-						<span class="truncate">{row.machine.name}</span>
-					</span>
+						<SessionMenuItems
+							{device}
+							agent={row.session}
+							onrequest={(request) => (sessionRequest = request)}
+						/>
+					</RowMenu>
 				{/if}
-			</a>
+			</div>
 		{/if}
 	{/each}
 	{#if hasMore}
 		<InfiniteScroll onvisible={onloadmore} />
 	{/if}
 </div>
+
+<SessionDialogs request={sessionRequest} onclose={() => (sessionRequest = null)} />
