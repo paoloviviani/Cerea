@@ -231,7 +231,13 @@ const addProjectFileEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary: "Add an uploaded file. It answers `pending`: reading and indexing go on behind it.",
 	params,
-	body: z.object({ uploadId: z.string().describe("A finished upload from `/uploads`.") }),
+	body: z.object({
+		uploadId: z
+			.string()
+			.describe(
+				"A finished upload from `/uploads`, with `purpose` `knowledge` (checked as a document: text of any single-byte encoding, or an empty file) or `message`."
+			),
+	}),
 	status: 201,
 	errors: [
 		"not_found",

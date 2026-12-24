@@ -37,7 +37,7 @@ export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, bo
 		access.project._id,
 		`project:${access.project._id}:${randomUUID()}`,
 		PROJECT_FILE_MAX_MB * 1024 * 1024,
-		[undefined]
+		[undefined, "knowledge"]
 	);
 	let added = false;
 	try {

@@ -57,19 +57,26 @@ function stubApi() {
 					embeddingModelIds: ["bge-m3", "e5-large"],
 					defaultEmbeddingModelId: "bge-m3",
 				});
-			if (url.includes("/api/v2/gateway/vector_stores"))
+			if (url.includes("/api/v3/knowledge-bases"))
 				return Response.json({
-					data: [
-						{ id: "a".repeat(24), name: "Call texts", file_counts: { completed: 3 }, owned: true },
+					nextCursor: null,
+					items: [
+						{
+							id: "a".repeat(24),
+							name: "Call texts",
+							documentCounts: { completed: 3 },
+							owned: true,
+						},
 						{
 							id: "b".repeat(24),
 							name: "Past proposals",
-							file_counts: { completed: 9 },
+							documentCounts: { completed: 9 },
 							owned: false,
 						},
 					],
 				});
-			if (url.includes("/api/v2/gateway/billing/groups")) return Response.json({ data: [] });
+			if (url.includes("/api/v3/billing-accounts"))
+				return Response.json({ items: [], nextCursor: null });
 			if (/\/files\?limit=200$/.test(url))
 				return Response.json({
 					items: [{ id: "d1", name: "call.pdf", status: "ready", chars: 1200, addedBy: "x" }],

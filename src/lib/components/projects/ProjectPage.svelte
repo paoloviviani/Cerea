@@ -63,7 +63,9 @@
 	import DeleteConversationModal from "#lib/components/DeleteConversationModal.svelte";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
 	import { projectTitle } from "#lib/stores/projectTitle.ts";
-	import { GatewayError, gwGet, type BillableGroup, type VectorStore } from "#lib/gateway.ts";
+	import type { listBillingAccountsEndpoint } from "#lib/api/v3/billing.ts";
+	import type { getKnowledgeBaseEndpoint } from "#lib/api/v3/knowledge.ts";
+	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
 	import SettingsShell from "#lib/components/settings/SettingsShell.svelte";
 	import SaveBar from "#lib/components/settings/SaveBar.svelte";
 	import SettingsGroup from "#lib/components/settings/SettingsGroup.svelte";
@@ -144,8 +146,10 @@
 
 	let project = $state<ProjectDetail | null>(null);
 	let conversations = $state<ProjectConversation[]>([]);
-	let stores = $state<VectorStore[]>([]);
-	let groups = $state<BillableGroup[]>([]);
+	type KnowledgeBase = z.output<typeof getKnowledgeBaseEndpoint.response>;
+	type BillingAccount = z.output<typeof listBillingAccountsEndpoint.response>["items"][number];
+	let stores = $state<KnowledgeBase[]>([]);
+	let groups = $state<BillingAccount[]>([]);
 	let loading = $state(!creating);
 	const sk = delayedLoading(() => loading);
 	let busy = $state(false);
@@ -252,15 +256,15 @@
 			// project without knowledge bases is still a project.
 			// A project's own past-chat index is listed too; it is never
 			// attachable (server refuses it), so it is not offered.
-			stores = (await gwGet<{ data: VectorStore[] }>("vector_stores")).data.filter(
-				(store) => !store.memory_of
+			stores = (await apiV3All<KnowledgeBase>("/knowledge-bases", 500)).filter(
+				(store) => !store.project
 			);
 		} catch (err) {
-			if (!(err instanceof GatewayError)) throw err;
+			if (!(err instanceof ApiV3Error)) throw err;
 		}
 		if (!creating) {
 			try {
-				groups = (await gwGet<{ data: BillableGroup[] }>("billing/groups")).data;
+				groups = await apiV3All<BillingAccount>("/billing-accounts", 200);
 			} catch {
 				/* a convenience: the group field falls back to free text */
 			}
@@ -784,10 +788,10 @@
 														<span class="text-xs text-ink-faint">
 															{store.owned
 																? m["projects.page.kb.ready"]({
-																		count: store.file_counts.completed,
+																		count: store.documentCounts.completed,
 																	})
 																: m["projects.page.kb.ready_shared"]({
-																		count: store.file_counts.completed,
+																		count: store.documentCounts.completed,
 																	})}
 														</span>
 													</span>
@@ -907,7 +911,7 @@
 										<select id="project-share-who" class={s.SELECT_NATIVE} bind:value={shareWith}>
 											<option value="">{m["projects.page.share.choose"]()}</option>
 											{#each groups as group (group.id)}
-												<option value={group.name}>{group.name}</option>
+												<option value={group.id}>{group.id}</option>
 											{/each}
 										</select>
 									{:else}
