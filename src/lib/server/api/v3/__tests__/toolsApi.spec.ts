@@ -314,7 +314,6 @@ describe("/api/v3/tools", () => {
 		// A stored file to run again: the claim on its result.
 		const stored = ids[3];
 		await extract(who.app, { uploadId: stored });
-		const done = await state.extract();
 		state.extract.mockClear();
 		const signals: AbortSignal[] = [];
 		const ends: (() => void)[] = [];
