@@ -22,7 +22,9 @@ import {
 import { canCreateFormat, isDocumentsConfigured } from "#lib/server/documents/client.ts";
 import { isDiagramRendererConfigured } from "#lib/server/documents/mermaidRender.ts";
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
-import { featureFlagsFor } from "#lib/server/featureFlags.ts";
+import { consoleEnabledFor, featureFlagsFor } from "#lib/server/featureFlags.ts";
+import { gatewaySessionCheck } from "#lib/server/gatewaySession.ts";
+import { issuerFor } from "#lib/server/api/v3/signIn.ts";
 import { logger } from "#lib/server/logger.ts";
 import { MAX_UPLOAD_BYTES } from "#lib/server/knowledge/service.ts";
 import { appsMode } from "#lib/server/mcp/appsMode.ts";
@@ -53,6 +55,34 @@ async function part<T>(name: string, read: () => T | Promise<T>, otherwise: T): 
 		logger.warn({ err, part: name }, "me_feature_unreadable");
 		return otherwise;
 	}
+}
+
+/**
+ * Whether the gateway calls this user an administrator, to draw a link and nothing else. Not a
+ * permission: an app's token never has administrator rights (ADR 0169), and `callerIdentity`
+ * (`admin.ts`), which every admin route asks, keeps saying so. The answer is the session check's,
+ * which signing the request in has just cached, so this asks the gateway nothing more. A gateway
+ * that cannot be asked is a no.
+ */
+async function listedAsAdministrator(locals: App.Locals): Promise<boolean> {
+	if (!locals.token) return false;
+	const outcome = await gatewaySessionCheck(locals.sessionId, locals.token);
+	return outcome?.kind === "valid" && outcome.isAdmin;
+}
+
+/** The pages of this server that an app opens in the user's browser; null where it shows no link. */
+export async function apiWebPages(locals: App.Locals, requestOrigin: string) {
+	// The public origin and the base path.
+	const root = issuerFor(requestOrigin);
+	const [administrator, hasConsole] = await Promise.all([
+		part("web_administration", () => listedAsAdministrator(locals), false),
+		consoleEnabledFor(locals, part),
+	]);
+	return {
+		administration: administrator ? `${root}/admin` : null,
+		// Same origin, not under the base path, as the web's menu links it.
+		console: hasConsole ? `${new URL(root).origin}/console` : null,
+	};
 }
 
 export async function apiFeatures(locals: App.Locals): Promise<Record<string, boolean>> {
