@@ -5,14 +5,24 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.100.0 — 2026-12-25
+
+Pins: Cerea `0.100.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.49.0`, other images unchanged.
+**To update from v0.99.0:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.100.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting, and no stored data is rewritten. From an older version, read the notes of the versions in between too: v0.98.0 changes Pystino's database.
+**If you set `TASK_MODEL` to write chat titles,** set `TITLE_MODEL` in the same place, or choose a public model under Administration, Assistant. In the kit, both belong in `compose.override.yaml`: `.env` alone does not pass them to the chat.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**Update galopin** on computers where it had a browser of its own, see below. Cerea offers the update for the others too, but they also work with v0.98.0. Restart running cloud environments; browsers that agents downloaded there move to `~/.cache/ms-playwright`. If the sandbox host is a separate machine, update it too.
+**If your own reverse proxy passes only listed paths,** check that all of `/chat/api/v3/` passes: it has new paths.
+**Going back to v0.99.0** needs no database step: put the v0.99.0 files back and run `docker compose up -d`. A message still waiting for a reply to end is not sent by v0.99.0. Reload pages that are still open. On a computer that had a separate browser, put the older galopin back and run `galopin browser setup` and `galopin browser enable` again.
 
 - **You can send while a reply is being written.** The message waits above the box and is sent with the page open or not; you can edit or cancel it, or use **Stop and send**. While the assistant works with tools it reads your message at the next step and carries on; otherwise the message goes when the reply ends. Apps get the same through `/api/v3`. No action needed on update.
 - **galopin no longer runs a browser of its own.** `galopin browser setup` and `enable` now serve only the desktop app. When you update galopin on a computer that had a separate browser, that browser leaves the connectors when galopin starts; other connectors stay. Its sign-ins folder (`browser/playwright-profile`, or `browser/profile`, in galopin's configuration folder) remains until you delete it with `galopin browser disable --remove-profile`. Use the Cerea browser extension (**Resources**, **Connectors**) or the desktop app instead. A computer without a screen, Firefox and Safari have no browser use. Update galopin on computers that had a separate browser.
-- **Chat titles are written by the chat's own model, unless you choose a public one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** if you used it for that, set `TITLE_MODEL`. A chosen title model or `TITLE_MODEL` that the gateway reports as not public is no longer used: make it public in the gateway, or choose another under Administration, Assistant.
+- **Chat titles are written by the chat's own model, unless you choose a public one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** see above. A chosen title model or `TITLE_MODEL` that the gateway reports as not public is no longer used: make it public in the gateway, or choose another under Administration, Assistant.
+- **Schedules made in a chat follow the chat's choice for asking.** On **Allow**, "remind me tomorrow at 9" creates the schedule at once; on **Auto**, the reviewer lets it through or shows the card; on **Ask**, each one shows a card. Until now every one showed a card. When a scheduled reply goes on after the user answers its card, a schedule it proposes still always shows one. No action needed on update.
 - **"Regenerate title" bills the group the user chose.** It billed their default billing group instead. No action needed on update.
-- **Escape in an open menu no longer stops the reply.** While a reply was being written, Escape closed the menu and also stopped the reply. Now it only closes the menu. No action needed on update.
-- **Quotas take one line.** The agent session's context popup and **Settings → Usage** now say whose limit it is, such as "Everyone", with the figures beside it. The rule's own name shows only where two quotas would read the same. In `GET /chat/api/v3/usage`, `label` is shorter and shared budgets give their period in `period`. No action needed on update.
+- **Escape in a menu of the message box no longer stops the reply.** While a reply was being written, Escape closed the menu beside Send, the model list or the attachment menu, and also stopped the reply. Now it only closes the menu. No action needed on update.
+- **Quotas are shorter.** The agent session's context popup and **Settings → Usage** now say whose limit it is, such as "Everyone", with the figures beside it. The rule's own name shows only where two quotas would read the same. In `GET /chat/api/v3/usage`, `label` is shorter and shared budgets give their period in `period`. No action needed on update.
 
 ## v0.99.0 — 2026-12-25
 

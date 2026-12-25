@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "Cerea",
-	"version": "0.99.0",
+	"version": "0.100.0",
 	"description": "Lets Cerea use a tab group in this browser, and shows Cerea in the side panel.",
 	"minimum_chrome_version": "125",
 	"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoRwr8s7jIiwwDzwEyvqQnyNWyGrodZRtWWTyC7iyL4Ys31EZLFgDi9x5c9MjX2l1oqfQRo5B6CKhtcuO3MCTh2tYQqlZ9gyj4sk7YE3D4bDho2ChsGCVazLYyTwbAcj/CWbMgRcEv+4JSDkJ293lDgCOR7nriVP1L7RO3MQcKyUHhAXfQg/465O1Iyagz0olai8k1e63iDxFUO+cnvR2zj+K54ahrBFCOATZubclmandkklkhLnX9RVWIA2t/lS5Ki2Yyqo7u3axZMRfYJYXD9FYfKwG/w26HB8JKffhPLY6A8I8Qh0dc0kiP+DD31fyEvXLLTHncOVRbEijyYGHeQIDAQAB",
