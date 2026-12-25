@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => ({
 	// Browser use (ADR 0122): the deployment switch, the replica count, and what the flow asked the
 	// builtin registry for.
 	builtinParams: [] as unknown[],
+	ownSchedule: {} as Record<string, unknown>,
 	// The chat's Auto reviewer (ADR 0147), faked: when on, a turn on the second option has one, and
 	// every ask it is given is recorded here.
 	reviewerOn: false,
@@ -172,6 +173,15 @@ vi.mock("../builtinTools", async (importOriginal) => {
 		},
 	};
 });
+
+vi.mock("#lib/server/schedules/store.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/server/schedules/store.ts")>()),
+	getSchedule: async () => mocks.ownSchedule,
+}));
+vi.mock("#lib/server/schedules/limits.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/server/schedules/limits.ts")>()),
+	schedulesEnabled: () => true,
+}));
 
 vi.mock("#lib/server/mcp/registry.ts", () => ({
 	getMcpServers: () => mocks.servers,
@@ -499,6 +509,42 @@ describe("runMcpFlow", () => {
 			role: "tool",
 			tool_call_id: "call_1",
 			content: "the tool output",
+		});
+	});
+});
+
+describe("runMcpFlow and a turn nobody started", () => {
+	it("tells the approval gate so on a resumed scheduled or woken turn only", async () => {
+		const gateOf = async (locals: Record<string, unknown>) => {
+			mocks.executeToolCalls.mockClear();
+			scriptRounds([
+				{ toolCalls: [{ id: "call_1", name: "do_thing", arguments: "{}" }] },
+				{ content: "ok" },
+			]);
+			scriptToolResults();
+			await runFlow({ locals: locals as never });
+			return mocks.executeToolCalls.mock.calls[0][0].toolApproval;
+		};
+		expect((await gateOf({ forSchedule: true }))?.startedByNobody).toBe(true);
+		expect((await gateOf({}))?.startedByNobody).toBeUndefined();
+	});
+});
+
+describe("runMcpFlow and a scheduled run's own schedule", () => {
+	it("may make schedules on Allow only, and never when a run made its own", async () => {
+		const own = async (permissionMode: string, createdBy?: Record<string, unknown>) => {
+			mocks.ownSchedule = { ...(createdBy ? { createdBy } : {}) };
+			mocks.builtinParams = [];
+			scriptRounds([{ content: "ok" }]);
+			const locals = { user: { _id: "u" }, scheduledRun: { permissionMode, scheduleId: "s1" } };
+			await runFlow({ locals: locals as never });
+			return (mocks.builtinParams[0] as { ownSchedule?: unknown }).ownSchedule;
+		};
+		expect(await own("allow")).toEqual({ id: "s1", mayCreate: true });
+		expect(await own("ask")).toEqual({ id: "s1", mayCreate: false });
+		expect(await own("allow", { kind: "chat", byRunOf: "s0" })).toEqual({
+			id: "s1",
+			mayCreate: false,
 		});
 	});
 });

@@ -20982,7 +20982,7 @@
 		"/api/v3/conversations/{id}/waiting-messages/{messageId}": {
 			"delete": {
 				"operationId": "withdrawWaitingMessage",
-				"summary": "Take a waiting message back, to edit or drop it. Answers what it held, once. `conflict`: it is already being sent.",
+				"summary": "Take a waiting message back, to edit or drop it. Answers what it held to one caller: once, or with `take` again to that `take`. `conflict`: it is already being sent. `not_found`: nothing waits under this id for you, and in a chat of yours a version 4 UUID can then no longer be added (`POST` answers `gone`), so a `DELETE` that overtakes its `POST` still cancels it.",
 				"tags": [
 					"conversations"
 				],
@@ -21007,6 +21007,17 @@
 						"required": true,
 						"schema": {
 							"type": "string"
+						}
+					},
+					{
+						"name": "take",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "A version 4 UUID you choose for this withdrawal. Repeat a `DELETE` that got no answer with the same one: for 10 minutes it is answered the same content.",
+							"type": "string",
+							"format": "uuid",
+							"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
 						}
 					}
 				],
@@ -50930,6 +50941,10 @@
 							"null"
 						]
 					},
+					"again": {
+						"description": "One extra run that a run planned.",
+						"$ref": "#/components/schemas/SchedulePlannedRun"
+					},
 					"lastRunAt": {
 						"type": "string"
 					},
@@ -51152,6 +51167,21 @@
 					"title"
 				]
 			},
+			"SchedulePlannedRun": {
+				"type": "object",
+				"properties": {
+					"at": {
+						"type": "string"
+					},
+					"note": {
+						"description": "What the run that planned it left for it.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"at"
+				]
+			},
 			"ScheduleRecurrence": {
 				"type": "object",
 				"properties": {
@@ -51273,9 +51303,10 @@
 						"type": "string",
 						"x-extensible-enum": [
 							"schedule",
-							"manual"
+							"manual",
+							"again"
 						],
-						"description": "Known values: schedule, manual. More may be added."
+						"description": "Known values: schedule, manual, again. More may be added."
 					},
 					"detail": {
 						"description": "What happened, in words to show.",

@@ -65,6 +65,7 @@ import {
 	type UserMessageInput,
 } from "./context";
 import { capResult } from "./runHistory";
+import { SCHEDULE_HEADER } from "#lib/server/schedules/runHeader.ts";
 
 /** Everything the build may take, from the first request to the last read of the database. */
 export const CONTEXT_BUDGET_MS = 3000;
@@ -625,8 +626,6 @@ function explanationOf(recent: Seen[], request: PermissionRequest): string | und
 }
 
 // -- the user's words and the model's prompts ------------------------------------------------------------
-
-const SCHEDULE_HEADER = /^\[Scheduled run of [^\n]*\]\n\n/;
 
 function writerLabel(o: RecordedOrigin): string {
 	if (o.origin === "chat") return "the chat assistant";

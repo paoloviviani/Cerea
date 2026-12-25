@@ -6,6 +6,7 @@ import {
 	TOOL_APPROVAL_SCOPE_FIELD,
 	openToolApprovalPrompt,
 } from "#lib/server/textGeneration/builtinTools/toolApproval.ts";
+import { SCHEDULE_TOOL_NAME } from "#lib/server/textGeneration/builtinTools/scheduleTool.ts";
 import type {
 	BuiltinToolContext,
 	NestedApprovalDecision,
@@ -89,7 +90,9 @@ export async function askNestedApproval(options: {
 				return { allow: false, reason: DECLINED_REASON };
 			}
 			settle("accept", "user");
+			// A schedule is confirmed one at a time: no click grants the next.
 			const forConversation =
+				target.tool !== SCHEDULE_TOOL_NAME &&
 				row.content?.[TOOL_APPROVAL_SCOPE_FIELD] === TOOL_APPROVAL_CONVERSATION;
 			if (forConversation) {
 				await collections.conversations

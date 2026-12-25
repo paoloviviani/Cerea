@@ -46,6 +46,7 @@
 					"permissions": true,
 					"coordinationGrant": false,
 					"scheduleTools": true,
+					"scheduleAgain": true,
 					"showUser": true,
 					"gatewayTools": true,
 					"historyPaging": true

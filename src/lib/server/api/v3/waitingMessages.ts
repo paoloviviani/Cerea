@@ -77,7 +77,12 @@ export async function addWaiting(
 	return published(row);
 }
 
-export async function withdrawWaiting(locals: App.Locals, id: string, messageId: string) {
+export async function withdrawWaiting(
+	locals: App.Locals,
+	id: string,
+	messageId: string,
+	take?: string
+) {
 	const conversationId = await ownedConversationId(locals, id);
-	return publish(await withdrawWaitingMessage(conversationId, messageId));
+	return publish(await withdrawWaitingMessage(locals, conversationId, messageId, take));
 }

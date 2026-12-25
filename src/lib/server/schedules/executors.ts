@@ -67,7 +67,10 @@ export interface ExecutorRunContext {
 	schedule: Schedule;
 	/** The occurrence this run stands for. */
 	scheduledFor: Date;
-	trigger: "schedule" | "manual";
+	/** `again`: an extra check an earlier run planned. */
+	trigger: "schedule" | "manual" | "again";
+	/** The note that run left for this one. */
+	note?: string;
 	/** The last run of this schedule that was `sent`, with its result link. */
 	previousRun: ScheduleRun | null;
 	now: Date;

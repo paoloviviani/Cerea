@@ -70,8 +70,9 @@ const SCHEDULE_ARGS = {
 	recurrence: { type: "daily", at: "09:00" },
 };
 
+const isSchedule = (tool: Row["tool"]): boolean => tool === "schedule" || tool === "scheduleNobody";
 const qualified = (tool: Row["tool"]): string =>
-	tool === "schedule" ? "schedule" : tool === "imageAsk" ? "generate_image" : `gitlab:${tool}`;
+	isSchedule(tool) ? "schedule" : tool === "imageAsk" ? "generate_image" : `gitlab:${tool}`;
 
 async function observe(row: Row): Promise<{ outcome: Outcome; reviewed: boolean }> {
 	mcpMock.callMcpTool.mockClear();
@@ -90,10 +91,13 @@ async function observe(row: Row): Promise<{ outcome: Outcome; reviewed: boolean 
 					},
 				};
 	const cards: string[] = [];
-	const isBuiltin = row.tool === "schedule" || row.tool === "imageAsk";
-	const name = isBuiltin ? (row.tool === "schedule" ? "schedule" : "generate_image") : row.tool;
-	const args =
-		row.tool === "schedule" ? SCHEDULE_ARGS : row.tool === "imageAsk" ? { prompt: "a cat" } : {};
+	const isBuiltin = isSchedule(row.tool) || row.tool === "imageAsk";
+	const name = isBuiltin ? qualified(row.tool) : row.tool;
+	const args = isSchedule(row.tool)
+		? SCHEDULE_ARGS
+		: row.tool === "imageAsk"
+			? { prompt: "a cat" }
+			: {};
 	const calls: NormalizedToolCall[] = [{ id: "id_1", name, arguments: JSON.stringify(args) }];
 	const approvedTools = new Set<string>(row.granted ? [qualified(row.tool)] : []);
 	const events = [];
@@ -112,6 +116,7 @@ async function observe(row: Row): Promise<{ outcome: Outcome; reviewed: boolean 
 			webFetchAllowedUrls: new Set<string>(),
 			...(row.runKind === "scheduled" ? { unattended: true } : {}),
 			...(row.tool === "imageAsk" ? { askBeforeImages: true } : {}),
+			...(row.tool === "scheduleNobody" ? { startedByNobody: true } : {}),
 			...(reviewer ? { reviewer } : {}),
 		},
 		...(row.runKind === "nestedCode"

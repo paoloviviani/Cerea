@@ -14,6 +14,7 @@ import {
 	readComposerDraft,
 	writeComposerDraft,
 } from "./composerDraft.ts";
+import { sendRetry } from "./apiSend.ts";
 
 vi.mock("#lib/utils/apiSend.ts", async (original) => ({
 	...(await original<typeof import("./apiSend.ts")>()),
@@ -44,7 +45,8 @@ async function answer(url: string, init: RequestInit = {}) {
 	const method = init.method ?? "GET";
 	// No upload can be read back: only a file the page kept returns.
 	if (url.includes("/uploads/")) return json({ code: "not_found", detail: "gone" }, 404);
-	const [, chat, id] = /conversations\/([^/]+)\/waiting-messages\/?([^/]*)$/.exec(url) ?? [];
+	const [, chat, id] =
+		/conversations\/([^/]+)\/waiting-messages\/?([^/]*)$/.exec(url.split("?")[0]) ?? [];
 	requests.push(`${method} ${chat}`);
 	await gates.get(`${method} ${chat}`);
 	const rows = server.get(chat) ?? [];
@@ -82,6 +84,7 @@ const unkeep = (chat: string, text: string) => void dropUnsentDraft(chatDraftKey
 const keep = (chat: string, text: string) => void keepUnsentSendAsDraft(chatDraftKey(chat), text);
 const returned: (Returned & { chat: string })[] = [];
 const failed: string[] = [];
+const reloads: string[] = [];
 
 function make() {
 	return new WaitingMessages({
@@ -94,7 +97,10 @@ function make() {
 		},
 		keep,
 		unkeep,
-		reload: async () => true,
+		reload: async (chat) => {
+			reloads.push(chat);
+			return true;
+		},
 		failed: (sentence) => failed.push(sentence),
 	});
 }
@@ -115,7 +121,7 @@ beforeEach(() => {
 	server.clear();
 	gates.clear();
 	clearAllComposerDrafts();
-	requests.length = returned.length = failed.length = 0;
+	requests.length = returned.length = failed.length = reloads.length = 0;
 	current = "a";
 	messages = [];
 });
@@ -356,4 +362,250 @@ describe("the files of a message this page stored", () => {
 			expect(returned.some((r) => r.lostFiles)).toBe(true);
 		}
 	);
+});
+
+describe("a withdrawal whose answer is lost", () => {
+	const delays = [...sendRetry.delaysMs];
+	beforeEach(() => void sendRetry.delaysMs.splice(0, Infinity, 1, 1, 1));
+	afterEach(() => void sendRetry.delaysMs.splice(0, Infinity, ...delays));
+
+	/**
+	 * The server takes the message, and the first `losses` answers of a DELETE (of `only`, when
+	 * named) do not arrive; `arrives: false`, and neither did the request.
+	 */
+	function lossy(losses: number, { only = "", arrives = true } = {}) {
+		const urls: string[] = [];
+		const given = new Map<string, { take: string | null; row: Row }>();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init: RequestInit = {}) => {
+				if (init.method !== "DELETE") return answer(url, init);
+				urls.push(url);
+				const [path, query] = url.split("?");
+				const id = decodeURIComponent(path.split("/").at(-1) as string);
+				const take = new URLSearchParams(query).get("take");
+				const lost = (!only || only === id) && losses-- > 0;
+				if (lost && !arrives) throw new TypeError("Failed to fetch");
+				const found = server.get("a")?.find((r) => r.id === id);
+				if (found) {
+					server.set(
+						"a",
+						(server.get("a") ?? []).filter((r) => r !== found)
+					);
+					given.set(id, { take, row: found });
+				}
+				if (lost) throw new TypeError("Failed to fetch");
+				const kept = given.get(id);
+				if (kept && take && kept.take === take) return json(kept.row);
+				return json({ code: "not_found", detail: "gone" }, 404);
+			})
+		);
+		return urls;
+	}
+
+	const takesOf = (urls: string[]) =>
+		urls.map((url) => new URLSearchParams(url.split("?")[1]).get("take"));
+
+	it("is repeated with the same take, and the text comes back once", async () => {
+		server.set("a", [row("edit me")]);
+		const urls = lossy(2);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+
+		expect(urls).toHaveLength(3);
+		expect(takesOf(urls)[0]).toMatch(/^[0-9a-f-]{36}$/);
+		expect(new Set(takesOf(urls)).size).toBe(1);
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+		expect(failed).toEqual([]);
+	});
+
+	it("is asked for again by a later reading of the list, and the text comes back", async () => {
+		server.set("a", [row("edit me")]);
+		// The four tries, and the one of the reading that follows them.
+		const urls = lossy(5);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+		expect(returned).toEqual([]);
+		expect(texts(waiting, "a")).toEqual(["edit me"]);
+		expect(waiting.has("a")).toBe(true);
+		await waiting.refresh("a");
+
+		expect(urls).toHaveLength(6);
+		expect(new Set(takesOf(urls)).size).toBe(1);
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+		expect(failed).toHaveLength(1);
+		await vi.waitFor(() => expect(waiting.has("a")).toBe(false));
+		expect(reloads).toEqual([]);
+	});
+
+	it("tries once at each reading while unanswered, and says so once", async () => {
+		server.set("a", [row("edit me")]);
+		const urls = lossy(100);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+		await waiting.refresh("a");
+		await waiting.refresh("a");
+
+		expect(urls).toHaveLength(7);
+		expect(failed).toHaveLength(1);
+		expect(texts(waiting, "a")).toEqual(["edit me"]);
+	});
+
+	it("gives the files back with the text", async () => {
+		const urls = lossy(5);
+		const waiting = make();
+		const file = new File(["x"], "a.txt");
+		await waiting.add(
+			"a",
+			{ text: "with a file", files: [file], dictated: false, waitsFor: "r", abilities: [] },
+			Promise.resolve(true)
+		);
+		const id = waiting.items("a")[0].id;
+
+		await waiting.edit("a", id);
+		await waiting.refresh("a");
+
+		expect(urls).toHaveLength(6);
+		expect(returned.flatMap((r) => r.files)).toEqual([file]);
+		expect(returned.map((r) => r.text)).toEqual(["with a file", ""]);
+	});
+
+	it("gives no text back when it was a cancel", async () => {
+		server.set("a", [row("drop me")]);
+		const urls = lossy(5);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.cancel("a", "drop me");
+		await waiting.refresh("a");
+
+		expect(urls).toHaveLength(6);
+		expect(returned).toEqual([]);
+		expect(draft("a")).toBe("");
+		await vi.waitFor(() => expect(waiting.has("a")).toBe(false));
+	});
+
+	it("keeps the line through a reading made during the tries", async () => {
+		sendRetry.delaysMs.splice(0, Infinity, 50);
+		server.set("a", [row("edit me")]);
+		const urls = lossy(1);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		const edited = waiting.edit("a", "edit me");
+		await vi.waitFor(() => expect(urls).toHaveLength(1));
+		await waiting.refresh("a");
+
+		expect(texts(waiting, "a")).toEqual(["edit me"]);
+		expect(reloads).toEqual([]);
+		await edited;
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+	});
+
+	it("is dropped as sent when refused after unanswered tries", async () => {
+		server.set("a", [row("edit me")]);
+		let deletes = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init: RequestInit = {}) => {
+				if (init.method !== "DELETE") return answer(url, init);
+				server.set("a", []);
+				if (++deletes <= 4) throw new TypeError("Failed to fetch");
+				return json({ code: "conflict", detail: "already being sent" }, 409);
+			})
+		);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+		await waiting.refresh("a");
+
+		expect(deletes).toBe(5);
+		expect(reloads).toEqual(["a"]);
+		expect(waiting.has("a")).toBe(false);
+		expect(returned).toEqual([]);
+		expect(failed).toHaveLength(1);
+	});
+
+	it("counts a server error as no answer", async () => {
+		server.set("a", [row("edit me")]);
+		const urls: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init: RequestInit = {}) => {
+				if (init.method !== "DELETE") return answer(url, init);
+				urls.push(url);
+				if (urls.length === 1) return json({ code: "internal", detail: "broke" }, 500);
+				server.set("a", []);
+				return json(row("edit me"));
+			})
+		);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+
+		expect(urls).toHaveLength(2);
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+		expect(failed).toEqual([]);
+	});
+
+	it.each([true, false])(
+		"gives each of a held batch back once when one is unanswered (arrived: %s)",
+		async (arrives) => {
+			const held = () => [row("one", { state: "held" }), row("two", { state: "held" })];
+			server.set("a", held());
+			waitingHold.ms = 0;
+			// Its four tries, and more.
+			const urls = lossy(arrives ? 4 : 6, { only: "two", arrives });
+			const waiting = make();
+			waiting.stopping("a");
+
+			await waiting.refresh("a");
+			expect(draft("a")).toBe("one");
+			for (let i = 0; i < 4; i++) await waiting.refresh("a");
+
+			await vi.waitFor(() => expect(waiting.has("a")).toBe(false));
+			// The late one is put ahead, as anything given back is.
+			expect(draft("a")).toBe("two\n\none");
+			expect(returned.map((r) => r.text)).toEqual(["one", "two"]);
+			expect(failed).toHaveLength(1);
+			expect(new Set(takesOf(urls.filter((url) => url.includes("/two?")))).size).toBe(1);
+		}
+	);
+
+	it("gives the text back once when asked for twice meanwhile", async () => {
+		server.set("a", [row("edit me")]);
+		lossy(1);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await Promise.all([waiting.edit("a", "edit me"), waiting.edit("a", "edit me")]);
+
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+	});
+
+	it("is not repeated when refused", async () => {
+		server.set("a", [row("edit me")]);
+		const fetch = vi.fn(async (url: string, init: RequestInit = {}) =>
+			init.method === "DELETE"
+				? json({ code: "conflict", detail: "already being sent" }, 409)
+				: answer(url, init)
+		);
+		vi.stubGlobal("fetch", fetch);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+
+		expect(fetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+		expect(failed).toEqual(["already being sent"]);
+		expect(returned).toEqual([]);
+	});
 });

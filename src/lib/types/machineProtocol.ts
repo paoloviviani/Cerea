@@ -553,6 +553,7 @@ export const MACHINE_CALL_OPS = [
 	"schedule.create",
 	"schedule.update",
 	"schedule.delete",
+	"schedule.again",
 	"connector.list",
 	"connector.call",
 	"tools.token",
@@ -645,6 +646,8 @@ export const backendSchema = def(
 			queue: z.boolean().optional(),
 			/** galopin installed the schedule tools, which reach Cerea as `call` frames (§5). */
 			scheduleTools: z.boolean().optional(),
+			/** `schedule_again` is among them: a scheduled run can plan one more check. */
+			scheduleAgain: z.boolean().optional(),
 			/** galopin installed `show_user` and lists the file a call showed on the tool part
 			 * (`presented`, §7). */
 			showUser: z.boolean().optional(),

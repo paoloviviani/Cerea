@@ -13,6 +13,7 @@ import { createWebFetchBuiltin } from "./webFetchTool";
 import { createExecuteCodeBuiltin, EXECUTE_CODE_TOOL_NAME } from "./executeCodeTool";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { createScheduleTool } from "./scheduleTool";
+import { createThisScheduleTool } from "./thisScheduleTool";
 import { createAgentSessionBuiltins } from "./agentSessionTools";
 import { createConvertDocumentBuiltin } from "./convertDocumentTool";
 import { createDocumentBuiltins, type DocumentTurnState } from "./documentTools";
@@ -64,6 +65,7 @@ export { TRANSCRIBE_TOOL_NAME } from "./transcribeTool";
 export { VIEW_IMAGE_TOOL_NAME } from "./viewImageTool";
 export { GENERATE_IMAGE_TOOL_NAME } from "./generateImageTool";
 export { SCHEDULE_TOOL_NAME } from "./scheduleTool";
+export { THIS_SCHEDULE_TOOL_NAME } from "./thisScheduleTool";
 export { BROWSE_TOOL_NAME } from "./toolNames";
 export {
 	AGENT_SESSIONS_TOOL_NAME,
@@ -259,7 +261,7 @@ export function getEnabledBuiltinTools(params: {
 	imageGeneration?: { model: string; askFirst: boolean; billHeaders?: Record<string, string> };
 	/**
 	 * A scheduled run, with nobody watching: tools that park the turn for a person
-	 * (the browser sandbox, questions) and the `schedule` tool are left out.
+	 * (the browser sandbox, questions) are left out, and `schedule` unless `ownSchedule` allows it.
 	 */
 	unattended?: boolean;
 	/**
@@ -274,6 +276,11 @@ export function getEnabledBuiltinTools(params: {
 	 * person on a deployment with scheduled chats on; absent means no tool.
 	 */
 	scheduling?: { timezone?: string };
+	/**
+	 * The schedule this turn is a run of: offers `this_schedule`. `mayCreate` is false in Ask
+	 * mode, and for a schedule a run itself made, whose runs make no more.
+	 */
+	ownSchedule?: { id: string; mayCreate: boolean };
 	/**
 	 * The chat drives coding-agent sessions (`agent_*`, ADR 0106): present only when the caller
 	 * resolved that /code is on for the deployment, the person holds `code_agents` and has a paired
@@ -518,10 +525,26 @@ export function getEnabledBuiltinTools(params: {
 		);
 	}
 
-	// The assistant may propose a schedule; it exists only once the person confirms it on the
-	// approval card (`scheduleTool.ts`). Never in a run nobody is watching.
-	if (params.scheduling && params.toolsEnabled && !params.unattended) {
-		tools.push(createScheduleTool({ timezone: params.scheduling.timezone }));
+	// The assistant may make a schedule; the approval gate decides whether the person confirms it
+	// first (`scheduleTool.ts`). In a run nobody is watching, only where `ownSchedule` says so.
+	if (
+		params.scheduling &&
+		params.toolsEnabled &&
+		(params.ownSchedule ? params.ownSchedule.mayCreate : !params.unattended)
+	) {
+		tools.push(
+			createScheduleTool({
+				timezone: params.scheduling.timezone,
+				token: params.token,
+				...(params.ownSchedule ? { runOf: params.ownSchedule.id } : {}),
+			})
+		);
+	}
+
+	// A scheduled run may plan another check of its own schedule, or stop it. No gate: it reaches
+	// nothing else.
+	if (params.ownSchedule && params.toolsEnabled) {
+		tools.push(createThisScheduleTool({ scheduleId: params.ownSchedule.id }));
 	}
 
 	if (params.agentSessions && params.toolsEnabled) {

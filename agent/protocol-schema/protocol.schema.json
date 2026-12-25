@@ -112,6 +112,9 @@
 						"scheduleTools": {
 							"type": "boolean"
 						},
+						"scheduleAgain": {
+							"type": "boolean"
+						},
 						"showUser": {
 							"type": "boolean"
 						},

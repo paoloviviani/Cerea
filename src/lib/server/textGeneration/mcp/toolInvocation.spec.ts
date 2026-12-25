@@ -1245,11 +1245,11 @@ describe("executeToolCalls over the schedule tool", () => {
 
 	beforeEach(() => execute.mockClear());
 
-	it("asks on the card whatever the policy and whatever was granted, and creates nothing itself", async () => {
+	it("asks on the card under Ask even with a grant, and on Allow in a turn nobody started", async () => {
 		await ready;
 		for (const toolApproval of [
-			{ policy: "always-allow" as const, approvedTools: new Set<string>() },
 			{ policy: "manual" as const, approvedTools: new Set(["schedule"]) },
+			{ policy: "always-allow" as const, approvedTools: new Set<string>(), startedByNobody: true },
 		]) {
 			const conversationId = new ObjectId();
 			const events = await drain(
@@ -1273,6 +1273,21 @@ describe("executeToolCalls over the schedule tool", () => {
 		}
 	});
 
+	it("runs it under Allow with no card, saying the policy cleared it", async () => {
+		const events = await drain(
+			[call(valid)],
+			{ conversationId: new ObjectId(), generationId: "g", messageId: "m1" },
+			[scheduleBuiltin],
+			undefined,
+			{ policy: "always-allow", approvedTools: new Set(), webFetchAllowedUrls: new Set() }
+		);
+		expect(summaryOf(events).awaitingInput).toBeUndefined();
+		expect(execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ permissionMode: "ask" }),
+			expect.objectContaining({ cleared: "policy" })
+		);
+	});
+
 	it("shows the mode that will be made, never looser than the conversation's policy", async () => {
 		const withMode = (mode: string) =>
 			JSON.stringify({ ...JSON.parse(valid), permissionMode: mode });
@@ -1282,7 +1297,13 @@ describe("executeToolCalls over the schedule tool", () => {
 				{ conversationId: new ObjectId(), generationId: "g", messageId: "m1" },
 				[scheduleBuiltin],
 				undefined,
-				{ policy, approvedTools: new Set(), webFetchAllowedUrls: new Set() }
+				// Nobody started the turn, so that Allow shows a card too.
+				{
+					policy,
+					approvedTools: new Set(),
+					webFetchAllowedUrls: new Set(),
+					startedByNobody: true,
+				}
 			);
 			const request = events.flatMap((e) =>
 				e.type === "update" &&

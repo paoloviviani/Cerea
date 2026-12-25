@@ -194,8 +194,9 @@ saved policy of your own does not follow later changes to the default.
 - **What the reviewer's provider receives:** the call and its arguments, the chat's title, what the
   user typed, where each web address in the call came from, and the recent calls. Tool results are not
   sent.
-- Cards that always confirm (creating a schedule, images when you require it, browser actions that pay,
-  send or the like) are never reviewed.
+- Cards that always confirm (images when you require it, browser actions that pay, send or the like,
+  and a schedule proposed in a scheduled reply that goes on after its card is answered) are never reviewed. Creating a schedule is
+  otherwise reviewed like any other action, but an "allow for this chat" never covers it.
 - In [helpers and background tasks](chat-tools.md#helpers) and [scheduled chats](schedules.md), a call
   it sends on goes to the user's card, except in a schedule, where it is not run.
 

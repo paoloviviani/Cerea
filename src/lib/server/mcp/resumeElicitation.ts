@@ -57,7 +57,7 @@ import {
 } from "#lib/server/textGeneration/builtinTools/agentSessionTools.ts";
 import {
 	SCHEDULE_TOOL_NAME,
-	createScheduleFromApproval,
+	createScheduleFromChat,
 } from "#lib/server/textGeneration/builtinTools/scheduleTool.ts";
 import type { PictureOwner } from "#lib/server/textGeneration/builtinTools/fetchedPicture.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
@@ -278,9 +278,10 @@ async function runApprovedCall(
 		};
 	}
 	if (!call.mcp && call.tool === SCHEDULE_TOOL_NAME) {
-		// The person's click on the schedule card is the only thing that makes one.
+		// The person's click on the schedule card: the call runs here.
 		const made = owner
-			? await createScheduleFromApproval({
+			? await createScheduleFromChat({
+					confirmed: true,
 					args: call.args,
 					conversationId: owner.conversationId,
 					userId: owner.userId,

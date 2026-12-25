@@ -253,6 +253,7 @@ describe("the grant", () => {
 			"browse",
 			"execute_code",
 			"helpers",
+			"this_schedule",
 		]);
 	});
 

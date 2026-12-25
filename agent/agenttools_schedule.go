@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"galopin/internal/backend"
 	"galopin/internal/decide"
@@ -15,9 +16,10 @@ import (
 
 // The schedule tools (PROTOCOL.md §6 "Agent tools", §5 "Machine calls"): a
 // session's agent lists, creates, updates and deletes its owner's scheduled
-// actions. Schedules live in Cerea, so each tool is a machine call over the
-// link; this file gates it first. One permission key, `schedule`, covers the
-// three mutating tools, both as a rule and in the ceiling.
+// actions, and a scheduled run plans another check of its own. Schedules live
+// in Cerea, so each tool is a machine call over the link; this file gates it
+// first. One permission key, `schedule`, covers the four mutating tools, both
+// as a rule and in the ceiling.
 
 const (
 	// scheduleKey is the permission key of the mutating schedule tools.
@@ -30,6 +32,8 @@ const (
 	maxScheduleName = 200
 	// maxScheduleRuns bounds maxOccurrences, as Cerea does (1 to 100000).
 	maxScheduleRuns = 100000
+	// maxAgainNote bounds schedule_again's note, as Cerea does.
+	maxAgainNote = 1000
 )
 
 // machineCaller is the link's call half (link.Link), an interface so the
@@ -60,30 +64,37 @@ const (
 // tools"): the tool, the ceiling's word for `schedule`, the rule's word
 // (the session's Deny/Ask/Allow, which covers it, and the machine's own
 // rules), whether the machine's own rules deny `schedule` outright, whether
-// the calling session is a scheduled run, and whether the call only stops one
-// of that run's own schedules.
+// the calling session is a scheduled run, whether that run's schedule was
+// itself made by a run (true when Cerea does not say), and whether the call
+// only stops one of that run's own schedules.
 type scheduleFacts struct {
 	tool         string
 	ceiling      permrules.Action
 	grant        permrules.Action
 	machineDeny  bool
 	scheduledRun bool
+	madeByRun    bool
 	selfStop     bool
 }
 
 // decideSchedule is the whole decision table. Its order matters, and the
-// tests pin it: the ceiling's deny and the machine's own deny refuse, a
-// ceiling of ask raises the card on Ask and Auto (on Allow it is answered once
-// and runs, because Allow never asks), a run stopping its own schedule goes
-// through (even under the session's Deny: stopping only reduces activity),
-// the session's Deny refuses the rest, and only then do the tool's own rules
-// apply.
+// tests pin it: the ceiling's deny and the machine's own deny refuse,
+// schedule_again outside a scheduled run is refused (there is nothing to
+// check again), a ceiling of ask raises the card on Ask and Auto (on Allow it
+// is answered once and runs, because Allow never asks), a run planning another
+// check of, or stopping, its own schedule goes through (even under the
+// session's Deny: it only repeats later what the schedule already does with
+// the same access, or does less), the session's Deny refuses the rest, and
+// only then do the tool's own rules apply.
 //
 //   - schedule_list: never a card; refused only when the ceiling denies.
 //   - schedule_create: like an ordinary tool (Allow covers it, Ask cards, Deny
-//     refuses) — except from a scheduled run, where it raises a card on Ask and
-//     Auto (the runaway guard); on Allow the ask is auto-answered once and the
-//     create runs, as every Allow call does.
+//     refuses) — except from a run of a schedule that a run itself made (or
+//     where Cerea does not say), where it raises a card on Ask and Auto (the
+//     runaway guard); on Allow the ask is auto-answered once and the create
+//     runs, as every Allow call does.
+//   - schedule_again: only from a scheduled run, with no card unless the
+//     ceiling asks.
 //   - schedule_update / schedule_delete: no card when the call only pauses or
 //     deletes a schedule the caller is a run of; a card for anything else,
 //     whatever the rule says.
@@ -97,10 +108,13 @@ func decideSchedule(f scheduleFacts) (scheduleOutcome, string) {
 	if f.machineDeny {
 		return scheduleRefuse, "this machine's rules do not allow schedule changes"
 	}
+	if f.tool == "schedule_again" && !f.scheduledRun {
+		return scheduleRefuse, "this session is not a scheduled run, so there is no schedule to check again; use schedule_create to schedule something"
+	}
 	if f.ceiling == permrules.Ask {
 		return scheduleAsk, "ceiling"
 	}
-	if f.tool != "schedule_create" && f.selfStop {
+	if f.tool == "schedule_again" || (f.tool != "schedule_create" && f.selfStop) {
 		return scheduleAuto, "own schedule"
 	}
 	if f.grant == permrules.Deny {
@@ -108,7 +122,7 @@ func decideSchedule(f scheduleFacts) (scheduleOutcome, string) {
 	}
 	switch f.tool {
 	case "schedule_create":
-		if f.scheduledRun {
+		if f.scheduledRun && f.madeByRun {
 			return scheduleAsk, "scheduled run"
 		}
 		if f.grant == permrules.Allow {
@@ -124,7 +138,8 @@ func decideSchedule(f scheduleFacts) (scheduleOutcome, string) {
 // with what is not yet known (a scheduled run, self) read in the caller's
 // favour, so a refusal here is one the full facts would give too.
 func earlyRefusal(f scheduleFacts) error {
-	f.scheduledRun = false
+	f.scheduledRun = f.tool == "schedule_again"
+	f.madeByRun = false
 	f.selfStop = f.tool != "schedule_create"
 	if outcome, reason := decideSchedule(f); outcome == scheduleRefuse {
 		return refuse("%s", reason)
@@ -198,6 +213,9 @@ func (at *agentTools) cereaCall(ctx context.Context, tc *toolCaller, op string, 
 		case "unavailable":
 			return nil, refuse("Cerea is not reachable right now (%s); try again later", operr.Message)
 		case "unsupported":
+			if op == "again" {
+				return nil, refuse("this Cerea cannot plan another check yet; update it")
+			}
 			return nil, refuse("this Cerea does not support schedules from agents; update it")
 		}
 		return nil, refuse("Cerea refused this (%s): %s", operr.Code, operr.Message)
@@ -239,23 +257,33 @@ func (at *agentTools) findSchedule(ctx context.Context, tc *toolCaller, id strin
 	return scheduleItem{}, refuse("no schedule %q on this machine; use schedule_list", id)
 }
 
+// runContext is what Cerea says about the calling session (schedule.context).
+type runContext struct {
+	// runOf is the schedule the session is a run of, "" for none and "unknown"
+	// for an unreadable answer (unknown is not "not a run").
+	runOf string
+	// madeByRun says that schedule was itself made by a run. An older Cerea
+	// does not say (byRun absent), which reads as true: the guard stays.
+	madeByRun bool
+}
+
 // scheduleContext asks Cerea whether the caller is a scheduled run.
-func (at *agentTools) scheduleContext(ctx context.Context, tc *toolCaller) (string, error) {
+func (at *agentTools) scheduleContext(ctx context.Context, tc *toolCaller) (runContext, error) {
 	raw, err := at.cereaCall(ctx, tc, "context", map[string]any{})
 	if err != nil {
-		return "", err
+		return runContext{}, err
 	}
 	var c struct {
 		ScheduledRunOf *string `json:"scheduledRunOf"`
+		ByRun          *bool   `json:"byRun"`
 	}
 	if json.Unmarshal(raw, &c) != nil {
-		// Unknown is not "not a run": the guard reads it as one.
-		return "unknown", nil
+		return runContext{runOf: "unknown", madeByRun: true}, nil
 	}
 	if c.ScheduledRunOf == nil {
-		return "", nil
+		return runContext{}, nil
 	}
-	return *c.ScheduledRunOf, nil
+	return runContext{runOf: *c.ScheduledRunOf, madeByRun: c.ByRun == nil || *c.ByRun}, nil
 }
 
 // scheduleFields are the create/update fields, decoded strictly.
@@ -559,11 +587,11 @@ func (at *agentTools) scheduleCreate(ctx context.Context, tc *toolCaller, call b
 	if err := earlyRefusal(facts); err != nil {
 		return "", ref, err
 	}
-	runOf, err := at.scheduleContext(ctx, tc)
+	run, err := at.scheduleContext(ctx, tc)
 	if err != nil {
 		return "", ref, err
 	}
-	facts.scheduledRun = runOf != ""
+	facts.scheduledRun, facts.madeByRun = run.runOf != "", run.madeByRun
 	meta := map[string]any{"schedule": at.cardFields(tc, f)}
 	if facts.scheduledRun {
 		meta["scheduledRun"] = true
@@ -689,6 +717,80 @@ func (at *agentTools) scheduleDelete(ctx context.Context, tc *toolCaller, call b
 		return "", id, err
 	}
 	return withAutoApproved(raw, auto), id, nil
+}
+
+// againFields decodes schedule_again's arguments into the call's args. As in
+// readFields, "" and 0 mean "not given": opencode makes every argument
+// required. Cerea holds the limits on the time (15 minutes to 30 days).
+func againFields(raw []byte) (map[string]any, error) {
+	m, err := decodeObject(raw, "the arguments", "in_minutes", "at", "note")
+	if err != nil {
+		return nil, err
+	}
+	args := map[string]any{}
+	if v, ok := m["in_minutes"]; ok && string(v) != "null" && string(v) != `""` {
+		var n float64
+		if json.Unmarshal(v, &n) != nil || n != float64(int(n)) || n < 0 {
+			return nil, refuse("in_minutes must be a whole number of minutes from now, or 0 when you give at")
+		}
+		if n > 0 {
+			args["inMinutes"] = int(n)
+		}
+	}
+	for _, key := range []string{"at", "note"} {
+		v, ok := m[key]
+		if !ok || string(v) == "null" {
+			continue
+		}
+		var s string
+		if json.Unmarshal(v, &s) != nil {
+			return nil, refuse("%s must be a string", key)
+		}
+		if strings.TrimSpace(s) != "" {
+			args[key] = s
+		}
+	}
+	_, in := args["inMinutes"]
+	_, when := args["at"]
+	if in == when {
+		return nil, refuse("give exactly one of in_minutes (minutes from now) and at (an ISO 8601 time with its offset, such as 2026-01-31T09:00:00+01:00)")
+	}
+	if note, ok := args["note"].(string); ok && utf8.RuneCountInString(note) > maxAgainNote {
+		return nil, refuse("note is longer than %d characters", maxAgainNote)
+	}
+	return args, nil
+}
+
+// scheduleAgain implements schedule_again: one extra run of the schedule the
+// caller is a run of. The second result is that schedule's id for the audit
+// row.
+func (at *agentTools) scheduleAgain(ctx context.Context, tc *toolCaller, call backend.ToolCall) (string, string, error) {
+	args, err := againFields(call.Args)
+	if err != nil {
+		return "", "", err
+	}
+	facts := at.scheduleFactsFor(ctx, tc, call.Tool)
+	if err := earlyRefusal(facts); err != nil {
+		return "", "", err
+	}
+	run, err := at.scheduleContext(ctx, tc)
+	if err != nil {
+		return "", "", err
+	}
+	facts.scheduledRun, facts.madeByRun = run.runOf != "", run.madeByRun
+	ref := run.runOf
+	auto, err := at.scheduleGate(ctx, tc, call, facts, ref, backend.PermissionRequest{
+		Title:    "Plan another check of this schedule",
+		Metadata: map[string]any{"schedule": map[string]any{"id": ref, "self": true}, "again": args},
+	})
+	if err != nil {
+		return "", ref, err
+	}
+	raw, err := at.cereaCall(ctx, tc, "again", args)
+	if err != nil {
+		return "", ref, err
+	}
+	return withAutoApproved(raw, auto), ref, nil
 }
 
 // withAutoApproved adds autoApproved:true to a result that went through

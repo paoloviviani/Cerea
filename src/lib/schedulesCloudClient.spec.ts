@@ -130,6 +130,14 @@ describe("schedules", () => {
 		});
 	});
 
+	it("gives a planned check's time as a date", async () => {
+		api(() =>
+			Response.json({ items: [{ ...agentItem, again: { at: AT, note: "n" } }], maxSchedules: 7 })
+		);
+		const { schedules } = await listSchedules();
+		expect(schedules[0].again).toEqual({ at: new Date(AT), note: "n" });
+	});
+
 	it("sends the contract's shapes", async () => {
 		const sent = api(() => Response.json(agentItem));
 		const input = {

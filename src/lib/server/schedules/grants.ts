@@ -482,7 +482,10 @@ export async function accessTokenFor(
 export async function disableChatSchedules(userId: ObjectId, reason: string): Promise<number> {
 	const { modifiedCount } = await collections.schedules.updateMany(
 		{ userId: await ownerFilterValue(userId), kind: "chat", enabled: true },
-		{ $set: { enabled: false, nextRunAt: null, disabledReason: reason, updatedAt: new Date() } }
+		{
+			$set: { enabled: false, nextRunAt: null, disabledReason: reason, updatedAt: new Date() },
+			$unset: { again: "" },
+		}
 	);
 	return modifiedCount;
 }

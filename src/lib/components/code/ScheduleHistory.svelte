@@ -100,6 +100,10 @@
 								<span class="text-sm text-ink">{formatWhenLong(run.firedAt)}</span>
 								{#if run.trigger === "manual"}
 									<span class="text-xs text-ink-muted">{m["code.schedule_history.run_now"]()}</span>
+								{:else if run.trigger === "again"}
+									<span class="text-xs text-ink-muted" data-testid="extra-check"
+										>{m["code.schedule_history.extra_check"]()}</span
+									>
 								{/if}
 							</div>
 							{#if run.detail}

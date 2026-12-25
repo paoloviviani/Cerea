@@ -193,6 +193,8 @@ export interface TurnPolicyInput {
 	allowedFetchUrls: Set<string>;
 	listedPictures?: Set<string>;
 	askBeforeImages: boolean;
+	/** Nobody sent this turn (a resumed scheduled or woken one): see `toolApproval.startedByNobody`. */
+	startedByNobody?: boolean;
 
 	// A message the user sent meanwhile (ADR 0172).
 	/** Whose run it is, for the limits a send of the waiting message would meet. */
@@ -656,6 +658,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				webFetchAllowedUrls: input.allowedFetchUrls,
 				...(input.listedPictures ? { webFetchListedPictures: input.listedPictures } : {}),
 				...(input.askBeforeImages ? { askBeforeImages: true } : {}),
+				...(input.startedByNobody ? { startedByNobody: true } : {}),
 				...(unattended ? { unattended: true } : {}),
 			},
 		};
