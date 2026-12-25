@@ -77,6 +77,20 @@ chats as regular chats**.
 The **In this chat** panel has **Save this chat**: a Markdown or JSON file, with the assistant's
 thinking, and tool calls if you ask for them.
 
+### Send while a reply is being written
+
+You do not have to wait for a reply to end. Type your next message and press **Enter** or **Send**:
+it waits above the box and is sent when the reply ends, even if you close the page meanwhile.
+
+- The pencil takes a waiting message back into the box, to change it. The cross drops it.
+- Several waiting messages are sent together, as one. A chat holds at most 10.
+- **Stop and send**, under the arrow beside **Send**, ends the reply and sends your message at once.
+- If you press **Stop**, or the reply fails, what was waiting goes back into the box instead of being
+  sent.
+
+A waiting message does not change the reply being written. While the assistant waits for your approval
+or an answer, you can send as before.
+
 ## Models and effort
 
 The model button in the message box opens the list of models. Up to ten models are all listed. With

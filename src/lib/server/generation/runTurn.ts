@@ -46,6 +46,7 @@ import { MetricsServer } from "#lib/server/metrics.ts";
 import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 import type { PreparedTurn } from "#lib/server/generation/startTurn.ts";
+import { deliver } from "#lib/server/generation/waitingMessages.ts";
 
 /** A preview of a call still being written: never logged. */
 export type DraftUpdate = MessageArtifactDraftUpdate | MessageToolDraftUpdate;
@@ -359,6 +360,10 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				logger.warn(err, "Failed to consume stop marker")
 			);
 		}
+
+		// What the user sent meanwhile goes now that the reply is over (ADR 0172): never awaited, and
+		// nothing where it only parked.
+		void deliver(convId, { ip });
 	}
 
 	async function runToEnd() {

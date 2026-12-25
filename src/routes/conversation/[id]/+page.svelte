@@ -14,10 +14,8 @@
 	import { beforeNavigate, goto } from "$app/navigation";
 	import {
 		chatDraftKey,
-		clearSentComposerDraft,
-		isSentDraft,
+		dropUnsentDraft,
 		keepUnsentSendAsDraft,
-		readComposerDraft,
 		restoresSendText,
 		writeComposerDraft,
 	} from "#lib/utils/composerDraft.ts";
@@ -71,6 +69,11 @@
 	import { trackAttachmentSource } from "#lib/utils/execution/attachmentMounts.svelte.ts";
 	import { prunedVersions } from "#lib/stores/prunedVersions.svelte.ts";
 	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
+	import {
+		WaitingMessages,
+		waitingPoll,
+		type Returned,
+	} from "#lib/utils/waitingMessages.svelte.ts";
 
 	let { data } = $props();
 
@@ -147,6 +150,10 @@
 	let refusals = 0;
 	/** A reply an answer given here carries on, which need not be the last one. */
 	let answeredMessageId: string | undefined;
+	/** A send is taking files from the composer: they are not to be taken twice. */
+	let sendingFiles = $state(false);
+	/** Some of the box's text was spoken. */
+	let dictatedDraft = $state(false);
 
 	let files: File[] = $state([]);
 	// Attachments that were not sent do not follow the user into another chat.
@@ -275,7 +282,7 @@
 		(!navigating.to || navigating.to.params?.id === page.params.id);
 
 	/** Puts a send's unsent text in its chat's draft, and in the box when that chat is on screen. */
-	function keepText(send: Send) {
+	function keepText(send: Pick<Send, "chat" | "text" | "kept">) {
 		if (!send.text) return;
 		const here = !destroyed && page.params.id === send.chat;
 		const kept = keepUnsentSendAsDraft(
@@ -289,22 +296,14 @@
 	}
 
 	/** The server has a send whose text was kept when the user left: it is no longer unsent. */
-	function dropKept(send: Send) {
+	function dropKept(send: Pick<Send, "chat" | "kept">) {
 		const sent = send.kept;
 		if (!sent) return;
 		send.kept = undefined;
 		const key = chatDraftKey(send.chat);
 		const here = !destroyed && page.params.id === send.chat;
-		const now = here ? draft : (readComposerDraft(key) ?? "");
-		// Text typed since was put after it.
-		if (now.startsWith(`${sent}\n\n`)) {
-			const rest = now.slice(sent.length + 2);
-			writeComposerDraft(key, rest);
-			if (here) draft = rest;
-			return;
-		}
-		clearSentComposerDraft(key, sent);
-		if (here && isSentDraft(now, sent)) draft = "";
+		const rest = dropUnsentDraft(key, sent, here ? draft : undefined);
+		if (here) draft = rest;
 	}
 
 	/**
@@ -437,17 +436,20 @@
 			return;
 		}
 		sends.add(send);
+		if (send.hasFiles) sendingFiles = true;
 		if (earlierSync) {
 			send.waiting = true;
 			await waitForPostTurnSync(earlierSync);
 			send.waiting = false;
 			if (gone()) {
 				sends.delete(send);
+				sendingFiles = false;
 				return keepForLater();
 			}
 			// The refresh found the chat deleted: the text goes back in the box.
 			if (data.deleted) {
 				sends.delete(send);
+				sendingFiles = false;
 				return giveBack(send);
 			}
 		}
@@ -621,8 +623,6 @@
 
 				send.posted = true;
 				if (uploads) uploadsSent(uploads);
-				// Only while the person chose "From this device"; never otherwise.
-				const location = $settings.locationMode === "device" ? currentDeviceLocation() : undefined;
 				await postMessage(
 					sendConvId,
 					{
@@ -635,10 +635,7 @@
 						...(mode === "retry" ? {} : { text: prompt || undefined }),
 						...(uploads?.length ? { uploads } : {}),
 						...(again?.length ? { files: again } : {}),
-						timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-						...(location ? { location } : {}),
-						// The page runs Python itself.
-						abilities: ["python"],
+						...sendContext(),
 					},
 					{ signal, again: () => !send.stopped }
 				);
@@ -687,6 +684,7 @@
 			send.hasFiles = false;
 			send.settled = true;
 			send.settle(true);
+			sendingFiles = false;
 			// A Stop pressed on the way is being sent now; there is nothing to follow.
 			if (send.stopped) return release(send);
 			if (gone()) {
@@ -730,6 +728,7 @@
 			release(send);
 			send.settled = true;
 			send.settle(false);
+			sendingFiles = false;
 			try {
 				// Only re-run the loads that actually need fresh data: the
 				// conversation page (new messages) and the sidebar list
@@ -938,6 +937,7 @@
 				refused = reply;
 				if (convId === runConvId) reloadLater(runConvId);
 			} else if (!aborted) {
+				void waiting.refresh(runConvId);
 				refusals = 0;
 				reattachGuard.ended(reply, Date.now());
 				// Reconcile with the canonical message once the run ends. Skip on abort
@@ -1021,6 +1021,7 @@
 				? drawn.eventNumber
 				: (lastAssistant?.materializedSeq ?? (lastAssistant?.content ? undefined : 0));
 
+		waiting.stopping(convId);
 		stopRequestedFor = convId;
 		const stoppedConvId = convId;
 		$isAborted = true;
@@ -1110,6 +1111,133 @@
 		void done.finally(() => window.removeEventListener("pagehide", onPageHide));
 
 		await refreshAfterStop(stoppedConvId, sending?.replyId ?? lastAssistant?.id, done);
+		// The stop held what waited: it comes back to the box.
+		void waiting.refresh(stoppedConvId);
+		return done;
+	}
+
+	const waiting = new WaitingMessages({
+		showing,
+		messages: () => messages,
+		giveBack: returnToBox,
+		keep: (chat, text) => keepText({ chat, text }),
+		unkeep: (chat, text) => dropKept({ chat, kept: text }),
+		reload: async (chat) => {
+			// A send's messages are not yet the server's: loading now would drop them.
+			if (owner || pending) return false;
+			const sync = Promise.all([
+				safeInvalidate(UrlDependency.Conversation),
+				convsStore.refresh(),
+			]).then(() => tick());
+			postTurnSyncs.set(chat, sync);
+			try {
+				await sync;
+			} catch (err) {
+				console.error(err);
+				return false;
+			} finally {
+				if (postTurnSyncs.get(chat) === sync) postTurnSyncs.delete(chat);
+			}
+			return showing(chat);
+		},
+		failed: (sentence) => ($error = sentence),
+	});
+
+	/** Puts what did not go back in the box, ahead of anything typed since. */
+	function returnToBox(chat: string, returned: Returned) {
+		const here = showing(chat);
+		if (returned.replaces) dropKept({ chat, kept: returned.replaces });
+		if (returned.text) {
+			const kept = keepUnsentSendAsDraft(
+				chatDraftKey(chat),
+				returned.text,
+				here && draft ? draft : undefined
+			);
+			if (here) {
+				draft = kept;
+				if (returned.dictated) dictatedDraft = true;
+			}
+		}
+		if (here && returned.files.length) files = [...returned.files, ...files];
+		if (returned.lostFiles || (!here && returned.files.length)) {
+			$error = m["chat.page.attachments_not_kept"]();
+		}
+	}
+
+	/** Where and when a message was written, as every send says it. */
+	function sendContext() {
+		// Only while the person chose "From this device"; never otherwise.
+		const location = $settings.locationMode === "device" ? currentDeviceLocation() : undefined;
+		return {
+			timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			...(location ? { location } : {}),
+			// The page runs Python itself.
+			abilities: ["python" as const],
+		};
+	}
+
+	/** A message sent while the reply runs: it waits on the server for the reply to end. */
+	function queueMessage(content: string, opts?: { dictated?: boolean }) {
+		const chat = convId;
+		const sending = owner?.chat === chat ? owner : undefined;
+		// The reply being followed can be on another branch than the one on screen.
+		const onScreen = messagesPath.some((m) => m.id === followedId);
+		const waitsFor =
+			sending?.replyId ??
+			(reattachController && onScreen ? followedId : undefined) ??
+			(
+				messagesPath.findLast(isRunningReply) ??
+				messagesPath.findLast((m) => m.from === "assistant")
+			)?.id;
+		if (!waitsFor) {
+			draft = content;
+			if (opts?.dictated) dictatedDraft = true;
+			return;
+		}
+		// Over already, stopped or failed, while another branch runs: nothing will end it.
+		const reply = sending ? undefined : messages.find((m) => m.id === waitsFor);
+		if (
+			reply &&
+			(reply.interrupted || turnStateOf(reply)?.state === "failed" || streamErrorOf(reply))
+		) {
+			void writeMessage({ prompt: content, dictated: opts?.dictated === true });
+			return;
+		}
+		const taken = [...files];
+		files = [];
+		void waiting.add(
+			chat,
+			{
+				text: content,
+				files: taken,
+				dictated: opts?.dictated === true,
+				waitsFor,
+				...sendContext(),
+			},
+			sending ? sending.stored : Promise.resolve(true)
+		);
+	}
+
+	/** "Stop and send": ends the reply, then sends this at once. */
+	async function stopAndSend(content: string, opts?: { dictated?: boolean }) {
+		const chat = convId;
+		const taken = [...files];
+		const dictated = opts?.dictated === true;
+		// Out of the box while the stop is on its way, so that nothing else sends them.
+		files = [];
+		const shown = waiting.placeholder(chat, content, taken.length);
+		const stopped = await stopGeneration();
+		shown();
+		if (!showing(chat)) {
+			const lostFiles = taken.length > 0;
+			return returnToBox(chat, { text: content, files: [], dictated, lostFiles });
+		}
+		// A send takes its files from the box, and leaves them there if it is not taken.
+		files = [...taken, ...files];
+		if (!stopped) {
+			return returnToBox(chat, { text: content, files: [], dictated, lostFiles: false });
+		}
+		await writeMessage({ prompt: content, dictated, resendFiles: taken });
 	}
 
 	// Stop has just closed the reply's stream: what the stop changed, such as a card that was
@@ -1175,6 +1303,12 @@
 	});
 
 	async function onMessage(content: string, opts?: { dictated?: boolean }) {
+		// The reply has just ended and what waited for it has not gone yet: this goes behind it.
+		// Not under a reply that waits for an approval or a question: that send goes as ever.
+		const reply = messagesPath.findLast((m) => m.from === "assistant");
+		const state = reply && turnStateOf(reply)?.state;
+		const parked = state === "waiting" || state === "awaiting_input";
+		if (!parked && waiting.expects(convId)) return queueMessage(content, opts);
 		await writeMessage({ prompt: content, dictated: opts?.dictated === true });
 	}
 
@@ -1296,6 +1430,7 @@
 			reattachController?.abort();
 			reattachController = undefined;
 			clearTimeout(reattachRetryTimer);
+			waiting.abandon(id);
 			for (const reply of messages) {
 				if (!isAssistantGenerationTerminal(reply)) reply.interrupted = true;
 			}
@@ -1345,6 +1480,23 @@
 		});
 	});
 
+	// The messages waiting in the chat: read when it opens, when the feed says they or its turns
+	// changed, and now and then while some wait.
+	$effect(() => {
+		const chat = convId;
+		activeGenerations.waitingSignature(chat);
+		activeGenerations.has(chat);
+		activeGenerations.latestMessageId(chat);
+		if (browser) untrack(() => void waiting.refresh(chat));
+	});
+	let someWait = $derived(waiting.has(convId));
+	$effect(() => {
+		if (!someWait) return;
+		const chat = convId;
+		const timer = setInterval(() => void waiting.refresh(chat), waitingPoll.ms);
+		return () => clearInterval(timer);
+	});
+
 	// No discovery here, by design: the reattach subscription is keyed by the
 	// TURN and stays open across parks and questions, so resumes and answers
 	// arrive on the held connection. The turn state travels in-band; the only
@@ -1392,6 +1544,7 @@
 			() => {}
 		);
 
+		if (!stays) waiting.keepUnsent(chat);
 		const typed = draft;
 		const texts = here.map((send) => send.text);
 		const held = owner?.chat === chat ? owner : undefined;
@@ -1460,6 +1613,13 @@
 	onretry={onRetry}
 	onshowAlternateMsg={onShowAlternateMsg}
 	onstop={stopGeneration}
+	waiting={waiting.items(convId)}
+	onqueue={queueMessage}
+	onstopandsend={stopAndSend}
+	onwaitingedit={(id) => void waiting.edit(convId, id)}
+	onwaitingcancel={(id) => void waiting.cancel(convId, id)}
+	queueBlocked={sendingFiles}
+	bind:dictated={dictatedDraft}
 	models={data.models}
 	currentModel={findCurrentModel(data.models, data.oldModels, data.model)}
 	chatModelId={data.model}

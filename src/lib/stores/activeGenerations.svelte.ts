@@ -32,6 +32,18 @@ export class ActiveGenerationsStore {
 	#ids = new SvelteSet<string>();
 	#parked = new SvelteMap<string, ParkedTurn>();
 	#latest = new SvelteMap<string, string>();
+	#waiting = new SvelteMap<string, string>();
+
+	/** Changes when the messages waiting in the watched chat do, as the live feed says. */
+	waitingSignature(conversationId: string | ObjectId): string {
+		return this.#waiting.get(String(conversationId)) ?? "";
+	}
+
+	setWaiting(conversationId: string, signature: string): void {
+		if (this.waitingSignature(conversationId) !== signature) {
+			this.#waiting.set(conversationId, signature);
+		}
+	}
 
 	has(conversationId: string | ObjectId): boolean {
 		return this.#ids.has(String(conversationId));

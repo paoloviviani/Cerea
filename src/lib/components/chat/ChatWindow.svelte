@@ -30,7 +30,6 @@
 	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 	import { DESKTOP_MEDIA_QUERY } from "#lib/utils/isDesktop.svelte.ts";
 
-	import IconArrowUp from "~icons/lucide/arrow-up";
 	import IconMic from "~icons/lucide/mic";
 	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
@@ -48,6 +47,9 @@
 	import type { DictationAnchor } from "#lib/utils/dictation.ts";
 	import { DictationWriter } from "#lib/utils/liveDictation.ts";
 	import StopGeneratingBtn from "../StopGeneratingBtn.svelte";
+	import SendSplitButton from "./SendSplitButton.svelte";
+	import QueuedMessages from "../code/QueuedMessages.svelte";
+	import type { WaitingItem } from "#lib/utils/waitingMessages.svelte.ts";
 	import type { Model } from "#lib/types/Model.ts";
 	import FileDropzone from "./FileDropzone.svelte";
 	import { base } from "#lib/utils/base.ts";
@@ -134,6 +136,21 @@
 		files?: File[];
 		onmessage?: (content: string, opts?: { dictated?: boolean }) => void;
 		onstop?: () => void;
+		/**
+		 * Sends a message while the reply runs: it waits for the reply to end. Without it, the
+		 * composer waits instead.
+		 */
+		onqueue?: (content: string, opts?: { dictated?: boolean }) => void;
+		/** Stops the reply, then sends this at once. */
+		onstopandsend?: (content: string, opts?: { dictated?: boolean }) => void;
+		/** The messages waiting for the reply to end. */
+		waiting?: WaitingItem[];
+		onwaitingedit?: (id: string) => void;
+		onwaitingcancel?: (id: string) => void;
+		/** A send is still taking the box's files: nothing more can wait behind it yet. */
+		queueBlocked?: boolean;
+		/** Some of the draft was spoken (see `Message.dictated`). */
+		dictated?: boolean;
 		onretry?: (payload: {
 			id: Message["id"];
 			content?: string;
@@ -199,6 +216,13 @@
 		chatModelId,
 		onmessage,
 		onstop,
+		onqueue,
+		onstopandsend,
+		waiting = [],
+		onwaitingedit,
+		onwaitingcancel,
+		queueBlocked = false,
+		dictated = $bindable(false),
 		onretry,
 		onshowAlternateMsg,
 		knowledgeBases = $bindable([]),
@@ -237,6 +261,10 @@
 	}
 
 	let isReadOnly = $derived(!models.some((model) => model.id === currentModel.id));
+	/** A message typed while the reply runs can wait for it. */
+	let canQueue = $derived(!!onqueue && loading && !isReadOnly && !queueBlocked);
+	/** A reply runs and nothing can be sent meanwhile. */
+	let busy = $derived(loading && !canQueue);
 
 	// Unsent-text persistence for the composer below: one draft per
 	// conversation (`home` before one exists), kept on this device only.
@@ -450,20 +478,37 @@
 
 	const handleSubmit = () => {
 		// Never while the microphone is live: the words are still arriving.
-		if (deleted || requireAuthUser() || loading || (!draft && !files.length)) return;
-		if (isTranscribing || isRecording) return;
-		tap();
+		if (deleted || requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording)
+			return;
+		if (loading) {
+			if (canQueue) deliver(onqueue);
+			return;
+		}
 		column?.notifySend();
+		deliver(onmessage);
+	};
+
+	function deliver(to: Props["onmessage"]) {
+		tap();
 		lastSentDictated = dictated;
-		onmessage?.(draft, dictated ? { dictated: true } : undefined);
+		const text = draft;
+		const opts = dictated ? { dictated: true } : undefined;
+		// Emptied first: a callback that cannot take the message puts it back.
 		draft = "";
 		dictated = false;
-	};
+		to?.(text, opts);
+	}
+
+	function handleStopAndSend() {
+		if (deleted || requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording)
+			return;
+		column?.notifySend();
+		deliver(onstopandsend);
+	}
 
 	// Some of the draft was spoken (a model transcript or the browser's dictation):
 	// the message goes out marked. Kept when the text is edited; typing alone never
 	// sets it; an emptied box starts over.
-	let dictated = $state(false);
 	let lastSentDictated = false;
 	$effect(() => {
 		if (!draft) dictated = false;
@@ -1072,7 +1117,7 @@
 			{#if showStarters}
 				<ChatStarters onstarter={pickStarter} />
 			{/if}
-			<ComposerFileChips bind:files hidden={loading} />
+			<ComposerFileChips bind:files hidden={busy} />
 
 			<div class="w-full">
 				{#if pinAsks}
@@ -1129,6 +1174,16 @@
 						</button>
 					</div>
 				{/if}
+				<QueuedMessages
+					queued={waiting}
+					label={m["chat.waiting.label"]()}
+					waiting={m["chat.waiting.status"]()}
+					editLabel={m["chat.waiting.edit"]()}
+					cancelLabel={m["chat.waiting.cancel"]()}
+					filesLabel={(count) => m["chat.waiting.files"]({ count })}
+					onedit={(id) => onwaitingedit?.(id)}
+					oncancel={(id) => onwaitingcancel?.(id)}
+				/>
 				{#if deleted}
 					<p id="chat-deleted-reason" class="mb-2 px-1 text-sm text-ink-muted">
 						{m["chat.page.deleted_elsewhere"]()}
@@ -1146,7 +1201,15 @@
 						"opacity-30": isReadOnly,
 						"max-sm:mb-4": focused && isVirtualKeyboard(),
 					}}
-					style:--composer-actions-width={transcriptionEnabled && !loading ? "5.25rem" : "2.75rem"}
+					style:--composer-actions-width={!loading
+						? transcriptionEnabled
+							? "5.25rem"
+							: "2.75rem"
+						: canQueue
+							? transcriptionEnabled
+								? "8.75rem"
+								: "6.25rem"
+							: "2.75rem"}
 				>
 					<!-- The pill row's own width cap (ChatInput.svelte) reserves
 					     this much for whatever trailingActions renders. Below `sm`
@@ -1180,7 +1243,7 @@
 										: isTranscribing
 											? m["chat.voice.transcribing"]()
 											: m["chat.window.ask"]()}
-									{loading}
+									loading={busy}
 									bind:value={draft}
 									bind:dictated
 									{draftKey}
@@ -1277,60 +1340,55 @@
 					     coincidence, and stranded below it as soon as the pill row
 					     wrapped to a second line or grew for any other reason (brief
 					     item 2). -->
-					{#if loading}
-						<StopGeneratingBtn
-							onClick={() => {
-								hapticError();
-								onstop?.();
-							}}
-							showBorder={true}
-							classNames="{pinned
-								? 'absolute right-2 bottom-2 size-8'
-								: 'size-8'} self-end rounded-full border border-line bg-surface transition-colors hover:bg-hover"
-						/>
-					{:else if !isRecording}
-						{#if transcriptionEnabled}
-							<button
-								type="button"
-								class="{pinned
-									? 'absolute right-10 bottom-2 mr-1.5 size-8'
-									: 'size-8'} btn self-end rounded-full text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
-								disabled={isReadOnly || isTranscribing}
-								onclick={startRecording}
-								aria-label={isTranscribing
-									? m["chat.voice.transcribing"]()
-									: m["chat.window.record"]()}
-							>
-								{#if isTranscribing}
-									<LucideLoaderCircle class="size-4 animate-spin" />
-								{:else}
-									<IconMic class="size-4" />
-								{/if}
-							</button>
-							<span class="sr-only" role="status"
-								>{isTranscribing ? m["chat.voice.transcribing"]() : ""}</span
-							>
+					<!-- Pinned, the buttons share one cluster; inline they are siblings of the pills. -->
+					<span class={pinned ? "absolute right-2 bottom-2 flex items-end gap-1.5" : "contents"}>
+						{#if loading}
+							<StopGeneratingBtn
+								onClick={() => {
+									hapticError();
+									onstop?.();
+								}}
+								showBorder={true}
+								classNames="size-8 self-end rounded-full border border-line bg-surface transition-colors hover:bg-hover"
+							/>
 						{/if}
-						<button
-							class="{pinned
-								? 'absolute right-2 bottom-2 size-8'
-								: 'size-8'} btn self-end rounded-full transition-colors focus-visible:shadow-focus {(!draft &&
-								!files.length) ||
-							isReadOnly ||
-							deleted ||
-							isTranscribing
-								? 'bg-sunken text-ink-faint'
-								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
-							disabled={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
-							aria-describedby={deleted ? "chat-deleted-reason" : undefined}
-							title={deleted ? m["chat.page.deleted_elsewhere"]() : undefined}
-							type="submit"
-							aria-label={m["chat.window.send"]()}
-							name="submit"
-						>
-							<IconArrowUp />
-						</button>
-					{/if}
+						{#if !busy && !isRecording}
+							{#if transcriptionEnabled}
+								<button
+									type="button"
+									class="btn size-8 self-end rounded-full text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+									disabled={isReadOnly || isTranscribing}
+									onclick={startRecording}
+									aria-label={isTranscribing
+										? m["chat.voice.transcribing"]()
+										: m["chat.window.record"]()}
+								>
+									{#if isTranscribing}
+										<LucideLoaderCircle class="size-4 animate-spin" />
+									{:else}
+										<IconMic class="size-4" />
+									{/if}
+								</button>
+								<span class="sr-only" role="status"
+									>{isTranscribing ? m["chat.voice.transcribing"]() : ""}</span
+								>
+							{/if}
+							<SendSplitButton
+								disabled={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
+								muted={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
+								label={m["chat.window.send"]()}
+								describedby={deleted ? "chat-deleted-reason" : undefined}
+								title={deleted
+									? m["chat.page.deleted_elsewhere"]()
+									: loading
+										? m["chat.waiting.send_title"]()
+										: undefined}
+								moreLabel={m["chat.waiting.more_send"]()}
+								stopAndSendLabel={m["chat.waiting.stop_and_send"]()}
+								onstopandsend={loading && onstopandsend ? handleStopAndSend : undefined}
+							/>
+						{/if}
+					</span>
 				{/snippet}
 				<!-- Only the caveat of a still-empty chat sits under the composer (desktop
 				     only). There is no "using tool…" line: the tool shows in the message

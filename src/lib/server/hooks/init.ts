@@ -25,6 +25,7 @@ import { offeredEnvServers } from "#lib/server/mcp/deploymentModes.ts";
 import { AbortedGenerations } from "#lib/server/abortedGenerations.ts";
 import { GenerationReaper } from "#lib/server/generation/reaper.ts";
 import { ParkedCallSweeper } from "#lib/server/generation/parkedSweeper.ts";
+import { WaitingMessageSweeper } from "#lib/server/generation/waitingMessages.ts";
 import { OrphanSweeper } from "#lib/server/knowledge/orphanSweep.ts";
 import { failInterruptedIngests } from "#lib/server/knowledge/service.ts";
 import { backfillApprovalResumes } from "#lib/server/generation/roundJoin.ts";
@@ -110,6 +111,7 @@ export async function initServer(): Promise<void> {
 	// Finalize generations whose pod died mid-run.
 	GenerationReaper.getInstance();
 	ParkedCallSweeper.getInstance();
+	WaitingMessageSweeper.getInstance();
 	// Deny-timeout for the tool-approval gate (ADR 0075): fails closed when
 	// nobody answers, rather than parking the turn forever.
 	ToolApprovalSweeper.getInstance();

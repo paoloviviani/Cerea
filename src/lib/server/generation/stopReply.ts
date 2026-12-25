@@ -5,6 +5,7 @@ import { collections } from "#lib/server/database.ts";
 import { isUnfinished, replyStatus } from "#lib/server/api/v3/serialize/status.ts";
 import { endRoundOnStop } from "#lib/server/generation/parkedSweeper.ts";
 import { replyKey } from "#lib/server/generation/replyStop.ts";
+import { holdWaitingMessages } from "#lib/server/generation/waitingMessages.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { Generation } from "#lib/types/Generation.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -37,6 +38,9 @@ export async function stopReply(
 	message: Message,
 	lastEvent?: number
 ): Promise<void> {
+	// First, so that the end of the run cannot send what waits for it, and also when it has just
+	// ended: the user who pressed Stop does not want it sent.
+	await holdWaitingMessages(conversationId, message.id);
 	if (!isUnfinished(await replyStatus(conversationId, message))) return;
 	const runs = await collections.generations
 		.find({ conversationId, messageId: message.id, status: "running" })

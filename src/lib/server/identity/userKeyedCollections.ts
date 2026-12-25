@@ -1271,6 +1271,18 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (_userId, ctx) => eraseByConversation(collections.messageSendClaims, ctx),
 	},
 	{
+		name: "waitingMessages",
+		owner: "userId, and conversationId",
+		mergeRule: "reassign",
+		eraseRule: "by-owner-or-conversation",
+		ownerField: "userId",
+		// Messages waiting to be sent: each is sent as the account that wrote it.
+		merge: (stray, target) =>
+			reassignSimpleOwned(collections.waitingMessages, "userId", stray, target),
+		erase: (userId, ctx) =>
+			eraseByOwnerOrConversation(collections.waitingMessages, "userId", userId, ctx),
+	},
+	{
 		name: "abortedGenerations",
 		owner: "conversationId (carries no owner field of its own)",
 		mergeRule: "follows-conversation",

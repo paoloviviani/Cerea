@@ -451,6 +451,7 @@ describe("events", () => {
 			replies: [{ conversationId: mine.id, messageId: "a", state: "awaiting_input" }],
 			approvals: [{ id: mine.approvalId, conversationId: mine.id }],
 			tasks: [],
+			waiting: [],
 		});
 
 		await collections.mcpElicitations.updateOne(

@@ -91,6 +91,7 @@ import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
 import type { MessageSendClaim } from "#lib/types/MessageSendClaim.ts";
+import type { WaitingMessage } from "#lib/types/WaitingMessage.ts";
 import type { CloudEnvironment, CloudEnvToken, CloudRemoval } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -280,6 +281,7 @@ export class Database {
 		const subAgentRuns = db.collection<SubAgentRun>("subAgentRuns");
 		const subAgentTranscripts = db.collection<SubAgentTranscript>("subAgentTranscripts");
 		const messageSendClaims = db.collection<MessageSendClaim>("messageSendClaims");
+		const waitingMessages = db.collection<WaitingMessage>("waitingMessages");
 		const semaphores = db.collection<Semaphore>("semaphores");
 		const configCollection = db.collection<ConfigKey>("config");
 		const migrationResults = db.collection<MigrationResult>("migrationResults");
@@ -516,6 +518,7 @@ export class Database {
 			subAgentRuns,
 			subAgentTranscripts,
 			messageSendClaims,
+			waitingMessages,
 			settings,
 			users,
 			sessions,
@@ -597,6 +600,7 @@ export class Database {
 			subAgentRuns,
 			subAgentTranscripts,
 			messageSendClaims,
+			waitingMessages,
 			settings,
 			users,
 			sessions,
@@ -1080,6 +1084,30 @@ export class Database {
 		messageSendClaims
 			.createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for messageSendClaims"));
+
+		// Messages waiting for a reply to end (ADR 0172). The client's id makes a repeat safe, and the
+		// one `leader` row per chat makes sure only one batch is being sent.
+		waitingMessages
+			.createIndex({ conversationId: 1, id: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating unique index for waitingMessages"));
+		waitingMessages
+			.createIndex(
+				{ conversationId: 1 },
+				{ unique: true, partialFilterExpression: { leader: true } }
+			)
+			.catch((e) => logger.error(e, "Error creating leader index for waitingMessages"));
+		waitingMessages
+			.createIndex({ state: 1, leaseUntil: 1 })
+			.catch((e) => logger.error(e, "Error creating index for waitingMessages by state"));
+		waitingMessages
+			.createIndex({ userId: 1 }, { partialFilterExpression: { userId: { $exists: true } } })
+			.catch((e) => logger.error(e, "Error creating index for waitingMessages by userId"));
+		waitingMessages
+			.createIndex({ sessionId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for waitingMessages by sessionId"));
+		waitingMessages
+			.createIndex({ doneAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for waitingMessages"));
 
 		parkedCalls
 			.createIndex({ parkedCallId: 1 }, { unique: true })

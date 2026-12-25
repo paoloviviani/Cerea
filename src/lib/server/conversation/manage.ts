@@ -15,6 +15,7 @@ import { turnGatewayCost } from "#lib/server/turnCost.ts";
 import { storeSettledCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
 import { ringChats } from "#lib/server/bus/channels.ts";
 import { deleteMessageSubtree, storeAsTree } from "./messageStore.ts";
+import { dropOrphanedWaitingMessages } from "#lib/server/generation/waitingMessages.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 
@@ -137,6 +138,7 @@ export async function deleteChatMessage(
 	if (!(await deleteMessageSubtree(convId, messageId))) {
 		error(500, "Deleting message failed");
 	}
+	await dropOrphanedWaitingMessages(convId);
 
 	// The project's memory base holds the whole-thread transcript, now stale:
 	// drop it so a later search cannot return the deleted text. The next turn

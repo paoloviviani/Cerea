@@ -15,6 +15,13 @@ const task = z.object({
 	state: openEnum(["running", "needs_user", "done", "failed", "cancelled", "interrupted"]),
 });
 
+const waiting = z.object({
+	conversationId: z.string(),
+	messages: z
+		.array(z.object({ id: z.string(), state: openEnum(["waiting", "sending", "held"]) }))
+		.describe("Those waiting in the chat now, oldest first: empty once none is."),
+});
+
 const agent = z.object({
 	computerId: z.string(),
 	agentId: z
@@ -38,6 +45,7 @@ export const eventSchemas = {
 	snapshot: z.object({
 		replies: z.array(reply).describe("The replies running or waiting."),
 		approvals: z.array(approval).describe("Those waiting for an answer."),
+		waiting: z.array(waiting).optional().describe("The chats with messages waiting to be sent."),
 		tasks: z.array(task).describe("The background tasks running or needing the user."),
 		agents: z
 			.array(agent)
@@ -52,6 +60,9 @@ export const eventSchemas = {
 	}),
 	reply,
 	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
+	waiting_messages: waiting.describe(
+		"A chat's waiting messages changed: read `GET /conversations/{id}/waiting-messages`."
+	),
 	task,
 	agent: agent.describe(
 		"An agent session changed: it replaces what you held for this `computerId` and `agentId`. It comes when the state changes, and also with the state it already had (`idle` included) when the session or one of its sub-agents was created or renamed, or when a session was deleted: read the lists again for what else changed, and notify only when the state differs from what you held. `gone` may name a session you did not hold. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."

@@ -5,6 +5,7 @@ import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { doorbellWaiter, pollInterval } from "#lib/server/bus/index.ts";
 import { liveChannelsFor } from "#lib/server/bus/channels.ts";
+import { waitingStatesOf } from "#lib/server/generation/waitingMessages.ts";
 
 /**
  * Cross-conversation liveness feed. Reports the user's own running generations —
@@ -137,10 +138,18 @@ export const GET: RequestHandler = async ({ locals, request, url }) => {
 						)
 					: null;
 
+				// The watched chat's waiting messages, so that the page reads them when they change.
+				const waiting = watched
+					? (await waitingStatesOf({ conversationId: watched, ...auth })).map(
+							({ id, state }) => `${id}:${state}`
+						)
+					: [];
+
 				sse.send("sync", {
 					running: runningPayload,
 					ended: endedPayload,
 					parked: parkedPayload,
+					...(watched ? { waiting: { conversationId: watched.toString(), ids: waiting } } : {}),
 					...(watched && latest
 						? { latest: { conversationId: watched.toString(), messageId: latest.messageId } }
 						: {}),
@@ -150,7 +159,9 @@ export const GET: RequestHandler = async ({ locals, request, url }) => {
 				// the parked states they must not hold the feed open. The last sync
 				// before the idle close already delivered them.
 				const liveParked = parked.some((turn) => turn.status !== "failed");
-				if (currentIds.size === 0 && !liveParked) idleSince ??= Date.now();
+				// A message about to be sent holds it open too, to report the turn it starts.
+				const sending = waiting.some((entry) => !entry.endsWith(":held"));
+				if (currentIds.size === 0 && !liveParked && !sending) idleSince ??= Date.now();
 				else idleSince = null;
 				return idleSince === null || Date.now() - idleSince < IDLE_MS_BEFORE_CLOSE;
 			};

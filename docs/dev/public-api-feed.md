@@ -65,19 +65,20 @@ the approval sweeper once the answer is a minute old.
 `GET /api/v3/events` is one `text/event-stream` per user: ids and states, never text. Read the
 details with the other endpoints.
 
-| Event             | Data                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `snapshot`        | first on every connection: `replies`, `approvals`, `tasks` now open, and, for a sign-in from the last 7 days, `agents` and `agentApprovals` |
-| `reply`           | `conversationId`, `messageId`, `state`                                                                                                      |
-| `approval`        | `id`, `conversationId`, `state` (`open`, `closed`)                                                                                          |
-| `task`            | `id`, `conversationId`, `state`                                                                                                             |
-| `schedule_run`    | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days                                                                       |
-| `conversation`    | `conversationId`, `change`: created, renamed, moved, archived, unarchived, deleted                                                          |
-| `connector`       | `connectorId`, `change`: created, changed, deleted                                                                                          |
-| `computer`        | `computerId`: added, confirmed, changed, removed, online or offline                                                                         |
-| `agent`           | `computerId`, `agentId` (the top session), `state`: running, waiting_approval, error, idle, gone                                            |
-| `agent_approval`  | `id`, `computerId`, `agentId` (the session that asks), `state` (`open`, `closed`)                                                           |
-| `reauth_required` | `code`: the sign-in grew older than 7 days during the stream                                                                                |
+| Event              | Data                                                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`         | first on every connection: `replies`, `approvals`, `tasks` now open, `waiting` (the chats with messages waiting), and, for a sign-in from the last 7 days, `agents` and `agentApprovals` |
+| `reply`            | `conversationId`, `messageId`, `state`                                                                                                                                                   |
+| `approval`         | `id`, `conversationId`, `state` (`open`, `closed`)                                                                                                                                       |
+| `task`             | `id`, `conversationId`, `state`                                                                                                                                                          |
+| `schedule_run`     | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days                                                                                                                    |
+| `conversation`     | `conversationId`, `change`: created, renamed, moved, archived, unarchived, deleted                                                                                                       |
+| `connector`        | `connectorId`, `change`: created, changed, deleted                                                                                                                                       |
+| `waiting_messages` | `conversationId`, `messages`: what waits there now, each `id` and `state`; an empty list once none does ([public-api-send.md](public-api-send.md#messages-sent-while-a-reply-runs))      |
+| `computer`         | `computerId`: added, confirmed, changed, removed, online or offline                                                                                                                      |
+| `agent`            | `computerId`, `agentId` (the top session), `state`: running, waiting_approval, error, idle, gone                                                                                         |
+| `agent_approval`   | `id`, `computerId`, `agentId` (the session that asks), `state` (`open`, `closed`)                                                                                                        |
+| `reauth_required`  | `code`: the sign-in grew older than 7 days during the stream                                                                                                                             |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and

@@ -37,6 +37,7 @@ import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { authTimeFresh, freshUntil } from "#lib/server/code/stepUp.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
+import { waitingStatesOf } from "#lib/server/generation/waitingMessages.ts";
 import { openAsks } from "./approvals.ts";
 import { onAccessEnded, takeStreamSlot } from "./streams.ts";
 
@@ -243,6 +244,37 @@ function tasks(locals: App.Locals) {
 			[...known]
 				.filter(([, task]) => ACTIVE_TASK.includes(task.state))
 				.map(([id, { conversationId, state }]) => ({ id, conversationId, state })),
+	};
+}
+
+/** Messages waiting for a reply to end (ADR 0172): per chat, their ids and states. */
+function waitingMessages(locals: App.Locals) {
+	let known = new Map<string, { id: string; state: string }[]>();
+	let read = false;
+	return {
+		async read() {
+			const now = new Map<string, { id: string; state: string }[]>();
+			for (const row of await waitingStatesOf(ownerCondition(locals))) {
+				const key = row.conversationId.toString();
+				now.set(key, [...(now.get(key) ?? []), { id: row.id, state: row.state }]);
+			}
+			return () => {
+				const events: Event[] = [];
+				if (read) {
+					for (const conversationId of new Set([...known.keys(), ...now.keys()])) {
+						const messages = now.get(conversationId) ?? [];
+						if (JSON.stringify(known.get(conversationId) ?? []) === JSON.stringify(messages)) {
+							continue;
+						}
+						events.push({ event: "waiting_messages", data: { conversationId, messages } });
+					}
+				}
+				known = now;
+				read = true;
+				return events;
+			};
+		},
+		snapshot: () => [...known].map(([conversationId, messages]) => ({ conversationId, messages })),
 	};
 }
 
@@ -536,6 +568,7 @@ class UserFeed {
 	private readonly replies;
 	private readonly approvals;
 	private readonly tasks;
+	private readonly waiting;
 	private readonly schedules;
 	private readonly conversations;
 	private readonly connectors;
@@ -567,6 +600,7 @@ class UserFeed {
 		this.replies = replies(locals);
 		this.approvals = approvals(locals);
 		this.tasks = tasks(locals);
+		this.waiting = waitingMessages(locals);
 		this.schedules = scheduleRuns(locals, () => [...this.subscribers].some((s) => s.fresh()));
 		this.conversations = conversationList(locals);
 		this.connectors = connectorList(locals);
@@ -673,7 +707,9 @@ class UserFeed {
 		let ended: Event[] = [];
 		if (live) {
 			const [reply, ...others] = await Promise.all(
-				[this.replies, this.approvals, this.tasks, this.schedules].map((s: Source) => s.read())
+				[this.replies, this.approvals, this.tasks, this.schedules, this.waiting].map((s: Source) =>
+					s.read()
+				)
 			);
 			ended = reply();
 			this.emit(ended);
@@ -721,6 +757,7 @@ class UserFeed {
 					replies: this.replies.snapshot(),
 					approvals: this.approvals.snapshot(),
 					tasks: this.tasks.snapshot(),
+					waiting: this.waiting.snapshot(),
 					...(recent ? this.agents.snapshot() : {}),
 				});
 				const until = subscriber.freshUntil();

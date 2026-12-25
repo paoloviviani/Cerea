@@ -40,6 +40,7 @@
 	import { tick, untrack } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { DropdownMenu } from "bits-ui";
+	import SendSplitButton from "../chat/SendSplitButton.svelte";
 	import ComposerFileChips from "#lib/components/chat/ComposerFileChips.svelte";
 	import ChatInput from "#lib/components/chat/ChatInput.svelte";
 	import FileDropzone from "#lib/components/chat/FileDropzone.svelte";
@@ -58,7 +59,6 @@
 	import { FileDrag } from "#lib/utils/fileDrag.svelte.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import StopGeneratingBtn from "#lib/components/StopGeneratingBtn.svelte";
-	import IconArrowUp from "~icons/lucide/arrow-up";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
 	import LucideCheck from "~icons/lucide/check";
 	import { composerPillClass } from "#lib/components/composerPill.ts";
@@ -1610,50 +1610,15 @@
 			/>
 		{/if}
 		{#if !running || steerSupported}
-			<span class="flex items-end">
-				<button
-					class="btn size-8 self-end transition-colors focus-visible:shadow-focus {running
-						? 'rounded-l-full rounded-r-none'
-						: 'rounded-full'} {!draft
-						? 'bg-sunken text-ink-faint'
-						: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
-					disabled={!draft.trim() || busy || enrollmentExpired || offline}
-					type="submit"
-					aria-label={m["code.composer.send"]()}
-					title={running ? m["code.composer.send_running"]() : undefined}
-					name="submit"
-				>
-					<IconArrowUp />
-				</button>
-				{#if running}
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger
-							class="btn h-8 w-5 flex-none self-end rounded-l-none rounded-r-full px-0 transition-colors focus-visible:shadow-focus {!draft
-								? 'bg-sunken text-ink-faint'
-								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
-							disabled={!draft.trim() || busy || enrollmentExpired || offline}
-							aria-label={m["code.composer.more_send"]()}
-						>
-							<LucideChevronDown class="size-3" />
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Portal>
-							<DropdownMenu.Content
-								class={menuContentClass}
-								side="top"
-								align="end"
-								sideOffset={8}
-								trapFocus={false}
-								onCloseAutoFocus={(e) => e.preventDefault()}
-								interactOutsideBehavior="defer-otherwise-close"
-							>
-								<DropdownMenu.Item class={menuItemClass} onSelect={() => void stopAndSend()}>
-									<span class="whitespace-nowrap">{m["code.composer.stop_and_send"]()}</span>
-								</DropdownMenu.Item>
-							</DropdownMenu.Content>
-						</DropdownMenu.Portal>
-					</DropdownMenu.Root>
-				{/if}
-			</span>
+			<SendSplitButton
+				disabled={!draft.trim() || busy || enrollmentExpired || offline}
+				muted={!draft}
+				label={m["code.composer.send"]()}
+				title={running ? m["code.composer.send_running"]() : undefined}
+				moreLabel={m["code.composer.more_send"]()}
+				stopAndSendLabel={m["code.composer.stop_and_send"]()}
+				onstopandsend={running ? () => void stopAndSend() : undefined}
+			/>
 		{/if}
 	</span>
 {/snippet}

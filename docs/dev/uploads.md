@@ -50,7 +50,7 @@ S3 alike.
 - Creates of one user run one at a time in a process. A create stores its row, then counts, and
   removes the row if that is over a limit. So the limits hold across processes without a lock; two
   processes at the very edge may both refuse.
-- `DELETE` answers 409 for an upload a message used or is being sent with.
+- `DELETE` answers 409 for an upload a message used, is being sent with or waits with.
 
 - Each call finds the row by id **and owner**; another user's id is a 404.
 - Size: the same limits as a send (30 MB, audio 25 MB), by the declared type at creation and by the
