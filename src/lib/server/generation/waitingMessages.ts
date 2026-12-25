@@ -239,7 +239,11 @@ export async function withdrawWaitingMessage(
 			return row;
 		}
 		const other = await collections.waitingMessages.findOne(where);
-		if (take && other?.take === take && other.keptUntil && other.keptUntil > now) return other;
+		if (take && other?.take === take && other.keptUntil && other.keptUntil > now) {
+			// Does nothing once released: repairs a first call that stopped before it got there.
+			await release([other]);
+			return other;
+		}
 		const free =
 			other?.state === "held" ||
 			(other?.state === "waiting" && !(other.reservedUntil && other.reservedUntil > now));

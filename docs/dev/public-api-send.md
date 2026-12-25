@@ -143,8 +143,10 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
   UUID); the same `take` within ten minutes is answered the same content, so a lost answer loses
   nothing. Another `take`, or none, is `not_found`. The row keeps text, files and uploads for that,
   never the location; the sweeper removes them after `keptUntil`, and an expired one is not answered
-  before it does. The uploads are released by the first answer only. The web page keeps one `take`
-  per message and repeats an unanswered `DELETE` with it.
+  before it does. A repeat releases the uploads only if the first call did not get to it. The web
+  page keeps one `take` per message with what it was for (cancel, or give back) and repeats an
+  unanswered `DELETE` with it, a 500 included: a few times at once, then at each reading of the
+  list. The line stays until it is answered; a refusal ends it.
 - **Withdrawn before it arrived.** A `DELETE` that finds no row for a version 4 id leaves a
   `withdrawn` marker (no content, no fingerprint) and answers `not_found`. The `POST` that follows,
   or that was still being processed, answers `gone` whatever it says, and lets its uploads go.

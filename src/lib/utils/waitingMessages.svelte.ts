@@ -81,6 +81,20 @@ interface Adding extends WaitingItem {
 	kept?: boolean;
 }
 
+/** A withdrawal that has not been answered. */
+interface Pending {
+	/** Its id, to repeat it with. */
+	take: string;
+	/** What it was for: to drop the message, or to give it back (an edit, or a held one). */
+	intent: "cancel" | "back";
+	/** The user was told that it got no answer. */
+	told: boolean;
+}
+
+/** The server said no to a withdrawal. A 500 does not say what it did: it may be repeated. */
+const withdrawalRefused = (err: unknown): boolean =>
+	sendRefused(err) && !(err instanceof ApiV3Error && err.code === "internal");
+
 /** Why a message was not sent, in the user's language where there is a sentence for it. */
 function refusalSentence({ code, detail }: NonNullable<Stored["refusal"]>): string {
 	if (code === "model_gone") return m["chats.model_gone"]();
@@ -97,8 +111,8 @@ export class WaitingMessages {
 	#adding = $state<Adding[]>([]);
 	/** The files of the messages this page stored, to give back without fetching them. */
 	#files = new Map<string, File[]>();
-	/** The id of the withdrawal of a message, kept until it is answered, to repeat it with. */
-	#takes = new Map<string, string>();
+	/** The withdrawals not answered yet, by message. */
+	#takes = new Map<string, Pending>();
 	/** Messages being withdrawn now: asked twice, the same `take` would answer twice. */
 	#taking = new Set<string>();
 	/** Bumped by every change made here, so that an older reading is not applied over it. */
@@ -208,10 +222,13 @@ export class WaitingMessages {
 	/** The chat was deleted, and its messages with it: their text goes back in the box. */
 	abandon(chat: string): void {
 		this.#gone.add(chat);
-		const rows = this.#unsent(chat);
+		const rows = this.#unsent(chat).filter((row) => this.#takes.get(row.id)?.intent !== "cancel");
 		const files = rows.flatMap((row) => this.#files.get(row.id) ?? []);
 		const lost = rows.filter((row) => row.uploads.length > 0 && !this.#files.has(row.id));
-		for (const row of this.#stored[chat] ?? []) this.#files.delete(row.id);
+		for (const row of this.#stored[chat] ?? []) {
+			this.#files.delete(row.id);
+			this.#takes.delete(row.id);
+		}
 		this.#stored = { ...this.#stored, [chat]: [] };
 		if (!rows.length) return;
 		this.#host.giveBack(chat, {
@@ -303,12 +320,23 @@ export class WaitingMessages {
 		}
 	}
 
-	/** Takes one back from the server; nothing when another tab has it, or it is already sent. */
-	async #withdraw(chat: string, id: string): Promise<WaitingContent | undefined> {
+	/**
+	 * Takes one back from the server; nothing when another tab has it, or it is already sent.
+	 * One that got no answer stays pending, and `#read` asks again.
+	 */
+	async #withdraw(
+		chat: string,
+		id: string,
+		intent: Pending["intent"],
+		{ again = true, automatic = false } = {}
+	): Promise<WaitingContent | undefined> {
 		if (this.#taking.has(id)) return undefined;
 		this.#taking.add(id);
+		const before = this.#takes.get(id);
+		const pending = { take: before?.take ?? v4(), intent, told: before?.told ?? false };
+		this.#takes.set(id, pending);
 		try {
-			const content = await this.#delete(chat, id);
+			const content = await this.#delete(chat, id, pending.take, again);
 			this.#takes.delete(id);
 			this.#version++;
 			this.#setRows(
@@ -317,9 +345,15 @@ export class WaitingMessages {
 			);
 			return content;
 		} catch (err) {
-			if (!(err instanceof ApiV3Error && err.status === 404)) {
-				this.#host.failed(sendRefusalSentence(err));
+			if (withdrawalRefused(err)) {
+				this.#takes.delete(id);
+				this.#files.delete(id);
+				if (err instanceof ApiV3Error && err.status === 404) return undefined;
 			}
+			// Asked again by the page itself: one telling is enough.
+			if (automatic && pending.told) return undefined;
+			pending.told = true;
+			this.#host.failed(sendRefusalSentence(err));
 			return undefined;
 		} finally {
 			this.#taking.delete(id);
@@ -327,30 +361,33 @@ export class WaitingMessages {
 	}
 
 	/** Safe to repeat with its `take`, so a lost answer is asked for again. */
-	async #delete(chat: string, id: string): Promise<WaitingContent> {
-		const take = this.#takes.get(id) ?? v4();
-		this.#takes.set(id, take);
+	async #delete(chat: string, id: string, take: string, again: boolean): Promise<WaitingContent> {
 		const url = `${path(chat)}/${encodeURIComponent(id)}?take=${take}`;
 		for (let attempt = 0; ; attempt++) {
 			try {
 				return await apiV3<WaitingContent>(url, { method: "DELETE" });
 			} catch (err) {
-				const delay = sendRetry.delaysMs[attempt];
-				if (sendRefused(err) || delay === undefined) throw err;
+				const delay = again ? sendRetry.delaysMs[attempt] : undefined;
+				if (withdrawalRefused(err) || delay === undefined) throw err;
 				await new Promise((resolve) => setTimeout(resolve, delay));
 			}
 		}
 	}
 
 	async cancel(chat: string, id: string): Promise<void> {
-		const content = await this.#withdraw(chat, id);
-		if (content) removeUploads(content.uploads.map((upload) => upload.id));
-		this.#files.delete(id);
+		const content = await this.#withdraw(chat, id, "cancel");
+		if (content) this.#drop(content);
 		await this.refresh(chat);
 	}
 
+	/** What a cancelled message held goes. */
+	#drop(content: WaitingContent): void {
+		removeUploads(content.uploads.map((upload) => upload.id));
+		this.#files.delete(content.id);
+	}
+
 	async edit(chat: string, id: string): Promise<void> {
-		const content = await this.#withdraw(chat, id);
+		const content = await this.#withdraw(chat, id, "back");
 		if (content) {
 			this.#giveText(chat, [content]);
 			await this.#return(chat, [content]);
@@ -425,18 +462,55 @@ export class WaitingMessages {
 			return; // the next reading tries again
 		}
 		if (version !== this.#version || !this.#host.showing(chat)) return;
+		const missing = () =>
+			(this.#stored[chat] ?? []).filter((row) => !items.some((item) => item.id === row.id));
+		if (await this.#recover(chat, missing())) {
+			// This reading is older than what was just taken back.
+			this.#again = true;
+			return;
+		}
+		if (version !== this.#version || !this.#host.showing(chat)) return;
+		// One whose withdrawal is not answered may be gone for that: it was not sent.
+		const pending = (row: Stored) => this.#takes.has(row.id) || this.#taking.has(row.id);
 		// One that is gone was sent: its turn is loaded before its line goes, so neither flickers
 		// nor shows twice.
-		const gone = (this.#stored[chat] ?? []).filter(
-			(row) => !items.some((item) => item.id === row.id)
-		);
+		const gone = missing().filter((row) => !pending(row));
 		if (gone.length && !(await this.#host.reload(chat))) return;
-		// A withdrawal still unanswered keeps the files, to give them back with the text.
 		for (const row of gone) if (!this.#takes.has(row.id)) this.#files.delete(row.id);
 		// The load may have found the chat deleted.
 		if (version !== this.#version || this.#gone.has(chat)) return;
-		this.#setRows(chat, items);
+		const kept = missing().filter(pending);
+		this.#setRows(
+			chat,
+			[...items, ...kept].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+		);
 		await this.#takeHeld(chat, items);
+	}
+
+	/**
+	 * Asks once more for what is gone from the list while its withdrawal is unanswered: the server
+	 * may have taken it for us. Answers whether anything came.
+	 */
+	async #recover(chat: string, rows: Stored[]): Promise<boolean> {
+		let came = false;
+		for (const row of rows) {
+			const intent = this.#takes.get(row.id)?.intent;
+			if (!intent || !this.#host.showing(chat)) continue;
+			const content = await this.#withdraw(chat, row.id, intent, {
+				again: false,
+				automatic: true,
+			});
+			if (!content) continue;
+			came = true;
+			if (intent === "cancel") {
+				this.#drop(content);
+				continue;
+			}
+			this.#giveText(chat, [content]);
+			if (row.refusal) this.#host.failed(refusalSentence(row.refusal));
+			await this.#return(chat, [content]);
+		}
+		return came;
 	}
 
 	/**
@@ -444,7 +518,10 @@ export class WaitingMessages {
 	 * the one that pressed Stop, else whichever visible one first takes the oldest.
 	 */
 	async #takeHeld(chat: string, items: Stored[]): Promise<void> {
-		const held = items.filter((item) => item.state === "held");
+		// One the user cancelled stays in its line, whether or not the server heard it.
+		const held = items.filter(
+			(item) => item.state === "held" && this.#takes.get(item.id)?.intent !== "cancel"
+		);
 		if (!held.length) {
 			this.#heldSince.delete(chat);
 			if (!items.length) this.#stopped.delete(chat);
@@ -462,7 +539,7 @@ export class WaitingMessages {
 		const taken: WaitingContent[] = [];
 		let given = "";
 		for (const row of held) {
-			const content = await this.#withdraw(chat, row.id);
+			const content = await this.#withdraw(chat, row.id, "back", { automatic: true });
 			// Another tab has the oldest: it takes the others too.
 			if (!content && !taken.length) return;
 			if (content) {

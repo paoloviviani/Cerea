@@ -42,6 +42,7 @@ const { deleteConversation, deleteChatMessage } =
 const { USER_KEYED_COLLECTIONS } = await import("#lib/server/identity/userKeyedCollections.ts");
 const { deliver, sweepWaitingMessages, waitingHooks, reserveForReply } =
 	await import("#lib/server/generation/waitingMessages.ts");
+const channels = await import("#lib/server/bus/channels.ts");
 const { APP_SESSION_PREFIX } = await import("#lib/server/appSignIn/sessionId.ts");
 const { sendHooks } = await import("#lib/server/api/v3/send.ts");
 const { removeUpload, endUploadsOfSignIn } = await import("#lib/server/uploads/endUploads.ts");
@@ -974,23 +975,42 @@ const ticket = (id: string) => collections.transferTickets.findOne({ _id: new Ob
 const stored = (messageId: string) => collections.waitingMessages.findOne({ id: messageId });
 
 describe("a withdrawal that is repeated", () => {
-	it("answers the same content to the same take, and releases the uploads once", async () => {
+	it("answers the same content to the same take, releases only what the first left, and rings nobody", async () => {
 		const uploadId = await textUpload();
 		const { id, replyId } = await running();
 		const { body } = await add(id, replyId, { uploads: [uploadId], dictated: true });
 		const take = uuid();
+		const kept = (await ticket(uploadId))?.userUpload?.keptFor;
+		expect(kept).toBeDefined();
 
 		const first = await withdraw(id, body.id, owner, take);
 		expect(first.status, JSON.stringify(first.body)).toBe(200);
-		const released = (await ticket(uploadId))?.expiresAt;
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		// As a crash between the withdrawal and the release would leave it.
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(uploadId) },
+			{
+				$set: {
+					"userUpload.keptFor": kept,
+					expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+				},
+			}
+		);
+		const ring = vi.spyOn(channels, "ringLive");
+
 		const again = await withdraw(id, body.id, owner, take);
 
 		expect(again.status).toBe(200);
 		expect(again.body).toEqual(first.body);
 		expect(again.body).toMatchObject({ text: "Then this", dictated: true });
 		expect(again.body.uploads).toHaveLength(1);
-		expect((await ticket(uploadId))?.expiresAt).toEqual(released);
+		const released = await ticket(uploadId);
+		expect(released?.userUpload?.keptFor).toBeUndefined();
+		expect(released?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect((await withdraw(id, body.id, owner, take)).status).toBe(200);
+		expect((await ticket(uploadId))?.expiresAt).toEqual(released?.expiresAt);
+		expect(ring).not.toHaveBeenCalled();
+		ring.mockRestore();
 		expect(await list(id)).toEqual([]);
 	});
 
