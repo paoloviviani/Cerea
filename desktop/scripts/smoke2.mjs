@@ -496,6 +496,22 @@ try {
 			await app.stop();
 		}
 
+		// 4c1. a server the user wrote under the browser's name is kept without a yes
+		{
+			const mine = { command: "node", args: ["/somewhere/mine.js"] };
+			writeFileSync(mcp4, JSON.stringify({ mcpServers: { notes: {}, "cerea-playwright": mine } }));
+			const app = launch(ud4, env4);
+			await app.ready;
+			await wait(2500);
+			await open(app);
+			const row = (await rows(app)).find((x) => x.text.startsWith("Browser"));
+			assert.match(row.text, /Your own cerea-playwright entry/);
+			assert.equal(row.button, "Use this app's browser");
+			assert.deepEqual(JSON.parse(readFileSync(mcp4, "utf8")).mcpServers["cerea-playwright"], mine);
+			step("a server written by hand under the browser's name is kept without a yes");
+			await app.stop();
+		}
+
 		// 4c2. a browser an older galopin ran by itself is replaced with no question
 		{
 			writeFileSync(
@@ -511,7 +527,12 @@ try {
 								join(cfg4, "browser", "playwright-profile"),
 							],
 						},
-						"cerea-browser": { command: "node", args: ["/somewhere/runtime.mjs"] },
+						// galopin removes only what it says it wrote
+						"cerea-browser": {
+							command: "node",
+							args: ["/somewhere/runtime.mjs"],
+							description: "Browser (managed by 'galopin browser')",
+						},
 					},
 				})
 			);

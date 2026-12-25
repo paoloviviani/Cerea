@@ -16,7 +16,7 @@ describe("the cloud environment's entrypoint", () => {
 				],
 				{ encoding: "utf8" }
 			);
-			expect(out).toContain("ok 6");
+			expect(out).toContain("ok 8");
 		},
 		30_000
 	);

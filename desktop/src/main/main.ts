@@ -732,7 +732,7 @@ async function accountFor(p: Profile, agent: boolean): Promise<AccountFacts> {
 	return facts;
 }
 
-/** Profiles whose user kept another profile's browser when asked: not asked again until they ask for this one. */
+/** Profiles whose user kept what `cerea-playwright` already held when asked: not asked again until they ask for this one. */
 const browserDeclined = new Set<string>();
 
 /**
@@ -757,9 +757,9 @@ async function setupAppBrowser(): Promise<string> {
 /**
  * The browser of a paired profile is the app's own panel (ADR 0138), driven by Playwright (ADR 0144).
  * It is set up with pairing, and once for a pairing that lacks it, also over a browser an older
- * galopin ran by itself (galopin runs none now). The browser of another profile's or install's app is
- * never replaced silently: the user is asked, and a "Keep" is remembered until they ask for this
- * app's browser themselves.
+ * galopin ran by itself (galopin runs none now). The browser of another profile's or install's app,
+ * and a server of the user's own under that name, are never replaced silently: the user is asked,
+ * and a "Keep" is remembered until they ask for this app's browser themselves.
  */
 async function ensureAppBrowser(why: "pair" | "start" | "user"): Promise<string> {
 	const p = cur();
@@ -770,16 +770,19 @@ async function ensureAppBrowser(why: "pair" | "start" | "user"): Promise<string>
 	// The entry alone is not the browser: setup runs again when what it installed is gone.
 	if (owner === "app" && !engineMissing)
 		return why === "user" ? "The app's browser is already in use." : "";
-	if (owner === "other") {
+	if (owner === "other" || owner === "custom") {
 		if (why !== "user" && browserDeclined.has(p.id)) return "";
+		const mcpFile = join(galopin.configDir(), "mcp.json");
 		const ok = await confirm(
 			"Use this app's browser?",
-			`Cerea is set to use the browser of another Cerea app profile or install on this computer (the cerea-playwright entry in ${join(galopin.configDir(), "mcp.json")}). Using this app's browser replaces that entry.`,
+			owner === "other"
+				? `Cerea is set to use the browser of another Cerea app profile or install on this computer (the cerea-playwright entry in ${mcpFile}). Using this app's browser replaces that entry.`
+				: `The cerea-playwright entry in ${mcpFile} was not set up by Cerea, so it may be a server you added yourself. Using this app's browser replaces that entry.`,
 			"Use this app's browser"
 		);
 		if (!ok) {
 			browserDeclined.add(p.id);
-			return "Kept the other browser.";
+			return owner === "other" ? "Kept the other browser." : "Kept your own entry.";
 		}
 	}
 	browserDeclined.delete(p.id);

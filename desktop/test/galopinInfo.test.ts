@@ -1,6 +1,6 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	browserOwner,
@@ -101,8 +101,14 @@ describe("connectors and the browser", () => {
 		command: "/app/galopin",
 		args: ["browser", "mcp-launch", "--connect-file", connect, "--state-dir", "/g"],
 	};
-	/** A browser an older galopin ran by itself: no connect file. */
-	const standalone = { command: "node", args: ["cli.js", "--user-data-dir", "/g/p"] };
+	/** A browser an older galopin ran by itself: no connect file, and it says who wrote it. */
+	const standalone = {
+		command: "node",
+		args: ["cli.js"],
+		description: "Browser (managed by 'galopin browser')",
+	};
+	/** A server the user wrote by hand under the browser's name. */
+	const handWritten = { command: "node", args: ["mine.js"], description: "my browser" };
 	const file = (servers: Record<string, unknown>) => {
 		const f = join(mkdtempSync(join(tmpdir(), "mcp-")), "mcp.json");
 		writeFileSync(f, JSON.stringify({ mcpServers: servers }));
@@ -145,24 +151,41 @@ describe("connectors and the browser", () => {
 		expect(engineMissing(undefined, () => false)).toBe(false);
 	});
 
+	it("asks before replacing a server the user wrote under the browser's name", () => {
+		expect(mcpSummary(file({ "cerea-playwright": handWritten }), connect).browser).toBe("custom");
+		expect(browserOwner(null, connect, "/g")).toBe("custom");
+		// galopin's own, by what it runs: something in the state directory's browser folder
+		const inside = { command: "node", args: ["cli.js", "/g/browser/playwright-profile"] };
+		expect(browserOwner(inside, connect, "/g")).toBe("none");
+		expect(browserOwner({ args: ["/g/browser-mine/cli.js"] }, connect, "/g")).toBe("custom");
+		expect(browserOwner({ args: ["/g/browser/../mine.js"] }, connect, "/g")).toBe("custom");
+		// mcpSummary takes the state directory to be the one mcp.json is in
+		const f = file({});
+		const dir = join(dirname(f), "browser", "playwright-mcp");
+		writeFileSync(f, JSON.stringify({ mcpServers: { "cerea-playwright": { args: [dir] } } }));
+		expect(mcpSummary(f, connect).browser).toBe("none");
+	});
+
 	it("reads --connect-file=PATH as connect mode too", () => {
 		const entry = { args: ["browser", "mcp-launch", `--connect-file=${connect}`] };
-		expect(browserOwner(entry, connect)).toBe("app");
-		expect(browserOwner(entry, "/elsewhere")).toBe("other");
+		expect(browserOwner(entry, connect, "/g")).toBe("app");
+		expect(browserOwner(entry, "/elsewhere", "/g")).toBe("other");
 	});
 
 	it("reports the browser as the app's only when its connect file is this profile's", () => {
-		expect(browserOwner(undefined, connect)).toBe("none");
-		expect(browserOwner(appEntry, connect)).toBe("app");
+		expect(browserOwner(undefined, connect, "/g")).toBe("none");
+		expect(browserOwner(appEntry, connect, "/g")).toBe("app");
 		// the same file spelled another way
-		expect(browserOwner(appEntry, "/ud/profiles/abc/galopin/../galopin/browser.json")).toBe("app");
+		expect(browserOwner(appEntry, "/ud/profiles/abc/galopin/../galopin/browser.json", "/g")).toBe(
+			"app"
+		);
 		// another profile's or install's connect file is not this profile's
-		expect(browserOwner(appEntry, "/ud/profiles/def/galopin/browser.json")).toBe("other");
+		expect(browserOwner(appEntry, "/ud/profiles/def/galopin/browser.json", "/g")).toBe("other");
 		// the app has no endpoint file for the profile yet: never claimed
-		expect(browserOwner(appEntry, undefined)).toBe("other");
-		expect(browserOwner(standalone, connect)).toBe("none");
-		expect(browserOwner({ command: "node" }, connect)).toBe("none");
-		expect(browserOwner({ args: ["--connect-file"] }, connect)).toBe("none");
+		expect(browserOwner(appEntry, undefined, "/g")).toBe("other");
+		expect(browserOwner(standalone, connect, "/g")).toBe("none");
+		expect(browserOwner({ command: "node" }, connect, "/g")).toBe("custom");
+		expect(browserOwner({ args: ["--connect-file"] }, connect, "/g")).toBe("custom");
 	});
 });
 

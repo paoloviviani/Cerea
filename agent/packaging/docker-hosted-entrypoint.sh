@@ -22,10 +22,15 @@ chmod 0700 "$state"
 # Nothing here may stop the start: a browser that could not be moved or linked is said and left.
 warn() { echo "galopin-hosted: $*" >&2; }
 browsers="$HOME/.cache/ms-playwright"
+# A link this script (or an earlier image's) made, to one of the image's browsers. Any other link is the
+# agent's own.
+into_seed() {
+    [ -L "$1" ] && case "$(readlink "$1")" in "$seed"/*) true ;; *) false ;; esac
+}
 
 # move_into DIR FILE...: move each FILE into DIR, leaving it where it is when DIR already has that name.
 move_into() {
-    into=$1
+    local into=$1 e name
     shift
     for e in "$@"; do
         [ -e "$e" ] || [ -L "$e" ] || continue
@@ -40,16 +45,16 @@ move_into() {
 
 # Earlier images pointed Playwright at galopin's own folder, so what the agents downloaded is there, on
 # the home volume. It is moved to Playwright's usual place, once: the old links to the image's browsers
-# go, and so does the folder when nothing is left in it.
+# go (other links are moved like files), and so does the folder when nothing is left in it.
 old="$state/browser/ms-playwright"
 if [ -d "$old" ] && [ ! -L "$old" ]; then
     if mkdir -p "$browsers"; then
         for e in "$old"/* "$old"/.[!.]*; do
-            if [ -L "$e" ]; then
+            if into_seed "$e"; then
                 rm -f "$e" || warn "could not remove the old link $e"
             elif [ "${e##*/}" = __dirlock ]; then
                 rm -rf "$e" || warn "could not remove $e" # Playwright's lock, of a process long gone
-            elif [ "${e##*/}" = .links ] && [ -d "$browsers/.links" ]; then
+            elif [ "${e##*/}" = .links ] && [ ! -L "$e" ] && [ -d "$browsers/.links" ]; then
                 # Playwright's record of who uses which browser: without it an install deletes them.
                 move_into "$browsers/.links" "$e"/*
                 rmdir "$e" 2>/dev/null || true
@@ -71,8 +76,9 @@ if [ -d "$seed" ]; then
     if mkdir -p "$browsers"; then
         for d in "$seed"/*; do
             link="$browsers/$(basename "$d")"
-            # A real folder under that name is the agent's own download: `ln` would link inside it.
-            [ -e "$link" ] && [ ! -L "$link" ] && continue
+            # A real folder under that name is the agent's own download (`ln` would link inside it), and a
+            # link that does not point into the seed is the agent's own too.
+            { [ -e "$link" ] || [ -L "$link" ]; } && ! into_seed "$link" && continue
             ln -sfn "$d" "$link" || warn "could not link $d into $browsers"
         done
         export PLAYWRIGHT_BROWSERS_PATH="$browsers"

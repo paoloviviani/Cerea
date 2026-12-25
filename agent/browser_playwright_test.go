@@ -90,6 +90,24 @@ func TestPlaywrightSetupInstallsThePinnedLockedPackageAndIsIdempotent(t *testing
 	}
 }
 
+func TestPlaywrightSetupInstallsAgainWhenTheCLIIsGone(t *testing.T) {
+	r := newBrowserRig(t)
+	if err := r.run(t, "setup", "--connect-file", r.appFile()); err != nil {
+		t.Fatal(err)
+	}
+	p := pathsFor(r.state)
+	if err := os.Remove(p.pwCLI); err != nil {
+		t.Fatal(err)
+	}
+	// package.json still says the pinned version.
+	if err := r.run(t, "setup", "--connect-file", r.appFile()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p.pwCLI); err != nil {
+		t.Errorf("cli.js was not installed again: %v", err)
+	}
+}
+
 func TestPlaywrightEngineFlagsAreChecked(t *testing.T) {
 	r := newBrowserRig(t)
 	for _, args := range [][]string{

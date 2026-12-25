@@ -303,9 +303,12 @@ give**, each with a check or a cross and its one action, from facts the main pro
   once per start for a paired profile). A check only when `mcp.json`'s `cerea-playwright` entry has
   `--connect-file` equal to this profile's endpoint file (`browserOwner`). An entry with another
   profile's or install's connect file is shown as not this app's, and replaced only after a dialog (a
-  "no" is remembered until the user presses **Use this app's browser**). Anything else, a browser an
-  older galopin ran by itself included, counts as none: the app registers its own with no question
-  (galopin runs no browser of its own and removes such an entry it wrote at start). `setup` also runs
+  "no" is remembered until the user presses **Use this app's browser**). No entry, and a browser an older
+  galopin ran by itself (its description says `managed by 'galopin browser'`, or its arguments point
+  into `<state>/browser`, the rule of `agent/browser_retire.go`), count as none: the app registers its
+  own with no question (galopin runs no browser of its own and removes such an entry it wrote at
+  start). Any other entry without a connect file is the user's own server, and is replaced only after
+  the same kind of dialog. `setup` also runs
   again when the entry is the app's but the installed Playwright MCP or `playwright.json` is gone.
   The app needs the galopin it ships (there is no `--engine` flag).
 - **Folders**: `galopin files list --json` / `add` / `remove` / `set`, each with the profile's

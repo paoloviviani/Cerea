@@ -46,7 +46,7 @@ fresh old
 mkdir -p "$old/firefox-9" "$old/.links" "$old/__dirlock"
 echo mine > "$old/firefox-9/marker"
 echo /app/node_modules/playwright-core > "$old/.links/abc"
-ln -s "$t/gone/chromium-1" "$old/chromium-1"
+ln -s "$t/seed/chromium-1" "$old/chromium-1"
 ln -s "$t/seed/chromium-2" "$old/chromium-2"
 unenrolled
 [ "$(cat "$new/firefox-9/marker")" = mine ] && [ ! -L "$new/firefox-9" ] || fail "the download was not moved"
@@ -86,9 +86,31 @@ PATH=$t/noln:$PATH unenrolled
 has "$t/out" "could not link"
 echo "ok 5: a link that cannot be made does not stop the start"
 
+fresh links
+mkdir -p "$old/.links" "$new/.links"
+echo a > "$old/.links/a"; echo b > "$old/.links/b"; echo c > "$new/.links/c"
+unenrolled
+[ ! -e "$old" ] || fail "the old folder is still there: $(ls -AR "$old")"
+[ "$(cat "$new/.links/a")$(cat "$new/.links/b")$(cat "$new/.links/c")" = abc ] || fail ".links not merged"
+unenrolled
+[ "$(wc -l < "$t/out")" -eq 1 ] || fail "a second start logged something"
+echo "ok 6: the .links of both folders are merged and the old folder goes"
+
+fresh ownlinks
+mkdir -p "$old" "$new" "$t/own/webkit-1"
+ln -s "$t/own/webkit-1" "$old/webkit-1"
+ln -s "$t/own/webkit-1" "$old/ffmpeg-1"
+ln -s "$t/own/webkit-1" "$new/chromium-2"
+unenrolled
+[ "$(readlink "$new/webkit-1")" = "$t/own/webkit-1" ] || fail "the agent's own link was not moved"
+[ "$(readlink "$new/ffmpeg-1")" = "$t/own/webkit-1" ] || fail "the agent's own link was replaced by the image's"
+[ "$(readlink "$new/chromium-2")" = "$t/own/webkit-1" ] || fail "a link already there was replaced"
+[ ! -e "$old" ] || fail "the old folder is still there"
+echo "ok 7: links that do not point into the seed are kept"
+
 fresh enrolled
 mkdir -p "$HOME/.config/galopin"; echo '{}' > "$HOME/.config/galopin/credentials.json"
 start
 [ "$rc" -eq 0 ] || fail "an enrolled start failed ($rc)"
 has "$t/out" "galopin run PLAYWRIGHT_BROWSERS_PATH=$new"
-echo "ok 6: the agent gets the folder of links"
+echo "ok 8: the agent gets the folder of links"

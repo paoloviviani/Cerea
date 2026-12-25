@@ -122,7 +122,9 @@ func playwrightSetup(ctx context.Context, env *browserEnv, f browserFlags) error
 		return err
 	}
 	pinned := playwrightMCPVersion()
-	if installedPlaywrightMCP(p) == pinned && pinned != "" {
+	// package.json alone is not the install: without cli.js nothing runs, so it is installed again.
+	_, cliErr := os.Stat(p.pwCLI)
+	if pinned != "" && cliErr == nil && installedPlaywrightMCP(p) == pinned {
 		env.say("@playwright/mcp %s is already installed", pinned)
 	} else {
 		env.say("Installing @playwright/mcp %s (npm ci from a lockfile with sha512 hashes, into %s) ...", pinned, p.pwDir)
