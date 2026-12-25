@@ -112,7 +112,9 @@ export const deleteOlderArtifactVersionsEndpoint = defineEndpoint({
 			.min(1)
 			.max(200)
 			.optional()
-			.describe("The message that made the version on screen: only its branches are pruned."),
+			.describe(
+				"The newest version's `branchId`, else the message that made it: only its branches are pruned."
+			),
 	}),
 	response: z.object({
 		deleted: z.number().int(),

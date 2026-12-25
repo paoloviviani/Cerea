@@ -206,8 +206,9 @@ export async function pruneConversation(
 	if (options.leafMessageId && !messages.some((m) => m.id === options.leafMessageId)) {
 		throw new PruneError(404, "No such message.");
 	}
-	// With a message (the one that made the version on screen), only branches through it are
-	// pruned, and only where it is the artifact's newest version.
+	// With a message (the one that made the version on screen, or the one its hand edit counts
+	// from), only branches through it are pruned, and only where the artifact's newest version
+	// counts from it.
 	const isTargeted = (branch: PathMessage[]) =>
 		!options.leafMessageId || branch.some((m) => m.id === options.leafMessageId);
 	const newestIsOnScreen = (messageId: string | undefined) =>
@@ -229,7 +230,11 @@ export async function pruneConversation(
 		for (const artifact of text.artifacts.values()) {
 			const live = artifact.versions.filter((v) => !v.deleted && v.opKey);
 			for (const v of live.slice(-keep)) keepers.add(v.opKey as string);
-			if (!targeted || !wanted(artifact.identifier) || !newestIsOnScreen(live.at(-1)?.messageId))
+			if (
+				!targeted ||
+				!wanted(artifact.identifier) ||
+				!newestIsOnScreen(live.at(-1)?.branchId ?? live.at(-1)?.messageId)
+			)
 				continue;
 			for (const v of live.slice(0, Math.max(0, live.length - keep))) {
 				const shared = shares.some(

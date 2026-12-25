@@ -31,6 +31,9 @@ const { markCurrentVersion, storeDeliverable } =
 	await import("#lib/server/execution/deliverables.ts");
 const { countBlobs } = await import("#lib/server/blobs/testing.ts");
 const { deleteOlderVersions, pruneConversation, sweepArtifactVersions } = await import("./prune");
+const { saveUserVersion } = await import("#lib/server/artifactEdits/store.ts");
+const { withArtifactEdits } = await import("#lib/server/artifactEdits/rows.ts");
+const { pathTo } = await import("#lib/server/artifactEdits/branch.ts");
 const { forgetMaxVersionsCache, maxArtifactVersions, setMaxArtifactVersions, parseMaxVersions } =
 	await import("./settings");
 const { MessageUpdateType, MessageCodeExecutionUpdateType } =
@@ -587,5 +590,60 @@ describe("the user's own edit of a document (a card on the user's side of the ch
 		);
 		expect(result).toMatchObject({ deleted: 1, keptShared: 1 });
 		expect(await pruned(chat._id)).toEqual([artifactVersionKey("m1", 0)]);
+	});
+});
+
+describe("delete older versions beside hand edits that count on their own branch", () => {
+	// h makes v1; below q2, a updates it and the siblings b and c do not write it.
+	const nodeOf = (id: string, content: string, ancestors: string[], children: string[]) =>
+		message(id, content, { ancestors, children, ...(id === "q2" ? { from: "user" } : {}) });
+
+	it("prunes the branch on screen only", async () => {
+		const owner = await createTestUser();
+		const chat = await createTestConversation(owner.locals, {
+			messages: [
+				nodeOf("h", tag("# one"), [], ["q2"]),
+				nodeOf("q2", "Go on", ["h"], ["a", "b", "c"]),
+				nodeOf("a", tag("# A"), ["h", "q2"], []),
+				nodeOf("b", "Nothing.", ["h", "q2"], []),
+				nodeOf("c", "Nothing.", ["h", "q2"], []),
+			],
+		});
+		const save = (leafId: string, content: string, baseVersion: number) =>
+			saveUserVersion(chat._id, {
+				identifier: "notes",
+				messageId: "h",
+				leafId,
+				baseVersion,
+				content,
+				session: crypto.randomUUID(),
+			});
+		await save("b", "# on b", 1);
+		await save("c", "# on c", 1);
+		await save("c", "# on c again", 2);
+		const on = async (leaf: string, gone: string[]) => {
+			const stored = await collections.conversations.findOne({ _id: chat._id });
+			const messages = await withArtifactEdits(chat._id, stored?.messages ?? []);
+			return collectArtifacts(pathTo(messages, leaf) ?? [], undefined, new Set(gone))
+				.artifacts.get("notes")
+				?.versions.map((v) => [v.content, Boolean(v.deleted)]);
+		};
+
+		// The page names what its newest version counts from: `branchId`.
+		const result = await deleteOlderVersions(
+			{ userId: owner.user._id },
+			{ conversationId: chat._id, identifier: "notes", leafMessageId: "b" }
+		);
+
+		expect(result.deleted).toBe(1);
+		expect(await on("b", result.pruned)).toEqual([
+			["# one", true],
+			["# on b", false],
+		]);
+		expect(await on("c", result.pruned)).toEqual([
+			["# one", true],
+			["# on c", false],
+			["# on c again", false],
+		]);
 	});
 });

@@ -13801,7 +13801,7 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "The message that made the version on screen: only its branches are pruned.",
+							"description": "The newest version's `branchId`, else the message that made it: only its branches are pruned.",
 							"type": "string",
 							"minLength": 1,
 							"maxLength": 200

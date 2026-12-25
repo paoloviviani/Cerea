@@ -1330,7 +1330,8 @@
 			const result = await deleteOlderVersions({
 				conversationId,
 				identifier: artifact ? artifact.identifier : (fileArtifact?.name ?? ""),
-				leafMessageId: latest.messageId,
+				// A hand edit of one branch counts from a message of its own, not the one it is stored on.
+				leafMessageId: ("branchId" in latest ? latest.branchId : undefined) ?? latest.messageId,
 			});
 			prunedVersions.set(result.pruned);
 			deleteOlderNote =
