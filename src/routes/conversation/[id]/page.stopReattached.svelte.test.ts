@@ -250,6 +250,32 @@ function chatAnswers(answer: () => Response) {
 	return () => asked;
 }
 
+describe("Escape while a reply is written", () => {
+	const data = () => dataFor(treeWith([running], { content: "half a reply" }));
+
+	it("only closes the menu that is open, and stops the reply when none is", async () => {
+		const { screen, stopButton } = await open(data());
+		await vi.waitFor(() => expect(stopButton()).not.toBeNull());
+		await userEvent.fill(
+			screen.container.querySelector("textarea") as HTMLTextAreaElement,
+			"one more thing"
+		);
+		const more = screen.getByRole("button", { name: "More ways to send" });
+		(more.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		const menu = () => document.querySelector('[role="menu"]');
+		await vi.waitFor(() => expect(menu()).not.toBeNull());
+
+		await userEvent.keyboard("{Escape}");
+		await vi.waitFor(() => expect(menu()).toBeNull());
+		expect(stopBodies).toEqual([]);
+		expect(stopButton()).not.toBeNull();
+
+		await userEvent.keyboard("{Escape}");
+		await vi.waitFor(() => expect(stopBodies).toHaveLength(1));
+	});
+});
+
 describe("a chat deleted elsewhere while its reply streams", () => {
 	const data = () => dataFor(treeWith([running], { content: "half a reply" }));
 
