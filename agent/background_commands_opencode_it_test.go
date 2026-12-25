@@ -104,6 +104,15 @@ func TestBackgroundCommandsIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("a command that opencode moves to the background at its timeout", func(t *testing.T) {
+		call := map[string]any{"id": "call_sh" + mustJSON2(r.next()), "name": "shell",
+			"arguments": mustJSON2(map[string]any{"command": "sleep 8", "description": "slow", "timeout": 2000})}
+		s, _ := start("moved", call, 1, 0)
+		after := r.hub.mark()
+		counts(after, s.ID, 0, 0)
+		r.idle(s, after)
+	})
+
 	t.Run("a persistent command, and a cancel that leaves it", func(t *testing.T) {
 		s, _ := start("keep", shell("sleep 120", true), 0, 1)
 		mark := r.hub.mark()

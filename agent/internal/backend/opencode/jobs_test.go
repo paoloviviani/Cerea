@@ -284,6 +284,8 @@ func TestAnEventedCommandIsKeptWhateverItsTime(t *testing.T) {
 	now := time.Now()
 	s, b, events := newJobServer(t, func(b *Backend) { b.cfg.Now = func() time.Time { return now } })
 	b.spawning()
+	s.lines <- "" // the new process's first list
+	quiet(t, events)
 	stepped := job("sh_1", "ses_a", "running", "time", map[string]any{"started": now.Add(-time.Minute).UnixMilli()})
 	s.send(stepped)
 	if got := counts(t, events); got != "ses_a 1/0" {
@@ -295,6 +297,26 @@ func TestAnEventedCommandIsKeptWhateverItsTime(t *testing.T) {
 	s.lines <- "" // the list of the new connection keeps it
 	s.send(job("sh_2", "ses_b", "running"))
 	if got := counts(t, events); got != "ses_b 1/0" {
+		t.Fatal(got)
+	}
+}
+
+// The old process's last event can be read after the new one was spawned.
+func TestALateEventOfTheOldProcessIsDroppedByTheFirstList(t *testing.T) {
+	now := time.Now()
+	s, b, events := newJobServer(t, func(b *Backend) { b.cfg.Now = func() time.Time { return now } })
+	old := job("sh_old", "ses_a", "running", "time", map[string]any{"started": now.UnixMilli() - 1})
+	quiet(t, events) // the old process's stream is up, its list read
+	b.spawning()
+	s.send(old)
+	if got := counts(t, events); got != "ses_a 1/0" {
+		t.Fatal(got)
+	}
+	s.mu.Lock()
+	s.list = []map[string]any{old}
+	s.mu.Unlock()
+	s.lines <- ""
+	if got := counts(t, events); got != "ses_a 0/0" {
 		t.Fatal(got)
 	}
 }

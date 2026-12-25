@@ -883,4 +883,32 @@ describe("what is at work is set right from the computer's session list", () => 
 		await wait(0);
 		expect(sessionEnded).toHaveBeenCalledOnce();
 	});
+
+	it("tells one end when a command's end was missed during a turn that goes on", async () => {
+		see(status("busy"));
+		see(commands(1));
+		closeAgentFeed("dev1");
+		lists([row({ status: "busy" })]);
+		await connect();
+		see(status("idle"));
+		await wait(1000);
+		see(status("busy"));
+		see(status("idle"));
+		await wait(60_000);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("releases a held end after a disconnect although no list is ever whole", async () => {
+		holdOnCommand();
+		see(commands(0));
+		closeAgentFeed("dev1");
+		await wait(3600_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		lists([row()], { complete: false });
+		await connect();
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		await wait(2 * watchTiming.settleMs);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
 });

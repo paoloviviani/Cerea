@@ -41,6 +41,9 @@ type jobState struct {
 	// process's, unless an event of this process has named it (events are not
 	// replayed, so one is good whatever its time: the clock may step back).
 	since int64
+	// listed is the since of the last list read. The first list of a process
+	// trusts no earlier event: one could be the old process's, read late.
+	listed int64
 }
 
 // spawning is called before every launch of opencode, so that no job of the
@@ -232,9 +235,10 @@ func (b *Backend) reconcileJobs(ctx context.Context, out chan<- backend.BackendE
 	changed := map[string]bool{}
 	known := map[string]bool{}
 	for id, job := range j.jobs {
-		changed[job.sessionID], known[id] = true, true
+		changed[job.sessionID], known[id] = true, j.listed == j.since
 		delete(j.jobs, id)
 	}
+	j.listed = j.since
 	for _, info := range asMaps(list) {
 		ms := int64(getFloat(getMap(info, "time"), "started"))
 		if ms > 0 && ms < j.since && !known[getStr(info, "id")] {

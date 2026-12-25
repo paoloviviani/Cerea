@@ -28,7 +28,8 @@ and `src/service-worker.ts`, the Settings screen
     (`background` events) is **held**: no push, no chat wake, no scheduled-run end. The session's
     next turn takes over and keeps the first start time; if the work goes and no turn starts
     within `watchTiming.releaseMs` (10 s), the held end goes out, but only while the computer is
-    connected: offline it stays held, and the list asked on reconnect settles it. A root whose last
+    connected: offline it stays held, and the list asked on reconnect settles it. When no
+    complete list comes, it goes out once the computer has been connected for `settleMs` (5 min). A root whose last
     background command went during the turn is held the same way: the command's report starts a
     turn of its own, and there is one end, not two;
   - deleting a session through Cerea (`agentFeedForget`) drops its held end, turn, scheduled run

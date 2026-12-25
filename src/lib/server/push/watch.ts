@@ -110,7 +110,11 @@ const MAX_TRACKED = 2000;
 const STALE_MS = 6 * 3600_000;
 
 /** How long a held end waits, its work gone, for the turn that reports it. Mutable for specs. */
-export const watchTiming = { releaseMs: 10_000 };
+export const watchTiming = {
+	releaseMs: 10_000,
+	/** The same after a disconnect, when no whole session list says how things stand. */
+	settleMs: 5 * 60_000,
+};
 
 interface TurnState {
 	busySince: number;
@@ -131,20 +135,20 @@ const workingChildren = new Map<string, Map<string, number>>();
 /** Sessions with background commands being waited for, by their root session, as above. */
 const runningCommands = new Map<string, Map<string, number>>();
 /** Turns that ended while work went on, by root session. */
-const heldEnds = new Map<
-	string,
-	{
-		userId: ObjectId;
-		deviceId: string;
-		envelope: Envelope;
-		turn: TurnState;
-		deps: Deps;
-		/** The release wait, once nothing is at work. Over with the computer offline, it is unset. */
-		timer?: ReturnType<typeof setTimeout>;
-		/** Until the work gets too old to be waited for, while something is. */
-		ageTimer?: ReturnType<typeof setTimeout>;
-	}
->();
+interface HeldEnd {
+	userId: ObjectId;
+	deviceId: string;
+	envelope: Envelope;
+	turn: TurnState;
+	deps: Deps;
+	/** The release wait, once nothing is at work. */
+	timer?: ReturnType<typeof setTimeout>;
+	/** That wait ran out with the computer offline: a slow one runs until a list or event settles it. */
+	unsettled?: boolean;
+	/** Until the work gets too old to be waited for, while something is. */
+	ageTimer?: ReturnType<typeof setTimeout>;
+}
+const heldEnds = new Map<string, HeldEnd>();
 /** When a root's last background command went, until a turn starts or ends. */
 const droppedAt = new Map<string, number>();
 /** By session, the order in which it was last heard of: a list asked before that does not undo it. */
@@ -237,11 +241,21 @@ function recheckHeld(rootKey: string) {
 		held.ageTimer.unref?.();
 		return;
 	}
-	if (held.timer) return;
+	if (held.timer && !held.unsettled) return;
+	held.unsettled = false;
+	waitToRelease(rootKey, held, watchTiming.releaseMs);
+}
+
+function waitToRelease(rootKey: string, held: HeldEnd, ms: number) {
+	clearTimeout(held.timer);
+	const wasOnline = agentFeedOnline(held.deviceId);
 	held.timer = setTimeout(() => {
-		// Offline, the report may be running unheard: the list asked on reconnect settles it.
-		if (!agentFeedOnline(held.deviceId)) {
-			held.timer = undefined;
+		// Offline, the report may be running unheard: the list asked on reconnect settles it. One
+		// that never comes whole must not hold the end for ever: a slow wait spent online does.
+		const online = agentFeedOnline(held.deviceId);
+		if (!online || (held.unsettled && !wasOnline)) {
+			held.unsettled = true;
+			waitToRelease(rootKey, held, watchTiming.settleMs);
 			return;
 		}
 		dropHeld(rootKey);
@@ -250,7 +264,7 @@ function recheckHeld(rootKey: string) {
 		} catch (err) {
 			logger.warn({ err: String(err) }, "push: trigger failed");
 		}
-	}, watchTiming.releaseMs);
+	}, ms);
 	held.timer.unref?.();
 }
 
@@ -290,6 +304,7 @@ function reconcile(deviceId: string, sessions: Session[], fromMemory: boolean, a
 	const newer = (k: string) => (heardAt.get(k) ?? 0) > asOf;
 	const gone = (id: string) => !fromMemory && !listed.has(id) && !newer(key(deviceId, id));
 
+	const resumed = new Set<string>();
 	for (const [rk, held] of heldEnds) {
 		if (!rk.startsWith(prefix) || newer(rk)) continue;
 		const id = rk.slice(prefix.length);
@@ -302,6 +317,7 @@ function reconcile(deviceId: string, sessions: Session[], fromMemory: boolean, a
 		// Its busy was missed: the end of the turn now running is the one that counts.
 		droppedAt.delete(rk);
 		turns.set(rk, { busySince: held.turn.busySince, failed: false });
+		resumed.add(rk);
 		dropHeld(rk);
 	}
 
@@ -317,7 +333,12 @@ function reconcile(deviceId: string, sessions: Session[], fromMemory: boolean, a
 					continue;
 				}
 				const still = map === runningCommands ? session.background?.running : atWork(session);
-				if (!still) entries.delete(id);
+				if (still) continue;
+				entries.delete(id);
+				// Gone unheard during a turn: its report is still to come, unless this turn is it.
+				if (map === runningCommands && !entries.size && turns.has(rk) && !resumed.has(rk)) {
+					setLatest(droppedAt, rk, now(rk));
+				}
 			}
 			if (!entries.size) map.delete(rk);
 		}
