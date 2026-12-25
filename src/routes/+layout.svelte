@@ -269,6 +269,7 @@
 						codeNav.agentTitle || m["app.layout.agents"]()
 					: // An older chat is not among those the sidebar has loaded: the page knows its title.
 						(convsStore.list.find((conv) => conv.id === page.params.id)?.title ??
+						convsStore.titles[page.params.id ?? ""] ??
 						(page.route.id === "/conversation/[id]" ? page.data.title : undefined))
 	);
 </script>

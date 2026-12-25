@@ -1385,7 +1385,7 @@ describe("agent_stop", () => {
 		expect(out).toMatchObject({ stopped: true, wasRunning: true });
 		expect(out.note).toContain("The commands it ran in the background were ended too.");
 		expect(out.note).toContain(
-			"1 background command(s) it left running on purpose, such as a server, were NOT ended."
+			"1 background command(s) were NOT ended and still run: left running on purpose, such as a server, or older than 6 hours."
 		);
 		expect(ops("session.cancel")[0].args).toEqual({ sessionId: session.id, background: true });
 	});

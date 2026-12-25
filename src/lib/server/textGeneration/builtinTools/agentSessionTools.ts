@@ -948,7 +948,7 @@ interface OpenWork {
 	questions: Ask[];
 	/** Background commands of the session and its subagents that are waited for. */
 	commands: number;
-	/** Background commands left running on purpose, such as a server: a stop does not end them. */
+	/** Background commands a stop does not end: left running on purpose, or older than 6 hours. */
 	leftRunning: number;
 	/** Something could not be read, or there were too many subagents to look at them all. */
 	unknown: boolean;
@@ -1316,7 +1316,7 @@ async function stopSession(
 		...(stopped && sawCommands ? ["The commands it ran in the background were ended too."] : []),
 		...(leftRunning
 			? [
-					`${leftRunning} background command(s) it left running on purpose, such as a server, were NOT ended.`,
+					`${leftRunning} background command(s) were NOT ended and still run: left running on purpose, such as a server, or older than 6 hours.`,
 				]
 			: []),
 		...startedNotes(
