@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from "svelte";
+	import { onDestroy, onMount, untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { ApiV3Error } from "#lib/utils/apiV3.ts";
 	import {
@@ -71,6 +71,9 @@
 	}: Props = $props();
 
 	const key = crypto.randomUUID();
+	// What this session edits, as it opened: the words stay on the version and branch they were
+	// typed over, whatever the pane is given later (Try again, the branch arrows).
+	const opened = untrack(() => ({ messageId, leafId, baseVersion, content }));
 	let host = $state<HTMLDivElement>();
 	let editor: MarkdownEditor | undefined;
 	let status = $state<"loading" | "ready" | "failed">("loading");
@@ -186,7 +189,7 @@
 				if (destroyed || !host) return;
 				const made = await createMarkdownEditor(
 					host,
-					content,
+					opened.content,
 					labels(),
 					agentSave
 						? {}
@@ -269,9 +272,9 @@
 		if (markdown === baseline) return null;
 		const res = await post({
 			action: "save",
-			messageId,
-			leafId,
-			baseVersion,
+			messageId: opened.messageId,
+			leafId: opened.leafId,
+			baseVersion: opened.baseVersion,
 			content: markdown,
 			...(beforeAssistant ? { beforeAssistant: true } : {}),
 		});
@@ -286,7 +289,7 @@
 		const body = await savedDocumentVersion(res);
 		if (body.unchanged) return null;
 		baseline = markdown;
-		onsaved?.(messageId, body.edit);
+		onsaved?.(opened.messageId, body.edit);
 		return body.edit;
 	}
 
@@ -357,6 +360,7 @@
 		if (!agentSave) {
 			if (editor && isDirty() && !locked && !released) {
 				// Leaving with unsaved words (another document, the pane closed) keeps them as the session's version.
+				const { messageId, leafId, baseVersion } = opened;
 				void post(
 					{ action: "save", messageId, leafId, baseVersion, content: editor.getMarkdown() },
 					true
