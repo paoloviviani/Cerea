@@ -3,6 +3,7 @@
  * which each route answers in its own shape. Every function that takes `locals` acts only on the
  * caller's own conversations.
  */
+import { authCondition } from "#lib/server/auth.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -102,6 +103,9 @@ export async function regenerateChatTitle(locals: App.Locals, id: ObjectId): Pro
 	// Loaded here: they bring the model list, which deleting a message has no use for.
 	const { regenerateTitle } = await import("#lib/server/textGeneration/title.ts");
 	const { saveGeneratedTitle } = await import("#lib/server/conversationSettings.ts");
+	const { findSettings } = await import("#lib/server/settingsStore.ts");
+	// Billed to the group the user chose, as a turn is.
+	locals.billingOrganization = (await findSettings(authCondition(locals)))?.billingOrganization;
 	const result = await regenerateTitle(conv, locals);
 	if (!result.ok) {
 		if (result.reason === "user-title") error(409, "You named this chat yourself.");

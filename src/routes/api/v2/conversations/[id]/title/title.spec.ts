@@ -7,6 +7,7 @@ vi.mock("#lib/server/textGeneration/title.ts", async (importOriginal) => {
 	return { ...actual, regenerateTitle: regenerate };
 });
 
+import { authCondition } from "#lib/server/auth.ts";
 import { collections, ready } from "#lib/server/database.ts";
 import {
 	cleanupTestData,
@@ -20,7 +21,10 @@ beforeAll(async () => {
 	await ready;
 }, 30000);
 
-beforeEach(() => regenerate.mockReset());
+// A block: a function returned from a hook is run as its teardown.
+beforeEach(() => {
+	regenerate.mockReset();
+});
 afterEach(async () => {
 	await cleanupTestData();
 });
@@ -46,6 +50,25 @@ describe("POST /api/v2/conversations/[id]/title", () => {
 		expect(superjson.parse<{ title: string }>(await res.text()).title).toBe("A better title");
 		const stored = await collections.conversations.findOne({ _id: conv._id });
 		expect(stored).toMatchObject({ title: "A better title", titleSource: "model" });
+	});
+
+	it("bills the group the user chose", async () => {
+		const { locals } = await createTestUser();
+		await collections.settings.updateOne(
+			authCondition(locals),
+			{ $set: { billingOrganization: "chosen-group" } },
+			{ upsert: true }
+		);
+		const conv = await createTestConversation(locals, { title: "old" });
+		let billed: string | undefined;
+		regenerate.mockImplementation(async (_conv, l: App.Locals) => {
+			billed = l.billingOrganization;
+			return { ok: true, title: "A better title" };
+		});
+
+		await post(conv._id.toString(), locals);
+
+		expect(billed).toBe("chosen-group");
 	});
 
 	it("never replaces a title the user typed: 409, and the title is untouched", async () => {

@@ -1,73 +1,51 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("#lib/server/config.ts", () => ({ config: { getSaved: () => undefined } }));
+const state = vi.hoisted(() => {
+	const state = {
+		saved: undefined as string | undefined,
+		config: { TITLE_MODEL: "", getSaved: (): string | undefined => state.saved },
+	};
+	return state;
+});
+vi.mock("#lib/server/config.ts", () => ({ config: state.config }));
 
-import { pickTitleModel } from "./titleModel";
+import { allowedForTitles, chosenTitleModel } from "./titleModel";
 
 const catalogue = [
-	{ id: "thinker", name: "thinker", supportsReasoning: true },
-	{ id: "plain", name: "plain", supportsReasoning: false },
+	{ id: "open", name: "open", isPublic: true },
+	{ id: "closed", name: "closed", isPublic: false },
+	{ id: "t-1", name: "unsaid" },
 ];
 
-describe("pickTitleModel", () => {
-	it("uses the administrator's choice when the catalogue lists it", () => {
-		expect(pickTitleModel({ stored: "thinker", env: "x", convModel: "plain", catalogue })).toBe(
-			"thinker"
-		);
+describe("chosenTitleModel", () => {
+	beforeEach(() => {
+		state.saved = undefined;
+		state.config.TITLE_MODEL = "";
 	});
-	it("ignores a stored model the catalogue no longer lists", () => {
-		expect(pickTitleModel({ stored: "gone", env: undefined, convModel: "plain", catalogue })).toBe(
-			"plain"
-		);
+
+	it("excludes only a model the gateway says is not public", () => {
+		expect(catalogue.filter(allowedForTitles).map((m) => m.id)).toEqual(["open", "t-1"]);
 	});
-	it("uses TASK_MODEL when nothing is chosen", () => {
-		expect(pickTitleModel({ stored: null, env: "task", convModel: "thinker", catalogue })).toBe(
-			"task"
-		);
+
+	it("is the saved choice or TITLE_MODEL, by id or name", () => {
+		for (const ref of ["t-1", "unsaid"]) {
+			state.saved = ref;
+			expect(chosenTitleModel(catalogue)?.id).toBe("t-1");
+		}
+		state.saved = undefined;
+		state.config.TITLE_MODEL = "open";
+		expect(chosenTitleModel(catalogue)?.id).toBe("open");
 	});
-	it("automatic keeps the conversation's own model when it does not reason", () => {
-		expect(pickTitleModel({ stored: null, env: "", convModel: "plain", catalogue })).toBe("plain");
-	});
-	it("automatic prefers a listed non-reasoning model over a reasoning conversation model", () => {
-		expect(pickTitleModel({ stored: null, env: "", convModel: "thinker", catalogue })).toBe(
-			"plain"
-		);
-	});
-	it("automatic falls back to the conversation's model when every model reasons", () => {
-		expect(
-			pickTitleModel({
-				stored: null,
-				env: "",
-				convModel: "thinker",
-				catalogue: catalogue.slice(0, 1),
-			})
-		).toBe("thinker");
-	});
-	it("automatic prefers a hidden non-reasoning model set aside for tasks", () => {
-		const withHidden = [
-			...catalogue,
-			{ id: "aside", name: "aside", supportsReasoning: false, unlisted: true },
-		];
-		expect(
-			pickTitleModel({ stored: null, env: "", convModel: "plain", catalogue: withHidden })
-		).toBe("aside");
-		expect(
-			pickTitleModel({ stored: null, env: "", convModel: "thinker", catalogue: withHidden })
-		).toBe("aside");
-	});
-	it("automatic ignores a hidden model that reasons", () => {
-		const withHidden = [
-			{ id: "dim", name: "dim", supportsReasoning: true, unlisted: true },
-			...catalogue,
-		];
-		expect(
-			pickTitleModel({ stored: null, env: "", convModel: "plain", catalogue: withHidden })
-		).toBe("plain");
-	});
-	it("a stored choice may be a hidden model", () => {
-		const withHidden = [{ id: "aside", name: "aside", unlisted: true }, ...catalogue];
-		expect(
-			pickTitleModel({ stored: "aside", env: "", convModel: "plain", catalogue: withHidden })
-		).toBe("aside");
+
+	it("is none, so Automatic, for nothing, a gone model or one that is not public", () => {
+		expect(chosenTitleModel(catalogue)).toBeUndefined();
+		for (const ref of ["gone", "closed"]) {
+			state.saved = ref;
+			expect(chosenTitleModel(catalogue)).toBeUndefined();
+		}
+		// Saving "automatic" sticks over the environment.
+		state.saved = "";
+		state.config.TITLE_MODEL = "open";
+		expect(chosenTitleModel(catalogue)).toBeUndefined();
 	});
 });

@@ -1,5 +1,5 @@
 import type { ReasoningEffort as Effort } from "#lib/utils/reasoningEfforts.ts";
-import { taskModel, models } from "#lib/server/models.ts";
+import { taskModel, models, type ProcessedModel } from "#lib/server/models.ts";
 import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { EndpointMessage } from "./endpoints/endpoints";
 
@@ -8,6 +8,7 @@ export async function* generateFromDefaultEndpoint({
 	preprompt,
 	generateSettings,
 	modelId,
+	model: chosen,
 	reasoningEffort,
 	locals,
 }: {
@@ -16,13 +17,16 @@ export async function* generateFromDefaultEndpoint({
 	generateSettings?: Record<string, unknown>;
 	/** Optional: use this model instead of the default task model */
 	modelId?: string;
+	/** Optional: run on exactly this model, which may be the caller's own and in no shared list */
+	model?: ProcessedModel;
 	/** Optional thinking-effort, forwarded as OpenAI `reasoning_effort` when set */
 	reasoningEffort?: Effort;
 	locals: App.Locals | undefined;
 }): AsyncGenerator<MessageUpdate, string, undefined> {
 	try {
-		// Choose endpoint based on provided modelId, else fall back to taskModel
-		const model = modelId ? (models.find((m) => m.id === modelId) ?? taskModel) : taskModel;
+		// The given model, else the provided modelId, else fall back to taskModel
+		const model =
+			chosen ?? (modelId ? (models.find((m) => m.id === modelId) ?? taskModel) : taskModel);
 		// No catalogue means there is nothing to generate with: the empty-
 		// catalogue boot state (operator has not added a provider yet). The
 		// catch below returns "" — callers already treat that as "no

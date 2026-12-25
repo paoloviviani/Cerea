@@ -7,6 +7,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Chat titles are written by the chat's own model, unless you choose a public one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** if you used it for that, set `TITLE_MODEL`. A chosen title model or `TITLE_MODEL` that the gateway reports as not public is no longer used: make it public in the gateway, or choose another under Administration, Assistant.
+- **"Regenerate title" bills the group the user chose.** It billed their default billing group instead. No action needed on update.
+
 ## v0.99.0 — 2026-12-25
 
 Pins: Cerea `0.99.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.48.0`, other images unchanged.
