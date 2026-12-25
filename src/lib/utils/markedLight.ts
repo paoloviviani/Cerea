@@ -158,3 +158,13 @@ export function fallbackBlocks(content: string): BlockToken[] {
 		},
 	];
 }
+
+/** Links of an answer that nothing in the chat accounts for (`linkKey`s), and what to call them. */
+export interface LinkMarks {
+	keys: string[];
+	label: string;
+}
+
+/** What a render cache adds to its key for them. */
+export const linkMarksKey = (marks: LinkMarks | undefined): string =>
+	marks?.keys.length ? `${marks.label}\n${marks.keys.join("\n")}` : "";

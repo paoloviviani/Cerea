@@ -138,6 +138,7 @@ export function storedMessage(message: ApiMessage): Message {
 		updatedAt: date(message.updatedAt),
 		origin: message.origin as Message["origin"],
 		dictated: message.dictated,
+		unseenLinks: message.unseenLinks,
 		score: message.score as Message["score"],
 		routerMetadata: message.route ?? unrouted,
 		stats:

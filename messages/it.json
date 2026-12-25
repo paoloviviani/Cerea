@@ -1410,6 +1410,8 @@
 	"chat.entries.busy": "Sta ancora lavorando. Riprova quando ha finito.",
 	"chat.entries.archive_failed": "Impossibile modificare l'elenco. Riprova.",
 	"chat.entries.delete_failed": "Impossibile eliminare. Riprova.",
+	"chat.link_check.mark": "Non vista in questa chat",
+	"chat.link_check.note": "I link con questo segno non compaiono in nulla di ciò che questa chat ha letto o ricevuto. Controllali prima di farvi affidamento.",
 	"chat.rail.go_to": "Vai a: {question}",
 	"chat.rail.label": "I tuoi messaggi",
 	"chat.title_length": "Il titolo deve essere lungo da 1 a 100 caratteri",

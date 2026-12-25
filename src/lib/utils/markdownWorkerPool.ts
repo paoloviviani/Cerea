@@ -1,6 +1,6 @@
 import { browser } from "$app/env";
 import MarkdownWorker from "#lib/workers/markdownWorker.ts?worker";
-import { fallbackBlocks, type BlockToken } from "#lib/utils/markedLight.ts";
+import { fallbackBlocks, type BlockToken, type LinkMarks } from "#lib/utils/markedLight.ts";
 
 // The rich pipeline (KaTeX + highlight.js, ~700KB decoded) normally lives only
 // inside the worker's own chunk. The main thread needs it solely when workers
@@ -25,6 +25,7 @@ interface Job {
 	content: string;
 	sources: Source[];
 	streaming: boolean;
+	marks?: LinkMarks;
 	onResult: ResultCallback;
 }
 
@@ -34,6 +35,7 @@ interface InFlight {
 	content: string;
 	sources: Source[];
 	streaming: boolean;
+	marks?: LinkMarks;
 	worker: Worker;
 	onResult: ResultCallback;
 	cancelled: boolean;
@@ -101,11 +103,14 @@ function runOnMainThread(job: {
 	content: string;
 	sources: Source[];
 	streaming: boolean;
+	marks?: LinkMarks;
 	requestId: number;
 	onResult: ResultCallback;
 }) {
 	void loadRichModule()
-		.then((markedModule) => markedModule.processBlocks(job.content, job.sources, job.streaming))
+		.then((markedModule) =>
+			markedModule.processBlocks(job.content, job.sources, job.streaming, job.marks)
+		)
 		.then((blocks) => job.onResult(blocks, job.requestId))
 		// Symmetry with the worker path ("never go silent"): on a parse error (or a
 		// failed chunk load) still resolve the render with the lightweight fallback
@@ -226,6 +231,7 @@ function pump() {
 			content: job.content,
 			sources: job.sources,
 			streaming: job.streaming,
+			marks: job.marks,
 			worker,
 			onResult: job.onResult,
 			cancelled: false,
@@ -236,6 +242,7 @@ function pump() {
 			sources: job.sources,
 			requestId: job.requestId,
 			streaming: job.streaming,
+			marks: job.marks,
 		});
 	}
 }
@@ -256,16 +263,17 @@ export function renderMarkdownBlocks(
 	content: string,
 	sources: Source[],
 	streaming: boolean,
-	onResult: ResultCallback
+	onResult: ResultCallback,
+	marks?: LinkMarks
 ): number {
 	const requestId = nextRequestId++;
 
 	if (!canUseWorker()) {
-		runOnMainThread({ content, sources, streaming, requestId, onResult });
+		runOnMainThread({ content, sources, streaming, marks, requestId, onResult });
 		return requestId;
 	}
 
-	pending.set(clientId, { clientId, requestId, content, sources, streaming, onResult });
+	pending.set(clientId, { clientId, requestId, content, sources, streaming, marks, onResult });
 	if (!queued.has(clientId)) {
 		queued.add(clientId);
 		queue.push(clientId);

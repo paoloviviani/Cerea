@@ -282,6 +282,13 @@ async function* textGenerationWithoutTitle(
 		}
 	}
 
+	ctx.givenTexts?.push(preprompt ?? "", turnContext ?? "");
+	/** A note added to the prompt once the tools are known. */
+	const given = (note: string | null) => {
+		if (note) ctx.givenTexts?.push(note);
+		return note;
+	};
+
 	// A PDF the user edited in the viewer and no tool has read since (ADR 0168): an attached PDF's
 	// text is already in the conversation without the notes, so the turn says there is more. What
 	// it says depends on whether this turn has a tool that reads PDFs, so it is asked for once the
@@ -291,7 +298,9 @@ async function* textGenerationWithoutTitle(
 	const pdfEditsNote = (readWith: string | null) => {
 		let note = notes.get(readWith);
 		if (!note) {
-			note = pendingPdfEditsNote(convId, branchIds, readWith).catch(() => null);
+			note = pendingPdfEditsNote(convId, branchIds, readWith)
+				.catch(() => null)
+				.then(given);
 			notes.set(readWith, note);
 		}
 		return note;
@@ -306,7 +315,8 @@ async function* textGenerationWithoutTitle(
 			serverSandbox: serverSandboxOf(ctx) !== undefined,
 		})
 			.then((turn) => pendingAppEditsNote(convId, branchIds, tools, turn))
-			.catch(() => null));
+			.catch(() => null)
+			.then(given));
 	/** The turn's context for a generation without tools. */
 	const withoutTools = async () => {
 		const noTools = toolsUnavailableNote({
@@ -349,6 +359,7 @@ async function* textGenerationWithoutTitle(
 			artifactsOverride: ctx.artifactsOverride,
 			locals: ctx.locals,
 			clientAbilities: ctx.clientAbilities,
+			givenTexts: ctx.givenTexts,
 			preprompt,
 			turnContext,
 			pdfEditsNote,

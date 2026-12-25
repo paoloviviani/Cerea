@@ -131,6 +131,7 @@ export async function publishMessage({
 		eventNumber,
 		origin: message.origin ?? undefined,
 		dictated: message.dictated ?? undefined,
+		unseenLinks: message.unseenLinks ?? undefined,
 		score: message.score ?? undefined,
 		route: message.routerMetadata?.model
 			? {

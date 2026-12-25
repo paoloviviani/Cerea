@@ -62,6 +62,12 @@ export const messageSchema = z
 			.describe("On an unfinished reply: follow its events with `after` set to this."),
 		origin: openEnum(["typed", "schedule", "wake"]).optional(),
 		dictated: z.boolean().optional(),
+		unseenLinks: z
+			.array(z.string())
+			.optional()
+			.describe(
+				"On a reply: web links in it that did not appear in anything the chat read or was given. Compare a link with these as `https://host/path?query`: host without `www.`, no fragment, trailing slash or tracking parameters; a YouTube video is `https://youtube.com/watch?v=ID`, an arXiv paper `https://arxiv.org/abs/ID`. A link left out is not verified."
+			),
 		score: z.number().int().optional(),
 		route: z
 			.object({ route: z.string(), model: z.string(), provider: z.string().optional() })

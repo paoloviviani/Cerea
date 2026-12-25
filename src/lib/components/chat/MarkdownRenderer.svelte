@@ -6,7 +6,12 @@
 </script>
 
 <script lang="ts">
-	import { fallbackBlocks, findClosedFences, type BlockToken } from "#lib/utils/markedLight.ts";
+	import {
+		fallbackBlocks,
+		findClosedFences,
+		type BlockToken,
+		type LinkMarks,
+	} from "#lib/utils/markedLight.ts";
 	import {
 		acquireMarkdownClientId,
 		cancelMarkdownClient,
@@ -38,6 +43,8 @@
 		autorun?: boolean;
 		/** A document's read view: mermaid fences are drawn as diagrams. */
 		diagrams?: boolean;
+		/** Links to mark as not found or opened in the chat. */
+		marks?: LinkMarks;
 	}
 
 	let {
@@ -46,6 +53,7 @@
 		loading = false,
 		autorun = false,
 		diagrams = false,
+		marks,
 	}: Props = $props();
 
 	// Lightweight blocks used for SSR and the initial client render. Full markdown
@@ -57,10 +65,15 @@
 	// A recreated instance with the same settled input starts from its earlier
 	// render, not from the shorter fallback (see renderedMarkdownCache).
 	let blocks = $derived(
-		workerBlocks ?? (loading ? null : cachedMarkdownBlocks(content, sources)) ?? fallback
+		workerBlocks ?? (loading ? null : cachedMarkdownBlocks(content, sources, marks)) ?? fallback
 	);
 	// What the pending worker result was rendered for.
-	let requested: { content: string; sources: typeof sources; loading: boolean } | null = null;
+	let requested: {
+		content: string;
+		sources: typeof sources;
+		loading: boolean;
+		marks?: LinkMarks;
+	} | null = null;
 
 	// Stable id so the pool can coalesce this instance's successive (streaming) renders.
 	const clientId = acquireMarkdownClientId();
@@ -70,7 +83,7 @@
 		if (requestId !== latestRequestId) return;
 		workerBlocks = result;
 		if (requested && !requested.loading) {
-			rememberMarkdownBlocks(requested.content, requested.sources, result);
+			rememberMarkdownBlocks(requested.content, requested.sources, result, requested.marks);
 		}
 		updateDebouncer.endRender();
 	}
@@ -100,8 +113,17 @@
 		if (!browser) return;
 		updateDebouncer.startRender();
 		markLiveFences();
-		requested = { content, sources, loading };
-		latestRequestId = renderMarkdownBlocks(clientId, content, sources, loading, handleBlocks);
+		// A plain copy: what is passed to the worker must be cloneable.
+		const plain = marks && { keys: [...marks.keys], label: marks.label };
+		requested = { content, sources, loading, marks: plain };
+		latestRequestId = renderMarkdownBlocks(
+			clientId,
+			content,
+			sources,
+			loading,
+			handleBlocks,
+			plain
+		);
 	});
 
 	onDestroy(() => {

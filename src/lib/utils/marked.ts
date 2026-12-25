@@ -32,14 +32,22 @@ import plaintext from "highlight.js/lib/languages/plaintext";
 import { parseIncompleteMarkdown } from "./parseIncompleteMarkdown";
 import { parseMarkdownIntoBlocks } from "./parseBlocks";
 import { parseFileBlockInfo } from "./fileBlock";
-import { escapeHTML, safeLinkTarget, type BlockToken, type Token } from "./markedLight";
+import { chipUrl, linkKey } from "./linkKey";
+import {
+	escapeHTML,
+	linkMarksKey,
+	safeLinkTarget,
+	type BlockToken,
+	type LinkMarks,
+	type Token,
+} from "./markedLight";
 
 // Re-export the light pieces so existing consumers of this module (the worker,
 // tests) keep a single import site. Main-thread code must import them from
 // ./markedLight directly — importing this module eagerly pulls KaTeX +
 // highlight.js into the entry bundle.
 export { escapeHTML, fallbackBlocks, safeLinkTarget } from "./markedLight";
-export type { BlockToken, CodeToken, TextToken, Token } from "./markedLight";
+export type { BlockToken, CodeToken, LinkMarks, TextToken, Token } from "./markedLight";
 
 const bundledLanguages: [string, LanguageFn][] = [
 	["javascript", javascript],
@@ -421,8 +429,39 @@ const CITE_CLOSE = "\uE001";
 const CHIP_STYLE =
 	"display:inline-block;margin:0 .15em;padding:0 .5em;border-radius:9999px;background:rgba(127,127,127,.16);color:inherit;font-size:.75em;line-height:1.6;text-decoration:none;vertical-align:baseline;white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis;";
 
-function chipFor(inner: string, sources: SimpleSource[]): string {
-	const url = /https?:\/\/[^\s】]+/i.exec(inner)?.[0];
+/**
+ * The mark after a link nothing in the chat accounts for (Lucide `circle-question-mark`). The icon is
+ * laid over padding, not put in the line: a line may break beside an inline picture, whatever the
+ * characters around it, and must not break between a link and its mark. None of it is copied.
+ */
+function linkMark(label: string): string {
+	const text = escapeHTML(label);
+	return (
+		`<span data-link-mark data-exclude-from-copy role="img" aria-label="${text}" title="${text}" ` +
+		`style="position:relative;padding-left:1em;color:var(--colour-warn);user-select:none">` +
+		`<svg aria-hidden="true" viewBox="0 0 24 24" width="0.85em" height="0.85em" fill="none" ` +
+		`stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ` +
+		`style="position:absolute;left:0.15em;top:50%;transform:translateY(-50%)">` +
+		`<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>` +
+		`<path d="M12 17h.01"/></svg></span>`
+	);
+}
+
+/** The mark for `href`, or nothing. */
+type Marker = (href: string) => string;
+
+function markerFor(marks: LinkMarks | undefined): Marker {
+	if (!marks?.keys.length) return () => "";
+	const keys = new Set(marks.keys);
+	const mark = linkMark(marks.label);
+	return (href) => {
+		const key = linkKey(href);
+		return key && keys.has(key) ? mark : "";
+	};
+}
+
+function chipFor(inner: string, sources: SimpleSource[], marker: Marker): string {
+	const url = chipUrl(inner);
 	let href: string | undefined;
 	let label = "";
 	if (url) {
@@ -445,7 +484,7 @@ function chipFor(inner: string, sources: SimpleSource[]): string {
 		}
 	}
 	if (!href || !label) return "";
-	return `<a href="${escapeHTML(href)}" target="_blank" rel="noreferrer" data-citation-chip style="${CHIP_STYLE}">${escapeHTML(label)}</a>`;
+	return `<a href="${escapeHTML(href)}" target="_blank" rel="noreferrer" data-citation-chip style="${CHIP_STYLE}">${escapeHTML(label)}</a>${marker(href)}`;
 }
 
 /** Swap `【…】` for markers the markdown parser leaves alone, outside code fences. */
@@ -463,7 +502,8 @@ function protectCitations(md: string, found: string[]): string {
 		.join("");
 }
 
-function createMarkedInstance(sources: SimpleSource[]): Marked {
+function createMarkedInstance(sources: SimpleSource[], marks?: LinkMarks): Marked {
+	const marker = markerFor(marks);
 	const citations: string[] = [];
 	return new Marked({
 		hooks: {
@@ -471,7 +511,7 @@ function createMarkedInstance(sources: SimpleSource[]): Marked {
 			postprocess: (html) =>
 				addInlineCitations(html, sources).replace(
 					new RegExp(`${CITE_OPEN}(\\d+)${CITE_CLOSE}`, "g"),
-					(_m, i: string) => chipFor(citations[Number(i)] ?? "", sources)
+					(_m, i: string) => chipFor(citations[Number(i)] ?? "", sources, marker)
 				),
 		},
 		extensions: [katexBlockExtension, katexInlineExtension],
@@ -485,7 +525,7 @@ function createMarkedInstance(sources: SimpleSource[]): Marked {
 				const safeHref = safeLinkTarget(href);
 				// `text` is already-rendered inline HTML: keep it as is, never re-escape.
 				return safeHref
-					? `<a href="${escapeHTML(safeHref)}" target="_blank" rel="noreferrer">${text}</a>`
+					? `<a href="${escapeHTML(safeHref)}" target="_blank" rel="noreferrer">${text}</a>${marker(safeHref)}`
 					: `<span>${text}</span>`;
 			},
 			image: (href, title, text) => {
@@ -540,13 +580,17 @@ function rememberBlock(key: string, block: BlockToken) {
 	}
 }
 
-function cacheKey(index: number, blockContent: string, sources: SimpleSource[]) {
+function cacheKey(index: number, blockContent: string, sources: SimpleSource[], marks?: LinkMarks) {
 	const sourceKey = sources.map((s) => s.link).join("|");
-	return `${index}-${hashString(blockContent)}|${sourceKey}`;
+	return `${index}-${hashString(blockContent)}|${sourceKey}|${linkMarksKey(marks)}`;
 }
 
-export async function processTokens(content: string, sources: SimpleSource[]): Promise<Token[]> {
-	const marked = createMarkedInstance(sources);
+export async function processTokens(
+	content: string,
+	sources: SimpleSource[],
+	marks?: LinkMarks
+): Promise<Token[]> {
+	const marked = createMarkedInstance(sources, marks);
 	const tokens = marked.lexer(content);
 
 	const processedTokens = await Promise.all(
@@ -574,8 +618,12 @@ export async function processTokens(content: string, sources: SimpleSource[]): P
 	return processedTokens;
 }
 
-export function processTokensSync(content: string, sources: SimpleSource[]): Token[] {
-	const marked = createMarkedInstance(sources);
+export function processTokensSync(
+	content: string,
+	sources: SimpleSource[],
+	marks?: LinkMarks
+): Token[] {
+	const marked = createMarkedInstance(sources, marks);
 	const tokens = marked.lexer(content);
 	return tokens.map((token) => {
 		if (token.type === "code") {
@@ -616,18 +664,19 @@ function hashString(str: string): string {
 export async function processBlocks(
 	content: string,
 	sources: SimpleSource[] = [],
-	streaming = false
+	streaming = false,
+	marks?: LinkMarks
 ): Promise<BlockToken[]> {
 	const processedContent = streaming ? parseIncompleteMarkdown(content) : content;
 	const blocks = parseMarkdownIntoBlocks(processedContent);
 
 	return await Promise.all(
 		blocks.map(async (blockContent, index) => {
-			const key = cacheKey(index, blockContent, sources);
+			const key = cacheKey(index, blockContent, sources, marks);
 			const cached = blockCache.get(key);
 			if (cached) return cached;
 
-			const tokens = await processTokens(blockContent, sources);
+			const tokens = await processTokens(blockContent, sources, marks);
 			const block: BlockToken = {
 				id: `${index}-${hashString(blockContent)}`,
 				content: blockContent,
@@ -646,17 +695,18 @@ export async function processBlocks(
 export function processBlocksSync(
 	content: string,
 	sources: SimpleSource[] = [],
-	streaming = false
+	streaming = false,
+	marks?: LinkMarks
 ): BlockToken[] {
 	const processedContent = streaming ? parseIncompleteMarkdown(content) : content;
 	const blocks = parseMarkdownIntoBlocks(processedContent);
 
 	return blocks.map((blockContent, index) => {
-		const key = cacheKey(index, blockContent, sources);
+		const key = cacheKey(index, blockContent, sources, marks);
 		const cached = blockCache.get(key);
 		if (cached) return cached;
 
-		const tokens = processTokensSync(blockContent, sources);
+		const tokens = processTokensSync(blockContent, sources, marks);
 		const block: BlockToken = {
 			id: `${index}-${hashString(blockContent)}`,
 			content: blockContent,
