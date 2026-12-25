@@ -10,7 +10,7 @@
 #   upgrade_backup      galopin's state, the old binary, opencode's database
 #   (atomic install of galopin; upgrade_check_new puts the old one back when it does not run)
 #   (atomic install of opencode / goose / Mistral Vibe)
-#   upgrade_finish      browser runtime, a health check, start, summary
+#   upgrade_finish      a health check, start, summary
 #
 # `upgrade_on_exit` is the EXIT trap: after the stop, a failure or a signal restarts the old
 # galopin when nothing was replaced yet, and otherwise prints how to roll back.
@@ -400,10 +400,6 @@ upgrade_prune_backups() {
 }
 
 upgrade_finish() {
-	if [ -f "$state/browser/browser.json" ]; then
-		say "Refreshing the browser runtime..."
-		"$dir/galopin" browser setup --creds "$creds" </dev/null || say "Warning: the browser runtime could not be refreshed; run 'galopin browser setup' to see why."
-	fi
 	"$dir/galopin" auth status --creds "$creds" >/dev/null 2>&1 </dev/null || say "Warning: 'galopin auth status' reports a problem; run it to see what."
 	if [ -n "$start_unit" ]; then
 		systemctl --user start galopin.service || fail "could not start the galopin unit again"

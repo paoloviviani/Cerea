@@ -127,7 +127,7 @@ has "$t/out" "nothing to upgrade, run the normal install"
 [ -f "$UNIT" ] || fail "refusal must not stop the service"
 echo "ok 1: refuses without an enrollment"
 
-# 2. The upgrade: stop, back up, install, refresh the browser, restart.
+# 2. The upgrade: stop, back up, install, restart. galopin runs no browser of its own to refresh.
 fresh
 run --upgrade
 [ "$rc" -eq 0 ] || fail "upgrade failed ($rc)"
@@ -145,7 +145,7 @@ cmp "$bk/galopin/policy.json" "$t/cfg-before/policy.json" || fail "policy not ba
 settings_untouched
 [ "$(cat "$HOME/.local/share/opencode/opencode.db")" = db1 ] || fail "opencode db was touched"
 [ "$(sed -n '1p;$p' "$CALLS" | tr '\n' ' ')" = "stop start " ] || fail "expected stop then start, got: $(tr '\n' ' ' < "$CALLS")"
-has "$CALLS" "new browser browser setup --creds $cfg/credentials.json"
+hasnt "$CALLS" "browser setup"
 [ -f "$UNIT" ] || fail "the service was not restarted"
 [ ! -e "$bk/was-running" ] || fail "the was-running marker must go after a success"
 has "$t/out" "0.1.0 -> 9.9.9"

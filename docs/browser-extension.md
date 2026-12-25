@@ -84,7 +84,7 @@ It cannot:
 - cancel a page that is already loading. **Stop** in the chat ends the answer, and the page finishes
   loading in the tab.
 
-For uploads and downloads into a chat, use [the desktop app or galopin](browser-use.md) instead.
+For uploads and downloads into a chat, use [the desktop app](browser-use.md) instead.
 
 ## Managed browsers
 

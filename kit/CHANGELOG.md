@@ -8,6 +8,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **You can send while a reply is being written.** The message waits above the box and is sent when the reply ends, with the page open or not; you can edit or cancel it, or use **Stop and send**. Apps get the same through `/api/v3`. No action needed on update.
+- **galopin no longer runs a browser of its own.** `galopin browser setup` and `enable` now serve only the desktop app. When you update galopin on a computer that had a separate browser, that browser leaves the connectors when galopin starts; other connectors stay. Its sign-ins folder (`browser/playwright-profile`, or `browser/profile`, in galopin's configuration folder) remains until you delete it with `galopin browser disable --remove-profile`. Use the Cerea browser extension (**Resources**, **Connectors**) or the desktop app instead. A computer without a screen, Firefox and Safari have no browser use. Update galopin on computers that had a separate browser.
+- **Chat titles are written by the chat's own model, unless you choose a public one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** if you used it for that, set `TITLE_MODEL`. A chosen title model or `TITLE_MODEL` that the gateway reports as not public is no longer used: make it public in the gateway, or choose another under Administration, Assistant.
+- **"Regenerate title" bills the group the user chose.** It billed their default billing group instead. No action needed on update.
 
 ## v0.99.0 — 2026-12-25
 

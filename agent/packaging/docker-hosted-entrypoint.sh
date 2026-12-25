@@ -2,8 +2,8 @@
 # The entrypoint of the galopin-hosted image (agent/Dockerfile.hosted), the container Cerea's sandbox
 # manager runs for a cloud environment (ADR 0130).
 #
-#   1. link the image's Chromium into galopin's state for the coding agents, and make sure the chat's
-#      browser is off (it waits for the live view);
+#   1. link the image's Chromium into the home, for the coding agents (and move there the browsers an
+#      earlier image kept elsewhere);
 #   2. write a proxychains config for the egress proxy (see below);
 #   3. not enrolled yet: enroll with the one-time code the manager passed (GALOPIN_ENROL_CODE,
 #      GALOPIN_CEREA_URL). `galopin cloud-enroll` reads the code and removes it from its own
@@ -15,24 +15,77 @@
 set -eu
 
 state="${XDG_CONFIG_HOME:-$HOME/.config}/galopin"
-seed=/opt/galopin-seed/galopin/browser
+seed="${GALOPIN_BROWSERS_SEED:-/opt/galopin-seed/ms-playwright}" # overridden by the script's test
 mkdir -p "$state"
 chmod 0700 "$state"
 
-# Chromium and Playwright are for the coding agents here (tests, scripts, scraping), not for the chat's
-# `browse` tool: that waits for the live view, so it is never enabled in a cloud environment. Chromium is
-# linked from the image so it does not fill the volume. A real directory of links, not one link: Playwright
+# Nothing here may stop the start: a browser that could not be moved or linked is said and left.
+warn() { echo "galopin-hosted: $*" >&2; }
+browsers="$HOME/.cache/ms-playwright"
+# A link this script (or an earlier image's) made, to one of the image's browsers. Any other link is the
+# agent's own.
+into_seed() {
+    [ -L "$1" ] && case "$(readlink "$1")" in "$seed"/*) true ;; *) false ;; esac
+}
+
+# move_into DIR FILE...: move each FILE into DIR, leaving it where it is when DIR already has that name.
+move_into() {
+    local into=$1 e name
+    shift
+    for e in "$@"; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        name="${e##*/}"
+        if [ -e "$into/$name" ] || [ -L "$into/$name" ]; then
+            warn "$e stays where it is: $into/$name is already there"
+        else
+            mv "$e" "$into/$name" || warn "could not move $e to $into"
+        fi
+    done
+}
+
+# Earlier images pointed Playwright at galopin's own folder, so what the agents downloaded is there, on
+# the home volume. It is moved to Playwright's usual place, once: the old links to the image's browsers
+# go (other links are moved like files), and so does the folder when nothing is left in it.
+old="$state/browser/ms-playwright"
+if [ -d "$old" ] && [ ! -L "$old" ]; then
+    if mkdir -p "$browsers"; then
+        for e in "$old"/* "$old"/.[!.]*; do
+            if into_seed "$e"; then
+                rm -f "$e" || warn "could not remove the old link $e"
+            elif [ "${e##*/}" = __dirlock ]; then
+                rm -rf "$e" || warn "could not remove $e" # Playwright's lock, of a process long gone
+            elif [ "${e##*/}" = .links ] && [ ! -L "$e" ] && [ -d "$browsers/.links" ]; then
+                # Playwright's record of who uses which browser: without it an install deletes them.
+                move_into "$browsers/.links" "$e"/*
+                rmdir "$e" 2>/dev/null || true
+            else
+                move_into "$browsers" "$e"
+            fi
+        done
+        rmdir "$old" 2>/dev/null || warn "some files stay in $old"
+    else
+        warn "could not create $browsers: the browsers stay in $old"
+    fi
+fi
+
+# Chromium and Playwright are for the coding agents (tests, scripts, scraping). Chromium is linked
+# from the image so it does not fill the volume. A real directory of links, not one link: Playwright
 # takes a lock inside the browsers directory and the image's own copy is read-only. `playwright-core` is
 # importable by node through the image's NODE_PATH (Dockerfile.hosted).
-if [ -d "$seed/ms-playwright" ]; then
-    mkdir -p "$state/browser/ms-playwright"
-    for d in "$seed"/ms-playwright/*; do ln -sfn "$d" "$state/browser/ms-playwright/$(basename "$d")"; done
-    export PLAYWRIGHT_BROWSERS_PATH="$state/browser/ms-playwright"
-fi
-# An environment started by an earlier image may still offer the chat's browser: take it away, once.
-if grep -qs '"cerea-\(browser\|playwright\)"' "$state/mcp.json" 2>/dev/null; then
-    galopin browser disable >&2 && echo "galopin-hosted: the chat's browser was switched off here (Chromium and Playwright stay for your agents)" >&2 \
-        || echo "galopin-hosted: could not switch the chat's browser off" >&2
+if [ -d "$seed" ]; then
+    if mkdir -p "$browsers"; then
+        for d in "$seed"/*; do
+            link="$browsers/$(basename "$d")"
+            # A real folder under that name is the agent's own download (`ln` would link inside it), and a
+            # link that does not point into the seed is the agent's own too.
+            { [ -e "$link" ] || [ -L "$link" ]; } && ! into_seed "$link" && continue
+            ln -sfn "$d" "$link" || warn "could not link $d into $browsers"
+        done
+        export PLAYWRIGHT_BROWSERS_PATH="$browsers"
+    else
+        warn "could not create $browsers: Playwright uses the image's own browsers, read-only"
+        export PLAYWRIGHT_BROWSERS_PATH="$seed"
+    fi
 fi
 
 # proxychains for TCP tools that ignore HTTPS_PROXY (a database client, a dynamic binary of your own): the config
@@ -51,7 +104,7 @@ if [ -n "$proxy" ] && { [ ! -e "$pcfile" ] || head -n1 "$pcfile" | grep -qF "$pc
         *[!0-9.]*|"") echo "galopin-hosted: proxychains not configured: the proxy ($proxy) is not an IPv4 address" >&2 ;;
         *)
             [ "$pport" = "$hostport" ] && pport=3128
-            mkdir -p "$pcdir"
+            mkdir -p "$pcdir" || warn "could not create $pcdir"
             {
                 echo "$pcmark: the egress proxy of this cloud environment."
                 echo "strict_chain"

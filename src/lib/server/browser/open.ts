@@ -6,8 +6,9 @@
  * is no approval card: Cerea calls the computer's managed Playwright server (`cerea-playwright`)
  * with `browser_tabs` (a new tab) and `browser_navigate`, the same two tools a task would use. It is
  * still one browser per computer: refused, with the lease's own sentence, while a task holds it. On
- * the desktop app the page shows in the app's own browser panel; on a standalone computer with a
- * window it opens that window; with no window the browser says so and nothing is opened.
+ * the desktop app the page shows in the app's own browser panel; with the Cerea browser extension,
+ * in the user's own Chrome or Edge. A computer whose galopin is not yet updated may still run a browser
+ * of its own with no window: there the browser says so and nothing is opened.
  *
  * The address must be http(s); a site on the deny list is refused.
  */
@@ -135,7 +136,7 @@ export async function openBrowserPage(options: {
 					/not found|unknown tool|not allowed/i.test(message) &&
 					(await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(machine.id)
 						?.browserPipe !== true
-						? `The browser on ${machine.name} is too old to open pages: update galopin there and run "galopin browser setup" again.`
+						? `The browser on ${machine.name} is too old to open pages: update the Cerea desktop app there.`
 						: message,
 			};
 		}

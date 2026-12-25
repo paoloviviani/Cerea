@@ -430,10 +430,9 @@ jobs:
             # terminals start $SHELL: bash, not the sh fallback
             [ "$SHELL" = /bin/bash ]
             test -x /bin/bash
-            test -d /opt/galopin-seed/galopin/browser/ms-playwright
-            node /opt/galopin-seed/galopin/browser/playwright-mcp/node_modules/playwright-core/cli.js --version
+            test -d /opt/galopin-seed/ms-playwright
             # agents get a stable Playwright (agent/playwright-agents), importable from anywhere (NODE_PATH),
-            # its CLI on PATH; the chat browser is not enabled here
+            # its CLI on PATH; the chat has no browser here
             want_pw=$(node -p "require(\"/opt/playwright-agents/package.json\").dependencies.playwright")
             [ "$NODE_PATH" = /opt/playwright-agents/node_modules ]
             cd /tmp
@@ -443,10 +442,10 @@ jobs:
             [ "$(playwright --version)" = "Version $want_pw" ]
             # what coding agents do with it: launch Chromium and take a screenshot (the entrypoint
             # points PLAYWRIGHT_BROWSERS_PATH at the seeded Chromium; bypassed here, so set it)
-            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright node -e "(async () => { const { chromium } = require(\"playwright\"); const b = await chromium.launch({ args: [\"--no-sandbox\"] }); const p = await b.newPage(); await p.setContent(\"<h1>ok</h1>\"); await p.screenshot({ path: \"/tmp/shot.png\" }); await b.close(); })()"
+            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/ms-playwright node -e "(async () => { const { chromium } = require(\"playwright\"); const b = await chromium.launch({ args: [\"--no-sandbox\"] }); const p = await b.newPage(); await p.setContent(\"<h1>ok</h1>\"); await p.screenshot({ path: \"/tmp/shot.png\" }); await b.close(); })()"
             test -s /tmp/shot.png
             # the CLI too: `npx playwright screenshot`
-            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright npx --no-install playwright screenshot --browser chromium "data:text/html,<h1>ok</h1>" /tmp/cli.png
+            PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/ms-playwright npx --no-install playwright screenshot --browser chromium "data:text/html,<h1>ok</h1>" /tmp/cli.png
             test -s /tmp/cli.png
             # reaching services from a cloud environment (C238): ssh goes through the egress proxy when one is set
             command -v cerea-ssh-proxy proxychains4 nc >/dev/null
@@ -454,6 +453,28 @@ jobs:
             [ -z "$(ssh -G example.org 2>/dev/null | grep -i ^proxycommand)" ]
             HTTPS_PROXY=http://172.29.240.2:3128 ssh -G example.org 2>/dev/null | grep -qi "^proxycommand cerea-ssh-proxy %h %p"
             cerea-ssh-proxy --active && exit 1 || true'
+      # The real entrypoint, as the container's user, on an empty volume and on one an earlier image
+      # left. With no enrolment code it prepares the browsers and then exits with 3.
+      - name: Smoke test the entrypoint
+        run: |
+          start() {
+            rc=0
+            docker run --rm --network none -u 1000 -v "$1:/home/galopin" galopin-hosted:smoke || rc=$?
+            [ "$rc" -eq 3 ] || { echo "::error::the entrypoint ended with $rc"; return 1; }
+          }
+          look() { docker run --rm --network none -u 1000 -v "$1:/home/galopin" --entrypoint bash galopin-hosted:smoke -ec "$2"; }
+          linked='d=$(echo ~/.cache/ms-playwright/chromium-*); test -L "$d"; test -d "$d/"'
+          docker volume create hosted-empty >/dev/null
+          start hosted-empty
+          look hosted-empty "$linked"
+          docker volume create hosted-old >/dev/null
+          look hosted-old 'o=~/.config/galopin/browser/ms-playwright; mkdir -p "$o/firefox-1"; echo mine > "$o/firefox-1/marker"
+            ln -s /opt/galopin-seed/galopin/browser/ms-playwright/chromium-1 "$o/chromium-1"'
+          start hosted-old
+          look hosted-old "$linked"'
+            [ "$(cat ~/.cache/ms-playwright/firefox-1/marker)" = mine ]
+            test ! -e ~/.config/galopin/browser/ms-playwright'
+          docker volume rm hosted-empty hosted-old >/dev/null
       - name: The galopin.version label matches the release
         run: test "$(docker image inspect -f '{{ index .Config.Labels "galopin.version" }}' galopin-hosted:smoke)" = "${{ steps.ver.outputs.v }}"
       - id: build

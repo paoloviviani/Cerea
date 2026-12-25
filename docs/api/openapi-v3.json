@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.3",
+		"version": "3.0.4",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 3
+		"x-revision": 4
 	},
 	"servers": [
 		{
@@ -44039,7 +44039,7 @@
 					},
 					"headless": {
 						"type": "boolean",
-						"description": "Its browser has no window: a page cannot be opened for the user."
+						"description": "Its browser has no window: a page cannot be opened for the user. True only for a computer whose galopin is not yet updated."
 					},
 					"default": {
 						"type": "boolean",
@@ -44742,7 +44742,7 @@
 						"description": "It is one of the computers that offer connectors, even while `servers` is empty. False when connectors on computers are off for the server."
 					},
 					"browserReason": {
-						"description": "Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it.",
+						"description": "No longer sent: always null. Kept for older apps.",
 						"type": [
 							"string",
 							"null"

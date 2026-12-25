@@ -36,13 +36,13 @@ refresh credential in `<config-dir>/galopin/credentials.json`. An older galopin 
 `--issuer` and `--client-id`; the card shows that form under **Using an older galopin?**.
 
 The computer appears under **On your computers** as soon as `galopin run` connects. There is nothing
-to approve. A computer enrolled from the command line starts with its shared folders and browser
+to approve. A computer enrolled from the command line starts with its shared folders
 **off** in the chat: switch them on in Resources when you want them.
 
 A computer that already runs a coding agent needs no second enrollment: it offers connectors as soon
 as it has an `mcp.json`. To run only the connectors for one run, use `galopin run --connectors-only`.
 
-For the assistant's browser, which needs **Node.js 22.18 or newer**, see [Letting Cerea use a
+galopin runs no browser of its own: for the assistant's browser, see [Letting Cerea use a
 browser](browser-use.md). To remove galopin, see [Installing and running galopin](galopin.md).
 
 ## Stop using a computer for agents

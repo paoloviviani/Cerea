@@ -13,6 +13,16 @@ const configState = vi.hoisted(() => ({
 	// it on, alongside `openaiBaseUrl`.
 	useUserToken: undefined as boolean | undefined,
 	codeAgentsEnabled: undefined as boolean | undefined,
+	titleModel: undefined as string | undefined,
+	summarization: undefined as boolean | undefined,
+}));
+
+// Only the title model row reads the catalogue here.
+vi.mock("#lib/server/models.ts", () => ({
+	models: [
+		{ id: "open", name: "open", isPublic: true },
+		{ id: "closed", name: "closed", isPublic: false },
+	],
 }));
 
 vi.mock("#lib/server/config.ts", async (importOriginal) => {
@@ -42,6 +52,12 @@ vi.mock("#lib/server/config.ts", async (importOriginal) => {
 					}
 					if (prop === "CODE_AGENTS_ENABLED" && configState.codeAgentsEnabled !== undefined) {
 						return configState.codeAgentsEnabled ? "true" : "false";
+					}
+					if (prop === "TITLE_MODEL" && configState.titleModel !== undefined) {
+						return configState.titleModel;
+					}
+					if (prop === "LLM_SUMMARIZATION" && configState.summarization !== undefined) {
+						return configState.summarization ? "true" : "false";
 					}
 					return Reflect.get(target, prop, receiver);
 				},
@@ -84,6 +100,26 @@ describe("GET /api/v2/feature-flags", () => {
 		expect(typeof data.isAdmin).toBe("boolean");
 		expect(typeof data.transcriptionEnabled).toBe("boolean");
 		expect(data.taskModelId === null || typeof data.taskModelId === "string").toBe(true);
+	});
+
+	it.each([
+		["a public title model", "open", true, "open"],
+		["Automatic", "", true, null],
+		["a title model that is not public", "closed", true, null],
+		["summarization off", "open", false, null],
+	])("reports the task model for %s", async (_case, titleModel, summarization, expected) => {
+		configState.titleModel = titleModel;
+		configState.summarization = summarization;
+		try {
+			const res = await testRequest(featureFlagsGET, {
+				path: "/api/v2/feature-flags",
+				locals: createTestLocals(),
+			});
+			expect((await parseResponse<FeatureFlags>(res)).taskModelId).toBe(expected);
+		} finally {
+			configState.titleModel = undefined;
+			configState.summarization = undefined;
+		}
 	});
 
 	it("reflects isAdmin from locals for non-admin user", async () => {

@@ -181,9 +181,7 @@ const connectors = z
 			),
 		browserReason: openEnum(["outdated"])
 			.nullable()
-			.describe(
-				"Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it."
-			),
+			.describe("No longer sent: always null. Kept for older apps."),
 	})
 	.meta({ id: "ComputerConnectors" });
 

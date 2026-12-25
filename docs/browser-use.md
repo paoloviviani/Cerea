@@ -14,18 +14,27 @@ _acts_.
 
 ## Which browser
 
-| You want to use                   | Set up                                                | Downloads and uploads |
-| --------------------------------- | ----------------------------------------------------- | --------------------- |
-| The Chrome or Edge you use now    | [The extension](#your-own-chrome-or-edge)             | No                    |
-| The Cerea desktop app's own panel | [Nothing to set up](#the-desktop-apps-panel)          | Yes                   |
-| A separate browser on a computer  | [galopin](#a-separate-browser-with-galopin)           | Yes                   |
-| A server with no screen           | [galopin, headless](#a-separate-browser-with-galopin) | Yes                   |
+| You want to use                   | Set up                                       | Downloads and uploads |
+| --------------------------------- | -------------------------------------------- | --------------------- |
+| The Chrome or Edge you use now    | [The extension](#your-own-chrome-or-edge)    | No                    |
+| The Cerea desktop app's own panel | [Nothing to set up](#the-desktop-apps-panel) | Yes                   |
 
-The extension uses your existing sign-ins. The others keep their own profile, so you sign in to sites
-in them yourself.
+The extension uses your existing sign-ins. The desktop app's panel keeps its own, so you sign in to
+sites in it yourself.
 
-All of them need browser use turned on by your administrator, and permission to use
+**A computer without a screen, Firefox and Safari have no browser use.** You need Chrome or Edge with
+the extension, or the desktop app.
+
+Both need browser use turned on by your administrator, and permission to use
 [local connectors](local-connectors.md). Coding agents are not needed.
+
+!!! note "galopin no longer runs a browser of its own"
+
+    Earlier versions could set up a separate browser with `galopin browser setup`. When you update
+    galopin, that browser leaves your connectors; your other connectors stay. Its sign-ins remain in
+    `<config-dir>/galopin/browser/playwright-profile` (or `browser/profile` for the oldest version)
+    until you delete them with `galopin browser disable --remove-profile`. On a computer with the
+    desktop app, `disable` also takes the app's browser away until the app starts again.
 
 ## Set up
 
@@ -43,47 +52,6 @@ the app pairs your computer, and its **This computer** tab shows **Browser** che
 when a task starts. **Take over** gives you the page, and **Hand back to Cerea** returns it to the
 assistant.
 
-### A separate browser, with galopin
-
-Use this for a computer without a screen, for downloads and uploads, or if you do not use Chrome or
-Edge. It works on a Mac or on Linux, with or without a screen. You need Node.js 22.18 or newer
-([nodejs.org](https://nodejs.org), or your package manager).
-
-Run these commands on the computer, with your Cerea's address in place of
-`https://cerea.example.org`. **Resources**, **Connectors** shows the first two with your address
-filled in, under **Connect a computer** (**Set up a computer**, or **Add a computer** once you have
-one).
-
-```sh
-curl -fsSL 'https://cerea.example.org/galopin/install.sh' | sh
-~/.local/bin/galopin enroll --connectors-only --cerea 'https://cerea.example.org'
-~/.local/bin/galopin browser setup
-~/.local/bin/galopin browser enable
-~/.local/bin/galopin run
-```
-
-Sign in to Cerea in your web browser once before this. The computer then appears under **On your
-computers** by itself. If you already run galopin for coding agents, you only need `setup` and
-`enable`.
-
-| Command                   | What it does                                                             |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `galopin browser setup`   | Installs and tests the browser. Run it again after a galopin update.     |
-| `galopin browser enable`  | Offers it to Cerea. `--headless` never shows a window.                   |
-| `galopin browser status`  | Says whether it is installed, offered and answering.                     |
-| `galopin browser disable` | Takes it away. `--remove-profile` also deletes the profile and sign-ins. |
-
-- An installed Google Chrome is used if there is one, with galopin's own profile, never yours.
-  Otherwise a Chromium is downloaded into galopin's folder. Nothing is installed system-wide.
-- With a screen, the browser has a window. With none, or with `--headless`, it has none: you cannot
-  sign in by hand or solve a bot check in it.
-- Some systems block the browser's sandbox (Ubuntu 24.04 and containers do by default). `setup` says
-  so and `enable` then runs the browser **without its sandbox**: pages are not isolated from your user
-  account. Use it only for sites you trust, or lift the restriction and run `setup` again.
-
-To sign in to a site, do it once by hand in the window. The profile is
-`<config-dir>/galopin/browser/playwright-profile`, and the assistant works in that session.
-
 ## Use it in a chat
 
 1. In **Resources**, **Connectors**, switch on **Use in my chats** for the browser. It is called
@@ -97,8 +65,9 @@ Each step the assistant takes shows in the chat. If several browsers are on, it 
 
 **Open browser** lets you sign in or look at a page yourself, with no task. It is in the composer's
 **+** menu (**Open browser…**, with an optional address) and on the computer's card in Connectors. It
-needs no approval. It is refused while a task holds the browser, and on a browser without a window it
-says **This computer's browser runs without a window.**
+needs no approval. It is refused while a task holds the browser. A computer whose galopin is not yet
+updated may still have a browser without a window: there it says **This computer's browser runs without
+a window.**
 
 ## What the assistant can do
 
@@ -163,7 +132,7 @@ something the browser could not read. Nothing is remembered after the task.
 
 ## Downloads and uploads
 
-With the desktop app or galopin (not with the [extension](browser-extension.md)):
+Only with the desktop app (not with the [extension](browser-extension.md)):
 
 - **Downloads** become files of the chat, up to 100 MB unless your administrator changed it. A
   document or recording over 30 MB is not kept, and at most 5 files are taken from one action. A file
@@ -184,18 +153,15 @@ Each browser does **one task at a time**. A second chat or background task is to
 
 Some sites show a bot check or refuse an automated browser, and Cerea does not try to get around it.
 Solve it yourself (**Take over** in the desktop app, or in the browser window), then tell the assistant
-to carry on. A browser with no window cannot be helped this way.
+to carry on.
 
 ## If something is off
 
-| You see                                                   | What to do                                                                |
-| --------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `playwright: not installed` in `status`                   | Run `galopin browser setup`.                                              |
-| `(this galopin pins ...)` in `status`                     | galopin was updated: run `galopin browser setup` again.                   |
-| `registered: no`                                          | Run `galopin browser enable`.                                             |
-| `old runtime` in `status`, or **Browser: an old version** | Update galopin, then run `galopin browser setup`. Your sign-ins are kept. |
-| `responding: no: ...`                                     | Read the reason; `galopin connectors test cerea-playwright`.              |
-| **Browser: set up but not running**                       | Start `galopin run` on that computer.                                     |
+| You see                             | What to do                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| **Browser: set up but not running** | Open the desktop app, or Chrome or Edge with the extension.                       |
+| **Browser: not responding**         | Restart the desktop app. For the extension, see [its page](browser-extension.md). |
+| No browser on a computer            | galopin runs none of its own: use the extension or the desktop app.               |
 
 ## For administrators
 
@@ -221,7 +187,7 @@ an IP address matches only itself.
 - An allowed site does not cover uploads, closing a user's own tab, or a commit that leaves for another
   site. A download, or a button or link that commits and leads elsewhere, needs both sites allowed.
 
-Browsing acts on users' accounts, and their sign-ins stay in the browser profile on their computer:
+Browsing acts on users' accounts, and their sign-ins stay in the browser on their computer:
 keep the lists tight. A browsing task also uses more tokens than a plain reply, because the chat's model
 reads the pages.
 

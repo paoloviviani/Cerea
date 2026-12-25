@@ -24,7 +24,7 @@ Downloads <cerea>/galopin/install.sh from the Cerea recorded at enroll time
 (https, or http only on this computer) and runs it with --upgrade: it stops
 galopin, backs up galopin's state and opencode's database, installs the new
 galopin (and the opencode, goose or Mistral Vibe this Cerea pins, when galopin installed
-it), refreshes the browser runtime, and restarts the systemd unit. Enrollment
+it), and restarts the systemd unit. Enrollment
 and settings are kept. It shows what will happen and asks first.
 
   --yes        Do not ask.
