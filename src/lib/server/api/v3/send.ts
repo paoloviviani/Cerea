@@ -165,7 +165,7 @@ function normalise(body: SendBody, web: boolean) {
 	};
 }
 
-type Send = ReturnType<typeof normalise>;
+type Send = ReturnType<typeof normalise> & { sentWhileWorking?: boolean };
 
 /** What makes it another message. Where the client is and what it can run do not. */
 function fingerprintOf(send: Send) {
@@ -505,6 +505,7 @@ async function prepare(
 			isRetry: send.mode !== "send",
 			prompt: send.text,
 			dictated: send.dictated,
+			sentWhileWorking: send.sentWhileWorking,
 			userMessageId: send.messageId,
 			assistantMessageId: send.replyId,
 			generationId: await newRunId(claim, progress),
@@ -716,9 +717,11 @@ export async function sendMessage(
 	locals: App.Locals,
 	ip: string,
 	id: string,
-	body: SendBody
+	body: SendBody,
+	/** What only the server says of a message: never part of the request's body. */
+	marks: Pick<Send, "sentWhileWorking"> = {}
 ): Promise<SendAnswer> {
-	const send = normalise(body, isWebSession(locals));
+	const send: Send = { ...normalise(body, isWebSession(locals)), ...marks };
 	const conversationId = await ownedConversationId(locals, id);
 	const claimed = await claimSend(conversationId, send.replyId, fingerprintOf(send));
 	if ("answer" in claimed) return claimed.answer;

@@ -440,6 +440,10 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				generationId: effectiveGenerationId,
 				messageId: messageToWriteTo.id,
 				clientAbilities: messageToWriteTo.clientAbilities,
+				resumed: Boolean(resumeElicitationId),
+				onMadeWay: () => {
+					messageToWriteTo.madeWay = true;
+				},
 			};
 			// A reply stopped before its run began asks the model nothing.
 			if (!ctrl.signal.aborted && (await replyStop())) ctrl.abort();
@@ -532,6 +536,8 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				!abortedByUser &&
 				!showedPrompt &&
 				!sawToolCall &&
+				// A resumed reply that ended for a waiting message asked the model nothing.
+				!messageToWriteTo.madeWay &&
 				messageToWriteTo.content === initialMessageContent
 			) {
 				hasError = true;

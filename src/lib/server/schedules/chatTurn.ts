@@ -113,6 +113,8 @@ export interface TurnReport {
 	finished: boolean;
 	/** The turn never reached its own end, so it did not mark the chat unread (`runTurn.ts`). */
 	broken?: true;
+	/** The reply ended for a message the user sent meanwhile: it is not the turn's answer yet. */
+	madeWay?: true;
 }
 
 /** What one of a turn's updates says about how it went. */
@@ -193,6 +195,7 @@ export async function driveTurn(input: {
 		try {
 			await run.begin();
 			await run.run();
+			if (turn.message.madeWay) report.madeWay = true;
 		} catch (err) {
 			logger.warn({ err }, "scheduled_chat_stream_failed");
 			report.broken = true;

@@ -26,10 +26,17 @@ import {
 	createTestUser,
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { ToolResultStatus } from "#lib/types/Tool.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 import type { MessageToolCallUpdate } from "#lib/types/MessageUpdate.ts";
 import { streamFor, describeMessages, type ChatMessage, type Round } from "./replayHarness";
+import { prepareMessagesWithFiles, SENT_WHILE_WORKING_NOTE } from "../utils/prepareFiles";
+import { makeImageProcessor } from "#lib/server/endpoints/images.ts";
+import type { EndpointMessage } from "#lib/server/endpoints/endpoints.ts";
+import { addWaitingMessage } from "#lib/server/generation/waitingMessages.ts";
+import { submitElicitationAnswer } from "#lib/server/mcp/elicitation.ts";
+import { sweepExpiredToolApprovals } from "#lib/server/generation/toolApprovalSweeper.ts";
 
 // ── Scripted edges ────────────────────────────────────────────────────────────
 
@@ -116,6 +123,8 @@ vi.mock("#lib/server/logger.ts", () => ({
 }));
 
 const { POST, PATCH } = await import("../../../../routes/conversation/[id]/+server");
+const { POST: stopGenerating } =
+	await import("../../../../routes/conversation/[id]/stop-generating/+server");
 
 // ── Driving a turn ────────────────────────────────────────────────────────────
 
@@ -1280,5 +1289,294 @@ describe("conversations persisted before the replay fields existed", { concurren
 		expect(assistantWithCalls?.tool_calls?.[0].function.arguments, shape).toBe('{"city":"Paris"}');
 		expect(assistantWithCalls?.tool_calls?.[0].id, shape).toMatch(/^[a-zA-Z0-9]{9}$/);
 		expect(JSON.stringify(replayed), shape).toContain("Q7M4-XP29");
+	});
+});
+
+describe("a message sent while the reply works (ADR 0172)", { concurrent: false }, () => {
+	const weather = { id: "call_1", name: "get_weather", arguments: '{"city":"Turin"}' };
+
+	const assistantOf = async (conv: Conversation, n = 0) => assistantMessages(await reload(conv))[n];
+
+	/** As the page does while the reply runs, or another of the user's sessions. */
+	async function addWaiting(conv: Conversation, locals: App.Locals, text: string) {
+		const reply = assistantMessages(await reload(conv)).at(-1) as Message;
+		await addWaitingMessage({ locals: { ...locals, webSession: true } }, conv._id, {
+			id: crypto.randomUUID(),
+			waitsFor: reply.id,
+			text,
+			files: [],
+			uploads: [],
+			abilities: [],
+		});
+	}
+
+	/** The next tool call finds these messages sent while it ran. */
+	function sendDuringTool(conv: Conversation, locals: App.Locals, ...texts: string[]) {
+		mocks.callMcpTool.mockImplementationOnce(async () => {
+			for (const text of texts) await addWaiting(conv, locals, text);
+			return { text: "18°C, sunny", isError: false, content: [] };
+		});
+	}
+
+	/** Every message delivered and every run over. */
+	async function settled(conv: Conversation) {
+		await vi.waitFor(async () => {
+			expect(
+				await collections.waitingMessages.countDocuments({
+					conversationId: conv._id,
+					state: { $in: ["waiting", "sending"] },
+				})
+			).toBe(0);
+		});
+		await untilGenerationsEnd(conv);
+	}
+
+	const userTexts = async (conv: Conversation) =>
+		(await reload(conv)).messages.filter((m) => m.from === "user").map((m) => m.content);
+
+	const statusOf = async (message: Message) =>
+		(await collections.turnStates.findOne({ messageId: message.id }))?.status;
+
+	const noted = (messages: ChatMessage[]) =>
+		messages.filter((m) => String(m.content).includes(SENT_WHILE_WORKING_NOTE));
+
+	afterEach(async () => {
+		await collections.waitingMessages.deleteMany({});
+	});
+
+	it("ends the reply after the round, then answers with the round and the note in view", async () => {
+		const { conv, locals } = await newConversation();
+		await setReasoningOverride(locals, true);
+		scriptRounds([
+			{ reasoning: "need the data", content: "Let me check.", toolCalls: [weather] },
+			{ content: "Sunny, and in Celsius." },
+			{ content: "You are welcome." },
+		]);
+		sendDuringTool(conv, locals, "Use Celsius", "And be short");
+
+		await sendMessage(conv, locals, "Weather in Turin?");
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		await settled(conv);
+
+		const first = await assistantOf(conv);
+		expect(first.madeWay).toBe(true);
+		expect(first.content.endsWith("Let me check.")).toBe(true);
+		expect(first.interrupted).toBeFalsy();
+		expect(await statusOf(first)).toBe("done");
+		expect(first.updates?.some((u) => u.type === MessageUpdateType.FinalAnswer)).toBe(false);
+		expect(JSON.stringify(first.updates)).not.toContain("No output was generated");
+		expect(await userTexts(conv)).toEqual(["Weather in Turin?", "Use Celsius\n\nAnd be short"]);
+		expect((await assistantOf(conv, 1)).content).toBe("Sunny, and in Celsius.");
+
+		const request = outgoing(1);
+		const calls = request.find((m) => m.tool_calls);
+		expect(calls?.reasoning_content, describeMessages(request)).toBe("need the data");
+		expect(calls?.content).toBe("Let me check.");
+		expect(request.find((m) => m.role === "tool")?.content).toContain("18°C, sunny");
+		expect(request.at(-2)?.role).toBe("tool");
+		expect(request.at(-1)?.content).toContain(
+			`${SENT_WHILE_WORKING_NOTE}\nUse Celsius\n\nAnd be short`
+		);
+
+		// The same words are there on every later turn, on that message alone.
+		await sendMessage(await reload(conv), locals, "Thanks");
+		const later = noted(outgoing(2));
+		expect(later).toHaveLength(1);
+		expect(later[0].content).toContain("Use Celsius");
+	});
+
+	it("keeps a reply that made way, past the history budget, as a line of the calls it ran", async () => {
+		const stored: EndpointMessage[] = [
+			{ from: "user", content: "Weather?" },
+			{
+				from: "assistant",
+				content: "",
+				madeWay: true,
+				updates: [
+					{
+						type: MessageUpdateType.Tool,
+						subtype: MessageToolUpdateType.Call,
+						uuid: "u1",
+						call: { name: "get_weather", parameters: {} },
+					},
+					{
+						type: MessageUpdateType.Tool,
+						subtype: MessageToolUpdateType.Result,
+						uuid: "u1",
+						result: {
+							status: ToolResultStatus.Success,
+							call: { name: "get_weather", parameters: {} },
+							outputs: [{ text: "x".repeat(50_000) }],
+						},
+					},
+				],
+			},
+			{ from: "user", content: "In Celsius", sentWhileWorking: true },
+		];
+
+		const sent = await prepareMessagesWithFiles(stored, makeImageProcessor({} as never), false, {
+			replayToolHistory: true,
+			contextLengthTokens: 2_000,
+		});
+
+		expect(sent.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+		expect(sent[1].content).toBe(
+			"(Tools this reply ran, their results left out here: get_weather.)"
+		);
+		expect(sent[2].content).toBe(`${SENT_WHILE_WORKING_NOTE}\nIn Celsius`);
+	});
+
+	it("changes nothing when nothing waits", async () => {
+		const { conv, locals } = await newConversation();
+		scriptRounds([{ toolCalls: [weather] }, { content: "Sunny." }]);
+
+		await sendMessage(conv, locals, "Weather in Turin?");
+
+		expect(mocks.create).toHaveBeenCalledTimes(2);
+		expect((await assistantOf(conv)).madeWay).toBeUndefined();
+		expect(noted(outgoing(1))).toEqual([]);
+	});
+
+	it("lets a reply that only writes finish", async () => {
+		const { conv, locals } = await newConversation();
+		let rounds = 0;
+		mocks.create.mockImplementation(async () => {
+			if (rounds++ === 0) await addWaiting(conv, locals, "Also this");
+			return streamFor({ content: `answer ${rounds}` });
+		});
+
+		await sendMessage(conv, locals, "Hello");
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		await settled(conv);
+
+		const first = await assistantOf(conv);
+		expect(first.content).toBe("answer 1");
+		expect(first.madeWay).toBeUndefined();
+		expect(noted(outgoing(1))).toEqual([]);
+	});
+
+	it("ends for a message of another of the user's sessions", async () => {
+		const { conv, locals } = await newConversation();
+		scriptRounds([{ toolCalls: [weather] }, { content: "Done." }]);
+		sendDuringTool(conv, { ...locals, sessionId: "another-session" }, "From my phone");
+
+		await sendMessage(conv, locals, "Weather in Turin?");
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		await settled(conv);
+
+		expect((await assistantOf(conv)).madeWay).toBe(true);
+		expect(await userTexts(conv)).toEqual(["Weather in Turin?", "From my phone"]);
+	});
+
+	it("is still stopped by Stop, which holds the message", async () => {
+		const { conv, locals } = await newConversation();
+		scriptRounds([{ toolCalls: [weather] }]);
+		mocks.callMcpTool.mockImplementationOnce(async () => {
+			await addWaiting(conv, locals, "Never sent");
+			await stopGenerating({ params: { id: conv._id.toString() }, locals } as never);
+			return { text: "18°C, sunny", isError: false, content: [] };
+		});
+
+		await sendMessage(conv, locals, "Weather in Turin?");
+		await vi.waitFor(async () =>
+			expect((await collections.waitingMessages.findOne({ conversationId: conv._id }))?.state).toBe(
+				"held"
+			)
+		);
+		await untilGenerationsEnd(conv);
+
+		const first = await assistantOf(conv);
+		expect(await statusOf(first)).toBe("done");
+		expect(first.interrupted).toBe(true);
+		expect(first.madeWay).toBeUndefined();
+		expect(await userTexts(conv)).toEqual(["Weather in Turin?"]);
+		expect(mocks.create).toHaveBeenCalledTimes(1);
+		await collections.abortedGenerations.deleteMany({ conversationId: conv._id });
+	});
+
+	it("goes on when the looking fails", async () => {
+		const { conv, locals } = await newConversation();
+		scriptRounds([{ toolCalls: [weather] }, { content: "Sunny." }]);
+		const count = vi
+			.spyOn(collections.waitingMessages, "find")
+			.mockRejectedValueOnce(new Error("no database"));
+
+		await sendMessage(conv, locals, "Weather in Turin?");
+		count.mockRestore();
+
+		expect(mocks.create).toHaveBeenCalledTimes(2);
+		expect((await assistantOf(conv)).content).toBe("Sunny.");
+	});
+
+	it("ends a reply resumed by an answer before asking the model, without an error", async () => {
+		const { conv, locals } = await newConversation();
+		scriptRounds([
+			{
+				toolCalls: [
+					{
+						id: "call_ask",
+						name: "ask_user_question",
+						arguments: JSON.stringify({
+							questions: [
+								{ question: "Which city?", options: [{ label: "Turin" }, { label: "Rome" }] },
+							],
+						}),
+					},
+				],
+			},
+			{ content: "Then Celsius it is." },
+		]);
+		await sendMessage(conv, locals, "Weather?");
+		await addWaiting(conv, locals, "Celsius please");
+		const asked = await collections.mcpElicitations.findOne({ conversationId: conv._id });
+		const elicitationId = asked?.elicitationId as string;
+		await submitElicitationAnswer({ elicitationId, conversationId: conv._id, action: "decline" });
+
+		const form = new FormData();
+		form.set("data", JSON.stringify({ resumeElicitationId: elicitationId }));
+		const response = await POST({
+			request: new Request(`http://localhost/conversation/${conv._id}`, {
+				method: "POST",
+				body: form,
+			}),
+			locals,
+			params: { id: conv._id.toString() },
+			getClientAddress: () => "127.0.0.1",
+		} as never);
+		const reader = response.body?.getReader();
+		while (reader && !(await reader.read()).done);
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		await settled(conv);
+
+		const first = await assistantOf(conv);
+		expect(first.madeWay).toBe(true);
+		expect(await statusOf(first)).toBe("done");
+		expect(JSON.stringify(first.updates)).not.toContain("No output was generated");
+		expect(outgoing(1).at(-1)?.content).toContain(`${SENT_WHILE_WORKING_NOTE}\nCelsius please`);
+	});
+
+	it("ends a reply the server resumed after an approval, the same way", async () => {
+		const { conv, locals } = await newConversation();
+		await collections.settings.updateOne(
+			{ userId: locals.user?._id },
+			{ $set: { toolApprovalPolicy: "manual" } }
+		);
+		scriptRounds([{ toolCalls: [weather] }, { content: "Not allowed, then." }]);
+		await sendMessage(conv, locals, "Weather in Turin?");
+		await addWaiting(conv, locals, "Never mind the tool");
+		await collections.mcpElicitations.updateOne(
+			{ conversationId: conv._id },
+			{ $set: { expiresAt: new Date(0) } }
+		);
+
+		await sweepExpiredToolApprovals();
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		await settled(conv);
+
+		const first = await assistantOf(conv);
+		expect(first.madeWay).toBe(true);
+		expect(await statusOf(first)).toBe("done");
+		expect(await userTexts(conv)).toEqual(["Weather in Turin?", "Never mind the tool"]);
+		expect(noted(outgoing(1))).toHaveLength(1);
 	});
 });

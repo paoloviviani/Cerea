@@ -122,6 +122,18 @@ const stored = async () =>
 const context = () => flags.generate.mock.calls[0][0] as TextGenerationContext;
 
 describe("a turn nobody sends", () => {
+	it("says when its reply ended for a message sent meanwhile", async () => {
+		flags.generate.mockImplementation((ctx: TextGenerationContext) => {
+			ctx.onMadeWay?.();
+			return answers("part");
+		});
+
+		const { ended } = await run();
+
+		expect(await ended).toMatchObject({ madeWay: true });
+		expect((await stored()).at(-1)).toMatchObject({ madeWay: true });
+	});
+
 	it("runs as the person, stores both messages and says it finished", async () => {
 		const { ended } = await run();
 		expect(await ended).toEqual({ finished: true });

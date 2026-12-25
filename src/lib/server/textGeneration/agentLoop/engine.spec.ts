@@ -398,3 +398,64 @@ describe("runAgentLoop", () => {
 		]);
 	});
 });
+
+describe("making way (ADR 0172)", () => {
+	const rounds = () => [reply({ toolCalls: [call("c1")] }), reply({ content: "done" })];
+	const due = async () => (h.log.push("due"), "made way");
+
+	it("ends the run after a round of calls, never before the first model call", async () => {
+		const { result } = await drain(policy(rounds(), { makeWay: { due } }));
+
+		expect(result).toBe("made way");
+		expect(h.log).toEqual(["model tools 1", "open", "settle", "due"]);
+	});
+
+	it("asks a resumed reply before its first model call", async () => {
+		const { result } = await drain(policy(rounds(), { makeWay: { resumed: true, due } }));
+
+		expect(result).toBe("made way");
+		expect(h.log).toEqual(["due"]);
+	});
+
+	it("goes on while nothing is due, and does not ask a run that only writes", async () => {
+		const nothing = { due: async () => (h.log.push("due"), undefined) };
+		expect((await drain(policy(rounds(), { makeWay: nothing }))).result).toBe("finished: done");
+		expect(h.log.filter((entry) => entry === "due")).toHaveLength(1);
+
+		h.log.length = 0;
+		await drain(policy([reply({ content: "hello" })], { makeWay: { due } }));
+		expect(h.log).not.toContain("due");
+	});
+
+	it("does not ask again when a repair sends the model the thread once more", async () => {
+		const retry: Repair<string, string> = {
+			name: "again",
+			detect: ({ reply: r }) =>
+				r.content === "bad"
+					? { kind: "retry", append: [{ role: "user", content: "again" }] }
+					: { kind: "none" },
+		};
+		let asked = 0;
+		await drain(
+			policy([reply({ toolCalls: [call("c1")] }), reply({ content: "bad" }), reply()], {
+				repairs: [retry],
+				makeWay: { due: async () => (asked++, undefined) },
+			})
+		);
+
+		expect(asked).toBe(1);
+	});
+
+	it("comes after the abort check", async () => {
+		let asked = 0;
+		const { result } = await drain(
+			policy(rounds(), {
+				abort: { stopped: () => (asked++ ? "stopped" : undefined) },
+				makeWay: { due },
+			})
+		);
+
+		expect(result).toBe("stopped");
+		expect(h.log).not.toContain("due");
+	});
+});

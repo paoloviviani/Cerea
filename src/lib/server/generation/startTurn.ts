@@ -75,6 +75,8 @@ export interface TurnInput {
 	assistantMessageId?: string;
 	generationId?: string;
 	timezone?: string;
+	/** The message waited for a reply that made way for it (`Message.sentWhileWorking`). */
+	sentWhileWorking?: boolean;
 	/** Device coordinates, rounded; ignored unless the person's setting is "device". */
 	location?: DeviceLocation;
 	/** What the sending client can run (ADR 0169, section 9), kept on the reply. */
@@ -171,6 +173,21 @@ export async function admitTurn(
 		}),
 	]);
 
+	const limit = await turnLimitReached(locals, ip, conv);
+	if (limit) refuse(limit.reason, 429, limit.message);
+}
+
+/**
+ * The limit on messages a new generation here would be refused for, with `coming` more of them than
+ * are on record.
+ */
+export async function turnLimitReached(
+	locals: App.Locals,
+	ip: string,
+	conv: Pick<Conversation, "messages">,
+	coming = 0
+): Promise<{ reason: TurnRefusal; message: string } | undefined> {
+	const userId = locals.user?._id ?? locals.sessionId;
 	if (usageLimits?.messagesPerMinute) {
 		// check if the user is rate limited
 		const nEvents = Math.max(
@@ -187,17 +204,16 @@ export async function admitTurn(
 				}),
 			]))
 		);
-		if (nEvents > usageLimits.messagesPerMinute) {
-			refuse("rate_limited", 429, ERROR_MESSAGES.rateLimited);
+		if (nEvents + coming > usageLimits.messagesPerMinute) {
+			return { reason: "rate_limited", message: ERROR_MESSAGES.rateLimited };
 		}
 	}
 
 	if (usageLimits?.messages && conv.messages.length > usageLimits.messages) {
-		refuse(
-			"too_many_messages",
-			429,
-			`This conversation has more than ${usageLimits.messages} messages. Start a new one to continue`
-		);
+		return {
+			reason: "too_many_messages",
+			message: `This conversation has more than ${usageLimits.messages} messages. Start a new one to continue`,
+		};
 	}
 }
 
@@ -264,6 +280,7 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 		isRetry,
 		prompt: newPrompt,
 		dictated,
+		sentWhileWorking,
 		resumeElicitationId,
 		userMessageId: proposedUserId,
 		assistantMessageId: proposedAssistantId,
@@ -379,6 +396,8 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 					files,
 					// An edit keeps what the first version was: dictated stays dictated.
 					...(messageToRetry.dictated || dictated ? { dictated: true } : {}),
+					// It stands where the first version did, under the same cut-short reply.
+					...(messageToRetry.sentWhileWorking ? { sentWhileWorking: true } : {}),
 					...(messageOrigin ? { origin: messageOrigin } : {}),
 					createdAt: new Date(),
 					updatedAt: new Date(),
@@ -430,6 +449,7 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 				content: newPrompt ?? "",
 				files,
 				...(dictated ? { dictated: true } : {}),
+				...(sentWhileWorking ? { sentWhileWorking: true } : {}),
 				...(messageOrigin ? { origin: messageOrigin } : {}),
 				createdAt: new Date(),
 				updatedAt: new Date(),

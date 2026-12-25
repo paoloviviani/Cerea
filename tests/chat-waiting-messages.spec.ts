@@ -1,10 +1,13 @@
 /**
  * ADR 0172: a message sent while a reply runs waits above the box and goes when the reply ends,
- * with the page open or not. Stop puts it back instead.
+ * with the page open or not. Stop puts it back instead. A reply working with tools reads it at its
+ * next step: that reply ends there and a new one carries on.
  */
-import { test, expect, waitForHydration, E2E_APP_BASE } from "./fixtures.ts";
+import { test, expect, waitForHydration, E2E_APP_BASE, MOCK_MCP_URL } from "./fixtures.ts";
 import type { Page } from "playwright/test";
-import { ObjectId } from "mongodb";
+import { randomUUID } from "node:crypto";
+import { ObjectId, type Db } from "mongodb";
+import { seedUser } from "./machineHarness.ts";
 
 const HELD = { content: ["First", " reply", "."], chunkDelayMs: 5, hold: true };
 
@@ -120,6 +123,88 @@ test("Stop and send ends the reply and sends at once", async ({ page, mockOpenAI
 		"Instead then."
 	);
 	await expect(composer(page)).toHaveValue("");
+});
+
+/** A signed-in user with the mock server's `slow` tool loaded in every chat, never asking. */
+async function seedSlowTool(db: Db, sessionId: string) {
+	const userId = await seedUser(db, sessionId, `e2e-${randomUUID()}`);
+	await db
+		.collection("settings")
+		.updateOne({ userId }, { $set: { toolApprovalPolicy: "always-allow" } });
+	const id = new ObjectId();
+	const at = new Date();
+	await db.collection("mcpConnectors").insertOne({
+		_id: id,
+		userId: new ObjectId(),
+		scope: "deployment",
+		name: "Mock",
+		url: MOCK_MCP_URL,
+		auth: "none",
+		probedAt: at,
+		tools: [{ name: "slow", description: "Waits the given milliseconds, then returns the text." }],
+		createdAt: at,
+		updatedAt: at,
+	});
+	await db.collection("connectorModes").insertOne({
+		_id: new ObjectId(),
+		key: `connector:${id}`,
+		mode: "on",
+		alwaysLoaded: true,
+		createdAt: at,
+		updatedAt: at,
+	});
+}
+
+test("a reply working with tools reads the message at its next step", async ({
+	page,
+	db,
+	session,
+	mockOpenAI,
+}) => {
+	await seedSlowTool(db, session.sessionId);
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [
+			{ id: "call_slow", name: "slow", arguments: JSON.stringify({ ms: 6_000, text: "SLOW" }) },
+		],
+		content: ["Carried on without it."],
+		chunkDelayMs: 5,
+		// Only a request that says the message came during the work gets this answer.
+		routes: [
+			{
+				contains: "Sent while you were still working",
+				scenario: { content: ["Carried", " on", " with it."], chunkDelayMs: 5 },
+			},
+		],
+	});
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	await send(page, "do the slow thing");
+	await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
+	const replies = page.locator('[data-message-role="assistant"]');
+	await expect(replies.first()).toContainText("slow", { ignoreCase: true });
+
+	await send(page, "and use metric units");
+	await expect(waiting(page)).toContainText("Read at the next step or after the reply");
+
+	const onScreen = async () => {
+		await expect(replies).toHaveCount(2, { timeout: 30_000 });
+		await expect(replies.last()).toContainText("Carried on with it.");
+		await expect(waiting(page)).toHaveCount(0);
+		await expect(thread(page).getByText("Carried on without it.")).toHaveCount(0);
+		await expect(thread(page).getByText("No output was generated")).toHaveCount(0);
+		// The tool's row, then the message, then the new reply.
+		const top = async (locator: ReturnType<typeof thread>) => (await locator.boundingBox())?.y ?? 0;
+		const message = thread(page).getByText("and use metric units");
+		await expect(message).toHaveCount(1);
+		expect(await top(replies.first())).toBeLessThan(await top(message));
+		expect(await top(message)).toBeLessThan(await top(replies.last()));
+		await expect(replies.first()).toContainText("slow", { ignoreCase: true });
+		await page.screenshot({ path: test.info().outputPath("steered.png") });
+	};
+	await onScreen();
+	await page.reload();
+	await waitForHydration(page);
+	await onScreen();
 });
 
 /** Keeps the page's messages from reaching the server until let go. */

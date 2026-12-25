@@ -363,6 +363,9 @@ async function* textGenerationWithoutTitle(
 			promptedAt: ctx.promptedAt,
 			generationId: ctx.generationId,
 			messageId: ctx.messageId,
+			ip: ctx.ip,
+			resumed: ctx.resumed,
+			onMadeWay: ctx.onMadeWay,
 			// What the user wrote, as stored: the reviewer's view is built from this, not from the
 			// preprocessed copy, where a clipboard paste sits ahead of the typed text.
 			reviewMessages: messages,

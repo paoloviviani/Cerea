@@ -32,4 +32,8 @@ export interface TextGenerationContext {
 	generationId?: string;
 	/** The assistant message this run writes into; a durable prompt resumes against it. */
 	messageId?: string;
+	/** This run carries on a reply that parked (an approval, a question, a timer, a code run). */
+	resumed?: boolean;
+	/** Called when the reply ends between rounds for a message that waits for it (ADR 0172). */
+	onMadeWay?: () => void;
 }

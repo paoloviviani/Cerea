@@ -26,6 +26,7 @@ import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
 import { runsPython } from "#lib/server/codeExecution/abilities.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { logger } from "#lib/server/logger.ts";
+import { reserveForReply } from "#lib/server/generation/waitingMessages.ts";
 import { turnGrant } from "#lib/server/runTools/grant.ts";
 import { createLoopTools } from "#lib/server/runTools/loopTools.ts";
 import { redactionFromError, type TurnStatsCollector } from "#lib/server/turnStats.ts";
@@ -192,6 +193,14 @@ export interface TurnPolicyInput {
 	allowedFetchUrls: Set<string>;
 	listedPictures?: Set<string>;
 	askBeforeImages: boolean;
+
+	// A message the user sent meanwhile (ADR 0172).
+	/** Whose run it is, for the limits a send of the waiting message would meet. */
+	ip?: string;
+	/** This run carries on a reply that parked. */
+	resumed?: boolean;
+	/** Called when the reply ends for a waiting message. */
+	onMadeWay?(): void;
 }
 
 /**
@@ -756,7 +765,37 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		];
 	};
 
+	const { messageId } = input;
+	let letPicturesBeSeen = false;
+	// A message the user sent meanwhile waits for this reply: it ends here, successfully, and the
+	// message goes under it as the next turn (`generation/waitingMessages.ts`).
+	const makeWay: TurnPolicy["makeWay"] = messageId
+		? {
+				resumed: input.resumed,
+				due: async (state, messages) => {
+					// Pictures a tool just returned are not kept for later turns: the model sees them
+					// first. Once a run, or a run that looks at page after page would never make way.
+					const newest = messages.at(-1);
+					if (newest && isPictureMessage(newest) && !letPicturesBeSeen) {
+						letPicturesBeSeen = true;
+						return undefined;
+					}
+					try {
+						const run = { locals, ip: input.ip };
+						if (!(await reserveForReply(conversationId, messageId, run))) return undefined;
+					} catch (err) {
+						logger.warn({ err: String(err) }, "[mcp] could not look for waiting messages");
+						return undefined;
+					}
+					logger.info({ loop: state.round }, "[mcp] ending the reply for a waiting message");
+					input.onMadeWay?.();
+					return "completed";
+				},
+			}
+		: undefined;
+
 	return {
+		...(makeWay ? { makeWay } : {}),
 		thread: { initial: input.messages },
 		started: () => {
 			turnStartedAt = Date.now();

@@ -80,15 +80,19 @@ thinking, and tool calls if you ask for them.
 ### Send while a reply is being written
 
 You do not have to wait for a reply to end. Type your next message and press **Enter** or **Send**:
-it waits above the box and is sent when the reply ends, even if you close the page meanwhile.
+it waits above the box and is sent even if you close the page meanwhile.
 
+- While the assistant works with tools, it reads your message at the next step: the reply stops
+  there, your message follows it, and a new reply carries on with the work, taking your message into
+  account. A long step, such as a helper or a timer, has to end first.
+- While the assistant is only writing, your message is sent when the reply ends.
 - The pencil takes a waiting message back into the box, to change it. The cross drops it.
 - Several waiting messages are sent together, as one. A chat holds at most 10.
 - **Stop and send**, under the arrow beside **Send**, ends the reply and sends your message at once.
 - If you press **Stop**, or the reply fails, what was waiting goes back into the box instead of being
   sent.
 
-A waiting message does not change the reply being written. While the assistant waits for your approval
+To drop what the assistant is doing instead, use **Stop and send**. While it waits for your approval
 or an answer, you can send as before.
 
 ## Models and effort

@@ -170,7 +170,8 @@ async function announce(
 			.updateOne({ _id: conversationId }, { $set: { scheduledUnread: true } })
 			.catch((err) => logger.warn({ err }, "scheduled_chat_unread_failed"));
 	}
-	if (!options.push) return;
+	// A reply that only made way for the user's message is no answer to tell them of.
+	if (!options.push || (report.madeWay && !report.error)) return;
 	await notifyUser(schedule.userId, "scheduleRun", {
 		title: report.error ? "Scheduled chat failed" : "Scheduled chat answered",
 		body: report.error

@@ -11,6 +11,7 @@ import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { EndpointMessage } from "#lib/server/endpoints/endpoints.ts";
 import {
 	MessageToolUpdateType,
+	type MessageToolUpdate,
 	MessageUpdateStatus,
 	MessageUpdateType,
 } from "#lib/types/MessageUpdate.ts";
@@ -76,6 +77,33 @@ function fileChars(file: MessageFile): number {
 	return weightedLength(Buffer.from(file.value, "base64").toString("utf-8"));
 }
 
+/** The size of what one call gave back; nothing for an update that is no outcome. */
+function outcomeChars(update: MessageToolUpdate): number {
+	if (update.subtype === MessageToolUpdateType.Error) return weightedLength(update.message);
+	if (update.subtype !== MessageToolUpdateType.Result) return 0;
+	const { result } = update;
+	if (result.status !== ToolResultStatus.Success) return weightedLength(result.message);
+	const first = result.outputs[0];
+	return weightedLength(typeof first?.text === "string" ? first.text : JSON.stringify(first ?? ""));
+}
+
+/** The results of a reply's last round of calls, in tokens. */
+function lastRoundTokens(updates: Message["updates"]): number {
+	let chars = 0;
+	let answered = false;
+	for (const update of withoutNestedToolUpdates(updates ?? [])) {
+		if (update.type !== MessageUpdateType.Tool) continue;
+		if (update.subtype !== MessageToolUpdateType.Call) {
+			chars += outcomeChars(update);
+			answered = true;
+		} else if (answered) {
+			chars = 0;
+			answered = false;
+		}
+	}
+	return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
 /** One preprocessed message, as it will be sent, in tokens; `echo`: with its reasoning. */
 export function estimateMessage(message: EndpointMessage, echo = true): number {
 	const visible = stripThink(message.content);
@@ -95,17 +123,8 @@ export function estimateMessage(message: EndpointMessage, echo = true): number {
 					update.argumentsRaw ?? JSON.stringify(update.call.parameters ?? {})
 				);
 				roundReasoning += weightedLength(update.reasoning ?? "");
-			} else if (update.subtype === MessageToolUpdateType.Result) {
-				const result = update.result;
-				if (result.status !== ToolResultStatus.Success) chars += weightedLength(result.message);
-				else {
-					const first = result.outputs[0];
-					chars += weightedLength(
-						typeof first?.text === "string" ? first.text : JSON.stringify(first ?? "")
-					);
-				}
-			} else if (update.subtype === MessageToolUpdateType.Error) {
-				chars += weightedLength(update.message);
+			} else {
+				chars += outcomeChars(update);
 			}
 		}
 		if (echo) {
@@ -141,14 +160,16 @@ export function measure(
 	let atLeast = 0;
 	let latest = true;
 	for (let i = messages.length - 1; i > boundary; i -= 1) {
-		const { from, stats, interrupted, updates } = messages[i];
+		const { from, stats, interrupted, updates, madeWay } = messages[i];
 		if (from !== "assistant") continue;
 		const failed = updates?.some(
 			(u) => u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error
 		);
 		const complete = !interrupted && !failed && i !== messages.length - 1;
 		if (stats?.contextTokens !== undefined && (stats.at ?? -1) >= (compaction?.at ?? 0)) {
-			const tokens = stats.contextTokens + estimateAll(messages.slice(i + 1), echo);
+			// A reply that made way ended on results no model call has counted.
+			const uncounted = madeWay ? lastRoundTokens(updates) : 0;
+			const tokens = stats.contextTokens + uncounted + estimateAll(messages.slice(i + 1), echo);
 			if (latest && complete) return { tokens, measured: true };
 			atLeast = Math.max(atLeast, tokens);
 		}

@@ -142,6 +142,39 @@ describe("an unfinished answer", () => {
 		expect(measure(messages(90_000))).toEqual({ tokens: 90_010, measured: false });
 	});
 
+	it("counts the last round of a reply that made way: no model call has counted it", () => {
+		const call = (uuid: string) => ({
+			type: MessageUpdateType.Tool as const,
+			subtype: MessageToolUpdateType.Call as const,
+			uuid,
+			call: { name: "read", parameters: {} },
+		});
+		const result = (uuid: string, tokens: number) => ({
+			type: MessageUpdateType.Tool as const,
+			subtype: MessageToolUpdateType.Result as const,
+			uuid,
+			result: {
+				status: ToolResultStatus.Success as const,
+				call: { name: "read", parameters: {} },
+				outputs: [{ text: text(tokens) }],
+			},
+		});
+		const reply = answer(0, {
+			...counted(5_000),
+			madeWay: true,
+			updates: [
+				call("a"),
+				result("a", 700),
+				call("b"),
+				call("c"),
+				result("b", 8_000),
+				result("c", 2_000),
+			],
+		});
+
+		expect(measure([user(10), reply, user(100)])).toEqual({ tokens: 15_100, measured: true });
+	});
+
 	it("is not measured without a figure of its own, whatever an older one says", () => {
 		const messages = [user(10), answer(10, counted(500)), user(10), answer(10), user(10)];
 		expect(measure(messages).measured).toBe(false);

@@ -898,3 +898,23 @@ describe("a turn whose provider ran out of credit", () => {
 		expect(plain.baseElement.querySelector('[data-testid="provider-refused"]')).toBeNull();
 	});
 });
+
+describe("a reply with no words, only the tools it ran", () => {
+	it("offers nothing to copy", async () => {
+		const { baseElement } = await render(ChatMessage, {
+			message: {
+				id: "cut",
+				from: "assistant",
+				content: "",
+				children: [],
+				routerMetadata: { route: "r", model: "m" },
+				updates: [call("u1"), result("u1")],
+			},
+			loading: false,
+			isLast: false,
+			readOnly: false,
+		} as never);
+
+		expect(baseElement.querySelector('button[title="Copy to clipboard"]')).toBeNull();
+	});
+});

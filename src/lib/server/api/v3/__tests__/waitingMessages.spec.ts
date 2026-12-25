@@ -40,7 +40,7 @@ const { createUpload, appendToUpload } = await import("#lib/server/uploads/userU
 const { deleteConversation, deleteChatMessage } =
 	await import("#lib/server/conversation/manage.ts");
 const { USER_KEYED_COLLECTIONS } = await import("#lib/server/identity/userKeyedCollections.ts");
-const { deliver, sweepWaitingMessages, waitingHooks, hasWaitingMessage } =
+const { deliver, sweepWaitingMessages, waitingHooks, reserveForReply } =
 	await import("#lib/server/generation/waitingMessages.ts");
 const { APP_SESSION_PREFIX } = await import("#lib/server/appSignIn/sessionId.ts");
 const { sendHooks } = await import("#lib/server/api/v3/send.ts");
@@ -235,14 +235,13 @@ async function row(conversationId: ObjectId, waitsFor: string, extra: Body = {})
 
 describe("a message sent while a reply runs", () => {
 	it("waits, and goes when the reply ends: consecutive ones as one message, in order", async () => {
-		const { id, _id, replyId, release } = await running();
+		const { id, replyId, release } = await running();
 
 		const one = await add(id, replyId, { text: "One", abilities: ["python"] });
 		expect(one.status, JSON.stringify(one.body)).toBe(201);
 		expect(one.body.state).toBe("waiting");
 		expect((await add(id, replyId, { text: "Two", abilities: ["python"] })).status).toBe(201);
 		expect(await list(id)).toHaveLength(2);
-		expect(await hasWaitingMessage(_id, replyId)).toBe(true);
 		expect(model.runs).toHaveLength(1);
 
 		release();
@@ -805,6 +804,123 @@ describe("what a delivery leaves behind", () => {
 		await deliver(made._id);
 
 		expect((await rows())[0].state).toBe("sent");
+	});
+});
+
+describe("what a working reply asks before it ends for a message (ADR 0172)", () => {
+	const reserve = (_id: ObjectId, replyId: string, extra: Partial<App.Locals> = {}) =>
+		reserveForReply(_id, replyId, {
+			locals: { ...owner.locals, webSession: true, ...extra },
+			ip: "127.0.0.1",
+		});
+
+	/** The limits this server has, for the one test. */
+	const limit = async (limits: Body) => {
+		const { usageLimits } = await import("#lib/server/usageLimits.ts");
+		if (!usageLimits) throw new Error("no limits to set");
+		const before = { ...usageLimits };
+		Object.assign(usageLimits, limits);
+		releases.push(() => {
+			for (const key of Object.keys(limits)) Reflect.deleteProperty(usageLimits, key);
+			Object.assign(usageLimits, before);
+		});
+	};
+
+	it("says yes for a message that can go, which then cannot be taken back", async () => {
+		const { id, _id, replyId } = await running();
+		const { body } = await add(id, replyId);
+
+		expect(await reserve(_id, replyId)).toBe(true);
+
+		expect((await withdraw(id, body.id)).body.code).toBe("conflict");
+		await stopOverApi(id, replyId);
+		expect((await list(id))[0].state).toBe("held");
+		expect((await withdraw(id, body.id)).status).toBe(200);
+	});
+
+	it("leaves a message to be taken back once a dead run's reservation has lapsed", async () => {
+		const { id, _id, replyId } = await running();
+		const { body } = await add(id, replyId);
+		await reserve(_id, replyId);
+
+		await collections.waitingMessages.updateMany({}, { $set: { reservedUntil: new Date(0) } });
+
+		expect((await withdraw(id, body.id)).status).toBe(200);
+	});
+
+	it.each([
+		["the minute's messages are used up", { messagesPerMinute: 1 }],
+		["the chat is full", { messages: 2 }],
+	])("says no when %s", async (_why, limits) => {
+		const { id, _id, replyId } = await running();
+		await add(id, replyId);
+		await limit(limits);
+
+		expect(await reserve(_id, replyId)).toBe(false);
+	});
+
+	it("says no for a sender who cannot act", async () => {
+		const { id, _id, replyId } = await running();
+		await add(id, replyId);
+		// An app's sign-in that was revoked.
+		await collections.waitingMessages.updateMany(
+			{},
+			{ $set: { sessionId: `${APP_SESSION_PREFIX}${new ObjectId()}` } }
+		);
+
+		expect(await reserve(_id, replyId)).toBe(false);
+	});
+
+	it("says no for an app's message while a reply above is live too", async () => {
+		await appToken(owner);
+		const signIn = await collections.appSignIns.findOne({});
+		const { id, _id } = await chat();
+		const { replyId } = await send(id);
+		await over(replyId);
+		const under = await send(id, { parentId: replyId, text: "Under it" });
+		await over(under.replyId);
+		await park(_id, replyId);
+		await row(_id, under.replyId, { sessionId: `${APP_SESSION_PREFIX}${signIn?._id}` });
+
+		expect(await reserve(_id, under.replyId)).toBe(false);
+	});
+
+	it("waits for the newer reply of the branch when an older one is named", async () => {
+		const { id, _id, replyId } = await left();
+		const gate = gated();
+		releases.push(() => gate.release());
+		model.script = gate.script;
+		await deliver(_id);
+		const newer = (await conversation(id)).at(-1)?.id as string;
+		expect(newer).not.toBe(replyId);
+
+		const { body } = await add(id, replyId);
+
+		expect(body.waitsFor).toBe(newer);
+		expect(await reserve(_id, newer)).toBe(true);
+	});
+
+	it("marks the message sent under a reply that made way, and only that one", async () => {
+		const { id, _id, replyId } = await left();
+		await collections.conversations.updateOne(
+			{ _id, "messages.id": replyId },
+			{ $set: { "messages.$.madeWay": true } }
+		);
+		await deliver(_id);
+		await vi.waitFor(async () => expect(await list(id)).toEqual([]));
+		const sent = (await conversation(id)).find((m) => m.content === "Then this");
+		expect(sent?.sentWhileWorking).toBe(true);
+		const next = (await conversation(id)).at(-1)?.id as string;
+		await over(next);
+
+		// A message typed there later did not interrupt anything.
+		await send(id, { parentId: replyId, text: "Much later" });
+		const typed = (await conversation(id)).find((m) => m.content === "Much later");
+		expect(typed?.sentWhileWorking).toBeUndefined();
+		// An edit stands where the first version did.
+		await send(id, { mode: "edit", parentId: undefined, targetId: sent?.id, text: "Reworded" });
+		const edited = (await conversation(id)).find((m) => m.content === "Reworded");
+		expect(edited?.sentWhileWorking).toBe(true);
 	});
 });
 

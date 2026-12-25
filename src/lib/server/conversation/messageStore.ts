@@ -146,6 +146,7 @@ const TURN_FIELDS = [
 	"routerMetadata",
 	"stats",
 	"interrupted",
+	"madeWay",
 	"updates",
 	"materializedSeq",
 	"updatedAt",

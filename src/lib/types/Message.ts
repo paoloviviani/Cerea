@@ -88,6 +88,19 @@ export type Message = Partial<Timestamps> & {
 	dictated?: boolean | null;
 
 	/**
+	 * On an answer: it ended between two rounds of tools for a message the user sent meanwhile
+	 * (ADR 0172). `/api/v3` does not carry it; the older API and the export send the message as
+	 * stored, this included.
+	 */
+	madeWay?: true;
+
+	/**
+	 * On a user message: it waited for a reply that made way for it, so the model is told with it to
+	 * carry on (`prepareFiles.ts`). Set by the server alone, never from a request's body.
+	 */
+	sentWhileWorking?: true;
+
+	/**
 	 * The coding-agent panel's own id for this message, on the machine's own
 	 * transcript (`consumeAgentUpdates`, from an `AgentMessageBoundaryUpdate`).
 	 * Absent for an ordinary chat message — nothing sets it outside `/code`.
