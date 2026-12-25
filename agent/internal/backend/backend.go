@@ -190,6 +190,14 @@ type Backend interface {
 	Subscribe(ctx context.Context) (<-chan BackendEvent, error)
 }
 
+// BackgroundStopper ends the ordinary background commands of the named
+// sessions (persistent ones are left) and reports which sessions had any: each
+// of those starts a new turn for the news of it. A backend without background
+// commands does not implement it.
+type BackgroundStopper interface {
+	StopBackground(ctx context.Context, sessionIDs []string) ([]string, error)
+}
+
 // BackendEvent pairs a backend's own session identity with the normalized
 // Event, so a subscriber fanning out events (internal/sessions) can route
 // each one without the backend having to know about workspace or session

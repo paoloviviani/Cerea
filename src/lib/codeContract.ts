@@ -127,6 +127,7 @@ export const codeAgentSessionSchema = z.object({
 	childSummary: z
 		.object({ children: z.number(), running: z.number(), waiting: z.number() })
 		.optional(),
+	background: z.object({ running: z.number(), persistent: z.number() }).optional(),
 	spawnedBy: z.object({ sessionId: z.string(), title: z.string() }).optional(),
 });
 

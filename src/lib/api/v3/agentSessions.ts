@@ -80,6 +80,16 @@ export const agentSchema = z
 			})
 			.meta({ id: "AgentSubagentCounts" })
 			.optional(),
+		background: z
+			.object({
+				running: z.number().int().describe("Commands the session waits for."),
+				persistent: z.number().int().describe("Commands left running on purpose."),
+			})
+			.meta({ id: "AgentBackgroundCounts" })
+			.optional()
+			.describe(
+				"Commands the session left running in the background. Absent when there are none, and from a computer that does not report them. `state` is the turn's own."
+			),
 		startedBy: z
 			.object({
 				agentId: z.string(),

@@ -62,6 +62,8 @@ export interface AgentConsumeContext {
 	 * structure — the subagent card re-syncs the child's own timeline on it,
 	 * throttled. */
 	onChildActivity?: (childId: string) => void;
+	/** The session's background command counts changed. */
+	onBackgroundWork?: (counts: { running: number; persistent: number }) => void;
 	/** The bridge's `historyDone` marker: the connection's history replay is
 	 * fully folded and the live tail starts here. The view uses it to swap
 	 * its loading state for the rendered transcript, landed at the bottom.
@@ -476,6 +478,10 @@ export async function consumeAgentUpdates(
 			// output streams live.
 			case "childActivity": {
 				ctx.onChildActivity?.(update.childId);
+				break;
+			}
+			case "backgroundWork": {
+				ctx.onBackgroundWork?.({ running: update.running, persistent: update.persistent });
 				break;
 			}
 			// The bridge's own marker (never from a machine): the history

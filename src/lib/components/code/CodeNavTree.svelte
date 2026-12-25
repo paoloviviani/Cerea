@@ -114,6 +114,7 @@
 	import CodeConfirmDialog from "./CodeConfirmDialog.svelte";
 	import SessionMark from "../nav/SessionMark.svelte";
 	import { sessionMark } from "#lib/utils/sessionMark.ts";
+	import { isWorking } from "#lib/utils/sessionWork.ts";
 	import { pendingSessions } from "#lib/utils/agentsStart.ts";
 	import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
 	import {
@@ -1132,7 +1133,7 @@
 											{@const cancelledSub =
 												!!agent.parentId &&
 												!!agent.cancelled &&
-												agent.state !== "running" &&
+												!isWorking(agent) &&
 												agent.state !== "waiting-permission"}
 											{@const ownWaiting = agent.state === "waiting-permission"}
 											{@const needsYou = !cancelledSub && (ownWaiting || !!kids?.waiting)}
@@ -1183,7 +1184,7 @@
 																	: m["code.nav.sub_waiting_title"]()}
 															testid={mark === "needs-you" ? "waiting-approval" : undefined}
 														/>
-													{:else if kind === "root" && (needsYou || agent.state === "running")}
+													{:else if kind === "root" && (needsYou || isWorking(agent))}
 														<!-- An offline computer's state is old news: no mark. -->
 													{:else if cancelledSub}
 														<span
@@ -1206,7 +1207,7 @@
 															<LucideCircleHelp class={iconSize} aria-hidden="true" />
 															<span class="sr-only">{m["code.nav.needs_you"]()}</span>
 														</span>
-													{:else if agent.state === "running"}
+													{:else if isWorking(agent)}
 														<span
 															class="flex shrink-0 items-center text-accent"
 															title={m["code.nav.state_running"]()}

@@ -32,7 +32,10 @@ request when nothing can have changed.
 - **galopin**: nothing ticks faster than needed. The link's ping (20 s) and its
   wake detector (5 s) are the protocol's and stay; everything else is
   event-driven or at least 5 s. A terminal held back by flow control waits on a
-  channel (`wakeCh`), not a 20 ms timer.
+  channel (`wakeCh`), not a 20 ms timer. While an agent's background command
+  runs, one timer (45 s) marks the machine as in use, so a cloud environment is
+  not stopped under it; another fires once, when the oldest such command is 6 h
+  old. Neither exists when no command runs.
 
 ## Measuring
 

@@ -45,6 +45,8 @@ const fake = vi.hoisted(() => ({
 	snapshotReads: 0,
 	/** A background child counts as running until this many snapshot reads. */
 	childRunningUntilRead: 0,
+	/** The snapshot's command counts. */
+	background: null as null | { running: number; persistent: number },
 	/** End the mocked stream after the frames (no live tail, no marker):
 	 * the `reauth_required`/`end` path a real EventSource can take. */
 	endStream: false,
@@ -126,6 +128,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 				parentId: fake.parentId,
 				...(fake.staleDeny ? { staleDeny: true } : {}),
 				...(fake.stalePolicy ? { stalePolicy: true } : {}),
+				...(fake.background ? { background: fake.background } : {}),
 				...(fake.childRunningUntilRead > 0
 					? {
 							childSummary: {
@@ -245,6 +248,7 @@ beforeEach(() => {
 	fake.ruleReads = 0;
 	fake.snapshotReads = 0;
 	fake.childRunningUntilRead = 0;
+	fake.background = null;
 	fake.endStream = false;
 	fake.live = [];
 	fake.wake = null;
@@ -634,6 +638,36 @@ describe("AgentView background banner", () => {
 		await expect
 			.element(screen.getByText("A subagent is still running in the background."))
 			.not.toBeInTheDocument();
+	});
+});
+
+describe("AgentView background commands", () => {
+	it("says subagents and commands in one sentence, and what was left running", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.childRunningUntilRead = 1000;
+		fake.background = { running: 2, persistent: 1 };
+		const screen = await mount();
+		await expect
+			.element(screen.getByTestId("background-running"))
+			.toHaveTextContent(
+				"1 subagent and 2 commands are still running in the background. 1 command was left running."
+			);
+	});
+
+	it("follows the counts as they change, and shows no dot for commands left running", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.background = { running: 1, persistent: 0 };
+		const screen = await mount();
+		await expect
+			.element(screen.getByText("A command is still running in the background."))
+			.toBeVisible();
+		fake.background = { running: 0, persistent: 1 };
+		await arrive([{ type: "backgroundWork", running: 0, persistent: 1 }]);
+		await expect
+			.element(screen.getByTestId("background-left"))
+			.toHaveTextContent("1 command was left running.");
+		await expect.element(screen.getByTestId("background-running")).not.toBeInTheDocument();
+		expect(screen.getByTestId("background-left").element().querySelector("span")).toBeNull();
 	});
 });
 

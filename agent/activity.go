@@ -19,7 +19,13 @@ type activityTouch struct {
 	path string
 	last time.Time
 	now  func() time.Time
+	// beat runs only while a background command does (keepAlive).
+	beat  *time.Timer
+	alive func() bool
 }
+
+// activityBeat is how often a running background command counts as use.
+const activityBeat = 45 * time.Second
 
 func newActivityTouch(stateDir string) *activityTouch {
 	return &activityTouch{path: filepath.Join(stateDir, activityFileName), now: time.Now}
@@ -40,6 +46,39 @@ func (a *activityTouch) touch() {
 	if err := os.WriteFile(a.path, nil, 0o600); err == nil {
 		_ = os.Chtimes(a.path, t, t)
 	}
+}
+
+// keepAlive touches the file while alive says so: an agent waiting on its
+// command sends no events, and must not be stopped as idle. No timer is left
+// once alive says no.
+func (a *activityTouch) keepAlive(alive func() bool) {
+	if a == nil || !alive() {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.alive = alive
+	if a.beat == nil {
+		a.beat = time.AfterFunc(activityBeat, a.tick)
+	}
+}
+
+func (a *activityTouch) tick() {
+	a.mu.Lock()
+	alive := a.alive
+	a.mu.Unlock()
+	on := alive != nil && alive()
+	if on {
+		a.touch()
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	// a command may have started since alive() answered
+	if !on && !alive() {
+		a.beat = nil
+		return
+	}
+	a.beat = time.AfterFunc(activityBeat, a.tick)
 }
 
 // opIsActivity is true for the ops that act on the machine, false for the ones that only look.

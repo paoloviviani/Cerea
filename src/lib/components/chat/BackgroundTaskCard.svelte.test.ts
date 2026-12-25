@@ -60,4 +60,27 @@ describe("BackgroundTaskCard", () => {
 		});
 		await expect.element(failed.getByText("Background task failed", { exact: true })).toBeVisible();
 	});
+
+	it.each([
+		["completed", "Command finished"],
+		["error", "Command failed"],
+		["cancelled", "Command cancelled"],
+	] as const)("shows a %s command with its output behind Show result", async (state, label) => {
+		const screen = await render(BackgroundTaskCard, {
+			update: marker({
+				taskId: "sh_1",
+				callId: undefined,
+				summary: undefined,
+				command: "npm test",
+				state,
+				text: "3 passed",
+				automatic: true,
+			}),
+		});
+		await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+		await expect.element(screen.getByText("npm test", { exact: true })).toBeVisible();
+		await expect.element(screen.getByText("automatic", { exact: true })).not.toBeInTheDocument();
+		await screen.getByRole("button", { name: "Show the reported result" }).click();
+		await expect.element(screen.getByText("3 passed")).toBeVisible();
+	});
 });

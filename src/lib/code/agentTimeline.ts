@@ -165,6 +165,14 @@ export class AgentTimeline {
 				];
 			case "subagent":
 				return [{ type: "childActivity", childId: data.agentId as string }];
+			case "background":
+				return [
+					{
+						type: "backgroundWork",
+						running: data.running as number,
+						persistent: data.persistent as number,
+					},
+				];
 			case "ready": {
 				this.shown = true;
 				// A computer that cannot page says nothing of where its history starts.

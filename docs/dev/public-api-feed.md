@@ -80,6 +80,9 @@ details with the other endpoints.
 | `agent_approval`   | `id`, `computerId`, `agentId` (the session that asks), `state` (`open`, `closed`)                                                                                                        |
 | `reauth_required`  | `code`: the sign-in grew older than 7 days during the stream                                                                                                                             |
 
+An agent session reads `running` while its turn, a subagent or a background command works. An
+`agent` event is also sent when its command counts change, with the state unchanged.
+
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
 conversations are not in the snapshot; list them again. Ignore kinds and states you do not know. The
@@ -171,7 +174,8 @@ the computer was being asked is applied again to its answer.
   taken at its word, as that may be the late answer about a deleted one: the computer is asked, and
   it is announced if listed. Adding a folder also asks for the sessions.
 - A computer drops events when its buffer is full, so one that holds anything is asked again about
-  every 3 minutes, with jitter.
+  every 3 minutes, with jitter. That includes one for which only `push/watch.ts` holds something (a
+  held end, work waited for), which is handed each whole list asked for ([push-notifications.md](push-notifications.md)).
 - A question that failed, or a list that was not whole (`complete: false`), is asked again alone:
   after 5 seconds, 30, then every 2 minutes for as long as it fails. A galopin too old for a
   question (`unsupported`) is not asked it again.

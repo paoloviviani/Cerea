@@ -402,6 +402,26 @@ describe("stopping the agent work of a computer switched off", () => {
 		return machine;
 	}
 
+	it("counts a session with a command still running, and ends its commands too", async () => {
+		const { deviceId } = await paired();
+		await off(deviceId);
+		const sessions = [
+			{ ...session("server", "idle"), background: { running: 0, persistent: 1 } },
+			{ ...session("build", "idle"), background: { running: 1, persistent: 0 } },
+		];
+		const machine = working(sessions, (id) => {
+			const found = sessions.find((s) => s.id === id);
+			if (found) found.background.running = 0;
+		});
+		await machine.hello();
+		await stopped(machine);
+		expect(cancelled(machine)).toEqual(["build"]);
+		expect(machine.opLog.find((o) => o.op === "session.cancel")?.args).toEqual({
+			sessionId: "build",
+			background: true,
+		});
+	});
+
 	it("cancels what is running on the connection the computer comes back on, and closes its terminals", async () => {
 		const { deviceId } = await paired();
 		await off(deviceId);

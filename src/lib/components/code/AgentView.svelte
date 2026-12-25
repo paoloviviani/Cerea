@@ -958,6 +958,8 @@
 		// network returns, the tab wakes): until then the chat's cards answer the asks.
 		let stopResume: (() => void) | undefined;
 		streamEnded = false;
+		/** Set by the first replay: the next one is a reconnect's. */
+		let replayed = false;
 		const swapIn = () => {
 			if (!staged || swapped) return;
 			swapped = true;
@@ -998,6 +1000,7 @@
 						onCompaction: (c) => (lastCompaction = c),
 						onStreamNotice: (message) => (streamNotice = message ?? null),
 						onChildActivity: (childId) => noteChildActivity(childId),
+						onBackgroundWork: (counts) => noteBackgroundWork(counts),
 						onHistoryDone: () => {
 							rebuilding = false;
 							if (staged) swapIn();
@@ -1007,6 +1010,10 @@
 							// did not hold since it started: only now can it say the model
 							// and list its modes.
 							if (!agent?.modelId) void refreshAgent();
+							// A snapshot carries no command counts: those shown may have changed
+							// while the stream was away.
+							else if (replayed && agent.background) backgroundPoll.call();
+							replayed = true;
 						},
 						onHistoryMeta: (meta) => {
 							if (staged && !swapped) {
@@ -1317,16 +1324,32 @@
 		return agent?.state ?? ("idle" as CodeTurnState);
 	});
 
-	// A background child still working while its parent is settled: the
-	// parent's own pill honestly reads idle/done — this banner is what says
-	// work continues. Read off the daemon's `childSummary`, never inferred
-	// from the transcript's markers, so it clears exactly when the roster
-	// does.
+	// Subagents and commands still working while the session is settled: the
+	// pill honestly reads idle/done — this line is what says work continues.
+	// Read off the daemon's `childSummary` and `background`, never inferred
+	// from the transcript's markers, so it clears exactly when they do.
 	let backgroundRunningCount = $derived(agent?.childSummary?.running ?? 0);
+	let backgroundCommandCount = $derived(agent?.background?.running ?? 0);
+	let leftRunningCount = $derived(agent?.background?.persistent ?? 0);
+	let settled = $derived(shownState !== "running" && shownState !== "waiting-permission");
 	let backgroundRunning = $derived(
-		backgroundRunningCount > 0 && shownState !== "running" && shownState !== "waiting-permission"
+		settled && (backgroundRunningCount > 0 || backgroundCommandCount > 0)
 	);
 	let backgroundWaitingCount = $derived(agent?.childSummary?.waiting ?? 0);
+	/** What is at work, in one sentence. */
+	let backgroundText = $derived.by(() => {
+		const subagents = backgroundRunningCount;
+		const commands = backgroundCommandCount;
+		if (subagents > 0 && commands > 0) {
+			return m["code.view.bg_both"]({
+				subagents: m["code.view.bg_part_subagents"]({ count: subagents }),
+				commands: m["code.view.bg_part_commands"]({ count: commands }),
+			});
+		}
+		return commands > 0
+			? m["code.view.bg_commands"]({ count: commands })
+			: m["code.view.bg_running"]({ count: subagents });
+	});
 
 	// ── Tasks ─────────────────────────────────────────────────────────────
 	//
@@ -1487,6 +1510,17 @@
 		// subagent cards settle when the child does.
 		if (rosterPhase !== "settled" || skipMachineFetches) return;
 		backgroundPoll.call();
+	}
+
+	/** The session's command counts changed: shown at once, and the snapshot
+	 * (with its `childSummary`) is asked for again. */
+	function noteBackgroundWork(counts: { running: number; persistent: number }) {
+		if (!agent) return;
+		agent = {
+			...agent,
+			background: counts.running + counts.persistent > 0 ? counts : undefined,
+		};
+		if (rosterPhase === "settled" && !skipMachineFetches) backgroundPoll.call();
 	}
 
 	/** The claim ChatMessage asks per tool call: does a subagent own this
@@ -1935,8 +1969,8 @@
 			</span>
 		{/if}
 		{#if backgroundRunning}
-			<!-- The parent is settled (its pill reads idle/done) while a
-			     background subagent still works: say so here, with the
+			<!-- The session is settled (its pill reads idle/done) while
+			     subagents or commands still work: say so here, with the
 			     daemon's own counts, rather than letting the idle pill imply
 			     nothing is happening. -->
 			<span
@@ -1948,11 +1982,19 @@
 					aria-label={m["code.view.running_label"]()}
 				></span>
 				<span class="truncate">
-					{m["code.view.bg_running"]({ count: backgroundRunningCount })}
-					{#if backgroundWaitingCount > 0}
+					{backgroundText}
+					{#if backgroundWaitingCount > 0 && backgroundRunningCount > 0}
 						{m["code.view.bg_waiting"]({ count: backgroundWaitingCount })}
 					{/if}
+					{#if leftRunningCount > 0}
+						{m["code.view.bg_left"]({ count: leftRunningCount })}
+					{/if}
 				</span>
+			</span>
+		{:else if settled && leftRunningCount > 0}
+			<!-- Left running on purpose: said, not shown as work. -->
+			<span class="truncate pl-6 text-xs text-ink-muted" data-testid="background-left">
+				{m["code.view.bg_left"]({ count: leftRunningCount })}
 			</span>
 		{/if}
 		{#if shownState === "running" && liveTurn?.retry}

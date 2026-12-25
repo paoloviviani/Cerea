@@ -4606,6 +4606,9 @@
 					"subagent": {
 						"$ref": "#/components/schemas/Event_streamAgentEvents_subagent"
 					},
+					"background": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_background"
+					},
 					"ready": {
 						"$ref": "#/components/schemas/Event_streamAgentEvents_ready"
 					},
@@ -4655,7 +4658,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `reset`: `#/components/schemas/Event_streamAgentEvents_reset`\n- `message`: `#/components/schemas/Event_streamAgentEvents_message`\n- `partReset`: `#/components/schemas/Event_streamAgentEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamAgentEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamAgentEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamAgentEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamAgentEvents_partEnd`\n- `tool`: `#/components/schemas/Event_streamAgentEvents_tool`\n- `plan`: `#/components/schemas/Event_streamAgentEvents_plan`\n- `backgroundTask`: `#/components/schemas/Event_streamAgentEvents_backgroundTask`\n- `compaction`: `#/components/schemas/Event_streamAgentEvents_compaction`\n- `turnState`: `#/components/schemas/Event_streamAgentEvents_turnState`\n- `approval`: `#/components/schemas/Event_streamAgentEvents_approval`\n- `usage`: `#/components/schemas/Event_streamAgentEvents_usage`\n- `queued`: `#/components/schemas/Event_streamAgentEvents_queued`\n- `state`: `#/components/schemas/Event_streamAgentEvents_state`\n- `subagent`: `#/components/schemas/Event_streamAgentEvents_subagent`\n- `ready`: `#/components/schemas/Event_streamAgentEvents_ready`\n- `caughtUp`: `#/components/schemas/Event_streamAgentEvents_caughtUp`\n- `reauth_required`: `#/components/schemas/Event_streamAgentEvents_reauth_required`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `reset`: `#/components/schemas/Event_streamAgentEvents_reset`\n- `message`: `#/components/schemas/Event_streamAgentEvents_message`\n- `partReset`: `#/components/schemas/Event_streamAgentEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamAgentEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamAgentEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamAgentEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamAgentEvents_partEnd`\n- `tool`: `#/components/schemas/Event_streamAgentEvents_tool`\n- `plan`: `#/components/schemas/Event_streamAgentEvents_plan`\n- `backgroundTask`: `#/components/schemas/Event_streamAgentEvents_backgroundTask`\n- `compaction`: `#/components/schemas/Event_streamAgentEvents_compaction`\n- `turnState`: `#/components/schemas/Event_streamAgentEvents_turnState`\n- `approval`: `#/components/schemas/Event_streamAgentEvents_approval`\n- `usage`: `#/components/schemas/Event_streamAgentEvents_usage`\n- `queued`: `#/components/schemas/Event_streamAgentEvents_queued`\n- `state`: `#/components/schemas/Event_streamAgentEvents_state`\n- `subagent`: `#/components/schemas/Event_streamAgentEvents_subagent`\n- `background`: `#/components/schemas/Event_streamAgentEvents_background`\n- `ready`: `#/components/schemas/Event_streamAgentEvents_ready`\n- `caughtUp`: `#/components/schemas/Event_streamAgentEvents_caughtUp`\n- `reauth_required`: `#/components/schemas/Event_streamAgentEvents_reauth_required`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -41953,6 +41956,10 @@
 					"subagents": {
 						"$ref": "#/components/schemas/AgentSubagentCounts"
 					},
+					"background": {
+						"description": "Commands the session left running in the background. Absent when there are none, and from a computer that does not report them. `state` is the turn's own.",
+						"$ref": "#/components/schemas/AgentBackgroundCounts"
+					},
 					"startedBy": {
 						"description": "The session that started this one, when an agent did.",
 						"$ref": "#/components/schemas/AgentStarter"
@@ -42341,6 +42348,27 @@
 					"callIds",
 					"changedSinceShown",
 					"files"
+				]
+			},
+			"AgentBackgroundCounts": {
+				"type": "object",
+				"properties": {
+					"running": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Commands the session waits for."
+					},
+					"persistent": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Commands left running on purpose."
+					}
+				},
+				"required": [
+					"running",
+					"persistent"
 				]
 			},
 			"AgentChanges": {
@@ -43956,9 +43984,14 @@
 						"x-extensible-enum": [
 							"running",
 							"completed",
-							"error"
+							"error",
+							"cancelled"
 						],
-						"description": "Known values: running, completed, error. More may be added."
+						"description": "Known values: running, completed, error, cancelled. More may be added."
+					},
+					"command": {
+						"description": "Set on the result of a coding agent's background command: what ran.",
+						"type": "string"
 					},
 					"summary": {
 						"type": "string"
@@ -46631,6 +46664,28 @@
 					"id",
 					"afterPart"
 				]
+			},
+			"Event_streamAgentEvents_background": {
+				"type": "object",
+				"properties": {
+					"running": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Commands the session waits for."
+					},
+					"persistent": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Commands left running on purpose."
+					}
+				},
+				"required": [
+					"running",
+					"persistent"
+				],
+				"description": "The session's background command counts changed; both 0 when none is left."
 			},
 			"Event_streamAgentEvents_backgroundTask": {
 				"type": "object",

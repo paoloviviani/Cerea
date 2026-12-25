@@ -317,7 +317,11 @@ export const payloadSchemas = {
 		.object({
 			taskId: z.string(),
 			callId: z.string().optional(),
-			state: openEnum(["running", "completed", "error"]),
+			state: openEnum(["running", "completed", "error", "cancelled"]),
+			command: z
+				.string()
+				.optional()
+				.describe("Set on the result of a coding agent's background command: what ran."),
 			summary: z.string().optional(),
 			text: z.string().optional(),
 			followUp: z.boolean().optional(),

@@ -50,6 +50,9 @@ func (b *Backend) Subscribe(ctx context.Context) (<-chan backend.BackendEvent, e
 					sse = nil
 					continue
 				}
+				if ev.Event.Kind == backend.EventBackground && !b.forwardBackground(&ev) {
+					continue
+				}
 				select {
 				case out <- ev:
 				case <-ctx.Done():
@@ -58,6 +61,9 @@ func (b *Backend) Subscribe(ctx context.Context) (<-chan backend.BackendEvent, e
 			case ev, ok := <-inject:
 				if !ok {
 					inject = nil
+					continue
+				}
+				if ev.Event.Kind == backend.EventBackground && !b.forwardBackground(&ev) {
 					continue
 				}
 				select {
@@ -113,6 +119,7 @@ func (b *Backend) streamOnce(ctx context.Context, out chan<- backend.BackendEven
 	for _, dir := range b.asm.sessionDirs() {
 		b.recheckFloor(dir)
 	}
+	b.reconcileJobs(ctx, out)
 
 	// Lines are read with a bounded reader, not bufio.Scanner: a tool part
 	// carries its images inline as data: URLs, so one message.part.updated
@@ -216,6 +223,19 @@ func (b *Backend) handleSSEData(ctx context.Context, raw string, out chan<- back
 			delete(b.selApplied, sid)
 		}
 		b.selMu.Unlock()
+	}
+	if frame.Type == "experimental.job.updated" {
+		info := getMap(d, "info")
+		if s := getStr(info, "sessionID"); dir == "" && s != "" {
+			dir = b.sessionDir(ctx, s)
+		}
+		b.jobEvent(info, dir, out)
+		return
+	}
+	if frame.Type == "session.deleted" {
+		for _, s := range b.forgetJobs(sid) {
+			out <- backgroundMarker(dir, s)
+		}
 	}
 	if frame.Type == "plugin.updated" {
 		b.recheckFloor(dir)

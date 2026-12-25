@@ -30,6 +30,9 @@ func TestDelegationSkillShipsWithTools(t *testing.T) {
 	for _, want := range []string{"task", "session_spawn", "session_send", "session_list", "approval", "Report from",
 		"every subagent runs in the background", // the async path, so the model stops calling plain task "the only sync option"
 		"has no `task` tool at all",             // policy-gated, not a bug to route around
+		"`background: true`",                    // a slow command is a background one
+		"<background-result kind=\"shell\">",    // and reports back by itself
+		"`persistent: true`",                    // what is left running on purpose
 		"## When you run on a schedule",         // the unattended-run section
 		"[Scheduled run",                        // and the header that tells the model it is on one
 		"Needs-you inbox",                       // pending approvals do not block a run

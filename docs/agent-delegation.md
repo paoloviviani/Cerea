@@ -128,7 +128,8 @@ and delete one it started.
 - If the computer does not offer your default model, nothing is started: the chat lists the models it does offer
   and asks which to use. In a scheduled chat it only says so and names them. A computer reads its model list
   again when galopin restarts.
-- Ask it to stop and it stops a session this chat started or prompted, with its subagents, and declines what
+- Ask it to stop and it stops a session this chat started or prompted, with its subagents and the commands
+  they left running in the background (not those meant to stay running, such as a server), and declines what
   they are waiting for you to answer. It asks no approval. It cannot stop other sessions: use the Agents page.
   Sessions that session started on its own keep running. It says stopped only once nothing is seen at work,
   which takes a few seconds; when it cannot check, it says it does not know.
@@ -147,7 +148,9 @@ and delete one it started.
 - It reaches only your computers, needs a sign-in from the last 7 days, and records each start, send, stop and delete.
 
 **When a session ends**, the chat that started or last prompted it picks up by itself, shows the result and any
-approval it needs, and sends you a notification. Waiting for an approval does not count as ending. Sessions that
+approval it needs, and sends you a notification. A session has not ended while its subagents or
+[background commands](agents-panel.md#commands-left-running) still work; commands left running on purpose do
+not hold it, and the chat is told how many there are. Waiting for an approval does not count as ending. Sessions that
 end together make one pick-up, at most 20 an hour per chat. It runs on the background access your sign-in gives:
 if the card says **Sign in to allow it**, press it, or the chat is only marked unread. Manual tool approval
 parks tool calls as cards; always-allow runs them.

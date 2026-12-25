@@ -741,6 +741,30 @@ describe("CodeNavTree session state", () => {
 		AGENTS.d1 = [agent("a1", "w1"), agent("a2", "w1")];
 	});
 
+	it("marks a session working while its commands or subagents run, a subagent's row too", async () => {
+		AGENTS.d1 = [
+			{ ...agent("a1", "w1"), background: { running: 1, persistent: 0 } },
+			{ ...agent("a2", "w1"), background: { running: 0, persistent: 2 } },
+			{ ...agent("a3", "w1"), childSummary: { children: 1, running: 1, waiting: 0 } },
+			{
+				...agent("a4", "w1"),
+				parentId: "a3",
+				cancelled: true,
+				background: { running: 1, persistent: 0 },
+			},
+		];
+		go("");
+		const screen = await mount([device("d1")]);
+		await expect.element(screen.getByText("Agent a4")).toBeVisible();
+		const state = (id: string) =>
+			row(screen, id).querySelector("[data-state]")?.getAttribute("data-state");
+		expect(row(screen, "a1").textContent).toContain("Working");
+		expect(state("a2")).toBeUndefined();
+		expect(row(screen, "a3").textContent).toContain("Working");
+		expect(state("a4")).toBe("running");
+		AGENTS.d1 = [agent("a1", "w1"), agent("a2", "w1")];
+	});
+
 	it("marks a parent amber while one of its subagents waits", async () => {
 		AGENTS.d1 = [
 			agent("a1", "w1"),

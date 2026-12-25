@@ -18,6 +18,7 @@
  */
 
 import { LOOP_STOPPED_REASON } from "#lib/utils/generationState.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
 import {
 	MessageElicitationUpdateType,
@@ -203,6 +204,15 @@ function usageToUpdate(usage: Usage): AgentUsageUpdate {
 	};
 }
 
+/** The text of the first `<tag>` element. Not a lazy regex, which is quadratic on unclosed tags. */
+function inside(text: string, tag: string): string | undefined {
+	const open = text.indexOf(`<${tag}>`);
+	if (open < 0) return undefined;
+	const from = open + tag.length + 2;
+	const end = text.indexOf(`</${tag}>`, from);
+	return end < 0 ? undefined : text.slice(from, end);
+}
+
 /**
  * opencode's background-task envelope (1.18.32 task tool, behind
  * OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS): `<task id state>` with a
@@ -221,7 +231,8 @@ export interface BackgroundTaskXml {
 }
 
 export function parseBackgroundTaskXml(text: string | undefined): BackgroundTaskXml | null {
-	if (!text) return null;
+	// A command's output is its own: a `<task>` it printed is no task.
+	if (!text || text.startsWith(SHELL_RESULT_OPEN)) return null;
 	const open = text.match(/<task\s+id="([^"]+)"\s+state="([^"]+)">/);
 	if (!open) return null;
 	const state = open[2];
@@ -230,15 +241,61 @@ export function parseBackgroundTaskXml(text: string | undefined): BackgroundTask
 		open[0].length,
 		text.lastIndexOf("</task>") >= 0 ? text.lastIndexOf("</task>") : undefined
 	);
-	const summary = body.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim() || undefined;
-	const result =
-		body.match(/<task_result>([\s\S]*?)<\/task_result>/)?.[1] ??
-		body.match(/<task_error>([\s\S]*?)<\/task_error>/)?.[1];
+	const summary = inside(body, "summary")?.trim() || undefined;
+	const result = inside(body, "task_result") ?? inside(body, "task_error");
 	return {
 		id: open[1],
 		state,
 		...(summary ? { summary } : {}),
 		...(result !== undefined ? { text: result.trim() || undefined } : {}),
+	};
+}
+
+const SHELL_RESULT_OPEN = '<background-result kind="shell" ';
+const SHELL_RESULT_CLOSE = "\n</background-result>";
+const SHELL_RESULT_HEAD =
+	/^<background-result kind="shell" id="([^"\n]+)" state="(completed|error|cancelled)" command="/;
+/** Output shown behind "Show result": the end of it, which says how the command went. */
+const MAX_SHELL_OUTPUT = 4000;
+const MAX_SHELL_COMMAND = 500;
+
+export interface ShellResult {
+	id: string;
+	state: "completed" | "error" | "cancelled";
+	command: string;
+	text?: string;
+}
+
+/**
+ * The message opencode adds when a background command ends:
+ * `<background-result kind="shell" id state command>` and its output. Nothing in it is escaped, so
+ * the command ends at the first `">` that closes a line. A command that exits non-zero is still
+ * `completed`: opencode says so only in the last line. Null when the whole text is not that shape.
+ */
+export function parseShellResult(text: string | undefined): ShellResult | null {
+	// Not one regex over the whole text: that takes quadratic time on text that does not close.
+	if (!text?.startsWith(SHELL_RESULT_OPEN) || !text.endsWith(SHELL_RESULT_CLOSE)) return null;
+	const head = SHELL_RESULT_HEAD.exec(text);
+	if (!head) return null;
+	const [opening, id, reported] = head;
+	const end = text.indexOf('">\n', opening.length);
+	const close = text.length - SHELL_RESULT_CLOSE.length;
+	if (end < 0 || end + 3 > close) return null;
+	const command = text.slice(opening.length, end);
+	const body = text.slice(end + 3, close);
+	const output = body.trim();
+	// Untrimmed: opencode's own last line has no newline after it, a printed one does.
+	const exited = /(?:^|\n\n)(?:Command timed out[^\n]*\n)?Exit code: [^\n]+$/.test(body);
+	const state = reported === "completed" && exited ? "error" : (reported as ShellResult["state"]);
+	const cut = output.length > MAX_SHELL_OUTPUT;
+	return {
+		id,
+		state,
+		command:
+			command.length > MAX_SHELL_COMMAND ? `${safeSlice(command, 0, MAX_SHELL_COMMAND)}…` : command,
+		...(output
+			? { text: cut ? `…${safeSlice(output, output.length - MAX_SHELL_OUTPUT)}` : output }
+			: {}),
 	};
 }
 
@@ -262,6 +319,7 @@ function backgroundTaskUpdate(
 		text?: string;
 		followUp?: boolean;
 		automatic?: boolean;
+		command?: string;
 	}
 ): MessageBackgroundTaskUpdate {
 	return {
@@ -273,6 +331,7 @@ function backgroundTaskUpdate(
 		...(options?.text ? { text: options.text } : {}),
 		...(options?.followUp ? { followUp: true } : {}),
 		...(options?.automatic ? { automatic: true } : {}),
+		...(options?.command ? { command: options.command } : {}),
 	};
 }
 
@@ -486,6 +545,16 @@ function partToUpdates(
 			// half of a visible parent marker (parsed strictly, never shown
 			// as prose). Anything else synthetic stays dropped.
 			if (part.synthetic) {
+				const shell = parseShellResult(part.text);
+				if (shell) {
+					return [
+						backgroundTaskUpdate(shell.id, shell.state, {
+							command: shell.command,
+							text: shell.text,
+							automatic: true,
+						}),
+					];
+				}
 				const parsed = parseBackgroundTaskXml(part.text);
 				if (!parsed) return [];
 				return [
@@ -818,6 +887,10 @@ export function eventToUpdates(
 	sessionId?: string,
 	thinking: ThinkingState = newThinkingState()
 ): AgentStreamUpdate[] {
+	// Not part of the turn: it leaves an open thinking block open.
+	if (!child && event.kind === "background") {
+		return [{ type: "backgroundWork", running: event.running, persistent: event.persistent }];
+	}
 	if (child) {
 		switch (event.kind) {
 			case "permission.asked":
@@ -897,6 +970,8 @@ function liveFrames(
 			return []; // routed by part type in `applyThinking`, never here
 		case "part.removed":
 			return [];
+		case "background":
+			return []; // routed by `eventToUpdates`, never here
 		case "status":
 			return [statusToTurnState(event.status, lastAssistantError, event.detail, event.retry)];
 		case "permission.asked":

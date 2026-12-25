@@ -39,8 +39,8 @@ The engine is separate:
 | goose        | add `-s -- --engine goose` to `sh`, or `galopin engine install goose`                                |
 | Mistral Vibe | add `-s -- --engine vibe`, or `galopin engine install vibe` (needs [uv](https://docs.astral.sh/uv/)) |
 
-galopin is tested with opencode 2.5.1. You can install it yourself with
-`npm i -g @opencode/cli@2.5.1`. A newer opencode usually works. Moving from
+galopin is tested with opencode 2.6.0. You can install it yourself with
+`npm i -g @opencode/cli@2.6.0`. A newer opencode usually works. Moving from
 opencode 1.x is a reinstall that may not keep your history: back up
 `~/.local/share/opencode/opencode.db` first.
 

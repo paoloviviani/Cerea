@@ -72,6 +72,20 @@ scroll up. While a turn works, a model that is rate limited or overloaded shows 
 the reason beside **Stop**, and a provider's refusal shows its own text on the failed turn. Both need
 a current galopin.
 
+### Commands left running
+
+An opencode agent can leave a command running in the background, and opencode moves a command there
+by itself after 10 minutes. Until it ends, the session counts as working: it shows under **Working**,
+a line under its title says how many commands are still running, and a chat that started it is not
+picked up yet. You can keep typing. When the command ends, its result appears in the session
+(**Command finished**, **failed** or **cancelled**, with **Show result**) and the agent carries on.
+
+A command the agent starts to stay running, such as a development server, is only noted
+("1 command was left running") and does not count as work. So is any command older than 6 hours.
+**Stop** ends the current turn, not these commands: ask the chat that started the session to stop
+it, or ask the agent. goose and Mistral Vibe report no background commands. This needs a current
+galopin on the computer.
+
 The last few sessions you had open reappear at once while they refresh; until then you cannot retry,
 fork or answer a card there.
 

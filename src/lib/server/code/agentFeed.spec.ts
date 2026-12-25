@@ -500,3 +500,38 @@ describe("the agent feed's table", () => {
 		expect(said().find(([id]) => id === "b")?.[1]).toBeGreaterThan(first as number);
 	});
 });
+
+describe("background commands in the feed", () => {
+	const commands = (id: string, running: number) =>
+		envelope(id, { kind: "background", running, persistent: 0 });
+	const states = () => [...agentFeedOf(["me"]).agents.values()].map((a) => [a.agentId, a.state]);
+	const touched = () => [...agentFeedOf(["me"]).touched.values()].map((t) => t.agentId);
+
+	it("reads a session with a command running as running, and says its counts changed", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [] }))
+		);
+		await settle();
+		agentFeedEvent("d1", commands("a", 1));
+		expect(states()).toEqual([["a", "running"]]);
+		expect(touched()).toContain("a");
+		agentFeedEvent("d1", envelope("a", { kind: "status", status: "idle" }));
+		expect(states()).toEqual([["a", "running"]]);
+		agentFeedEvent("d1", commands("a", 0));
+		expect(states()).toEqual([]);
+	});
+
+	it("learns of the commands from the computer's list", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({
+				sessions: [{ id: "a", status: "idle", background: { running: 2, persistent: 0 } }],
+			}))
+		);
+		await settle();
+		expect(states()).toEqual([["a", "running"]]);
+	});
+});

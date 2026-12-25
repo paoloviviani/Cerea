@@ -168,6 +168,14 @@ export interface AgentChildActivityUpdate {
 	childId: string;
 }
 
+/** The watched session's background command counts changed (both 0: none left). The transcript
+ * ignores it; the view updates what it says is running. */
+export interface AgentBackgroundWorkUpdate {
+	type: "backgroundWork";
+	running: number;
+	persistent: number;
+}
+
 /**
  * The bridge-internal end of a connection's history replay: everything
  * before it on that connection is the snapshot (`session.sync`) plus the
@@ -243,6 +251,7 @@ export type AgentStreamUpdate =
 	| AgentCompactionUpdate
 	| AgentMessageBoundaryUpdate
 	| AgentChildActivityUpdate
+	| AgentBackgroundWorkUpdate
 	| AgentHistoryDoneUpdate
 	| AgentHistoryMetaUpdate
 	| MessageStreamUpdate
@@ -584,6 +593,9 @@ export interface CodeAgentSession {
 	/** A parent's subagents: direct children, those running, and descendants
 	 * waiting on a permission reply. Absent when it spawned none. */
 	childSummary?: { children: number; running: number; waiting: number };
+	/** Its own commands left running in the background: waited for, and left running on purpose.
+	 * Absent when there are none. */
+	background?: { running: number; persistent: number };
 	/** The session that created this one with `session_spawn`, when it did:
 	 * a top-level row that says where it came from, not a subagent. */
 	spawnedBy?: { sessionId: string; title: string; computerId?: string };

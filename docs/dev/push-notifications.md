@@ -23,7 +23,26 @@ and `src/service-worker.ts`, the Settings screen
     **before** its "nobody is watching" return (a person with no tab open is who
     needs it): `permission.asked`/`question.asked` → `permission`; busy→idle on a
     root session after `LONG_TURN_MS` → `agentTurn`; a synthetic background-task
-    part in state `error` → `backgroundTask`;
+    part in state `error` → `backgroundTask` (a `<background-result kind="shell">` is not one);
+  - a root turn that ends while subagents or ordinary background commands are at work
+    (`background` events) is **held**: no push, no chat wake, no scheduled-run end. The session's
+    next turn takes over and keeps the first start time; if the work goes and no turn starts
+    within `watchTiming.releaseMs` (10 s), the held end goes out, but only while the computer is
+    connected: offline it stays held, and the list asked on reconnect settles it. When no
+    complete list comes, it goes out once the computer has been connected for `settleMs` (5 min). A root whose last
+    background command went during the turn is held the same way: the command's report starts a
+    turn of its own, and there is one end, not two;
+  - deleting a session through Cerea (`agentFeedForget`) drops its held end, turn, scheduled run
+    and work, as a root and as part of another root's work. A delete made in galopin or opencode
+    itself is not announced to Cerea: a held end goes out if its commands' counts drop to none;
+  - events can be missed (a dropped link, a restarted galopin), so what is at work is set right from
+    each **complete** `session.list` the event feed (`code/agentFeed.ts`) asks a computer for: on
+    every connection, and every 3 minutes while it or `watch.ts` holds something, whether or not
+    anyone reads the feed. A held end whose work is gone goes out after the same wait; a session
+    listed busy tells no end yet; one the list lacks is dropped without an end (not for an engine
+    that lists only what it has seen, `fromMemory`). A cut or failed list changes nothing, and
+    neither does a list for a session heard from since it was asked. Work silent for 6 hours is no
+    longer waited for, and a held end is then released by a timer (again, only while connected);
   - the scheduler's `record()` calls `afterScheduleRun`: a failed or missed
     dispatch is told at once, a `sent` one registers the session so the end of its
     turn is the run's end (one notification, not also `agentTurn`);

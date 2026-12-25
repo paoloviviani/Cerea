@@ -339,6 +339,13 @@ function renderToolStep(step: ExportToolStep, nested = false): string {
 }
 
 function renderTurnEvent(event: ExportTurnEvent): string {
+	if (event.kind === "backgroundTask" && event.command) {
+		const body = [
+			`**Background command** ${inlineCode(event.command)}: ${event.state}`,
+			event.text ? fence(event.text) : "",
+		].filter(Boolean);
+		return `<details>\n<summary>Background command (${event.state})</summary>\n\n${body.join("\n\n")}\n\n</details>`;
+	}
 	if (event.kind === "backgroundTask") {
 		const body = [
 			`**Background task** ${inlineCode(event.taskId)}: ${event.state}${event.followUp ? " (follow-up)" : ""}`,

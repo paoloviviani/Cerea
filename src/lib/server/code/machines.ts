@@ -849,7 +849,7 @@ export class MachineLink {
 	}): Promise<Record<string, never>> {
 		return this.call("session.prompt", args);
 	}
-	sessionCancel(args: { sessionId: string }): Promise<Record<string, never>> {
+	sessionCancel(args: { sessionId: string; background?: boolean }): Promise<Record<string, never>> {
 		return this.call("session.cancel", args);
 	}
 	/** A native copy of the session up to the turn ending with `messageId` (capability `fork`). */

@@ -300,6 +300,15 @@ func modeLabel(id string) string {
 	return id
 }
 
+// statusWord is a session's state as an agent is told it: one waiting on its
+// own background command is not idle.
+func (at *agentTools) statusWord(s backend.Session) string {
+	if b := at.mc.mat.Background(s.ID); b != nil && b.Running > 0 && s.Status == backend.StatusIdle {
+		return "background command running"
+	}
+	return string(s.Status)
+}
+
 // list implements session_list: every top-level session, plus the subagents
 // at or below the caller in its own tree (a finished task child drops out
 // of the conversation's view, and only the listing still names it). Other
@@ -345,7 +354,7 @@ func (at *agentTools) list(ctx context.Context, tc *toolCaller, call backend.Too
 			}
 			r := row{
 				SessionID: l.s.ID, Title: l.s.Title, WorkspaceID: l.ws.ID, Workspace: l.ws.Name,
-				Mode: modeLabel(l.s.ModeID), Status: string(l.s.Status),
+				Mode: modeLabel(l.s.ModeID), Status: at.statusWord(l.s),
 				ParentID: l.s.ParentID, Agent: l.s.Agent,
 			}
 			if !l.s.UpdatedAt.IsZero() {
@@ -366,7 +375,7 @@ func (at *agentTools) list(ctx context.Context, tc *toolCaller, call backend.Too
 		}
 		r := row{
 			SessionID: l.s.ID, Title: l.s.Title, WorkspaceID: l.ws.ID, Workspace: l.ws.Name,
-			Mode: modeLabel(l.s.ModeID), Status: string(l.s.Status), SpawnedBy: l.s.SpawnedBy,
+			Mode: modeLabel(l.s.ModeID), Status: at.statusWord(l.s), SpawnedBy: l.s.SpawnedBy,
 		}
 		if at.mc.mat.RootOf(l.s.ID) == callerRoot || l.s.ID == tc.session.ParentID {
 			// A row in the caller's own tree. A top-level session sees its
@@ -472,7 +481,7 @@ func (at *agentTools) liveSpawnedUnder(root string, marks map[string]backend.Spa
 		if status, ok := at.mc.mat.Status(id); ok && status != "" {
 			st = status
 		}
-		if st != backend.StatusIdle || at.mc.mat.PendingPermissions(id) > 0 || now.Sub(at.born[id]) < spawnLiveGrace {
+		if st != backend.StatusIdle || at.mc.mat.Working(id) || at.mc.mat.PendingPermissions(id) > 0 || now.Sub(at.born[id]) < spawnLiveGrace {
 			n++
 		}
 	}

@@ -141,7 +141,12 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		}),
 		res: empty,
 	},
-	"session.cancel": { req: sessionArgs, res: empty },
+	"session.cancel": {
+		// `background: true`: also end the ordinary background commands of the session and of
+		// everything below it.
+		req: sessionArgs.extend({ background: bool.optional() }),
+		res: empty,
+	},
 	"session.dequeue": { req: z.object({ sessionId: str, id: str }), res: empty },
 	"session.fork": {
 		req: z.object({ sessionId: str, messageId: str, title: str }),

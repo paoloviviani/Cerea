@@ -1000,6 +1000,51 @@
 			}
 		}
 	],
+	"code.view.bg_commands": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Un comando è ancora in esecuzione in background.",
+				"countPlural=other": "{count} comandi sono ancora in esecuzione in background.",
+				"countPlural=many": "{count} comandi sono ancora in esecuzione in background."
+			}
+		}
+	],
+	"code.view.bg_both": "{subagents} e {commands} sono ancora in esecuzione in background.",
+	"code.view.bg_part_subagents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 sotto-agente",
+				"countPlural=other": "{count} sotto-agenti",
+				"countPlural=many": "{count} sotto-agenti"
+			}
+		}
+	],
+	"code.view.bg_part_commands": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 comando",
+				"countPlural=other": "{count} comandi",
+				"countPlural=many": "{count} comandi"
+			}
+		}
+	],
+	"code.view.bg_left": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 comando è stato lasciato in esecuzione.",
+				"countPlural=other": "{count} comandi sono stati lasciati in esecuzione.",
+				"countPlural=many": "{count} comandi sono stati lasciati in esecuzione."
+			}
+		}
+	],
 	"code.view.changes": "Modifiche",
 	"code.view.changes_label": "Modifiche dell'agente",
 	"code.view.changes_title": "I file modificati da questo agente, come diff",
@@ -1695,6 +1740,9 @@
 	"chat.background.automatic": "automatico",
 	"chat.background.automatic_title": "Segnalato automaticamente quando l'agente di supporto ha finito. L'assistente non l'ha scritto.",
 	"chat.background.completed": "Attività in background terminata",
+	"chat.background.command_completed": "Comando terminato",
+	"chat.background.command_error": "Comando non riuscito",
+	"chat.background.command_cancelled": "Comando annullato",
 	"chat.background.error": "Attività in background non riuscita",
 	"chat.background.follow_up": "seguito",
 	"chat.background.follow_up_title": "Questo ha proseguito l'agente di supporto già in esecuzione invece di avviarne uno nuovo.",

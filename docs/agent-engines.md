@@ -38,7 +38,7 @@ testing), set `GALOPIN_GOOSE_BIN` or `GALOPIN_VIBE_BIN`; `run` warns each time.
 
 ## opencode
 
-**Needs:** opencode 2 (tested with 2.5.1; see
+**Needs:** opencode 2 (tested with 2.6.0; see
 [installing](galopin.md#installing)).
 
 galopin writes its own `opencode.json` for the gateway, so your

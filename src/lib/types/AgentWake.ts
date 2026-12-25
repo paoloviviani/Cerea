@@ -40,6 +40,8 @@ export interface WakeSession {
 	machine: string;
 	workspace: string;
 	outcome: WakeOutcome;
+	/** Commands the session left running in the background on purpose, read when the wake runs. */
+	commandsLeft?: number;
 	/** As on `AgentSessionChat`: the app the turn is held to. */
 	appSession?: string;
 }

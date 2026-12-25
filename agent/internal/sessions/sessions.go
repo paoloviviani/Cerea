@@ -128,6 +128,8 @@ type sessionState struct {
 	retry      *backend.RetryInfo
 	usage      *backend.Usage
 	todos      []backend.Todo
+	// background is the backend's last counts of the session's commands.
+	background backend.BackgroundWork
 	// deleted: the session is gone for good, so no ask of it is taken any more
 	deleted bool
 }
@@ -1062,6 +1064,10 @@ func (m *Materializer) translateLocked(st *sessionState, ev backend.Event) []bac
 		st.queued = ev.Queued
 		return []backend.Event{ev}
 
+	case backend.EventBackground:
+		st.background = ev.Background
+		return []backend.Event{ev}
+
 	case backend.EventQuestionResolved:
 		delete(st.questions, ev.QuestionRequestID)
 		st.questionOrder = removeString(st.questionOrder, ev.QuestionRequestID)
@@ -1560,9 +1566,99 @@ func (m *Materializer) Reseed(sessionID string) {
 	st.removed = map[string]int64{}
 }
 
+// Background is sessionID's own background command counts, nil for none.
+func (m *Materializer) Background(sessionID string) *backend.BackgroundWork {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st, ok := m.sessions[sessionID]
+	if !ok || st.background == (backend.BackgroundWork{}) {
+		return nil
+	}
+	b := st.background
+	return &b
+}
+
+// AnyBackground says whether any session has a command that is waited for.
+func (m *Materializer) AnyBackground() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, st := range m.sessions {
+		if st.background.Running > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Working says whether work of sessionID's goes on whatever its own turn does:
+// it has commands running that are waited for, or anything below it has a turn
+// or such commands.
+func (m *Materializer) Working(sessionID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if st, ok := m.sessions[sessionID]; ok && st.background.Running > 0 {
+		return true
+	}
+	active := m.activeLocked()
+	for id, st := range m.sessions {
+		if id != sessionID && st.parentID == sessionID && active[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// Descendants is every session below sessionID, a parent before its children.
+func (m *Materializer) Descendants(sessionID string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	children := map[string][]string{}
+	for id, st := range m.sessions {
+		if st.parentID != "" {
+			children[st.parentID] = append(children[st.parentID], id)
+		}
+	}
+	seen := map[string]bool{sessionID: true}
+	var out []string
+	for queue := []string{sessionID}; len(queue) > 0; queue = queue[1:] {
+		kids := children[queue[0]]
+		slices.Sort(kids)
+		for _, id := range kids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+				queue = append(queue, id)
+			}
+		}
+	}
+	return out
+}
+
+// activeLocked is every session that has, itself or anywhere below it, a turn
+// running or a command that is waited for. One pass: a walk up stops at the
+// first session already marked, which also ends a cycle. Caller holds m.mu.
+func (m *Materializer) activeLocked() map[string]bool {
+	active := map[string]bool{}
+	for id, st := range m.sessions {
+		if st.status != backend.StatusBusy && st.status != backend.StatusRetry && st.background.Running == 0 {
+			continue
+		}
+		for id != "" && !active[id] {
+			active[id] = true
+			cur, ok := m.sessions[id]
+			if !ok {
+				break
+			}
+			id = cur.parentID
+		}
+	}
+	return active
+}
+
 // ChildSummary counts sessionID's subagents from the tree edges the
 // materializer has learned (from any workspace): its direct children, those
-// of them mid-turn, and every descendant waiting on a permission reply. Nil
+// of them still working (a turn or a command waited for, at or below them),
+// and every descendant waiting on a permission reply. Nil
 // when it has no known child.
 //
 // A single-session lookup: O(tracked sessions). session.list wants every
@@ -1572,13 +1668,14 @@ func (m *Materializer) ChildSummary(sessionID string) *backend.ChildSummary {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var sum backend.ChildSummary
+	active := m.activeLocked()
 	for id, st := range m.sessions {
 		if id == sessionID || st.parentID == "" {
 			continue
 		}
 		if st.parentID == sessionID {
 			sum.Children++
-			if st.status == backend.StatusBusy || st.status == backend.StatusRetry {
+			if active[id] {
 				sum.Running++
 			}
 		}
@@ -1612,14 +1709,15 @@ func (m *Materializer) ChildSummaries() map[string]*backend.ChildSummary {
 		}
 		return s
 	}
-	// Pass 1: direct children and how many of them are mid-turn.
-	for _, st := range m.sessions {
+	// Pass 1: direct children and how many of them are still working.
+	active := m.activeLocked()
+	for id, st := range m.sessions {
 		if st.parentID == "" {
 			continue
 		}
 		parent := get(st.parentID)
 		parent.Children++
-		if st.status == backend.StatusBusy || st.status == backend.StatusRetry {
+		if active[id] {
 			parent.Running++
 		}
 	}
@@ -1741,16 +1839,28 @@ func (m *Materializer) LatestUserMessage(sessionID string) (backend.Message, boo
 // takes no more for them: nobody can answer them, and they must not be listed
 // as waiting. Their transcripts are dropped too: an engine may give a deleted
 // session's id to the next one (goose does), which TrackNew then starts anew.
+// Background counts that were announced are announced as 0 here: the backend's
+// own news of it would be dropped as a deleted session's.
 func (m *Materializer) ForgetAsks(sessionID string) {
 	m.mu.Lock()
 	var envs []Envelope
 	var ids []string
-	for id, st := range m.sessions {
+	for id := range m.sessions {
 		if id != sessionID && !m.descendsFromLocked(id, sessionID) {
 			continue
 		}
-		envs = append(envs, m.withdrawLocked(st)...)
 		ids = append(ids, id)
+	}
+	// Deepest first, and while the parents are there to name the root.
+	for _, st := range m.deepestFirstLocked() {
+		if !slices.Contains(ids, st.sessionID) {
+			continue
+		}
+		envs = append(envs, m.withdrawLocked(st)...)
+		if st.background != (backend.BackgroundWork{}) {
+			st.background = backend.BackgroundWork{}
+			envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventBackground}))
+		}
 	}
 	// Replaced only once all are found: descendsFromLocked reads the parents.
 	for _, id := range ids {

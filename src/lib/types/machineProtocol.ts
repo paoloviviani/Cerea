@@ -262,6 +262,7 @@ export const NORMALIZED_EVENT_KINDS = [
 	"question.asked",
 	"question.resolved",
 	"queue",
+	"background",
 ] as const satisfies readonly NormalizedEvent["kind"][];
 export type EventKindsAreComplete = AssertNever<
 	Exclude<NormalizedEvent["kind"], (typeof NORMALIZED_EVENT_KINDS)[number]>
@@ -814,6 +815,13 @@ const childSummarySchema = z.object({
 	waiting: z.number(),
 });
 
+/** A session's own commands left running in the background: `running` ones are waited for,
+ * `persistent` ones were left running on purpose (or are too old to wait for). */
+const backgroundSchema = z.object({
+	running: z.number(),
+	persistent: z.number(),
+});
+
 export const sessionSchema = def(
 	"Session",
 	z.object({
@@ -843,6 +851,8 @@ export const sessionSchema = def(
 		/** The top-level ancestor (the session itself when it has no parent). */
 		rootId: z.string().optional(),
 		childSummary: childSummarySchema.optional(),
+		/** Omitted when both counts are 0, and by a machine that predates it. */
+		background: backgroundSchema.optional(),
 		/** The thinking effort chosen for this session (session.setEffort). */
 		effort: z.string().optional(),
 		/** A top-level session another session created with `session_spawn` (PROTOCOL.md §6/§7):
@@ -1265,6 +1275,9 @@ export const normalizedEventSchema = def(
 			rejected: z.literal(true).optional(),
 		}),
 		z.object({ kind: z.literal("queue"), queued: z.array(queuedPromptSchema) }),
+		/** The session's background command counts changed (both 0: none left). Snapshots do not
+		 * carry it. */
+		z.object({ kind: z.literal("background"), running: z.number(), persistent: z.number() }),
 	])
 );
 export type NormalizedEvent = z.infer<typeof normalizedEventSchema>;

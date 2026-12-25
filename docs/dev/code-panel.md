@@ -70,6 +70,22 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   read or change the page address, open panes, set the phone header, claim the chat's artifacts context or
   share the chat's draft and quotes. Keep that in mind when adding to `AgentView`.
 
+## Background commands count as work
+
+An opencode shell command can outlive its turn. galopin reports a session's own commands as
+`Session.background {running, persistent}` and as the `background` event (snapshots do not carry
+it); `childSummary.running` includes subagents whose commands still run. `utils/sessionWork.ts` is
+the one rule: `childSummary.running > 0 || background.running > 0`; `persistent` never counts, and
+galopin moves a command older than 6 hours there, so Cerea keeps no clock. Where it applies:
+`sessionState` and `busyReason` (the scheduler waits; `agent_send` leaves commands out),
+`push/watch.ts` (the held end), `code/agentFeed.ts` (the root reads `running`), and the sidebar and
+card states. The open session's own state, composer and Stop stay the turn's. `agent_stop` and
+`stopAgentWork` cancel with `background: true`.
+
+The result comes back as a synthetic `<background-result kind="shell" id state command>` part.
+Nothing in it is escaped, and a command that exits non-zero is still `completed`, with a last line
+`Exit code: N`: `parseShellResult` (`code/machineTimeline.ts`) reads both.
+
 ## The /code Agents panel
 
 `agent/PROTOCOL.md` is the wire protocol, binding for both this app and the Go

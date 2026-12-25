@@ -411,6 +411,7 @@ func (at *agentTools) forgetDeleted(id string, rec *delegateRec) {
 	for _, gid := range closeNow {
 		at.async(func() { at.closeGroup(gid, false) })
 	}
+	at.recheckHeld() // what was deleted may have been all a delegate waited for
 	if wake != "" {
 		at.async(func() { at.flush(wake) })
 	}

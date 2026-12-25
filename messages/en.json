@@ -991,6 +991,47 @@
 			}
 		}
 	],
+	"code.view.bg_commands": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "A command is still running in the background.",
+				"countPlural=other": "{count} commands are still running in the background."
+			}
+		}
+	],
+	"code.view.bg_both": "{subagents} and {commands} are still running in the background.",
+	"code.view.bg_part_subagents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 subagent",
+				"countPlural=other": "{count} subagents"
+			}
+		}
+	],
+	"code.view.bg_part_commands": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 command",
+				"countPlural=other": "{count} commands"
+			}
+		}
+	],
+	"code.view.bg_left": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 command was left running.",
+				"countPlural=other": "{count} commands were left running."
+			}
+		}
+	],
 	"code.view.changes": "Changes",
 	"code.view.changes_label": "Agent changes",
 	"code.view.changes_title": "Files this agent changed, as diffs",
@@ -1683,6 +1724,9 @@
 	"chat.background.automatic": "automatic",
 	"chat.background.automatic_title": "Reported automatically when the helper finished. The assistant did not write it.",
 	"chat.background.completed": "Background task finished",
+	"chat.background.command_completed": "Command finished",
+	"chat.background.command_error": "Command failed",
+	"chat.background.command_cancelled": "Command cancelled",
 	"chat.background.error": "Background task failed",
 	"chat.background.follow_up": "follow-up",
 	"chat.background.follow_up_title": "This carried on the helper that was already running instead of starting a new one.",

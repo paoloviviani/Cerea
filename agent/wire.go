@@ -63,6 +63,9 @@ func eventToWire(ev backend.Event) map[string]any {
 		m["request"] = request
 	case backend.EventQueue:
 		m["queued"] = orEmpty(ev.Queued)
+	case backend.EventBackground:
+		m["running"] = ev.Background.Running
+		m["persistent"] = ev.Background.Persistent
 	case backend.EventQuestionResolved:
 		m["requestId"] = ev.QuestionRequestID
 		if ev.QuestionDecision == "rejected" {

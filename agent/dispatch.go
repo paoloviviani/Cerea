@@ -269,6 +269,7 @@ func (mc *machine) enrich(s backend.Session, workspaceID string) backend.Session
 	s.StalePolicy = mc.stalePolicy(s.ID)
 	s.RootID = mc.mat.RootOf(s.ID)
 	s.ChildSummary = mc.mat.ChildSummary(s.ID)
+	s.Background = mc.mat.Background(s.ID)
 	if status, ok := mc.mat.Status(s.ID); ok && status != "" {
 		s.Status = status
 	}
@@ -298,6 +299,7 @@ func (mc *machine) enrichAll(sessions []backend.Session, workspaceIDs []string) 
 		s.StalePolicy = mc.stalePolicy(s.ID)
 		s.RootID = mc.mat.RootOf(s.ID)
 		s.ChildSummary = summaries[s.ID]
+		s.Background = mc.mat.Background(s.ID)
 		if status, ok := mc.mat.Status(s.ID); ok && status != "" {
 			s.Status = status
 		}
@@ -852,6 +854,8 @@ func (mc *machine) opSessionFork(ctx context.Context, args json.RawMessage) (any
 func (mc *machine) opSessionCancel(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
 	var a struct {
 		SessionID string `json:"sessionId"`
+		// Background also ends the commands of the session and of those below it.
+		Background bool `json:"background"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -872,7 +876,53 @@ func (mc *machine) opSessionCancel(ctx context.Context, args json.RawMessage) (a
 	for _, req := range asks {
 		mc.mat.WithdrawPermission(a.SessionID, req.ID)
 	}
+	if a.Background {
+		if err := mc.stopBackground(ctx, dir, a.SessionID); err != nil {
+			return nil, backendErr(err)
+		}
+	}
 	return map[string]any{}, nil
+}
+
+// stopBackground ends the ordinary background commands of a session, already
+// stopped, and of everything below it, and stops the turns that the news of an
+// ended command starts. Parents go first: stopping one cancels its background
+// subagents, so what a child does next does not reach it.
+func (mc *machine) stopBackground(ctx context.Context, dir, sessionID string) error {
+	stopper, ok := mc.back.(backend.BackgroundStopper)
+	if !ok {
+		return nil
+	}
+	below := mc.mat.Descendants(sessionID)
+	ids := append([]string{sessionID}, below...)
+	if mc.agentTools != nil {
+		mc.agentTools.noteTreeStopped(ids)
+	}
+	var firstErr error
+	for i, id := range ids {
+		d := dir
+		if i > 0 {
+			if wd, ok := mc.mat.WorkspaceDir(id); ok && wd != "" {
+				d = wd
+			}
+			st, _ := mc.mat.Status(id)
+			if st == backend.StatusBusy || st == backend.StatusRetry || mc.mat.Background(id) != nil {
+				if err := mc.back.Cancel(ctx, d, id); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+		had, err := stopper.StopBackground(ctx, []string{id})
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if len(had) > 0 {
+			if err := mc.back.Cancel(ctx, d, id); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
 }
 
 func (mc *machine) opSessionRename(ctx context.Context, args json.RawMessage) (any, *link.OpError) {

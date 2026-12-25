@@ -31,6 +31,7 @@
 	import type { CodeAgentSession, CodeTurnState, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 	import { agentDisplayTitle } from "#lib/utils/codeAgentTitle.ts";
 	import { workspaceLabel } from "#lib/utils/codeSubagents.ts";
+	import { isWorking } from "#lib/utils/sessionWork.ts";
 	import {
 		fileDownloadAllowed,
 		folderDownloadAllowed,
@@ -155,6 +156,9 @@
 		error: "bg-danger",
 		idle: "bg-gray-400",
 	};
+	/** A row's state: a session with something running for it is at work. */
+	const rowState = (agent: CodeAgentSession): CodeTurnState =>
+		agent.state !== "waiting-permission" && isWorking(agent) ? "running" : agent.state;
 	const href = (agent: CodeAgentSession) =>
 		`${base}/code?device=${deviceId}&ws=${workspaceId}&agent=${agent.id}`;
 	const skPath = delayedLoading(() => workspace === undefined);
@@ -246,10 +250,10 @@
 												data-testid="workspace-session"
 											>
 												<span
-													class="size-2 shrink-0 rounded-full {DOT[agent.state]}"
+													class="size-2 shrink-0 rounded-full {DOT[rowState(agent)]}"
 													role="img"
-													aria-label={STATES[agent.state]()}
-													title={STATES[agent.state]()}
+													aria-label={STATES[rowState(agent)]()}
+													title={STATES[rowState(agent)]()}
 												></span>
 												<span class="min-w-0 flex-1 truncate">
 													{agentDisplayTitle(agent.title, workspace, m["code.nav.new_session"]())}

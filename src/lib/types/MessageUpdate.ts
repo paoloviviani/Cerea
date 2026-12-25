@@ -594,11 +594,14 @@ export interface MessageMemoryUpdate {
  */
 export interface MessageBackgroundTaskUpdate {
 	type: MessageUpdateType.BackgroundTask;
-	/** The child session id. */
+	/** The child session id, or the background command's shell id. */
 	taskId: string;
+	/** Set on a background command's result: the command that ran. */
+	command?: string;
 	/** The parent's task tool call, when the frame is anchored on one. */
 	callId?: string;
-	state: "running" | "completed" | "error";
+	/** `cancelled` is a command's only. */
+	state: "running" | "completed" | "error" | "cancelled";
 	/** The `<summary>` line opencode composed ("Background task started…"). */
 	summary?: string;
 	/** The result text (completed/error), or the guidance text (running). */

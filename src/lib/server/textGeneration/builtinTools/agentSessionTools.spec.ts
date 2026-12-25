@@ -991,6 +991,22 @@ describe("agent_read", () => {
 		expect(out).not.toHaveProperty("transcript");
 	});
 
+	it("says what is still running in the background, and lets a prompt in", async () => {
+		const session = addSession(machine, { background: { running: 1, persistent: 2 } });
+		const out = parse(await run(AGENT_READ_TOOL_NAME, { deviceId, sessionId: session.id }));
+		expect(out).toMatchObject({
+			state: "working",
+			backgroundCommands: { running: 1, leftRunning: 2 },
+		});
+		expect(out.note).toContain("1 background command(s)");
+		const sent = await run(AGENT_SEND_TOOL_NAME, {
+			deviceId,
+			sessionId: session.id,
+			prompt: "Stop the server",
+		});
+		expect(parse(sent)).toMatchObject({ prompted: true });
+	});
+
 	it("bounds the last answer and the transcript, newest first, and says so", async () => {
 		const session = addSession(machine);
 		say(machine, session.id, "assistant", "OLDEST " + "a".repeat(MAX_TRANSCRIPT_CHARS));
@@ -1354,6 +1370,30 @@ describe("agent_stop", () => {
 		vi.restoreAllMocks();
 		await collections.agentSessionChats.deleteMany({});
 		await collections.chatWakes.deleteMany({});
+	});
+
+	it("counts commands still running as open work, and asks for them to be ended", async () => {
+		const session = await started({
+			status: "idle",
+			background: { running: 1, persistent: 1 },
+		});
+		machine.onOp<{ sessionId: string; background?: boolean }>("session.cancel", (args) => {
+			if (args.background) session.background = { running: 0, persistent: 1 };
+			return {};
+		});
+		const out = parse(await stop(session));
+		expect(out).toMatchObject({ stopped: true, wasRunning: true });
+		expect(ops("session.cancel")[0].args).toEqual({ sessionId: session.id, background: true });
+	});
+
+	it("says commands are still open when the computer does not end them", async () => {
+		const session = await started({
+			status: "idle",
+			background: { running: 2, persistent: 0 },
+		});
+		const out = parse(await stop(session));
+		expect(out.stopped).toBe(false);
+		expect(out.note).toContain("2 background command(s) still running");
 	});
 
 	it("stops a running session of this chat, forgets the chat and the queued end, and records it", async () => {

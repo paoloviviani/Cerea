@@ -33,6 +33,7 @@ import {
 	startAgentSession,
 	workspaceNameOn,
 } from "#lib/server/code/agentSessions.ts";
+import { hasBackgroundWork } from "#lib/utils/sessionWork.ts";
 import { userSignInFresh } from "#lib/server/code/stepUp.ts";
 import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { forgetSession, rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
@@ -345,6 +346,28 @@ async function needsWakeAccess(userId: ObjectId, ctx: AgentToolContext): Promise
 
 // -- agent_sessions ----------------------------------------------------------------------------
 
+/** A session's background commands, when it has any: waited for, and left running. */
+function commandCounts(session: Session) {
+	const { running = 0, persistent = 0 } = session.background ?? {};
+	return running + persistent > 0
+		? { backgroundCommands: { running, leftRunning: persistent } }
+		: {};
+}
+
+/** What "working" means on a session with no turn of its own running. */
+function workingNote(session: Session): string {
+	if (session.status === "busy" || session.status === "retry") {
+		return "Still working: the last answer may be from an earlier turn.";
+	}
+	const commands = session.background?.running ?? 0;
+	const subagents = session.childSummary?.running ?? 0;
+	const what = [
+		...(subagents ? [`${subagents} subagent(s)`] : []),
+		...(commands ? [`${commands} background command(s)`] : []),
+	].join(" and ");
+	return `Still working: no turn of its own is running, but ${what} still are. The last answer may change when they are done.`;
+}
+
 async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 	const devices = await collections.codeDevices
 		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
@@ -380,6 +403,7 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 							title: clip(s.title, MAX_TITLE),
 							workspaceId: s.workspaceId,
 							state: sessionState(s),
+							...commandCounts(s),
 							updatedAt: s.updatedAt,
 						})),
 				};
@@ -685,7 +709,7 @@ async function sendToSession(
 	const loaded = await loadSession(link, sessionId);
 	if ("error" in loaded) return loaded;
 	const { session } = loaded;
-	const busy = busyReason(session);
+	const busy = busyReason(session, { commands: false });
 	if (busy) {
 		return {
 			error: `"${clip(session.title, MAX_TITLE)}" ${busy}, so the prompt was not sent. Use agent_read to see where it is, and try again later.`,
@@ -809,10 +833,9 @@ async function readSession(userId: ObjectId, args: Record<string, unknown>): Pro
 		openApprovals: snapshot.permissions.map((p) => ({ tool: p.tool, title: clip(p.title, 200) })),
 		openQuestions: questions.flatMap((q) => q.questions.map((x) => clip(x.question, 400))),
 		lastAnswer: clip(lastAnswer, MAX_LAST_ANSWER_CHARS),
+		...commandCounts(session),
 	};
-	if (state === "working") {
-		result.note = "Still working: the last answer may be from an earlier turn.";
-	}
+	if (state === "working") result.note = workingNote(session);
 	if (full) {
 		// Newest first, cut at the size limit.
 		const chunks: string[] = [];
@@ -923,13 +946,19 @@ interface OpenWork {
 	subagents: string[][];
 	approvals: Ask[];
 	questions: Ask[];
+	/** Background commands of the session and its subagents that are waited for. */
+	commands: number;
 	/** Something could not be read, or there were too many subagents to look at them all. */
 	unknown: boolean;
 }
 
 /** Nothing seen at work or waiting. With `unknown` set, that says nothing. */
 const nothingOpen = (w: OpenWork) =>
-	!w.turn && w.subagents.length === 0 && w.approvals.length === 0 && w.questions.length === 0;
+	!w.turn &&
+	w.commands === 0 &&
+	w.subagents.length === 0 &&
+	w.approvals.length === 0 &&
+	w.questions.length === 0;
 
 /** Waits for a call no longer than the stop may take. The call itself is sent either way. */
 type Within = <T>(call: Promise<T>) => Promise<T>;
@@ -995,6 +1024,7 @@ async function openWork(link: MachineLink, sessionId: string, wait: Within): Pro
 	);
 	return {
 		turn: root ? running(root) : false,
+		commands: [root, ...levels.flat()].reduce((n, s) => n + (s?.background?.running ?? 0), 0),
 		subagents: busy.map((level) => level.map((c) => c.id)).reverse(),
 		approvals,
 		questions,
@@ -1014,10 +1044,12 @@ async function cancelWork(
 ): Promise<void> {
 	for (const level of work.subagents) {
 		await Promise.all(
-			level.map((id) => wait(link.sessionCancel({ sessionId: id })).catch(() => undefined))
+			level.map((id) =>
+				wait(link.sessionCancel({ sessionId: id, background: true })).catch(() => undefined)
+			)
 		);
 	}
-	await wait(link.sessionCancel({ sessionId }));
+	await wait(link.sessionCancel({ sessionId, background: true }));
 }
 
 /** Refuse what is still waited on. A refusal that fails shows as still open on the next look. */
@@ -1051,7 +1083,7 @@ async function startedByIt(
 			(s) =>
 				s.spawnedBy?.sessionId === sessionId &&
 				!s.spawnedBy.computerId &&
-				(running(s) || s.pendingPermissions > 0)
+				(running(s) || s.pendingPermissions > 0 || hasBackgroundWork(s))
 		).length;
 		return { atWork, checked: complete !== false };
 	} catch {
@@ -1084,6 +1116,7 @@ function openText(work: OpenWork): string {
 	if (work.turn) parts.push("its own turn is still running");
 	const kids = work.subagents.flat().length;
 	if (kids) parts.push(`${kids} subagent(s) still working`);
+	if (work.commands) parts.push(`${work.commands} background command(s) still running`);
 	if (work.approvals.length) parts.push(`${work.approvals.length} approval(s) still open`);
 	if (work.questions.length) parts.push(`${work.questions.length} question(s) still open`);
 	return parts.join(", ");
@@ -1168,7 +1201,7 @@ async function stopWork(
 	if (!stopped && !restore) {
 		// Not known to be quiet, and nothing sent yet (out of time): send it all the same.
 		restore = await forget();
-		await wait(link.sessionCancel({ sessionId })).catch(() => undefined);
+		await wait(link.sessionCancel({ sessionId, background: true })).catch(() => undefined);
 	}
 	const attempted = restore !== undefined;
 	// An end that was on its way while the chat was being forgotten.
@@ -1849,7 +1882,7 @@ export function createAgentSessionBuiltins(
 				function: {
 					name: AGENT_STOP_TOOL_NAME,
 					description:
-						"Stop a coding-agent session this conversation started or prompted: ends its turn and its subagents' turns, and refuses the approvals and questions it is waiting on. Call it at once when the user asks to stop; do not ask which session when they mean this chat's own. Any other session is refused (the user stops it under Computers). It does not delete anything: that is agent_delete, for sessions this conversation started.",
+						"Stop a coding-agent session this conversation started or prompted: ends its turn, its subagents' turns and the commands they wait for in the background (not ones left running on purpose), and refuses the approvals and questions it is waiting on. Call it at once when the user asks to stop; do not ask which session when they mean this chat's own. Any other session is refused (the user stops it under Computers). It does not delete anything: that is agent_delete, for sessions this conversation started.",
 					parameters: {
 						type: "object",
 						properties: {

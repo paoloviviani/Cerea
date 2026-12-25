@@ -174,6 +174,12 @@ export const agentStreamEvents = {
 		.describe(
 			"A sub-agent did something: read it or `GET /agents/subagents` again if it is on screen, not more than once every few seconds."
 		),
+	background: z
+		.object({
+			running: z.number().int().describe("Commands the session waits for."),
+			persistent: z.number().int().describe("Commands left running on purpose."),
+		})
+		.describe("The session's background command counts changed; both 0 when none is left."),
 	ready: z
 		.object({
 			hasMore: z

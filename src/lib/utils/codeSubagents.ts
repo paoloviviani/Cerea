@@ -16,6 +16,7 @@
  * "spawned N" count.
  */
 import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
+import { hasBackgroundWork } from "#lib/utils/sessionWork.ts";
 
 export type SubagentStatus = "waiting" | "running" | "failed" | "done";
 
@@ -138,6 +139,7 @@ export interface ParentRow {
 }
 
 export function subagentStatus(agent: CodeAgentSession): SubagentStatus {
+	if (agent.state !== "waiting-permission" && hasBackgroundWork(agent)) return "running";
 	switch (agent.state) {
 		case "waiting-permission":
 			return "waiting";
