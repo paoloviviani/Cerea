@@ -9,9 +9,24 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 - **Chat titles are written by the chat's own model, unless you choose a public one.** Automatic titles could go to a model the user was not granted, and the chat kept its first words as its title. **`TASK_MODEL` no longer writes titles:** if you used it for that, set `TITLE_MODEL`. A chosen title model or `TITLE_MODEL` that the gateway reports as not public is no longer used: make it public in the gateway, or choose another under Administration, Assistant.
 - **"Regenerate title" bills the group the user chose.** It billed their default billing group instead. No action needed on update.
-- **Users download the browser extension from Cerea.** Under **Resources**, **Connectors**, the browser card now has **Download the extension** and install steps, in place of the galopin commands. The download matches the server's version. Browsers already set up with galopin keep working. If your own reverse proxy passes only listed paths, add `/chat/api/v2/browser-extension/download` (without `/chat` at the root). No other action needed on update.
-- **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
+
+## v0.99.0 — 2026-12-25
+
+Pins: Cerea `0.99.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.48.0`, other images unchanged.
+**To update from v0.98.0:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.99.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting, and no stored data is rewritten; one database index is replaced at the first start. From an older version, read the notes of the versions in between too: v0.98.0 changes Pystino's database.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**galopin is unchanged since v0.98.0:** computers on that version need no update.
+**Going back to v0.98.0** needs no database step: put the v0.98.0 files back and run `docker compose up -d`. Reload pages that are still open.
+**If your own reverse proxy passes only listed paths,** add `/chat/api/v2/browser-extension/download` (without `/chat` at the root), and check that all of `/chat/api/v3/` passes: more pages of the web interface now use it.
+
+- **A rail to jump around long chats.** From three questions up, a thin strip at the right edge of a chat has one mark for each message the user wrote. Pointing at a mark shows the question and the start of the answer, and a click goes there. It shows in a wide window with a mouse or trackpad, not on phones. No action needed on update.
+- **Open windows now follow chats changed elsewhere.** The sidebar, the project folders in it and **All chats** show a chat that was created, renamed, moved, archived or deleted in another window or on another device, without a reload. An open project page still needs one. A chat deleted elsewhere while it is open stays on the screen, and sending in it says that it was deleted. This needs HTTPS with HTTP/2, which the kit's own proxy has: every signed-in window then holds one event connection to the server. Over HTTP/1.1 or a plain `http://` address, the lists change on a reload, or when you come back to the window, as before. No action needed on update.
+- **Users download the browser extension from Cerea.** Under **Resources**, **Connectors**, the browser card now has **Download the extension** and install steps, in place of the galopin commands. The download matches the server's version. Browsers already set up with galopin keep working. An extension already installed needs no update for this release; later, download it again, replace the files and choose **Reload** on the browser's extensions page. A reverse proxy may need the new path, see above.
 - **Agent sessions in the sidebar's list have their ⋯ menu.** Schedule, Permissions, Rename, Archive and Delete work there as under Computers, on phone and desktop. No action needed on update.
+- **Finished helpers fold under Completed.** In **In this chat**, helpers and background tasks that are done sit in a section that is closed until clicked. Those that failed, were stopped or need the user stay in view. No action needed on update.
+- **More of the web interface uses the public API.** Projects, knowledge bases, memory, skills, tools, public links, usage, a chat's files and artifacts now use the same `/chat/api/v3` calls as native apps, whose revision is now 3. It should look the same. New is a limit: a user can have three files transcribed or read in the Tools pages at the same time, and the next one is refused until one ends. The routes used before stay for pages open during the update and go in a later release. No other action needed on update.
+- **Add note in a knowledge base keeps the base open.** The note was saved, but the page jumped to the models. No action needed on update.
 
 ## v0.98.0 — 2026-12-24
 

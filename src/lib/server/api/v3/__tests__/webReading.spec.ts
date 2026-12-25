@@ -1214,7 +1214,8 @@ async function record(existing: Owner | undefined, updates: MessageUpdate[]): Pr
 			messageId: "a",
 			seq: i + 1,
 			event,
-			createdAt: new Date(at.getTime() + i),
+			// Now, not `at`: the log expires a day after this date, so an old one is swept mid-test.
+			createdAt: new Date(),
 		}))
 	);
 	await collections.generations.insertOne({
