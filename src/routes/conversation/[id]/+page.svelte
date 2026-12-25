@@ -1270,6 +1270,8 @@
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		// An Escape that closed a menu or a dialog must not also stop the reply
+		if (event.defaultPrevented) return;
 		// Stop generation on ESC key when loading
 		if (event.key === "Escape" && $loading) {
 			event.preventDefault();

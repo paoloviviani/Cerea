@@ -290,6 +290,13 @@ func TestAgentToolsIntegration(t *testing.T) {
 			"content": []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}, "chunkDelayMs": 400, "finishReason": "stop",
 		}})
 	}
+	// textRoute answers with plain text, for a session whose history still
+	// holds an earlier trigger and which must not act on it again.
+	textRoute := func(contains string) {
+		routes = append([]map[string]any{{"contains": contains, "scenario": map[string]any{
+			"content": []string{"ok"}, "chunkDelayMs": 5, "finishReason": "stop",
+		}}}, routes...)
+	}
 	publish := func() {
 		all := append(append([]map[string]any{}, routes...), tail...)
 		setMockScenario(t, mockOrigin, map[string]any{"content": []string{"ok"}, "chunkDelayMs": 5, "finishReason": "stop", "routes": all})
@@ -1105,6 +1112,9 @@ func TestAgentToolsIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		route("trigger-word-ba", "session_send", mustJSON2(map[string]any{"target": a.ID, "text": "blanket no"}))
+		// Without this, a's turn on the message would match trigger-word-ab
+		// again and send to b, whose turn would then raise a second card.
+		textRoute("blanket no")
 		publish()
 		mark = hub.mark()
 		prompt(b, ws1, "trigger-word-ba")
