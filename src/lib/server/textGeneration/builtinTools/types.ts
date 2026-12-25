@@ -129,6 +129,15 @@ export interface BuiltinTool {
 	 * exactly what will be made. Read by the approval gate only.
 	 */
 	completeArgs?(args: Record<string, unknown>): Record<string, unknown>;
+	/**
+	 * Settles what the call acts on before the approval gate asks about it, so that what is approved is
+	 * what runs, however long the answer takes. An error refuses the call: no card, nothing runs. Read
+	 * by the approval gate only, for the tools it asks about.
+	 */
+	pinTarget?(
+		args: Record<string, unknown>,
+		ctx: Pick<BuiltinToolContext, "userId" | "sessionId">
+	): Promise<{ args: Record<string, unknown> } | { error: string }>;
 	/** Static guidance appended to the tool preprompt while the tool is offered. */
 	preprompt?: string;
 	/** Whether execute may return `{awaitingInput: true}`. See BuiltinToolResult. */

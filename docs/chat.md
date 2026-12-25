@@ -178,7 +178,9 @@ While the assistant uses tools to answer one message, it stops at the first of t
 
 - **80** rounds of tool calls;
 - **20 minutes**;
-- **2.5 million** tokens (input and output, all rounds together);
+- **2.5 million** tokens. What is new counts in full. Each round also sends the whole chat to the
+  model again, and that part counts for a quarter, or for a tenth where the provider reports that it
+  read it from its cache;
 - the model's context window being 95% full, where its size is known.
 
 It then says that it stopped and what is left. Write "continue" to carry on. These limits are fixed.

@@ -361,8 +361,9 @@ test.describe("chat drives agent sessions: real machine", () => {
 			"That did not work.",
 			"Start one on a stranger's machine"
 		);
-		await approve("agent_start");
+		// Refused at once: there is nothing to approve.
 		await expect(assistant(page).last()).toContainText("That did not work.", { timeout: 60_000 });
+		await expect(assistant(page).last().getByRole("button", { name: "Allow once" })).toHaveCount(0);
 		expect(await lastToolResult(conversationId, mockOpenAI)).toContain("No such machine");
 		expect(await agents()).toHaveLength(2);
 

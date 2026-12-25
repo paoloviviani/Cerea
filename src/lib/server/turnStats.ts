@@ -307,12 +307,9 @@ export class TurnStatsCollector {
 		this.limit = limit;
 	}
 
-	/** Input plus output tokens the main model's calls reported so far (sub-agents not counted). */
-	get mainTokens(): number {
-		return (
-			(sumOf(this.calls.map((c) => c.report.inputTokens)) ?? 0) +
-			(sumOf(this.calls.map((c) => c.report.outputTokens)) ?? 0)
-		);
+	/** What the main model's calls reported so far, in order (sub-agents not included). */
+	get mainReports(): CallReport[] {
+		return this.calls.map((c) => c.report);
 	}
 
 	begin(): CallTimer {

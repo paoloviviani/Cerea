@@ -1,5 +1,9 @@
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
-import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
+import {
+	AGENT_DEVICE_FILTER,
+	CONNECTORS_ONLY_REFUSAL,
+	isConnectorsDevice,
+} from "#lib/server/code/deviceMode.ts";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -23,6 +27,7 @@ import {
 	AgentStepError,
 	busyReason,
 	checkOwnedTarget,
+	ownedDevice,
 	sendPrompt,
 	sessionState,
 	startAgentSession,
@@ -61,6 +66,8 @@ import { safeSlice } from "#lib/utils/cutText.ts";
  *   result is read later with `agent_read`. When the session finishes or fails, this chat is
  *   picked up automatically (`code/chatWake.ts`): both tools remember the chat, and the first
  *   `agent_start` of a chat without the user's background sign-in says so on its card, once.
+ * - A machine is named by its id or its name (`namedDevice`); the approval gate settles which one
+ *   before it asks (`pinAgentTarget`).
  * - Only the caller's own machines: every id is resolved against the caller's devices, and any
  *   other id is refused as if it did not exist.
  * - `agent_stop` reaches only sessions this conversation started or prompted, decided from what
@@ -187,23 +194,67 @@ type ToolOutcome = { text: string; extraUpdates?: MessageAgentSessionUpdate[] } 
 const clip = (text: string, max: number) =>
 	text.length > max ? `${safeSlice(text, 0, max)}…` : text;
 
-/** The caller's device for an id from the model: not theirs, not paired or not there all read the same. */
+/**
+ * The caller's device for what the model wrote: its id, or its name. An id is never corrected and a
+ * name never guessed: these tools act on a computer. Several computers can share a name, and then
+ * only an id will do. A refusal lists the valid ones; a device that is not theirs reads as unknown.
+ */
+async function namedDevice(
+	userId: ObjectId,
+	named: string
+): Promise<{ device: CodeDevice } | { error: string }> {
+	const byId = await ownedDevice(userId, named);
+	const unusable = !byId
+		? undefined
+		: byId.status !== "paired"
+			? "That machine is not paired."
+			: isConnectorsDevice(byId)
+				? CONNECTORS_ONLY_REFUSAL
+				: undefined;
+	if (byId && !unusable) return { device: byId };
+	const devices = await collections.codeDevices
+		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
+		.sort({ name: 1 })
+		.toArray();
+	const fold = (name: string) => name.trim().toLowerCase();
+	const exact = devices.filter((d) => d.name.trim() === named);
+	// An id that is one of theirs is never read as a name.
+	const matches = unusable
+		? []
+		: exact.length
+			? exact
+			: devices.filter((d) => fold(d.name) === fold(named));
+	if (matches.length === 1) return { device: matches[0] };
+	const listed = (matches.length ? matches : devices).map(
+		(d) =>
+			`${JSON.stringify(clip(d.name, MAX_TITLE))} (deviceId ${d._id.toString()}, ` +
+			`${isMachineOnline(d._id.toString()) ? "online" : "offline"})`
+	);
+	const more = listed.length - MAX_LISTED_MACHINES;
+	const list = listed.slice(0, MAX_LISTED_MACHINES).join("; ") + (more > 0 ? `; ${more} more` : "");
+	return {
+		error: matches.length
+			? `Nothing was done: ${matches.length} of the user's computers have that name: ${list}. ` +
+				"Call again with the deviceId of the one the user means; ask them when you cannot tell."
+			: `${unusable ?? "No such machine: that is neither the id nor the name of one."} Nothing was done. ` +
+				(list
+					? `The user's machines: ${list}. Call again with the name or the exact deviceId of the one you mean.`
+					: "The user has no machine that runs coding agents."),
+	};
+}
+
+/** The caller's device for an id or name from the model, checked to take this call. */
 async function deviceFor(
 	userId: ObjectId,
-	deviceId: string,
+	named: string,
 	modelId?: string,
 	workspaceId?: string
-): Promise<{ device: CodeDevice } | { error: string }> {
+): Promise<{ device: CodeDevice; deviceId: string } | { error: string }> {
+	const found = await namedDevice(userId, named);
+	if ("error" in found) return found;
+	const deviceId = found.device._id.toString();
 	const checked = await checkOwnedTarget(userId, { deviceId, modelId, workspaceId });
-	if (!checked.ok) {
-		return {
-			error:
-				checked.error === "That computer is not one of yours."
-					? "No such machine. Use agent_sessions to see the user's machines."
-					: checked.error,
-		};
-	}
-	return { device: checked.device };
+	return checked.ok ? { device: checked.device, deviceId } : { error: checked.error };
 }
 
 const offline = (device: CodeDevice) =>
@@ -358,7 +409,7 @@ export const NO_TARGET_ERROR =
  */
 async function singleTarget(
 	userId: ObjectId
-): Promise<{ deviceId: string; workspaceId: string } | null> {
+): Promise<{ deviceId: string; workspaceId: string; name: string } | null> {
 	const devices = await collections.codeDevices
 		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.limit(MAX_LISTED_MACHINES)
@@ -368,7 +419,9 @@ async function singleTarget(
 	const deviceId = online[0]._id.toString();
 	try {
 		const { workspaces } = await new MachineLink(deviceId).workspaceList();
-		return workspaces.length === 1 ? { deviceId, workspaceId: workspaces[0].id } : null;
+		return workspaces.length === 1
+			? { deviceId, workspaceId: workspaces[0].id, name: online[0].name }
+			: null;
 	} catch {
 		return null;
 	}
@@ -473,23 +526,23 @@ async function startSession(
 		};
 	}
 	const input = parsed.data;
-	let deviceId = input.deviceId;
+	let named = input.deviceId;
 	let workspaceId = input.workspaceId;
-	if (!deviceId && !workspaceId) {
+	if (!named && !workspaceId) {
 		const only = await singleTarget(userId);
 		if (!only) return { error: NO_TARGET_ERROR };
-		({ deviceId, workspaceId } = only);
+		({ deviceId: named, workspaceId } = only);
 	}
-	if (!deviceId || !workspaceId) return { error: NO_TARGET_ERROR };
+	if (!named || !workspaceId) return { error: NO_TARGET_ERROR };
 	// Begin in: the user's own default (Ask unless they chose another). The model can only ask for
 	// Plan, which is the strictest.
 	const defaults = await sessionStartDefaultsFor(userId);
 	const asked = input.modeId?.trim().toLowerCase();
 	const permissionMode: PermissionStep = asked === "plan" ? "deny" : defaults.step;
 
-	const found = await deviceFor(userId, deviceId, input.modelId, workspaceId);
+	const found = await deviceFor(userId, named, input.modelId, workspaceId);
 	if ("error" in found) return found;
-	const { device } = found;
+	const { device, deviceId } = found;
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };
 	const link = new MachineLink(deviceId);
 
@@ -623,10 +676,10 @@ async function sendToSession(
 			error: `agent_send needs deviceId, sessionId and a prompt (at most ${MAX_AGENT_PROMPT_LENGTH} characters).`,
 		};
 	}
-	const { deviceId, sessionId, prompt } = parsed.data;
-	const found = await deviceFor(userId, deviceId);
+	const { sessionId, prompt } = parsed.data;
+	const found = await deviceFor(userId, parsed.data.deviceId);
 	if ("error" in found) return found;
-	const { device } = found;
+	const { device, deviceId } = found;
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };
 	const link = new MachineLink(deviceId);
 	const loaded = await loadSession(link, sessionId);
@@ -715,10 +768,10 @@ function describeMessage(message: { role: string }, parts: Part[]): string {
 async function readSession(userId: ObjectId, args: Record<string, unknown>): Promise<ToolOutcome> {
 	const parsed = readSchema.safeParse(args);
 	if (!parsed.success) return { error: "agent_read needs deviceId and sessionId." };
-	const { deviceId, sessionId, full } = parsed.data;
-	const found = await deviceFor(userId, deviceId);
+	const { sessionId, full } = parsed.data;
+	const found = await deviceFor(userId, parsed.data.deviceId);
 	if ("error" in found) return found;
-	const { device } = found;
+	const { device, deviceId } = found;
 	if (!isMachineOnline(deviceId)) {
 		return {
 			text: JSON.stringify({ state: "offline", machine: device.name, note: offline(device) }),
@@ -1142,10 +1195,10 @@ async function stopSession(
 ): Promise<ToolOutcome> {
 	const parsed = targetSchema.safeParse(args);
 	if (!parsed.success) return { error: "agent_stop needs deviceId and sessionId." };
-	const { deviceId, sessionId } = parsed.data;
-	const found = await deviceFor(userId, deviceId);
+	const { sessionId } = parsed.data;
+	const found = await deviceFor(userId, parsed.data.deviceId);
 	if ("error" in found) return found;
-	const { device } = found;
+	const { device, deviceId } = found;
 	const { conversationId } = ctx;
 	if (!conversationId || !(await ofThisChat(userId, conversationId, deviceId, sessionId))) {
 		return { error: NOT_THIS_CHATS_SESSION };
@@ -1360,10 +1413,10 @@ async function deleteSession(
 	}
 	const parsed = targetSchema.safeParse(args);
 	if (!parsed.success) return { error: "agent_delete needs deviceId and sessionId." };
-	const { deviceId, sessionId } = parsed.data;
-	const found = await deviceFor(userId, deviceId);
+	const { sessionId } = parsed.data;
+	const found = await deviceFor(userId, parsed.data.deviceId);
 	if ("error" in found) return found;
-	const { device } = found;
+	const { device, deviceId } = found;
 	const { conversationId } = ctx;
 	if (!conversationId || !(await ofThisChat(userId, conversationId, deviceId, sessionId, true))) {
 		return { error: NOT_STARTED_BY_THIS_CHAT };
@@ -1526,6 +1579,59 @@ async function deleteSession(
 
 // -- entry points ------------------------------------------------------------------------------
 
+/** Why this caller may not use the tools right now, if they may not. */
+async function callerRefusal(
+	userId: ObjectId,
+	ctx: Pick<AgentToolContext, "access" | "sessionId">
+): Promise<string | undefined> {
+	if (!codeAgentsEnabled()) return "Coding agents are switched off here.";
+	// Access is decided here, at the call, and nothing runs unless it is confirmed.
+	if (ctx.access) {
+		const access = await ctx.access().catch((): AgentAccess => "unconfirmed");
+		if (access === "unconfirmed") return AGENTS_UNREACHABLE_MESSAGE;
+		if (access !== "granted") return AGENTS_REFUSED_MESSAGE;
+	}
+	return (await userSignInFresh(userId, ctx.sessionId)) ? undefined : SIGN_IN_REFUSAL;
+}
+
+/**
+ * The call with its computer settled, before anyone is asked to approve it: `deviceId` is the id and
+ * `computer` its name, for the card and the reviewer (the tools do not read it, and what the model
+ * wrote there is dropped). A name could belong to another computer by the time of the click. A
+ * computer that is not there is refused at once, instead of after an approval. So is a start that
+ * names no target and has no single one (`singleTarget`).
+ */
+export async function pinAgentTarget(
+	tool: string,
+	args: Record<string, unknown>,
+	ctx: { userId?: ObjectId; sessionId?: string; access?: () => Promise<AgentAccess> }
+): Promise<{ args: Record<string, unknown> } | { error: string }> {
+	const rest = { ...args };
+	delete rest.computer;
+	const { userId } = ctx;
+	if (!userId) return { args: rest };
+	if (tool === AGENT_START_TOOL_NAME && !args.deviceId) {
+		const refusal = await callerRefusal(userId, ctx);
+		if (refusal) return { error: refusal };
+		// Chosen now, not at the click: another computer may be the only one online by then.
+		const only = args.workspaceId ? null : await singleTarget(userId);
+		if (!only) return { error: NO_TARGET_ERROR };
+		const { name, ...target } = only;
+		return { args: { computer: name, ...rest, ...target } };
+	}
+	const named = idString.safeParse(args.deviceId);
+	// Nothing named, or not a string: the tool itself refuses it.
+	if (!named.success) return { args: rest };
+	const found = await namedDevice(userId, named.data);
+	if ("device" in found) {
+		const { device } = found;
+		// `agent_start` would refuse it after the approval.
+		if (tool === AGENT_START_TOOL_NAME && !args.workspaceId) return { error: NO_TARGET_ERROR };
+		return { args: { computer: device.name, ...rest, deviceId: device._id.toString() } };
+	}
+	return { error: (await callerRefusal(userId, ctx)) ?? found.error };
+}
+
 /**
  * Run one of the six tools for a caller. The one body behind both the tool's `execute` and the
  * approval click's resume: every refusal (switch, sign-in, ownership, offline) is decided here.
@@ -1538,14 +1644,8 @@ export async function runAgentSessionTool(
 	if (!AGENT_SESSION_TOOL_NAMES.has(name)) return { error: `Unknown tool: ${name}` };
 	const { userId } = ctx;
 	if (!userId) return { error: "Driving coding agents needs a signed-in account." };
-	if (!codeAgentsEnabled()) return { error: "Coding agents are switched off here." };
-	// Access is decided here, at the call, and nothing below runs unless it is confirmed.
-	if (ctx.access) {
-		const access = await ctx.access().catch((): AgentAccess => "unconfirmed");
-		if (access === "unconfirmed") return { error: AGENTS_UNREACHABLE_MESSAGE };
-		if (access !== "granted") return { error: AGENTS_REFUSED_MESSAGE };
-	}
-	if (!(await userSignInFresh(userId, ctx.sessionId))) return { error: SIGN_IN_REFUSAL };
+	const refusal = await callerRefusal(userId, ctx);
+	if (refusal) return { error: refusal };
 
 	try {
 		switch (name) {
@@ -1620,6 +1720,10 @@ export async function agentSessionsFor(
 	return "offered" in offer ? offer.offered : undefined;
 }
 
+const DEVICE_PARAMETER = {
+	type: "string",
+	description: "The machine: its name or its id, from agent_sessions.",
+};
 const noArgs = { type: "object", properties: {}, required: [] as string[] };
 
 /** The six builtins. */
@@ -1642,6 +1746,11 @@ export function createAgentSessionBuiltins(
 				})
 			);
 	};
+
+	const pinTarget =
+		(tool: string): BuiltinTool["pinTarget"] =>
+		(args, ctx) =>
+			pinAgentTarget(tool, args, { ...ctx, access: options.access });
 
 	return [
 		{
@@ -1673,7 +1782,7 @@ export function createAgentSessionBuiltins(
 								type: "string",
 								description: "What the agent should do, self-contained.",
 							},
-							deviceId: { type: "string", description: "Machine id from agent_sessions." },
+							deviceId: DEVICE_PARAMETER,
 							workspaceId: { type: "string", description: "Workspace id on that machine." },
 							title: { type: "string", description: "A short session title." },
 							modeId: {
@@ -1687,6 +1796,7 @@ export function createAgentSessionBuiltins(
 					},
 				},
 			},
+			pinTarget: pinTarget(AGENT_START_TOOL_NAME),
 			execute: run(AGENT_START_TOOL_NAME),
 		},
 		{
@@ -1700,7 +1810,7 @@ export function createAgentSessionBuiltins(
 					parameters: {
 						type: "object",
 						properties: {
-							deviceId: { type: "string" },
+							deviceId: DEVICE_PARAMETER,
 							sessionId: { type: "string" },
 							prompt: { type: "string", description: "What to tell the agent, self-contained." },
 						},
@@ -1708,6 +1818,7 @@ export function createAgentSessionBuiltins(
 					},
 				},
 			},
+			pinTarget: pinTarget(AGENT_SEND_TOOL_NAME),
 			execute: run(AGENT_SEND_TOOL_NAME),
 		},
 		{
@@ -1721,7 +1832,7 @@ export function createAgentSessionBuiltins(
 					parameters: {
 						type: "object",
 						properties: {
-							deviceId: { type: "string" },
+							deviceId: DEVICE_PARAMETER,
 							sessionId: { type: "string" },
 							full: { type: "boolean", description: "Include the (bounded) transcript." },
 						},
@@ -1742,7 +1853,7 @@ export function createAgentSessionBuiltins(
 					parameters: {
 						type: "object",
 						properties: {
-							deviceId: { type: "string" },
+							deviceId: DEVICE_PARAMETER,
 							sessionId: { type: "string" },
 						},
 						required: ["deviceId", "sessionId"],
@@ -1761,7 +1872,7 @@ export function createAgentSessionBuiltins(
 					parameters: {
 						type: "object",
 						properties: {
-							deviceId: { type: "string" },
+							deviceId: DEVICE_PARAMETER,
 							sessionId: { type: "string" },
 						},
 						required: ["deviceId", "sessionId"],

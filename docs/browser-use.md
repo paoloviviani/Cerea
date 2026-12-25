@@ -144,8 +144,8 @@ Only with the desktop app (not with the [extension](browser-extension.md)):
 ## Stop, and one task at a time
 
 **Stop** in the chat stops the browser calls. A long task also ends by itself at the reply's limits
-(80 tool rounds, 20 minutes, 2.5 million tokens or a full context window). The assistant then says
-where it got to, and you can write "continue".
+(80 tool rounds, 20 minutes, the [token limit](chat.md#how-long-one-message-can-work) or a full
+context window). The assistant then says where it got to, and you can write "continue".
 
 Each browser does **one task at a time**. A second chat or background task is told it is busy.
 

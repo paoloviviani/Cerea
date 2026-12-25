@@ -18,7 +18,7 @@ describe("the turn's tool phase", () => {
 		// Only the limits are exercised: what they read is all that is given.
 		const policy = buildTurnPolicy({
 			subAgentTime,
-			turnStats: { mainTokens: 0 },
+			turnStats: { mainReports: [] },
 			completionBase: {},
 			builtinTools: [],
 			conversationId: { toString: () => "c" },

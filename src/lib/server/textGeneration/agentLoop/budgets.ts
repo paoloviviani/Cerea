@@ -1,5 +1,6 @@
 /** Limit checks: rounds, wall time, context fractions; a turn also counts its tokens. */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import type { CallReport } from "#lib/server/turnStats.ts";
 import type { Ending, Limit, RunState } from "./types";
 
 // A turn's limits. Rounds with parallel tool calls are cheap, and a long tool phase that is
@@ -8,14 +9,43 @@ import type { Ending, Limit, RunState } from "./types";
 // itself instead of leaving the person with the last round's preamble.
 //
 // A turn stops at whichever limit comes first: the round ceiling, a
-// wall-clock budget for the whole turn, a token budget (input plus output
-// over the main model's rounds; each round re-sends the context, so this is
-// what the turn costs) or, when the model's window is known, a nearly full
-// context window. Constants, not settings.
+// wall-clock budget for the whole turn, a token budget (`turnWork`: about what
+// the turn costs) or, when the model's window is known, a nearly full context
+// window. Constants, not settings.
 export const MAX_TOOL_ROUNDS = 80;
 /** The tool phase of one turn, from its start; matches the 20-minute per-round idle limit. */
 export const MAX_TURN_MS = 20 * 60 * 1000;
 export const MAX_TURN_TOKENS = 2_500_000;
+/** What a token the provider read from its cache counts: about what cached input is billed at. */
+export const CACHED_TOKEN_WEIGHT = 0.1;
+/**
+ * What a token sent again counts when no cache is reported for it. Such a token may be billed in
+ * full, so this is what bounds the cost of a turn without caching: at most four times the budget.
+ */
+export const RESENT_TOKEN_WEIGHT = 0.25;
+
+/**
+ * What the main model's calls of a turn, in order, count towards `MAX_TURN_TOKENS`.
+ *
+ * Every round sends the whole chat again. Counted in full, that alone ends the turn of a long chat
+ * after a few rounds, however little it did. So only what is new counts in full: the output, and the
+ * input beyond what the call before it sent and got back (all of it on the first call).
+ */
+export function turnWork(calls: readonly CallReport[]): number {
+	let work = 0;
+	let sentBefore = 0;
+	for (const { inputTokens, cachedInputTokens = 0, outputTokens = 0 } of calls) {
+		work += outputTokens;
+		// A call that failed or reported nothing says nothing about what was sent before.
+		if (inputTokens === undefined) continue;
+		const cached = Math.min(cachedInputTokens, inputTokens);
+		const resent = Math.max(0, Math.min(inputTokens, sentBefore) - cached);
+		const fresh = inputTokens - cached - resent;
+		work += cached * CACHED_TOKEN_WEIGHT + resent * RESENT_TOKEN_WEIGHT + fresh;
+		sentBefore = inputTokens + outputTokens;
+	}
+	return Math.round(work);
+}
 
 /** Which limit ended a tool phase. */
 export type TurnLimit = "rounds" | "time" | "tokens" | "context";
