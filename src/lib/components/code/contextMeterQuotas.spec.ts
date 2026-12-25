@@ -34,7 +34,8 @@ describe("deriveQuotaDisplay", () => {
 				title: "Quotas",
 				entries: [
 					{
-						label: "Team requests · per day · shared by your group",
+						label: "Your group together",
+						period: "per day",
 						unit: "requests",
 						scope: "group",
 						noFigures: true,

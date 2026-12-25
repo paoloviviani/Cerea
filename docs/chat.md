@@ -160,7 +160,8 @@ model the new group cannot use falls back to the first one available.
 
 **Settings → Usage** shows your allowance, your limits, what you spent and your share of group limits
 that are charged per member. Limits on a whole group or on the whole service are listed without
-figures.
+figures. Each limit says whose it is: **Everyone** is the one every user has, **Set by you** is your
+own, and a limit on one model or provider names it.
 
 **Set your own quota** in the console (**Add a quota**, or **Quotas** on an API key). It can only
 make your limits tighter, never looser.
