@@ -476,7 +476,8 @@
 		await openDetail(current.id);
 	}
 
-	async function addNote() {
+	async function addNote(event: SubmitEvent) {
+		event.preventDefault();
 		if (!current || !note.trim()) return;
 		busy = true;
 		failure = null;
