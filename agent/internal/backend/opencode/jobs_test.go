@@ -266,16 +266,35 @@ func TestJobsOfAnEarlierProcessAreIgnored(t *testing.T) {
 	now := time.Now()
 	s, b, events := newJobServer(t, func(b *Backend) { b.cfg.Now = func() time.Time { return now } })
 	b.spawning()
-	old := job("sh_old", "ses_a", "running", "persistent", true,
-		"time", map[string]any{"started": now.UnixMilli() - 1})
-	s.send(old)
-	quiet(t, events)
 	s.mu.Lock()
-	s.list = []map[string]any{old, job("sh_new", "ses_b", "running", "time", map[string]any{"started": now.UnixMilli()})}
+	s.list = []map[string]any{
+		job("sh_old", "ses_a", "running", "persistent", true, "time", map[string]any{"started": now.UnixMilli() - 1}),
+		job("sh_new", "ses_b", "running", "time", map[string]any{"started": now.UnixMilli()}),
+	}
 	s.mu.Unlock()
 	s.lines <- ""
 	if got := counts(t, events); got != "ses_b 1/0" {
 		t.Fatal(got)
 	}
 	quiet(t, events)
+}
+
+// A clock stepped back gives a new command a time before the mark.
+func TestAnEventedCommandIsKeptWhateverItsTime(t *testing.T) {
+	now := time.Now()
+	s, b, events := newJobServer(t, func(b *Backend) { b.cfg.Now = func() time.Time { return now } })
+	b.spawning()
+	stepped := job("sh_1", "ses_a", "running", "time", map[string]any{"started": now.Add(-time.Minute).UnixMilli()})
+	s.send(stepped)
+	if got := counts(t, events); got != "ses_a 1/0" {
+		t.Fatal(got)
+	}
+	s.mu.Lock()
+	s.list = []map[string]any{stepped}
+	s.mu.Unlock()
+	s.lines <- "" // the list of the new connection keeps it
+	s.send(job("sh_2", "ses_b", "running"))
+	if got := counts(t, events); got != "ses_b 1/0" {
+		t.Fatal(got)
+	}
 }

@@ -352,7 +352,9 @@ func (at *agentTools) observe(env sessions.Envelope) {
 				// A command that ended during the turn brings a turn of its
 				// own: hold for it (recheckHeld below), report if none comes.
 				// One still counted here ended after this idle was read.
-				if rec.busy && !rec.stopped && (rec.drained || rec.running > 0) {
+				if rec.held && !rec.stopped {
+					// a repeat: recheckHeld has this one
+				} else if rec.busy && !rec.stopped && (rec.drained || rec.running > 0) {
 					rec.held, rec.drained = true, false
 				} else if rec.busy {
 					rs.mu.Unlock()

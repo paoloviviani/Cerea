@@ -29,6 +29,13 @@ function envelope(event: NormalizedEvent, sessionId = "s1", rootSessionId = sess
 }
 const status = (s: "busy" | "idle" | "retry") => ({ kind: "status", status: s }) as NormalizedEvent;
 
+/** The computer on the link, its lists unanswered: a held end goes out only then. */
+const connected = () =>
+	openAgentFeed("dev1", me, {
+		sessionList: () => new Promise(() => undefined),
+		permissionsPending: () => new Promise(() => undefined),
+	} as never);
+
 beforeEach(() => {
 	notify.mockReset();
 	_resetWatchState();
@@ -453,8 +460,12 @@ describe("background commands count as work", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		sessionEnded.mockClear().mockResolvedValue(false);
+		connected();
 	});
-	afterEach(() => vi.useRealTimers());
+	afterEach(() => {
+		closeAgentFeed("dev1");
+		vi.useRealTimers();
+	});
 
 	it("holds a turn that ends with a command running: nothing is told", async () => {
 		see(status("busy"));
@@ -566,8 +577,12 @@ describe("a command that goes just before its turn ends", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		sessionEnded.mockClear();
+		connected();
 	});
-	afterEach(() => vi.useRealTimers());
+	afterEach(() => {
+		closeAgentFeed("dev1");
+		vi.useRealTimers();
+	});
 
 	it("gives one end when its report starts a second turn", async () => {
 		see(status("busy"));
@@ -592,10 +607,13 @@ describe("a command that goes just before its turn ends", () => {
 		expect(sessionEnded).toHaveBeenCalledOnce();
 	});
 
-	it("does not delay the end of a turn well after it", async () => {
+	it.each([
+		["just", 0],
+		["well", 60_000],
+	])("does not delay the end of a turn started %s after it", async (_name, later) => {
 		see(commands(1));
 		see(commands(0));
-		clock += watchTiming.releaseMs + 1;
+		clock += later;
 		see(status("busy"));
 		see(status("idle"));
 		await wait(0);
@@ -734,8 +752,14 @@ describe("what is at work is set right from the computer's session list", () => 
 		expect(sessionEnded).not.toHaveBeenCalled();
 	});
 
+	const unanswered = () => {
+		answer = async () => {
+			throw new Error("no");
+		};
+	};
+
 	it("releases a held end when its work gets too old, with no further event", async () => {
-		closeAgentFeed("dev1");
+		unanswered();
 		holdOnCommand();
 		clock += 7 * 3600_000;
 		await wait(7 * 3600_000);
@@ -743,12 +767,120 @@ describe("what is at work is set right from the computer's session list", () => 
 	});
 
 	it("releases a held end whose work another turn's end finds too old", async () => {
-		closeAgentFeed("dev1");
+		unanswered();
 		holdOnCommand();
 		clock += 7 * 3600_000;
 		see(status("busy"), "s2", "s2");
 		see(status("idle"), "s2", "s2");
 		await wait();
 		expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "s1", "ended");
+	});
+
+	it("tells nothing while the computer is offline, and one end once it is back", async () => {
+		holdOnCommand();
+		closeAgentFeed("dev1");
+		clock += 7 * 3600_000;
+		await wait(7 * 3600_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		lists([row({ background: { running: 1, persistent: 0 } })]);
+		await connect();
+		see(commands(0));
+		see(status("busy"));
+		see(status("idle"));
+		await wait(60_000);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("releases, once back, an end whose wait ran out while offline", async () => {
+		holdOnCommand();
+		see(commands(0));
+		closeAgentFeed("dev1");
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		lists([row()]);
+		await connect();
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["while its command runs", []],
+		["just after its command ended", [commands(0)]],
+	])("tells nothing for a held session deleted %s", async (_name, before) => {
+		holdOnCommand();
+		for (const event of before) see(event);
+		agentFeedForget("dev1", "s1");
+		see(commands(0));
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	it("forgets a deleted session's turn and scheduled run", async () => {
+		afterScheduleRun(
+			{
+				status: "sent",
+				kind: "agent",
+				userId: me,
+				scheduleName: "Nightly",
+				scheduleId: new ObjectId(),
+				result: { type: "agent-session", ids: { deviceId: "dev1", sessionId: "s1" } },
+			},
+			wakeDeps
+		);
+		see(status("busy"));
+		agentFeedForget("dev1", "s1");
+		see(status("idle"));
+		await wait(0);
+		expect(notify).not.toHaveBeenCalled();
+		expect(sessionEnded).not.toHaveBeenCalled();
+		// An id given out again is not the run's.
+		see(status("busy"));
+		see(status("idle"));
+		await wait(0);
+		expect(notify).not.toHaveBeenCalled();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["command", commands(1)],
+		["turn", status("busy")],
+	])("releases a root's end when the subagent whose %s it waits for is deleted", async (_n, at) => {
+		see(status("busy"));
+		see(at, "kid", "s1");
+		see(status("idle"));
+		agentFeedForget("dev1", "kid");
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "s1", "ended");
+	});
+
+	it("does not take a deleted subagent's command back from a list asked before", async () => {
+		closeAgentFeed("dev1");
+		let reply: (v: unknown) => void = () => undefined;
+		answer = () => new Promise((resolve) => (reply = resolve));
+		see(status("busy"));
+		see(commands(1), "kid", "s1");
+		see(status("idle"));
+		await connect();
+		agentFeedForget("dev1", "kid");
+		reply({
+			sessions: [row(), row({ id: "kid", background: { running: 1, persistent: 0 } })],
+		});
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["its command's end and its busy", []],
+		["only its busy", [commands(0)]],
+	])("tells the end at once after a list that says busy, having missed %s", async (_n, heard) => {
+		holdOnCommand();
+		for (const event of heard) see(event);
+		lists([row({ status: "busy" })]);
+		closeAgentFeed("dev1");
+		await connect();
+		see(status("idle"));
+		await wait(0);
+		expect(sessionEnded).toHaveBeenCalledOnce();
 	});
 });

@@ -78,3 +78,16 @@ func TestAnArmedWaitIsNotPostponedAndCanBeArmedAgain(t *testing.T) {
 		t.Fatalf("reports = %d, want 1", n)
 	}
 }
+
+func TestASecondIdleDoesNotReportAHeldDelegate(t *testing.T) {
+	r, ts := committeeRig(t)
+	child := endsDuringTheTurn(r)
+	r.status(child, backend.StatusIdle)
+	if got := r.toCaller(); len(got) != 0 {
+		t.Fatalf("reported on the repeated idle: %q", got[0].prompt.Text)
+	}
+	ts.fns[0]()
+	if n := len(r.toCaller()); n != 1 {
+		t.Fatalf("reports = %d, want 1", n)
+	}
+}

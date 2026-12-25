@@ -37,13 +37,16 @@ type jobState struct {
 	listFailed bool
 	// since is when the current opencode process was spawned, in Unix ms.
 	// opencode persists its jobs and goes on listing an earlier process's as
-	// running, so a job that started before it is not one of this process's.
+	// running, so a listed job that started before it is not one of this
+	// process's, unless an event of this process has named it (events are not
+	// replayed, so one is good whatever its time: the clock may step back).
 	since int64
 }
 
 // spawning is called before every launch of opencode, so that no job of the
-// new process is earlier than the mark. Same machine, same wall clock as
-// opencode's time.started, both cut to whole milliseconds.
+// new process is earlier than the mark, short of the clock stepping back.
+// Same machine, same wall clock as opencode's time.started, both cut to whole
+// milliseconds.
 func (b *Backend) spawning() {
 	b.jobs.mu.Lock()
 	b.jobs.since = b.now().UnixMilli()
@@ -123,9 +126,6 @@ func (b *Backend) noteJobLocked(info map[string]any, dir string) string {
 	}
 	j := &b.jobs
 	ms := int64(getFloat(getMap(info, "time"), "started"))
-	if ms > 0 && ms < j.since {
-		return ""
-	}
 	if dir != "" {
 		j.dirs[sid] = dir
 	}
@@ -230,11 +230,16 @@ func (b *Backend) reconcileJobs(ctx context.Context, out chan<- backend.BackendE
 		return
 	}
 	changed := map[string]bool{}
+	known := map[string]bool{}
 	for id, job := range j.jobs {
-		changed[job.sessionID] = true
+		changed[job.sessionID], known[id] = true, true
 		delete(j.jobs, id)
 	}
 	for _, info := range asMaps(list) {
+		ms := int64(getFloat(getMap(info, "time"), "started"))
+		if ms > 0 && ms < j.since && !known[getStr(info, "id")] {
+			continue
+		}
 		if sid := b.noteJobLocked(info, j.dirs[getStr(info, "sessionID")]); sid != "" {
 			changed[sid] = true
 		}

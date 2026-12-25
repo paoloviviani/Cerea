@@ -112,6 +112,8 @@ interface ListFollower {
 	holds(deviceId: string): boolean;
 	/** A list is about to be asked: a whole answer goes to what this returns. */
 	asking(deviceId: string): (list: { sessions: ListedSession[]; fromMemory?: boolean }) => void;
+	/** A session was deleted: nothing of it is waited for or told. */
+	forgot(deviceId: string, sessionId: string): void;
 }
 
 let follower: ListFollower | undefined;
@@ -119,6 +121,9 @@ let follower: ListFollower | undefined;
 export function followSessionLists(by: ListFollower): void {
 	follower = by;
 }
+
+/** Whether the computer is on the link, so that what it last said still holds. */
+export const agentFeedOnline = (deviceId: string): boolean => computers.has(deviceId);
 
 const computers = new Map<string, Computer>();
 const queue = new Set<Computer>();
@@ -382,6 +387,8 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 
 /** A session was deleted: it and what hangs under it leave. */
 export function agentFeedForget(deviceId: string, sessionId: string): void {
+	// Even with the link gone meanwhile.
+	follower?.forgot(deviceId, sessionId);
 	const c = computers.get(deviceId);
 	if (!c) return;
 	const root = c.titles.get(sessionId)?.root ?? sessionId;
