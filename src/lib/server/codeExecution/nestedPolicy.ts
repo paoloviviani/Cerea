@@ -6,6 +6,7 @@
  * - `agent_start`, `agent_send`, `agent_stop` and `agent_delete`: they start, drive, stop or delete
  *   coding sessions on the person's computers.
  * - `helpers`: it can delete the chat's sub-agents and background tasks.
+ * - `this_schedule`: it changes when the run's own schedule runs.
  * - `browse`: the retired browsing sub-agent (its name stays reserved).
  *
  * Any builtin that can park the turn on the person's answer (`mayPark`) is out as well, in code
@@ -19,4 +20,5 @@ export const NESTED_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 	"agent_delete",
 	"helpers",
 	"browse",
+	"this_schedule",
 ]);

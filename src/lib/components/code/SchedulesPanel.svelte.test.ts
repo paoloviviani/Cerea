@@ -83,6 +83,18 @@ describe("SchedulesPanel list rows", () => {
 		expect(second.getByTestId("access-issue").elements()).toHaveLength(0);
 	});
 
+	it("shows a planned check and its note, and not on a schedule that is off", async () => {
+		const again = { at: new Date("2026-10-12T07:00:00Z"), note: "The build was still running." };
+		api.listSchedules.mockResolvedValue({
+			schedules: [row({ again }), row({ id: "off", enabled: false, again })],
+			limit: 20,
+		});
+		const screen = await renderWithApp(SchedulesPanel);
+		await expect.element(screen.getByTestId("planned-check")).toMatchTextContent("Checks again");
+		await expect.element(screen.getByTestId("planned-check")).toMatchTextContent(again.note);
+		expect(screen.getByTestId("planned-check").elements()).toHaveLength(1);
+	});
+
 	it("shows a zero count the same way", async () => {
 		api.listSchedules.mockResolvedValue({
 			schedules: [row({ maxOccurrences: 12, firedCount: 0 })],

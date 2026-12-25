@@ -63,9 +63,11 @@ type Capabilities struct {
 	// Cerea then shows no working switch.
 	CoordinationGrant bool `json:"coordinationGrant"`
 	// ScheduleTools says galopin installed its schedule tools (schedule_list,
-	// schedule_create, schedule_update, schedule_delete; PROTOCOL.md §6 "Agent
+	// schedule_create, schedule_update, schedule_delete, schedule_again; PROTOCOL.md §6 "Agent
 	// tools"), which reach Cerea through machine calls (§5).
 	ScheduleTools bool `json:"scheduleTools"`
+	// ScheduleAgain says schedule_again is among them, so a scheduled run can plan one more check.
+	ScheduleAgain bool `json:"scheduleAgain"`
 	// ShowUser says galopin installed its show_user tool (an agent shows the
 	// user a file of its workspace, PROTOCOL.md §6 "Agent tools") and lists
 	// the shown file on the tool part as `presented` (§7). Set with

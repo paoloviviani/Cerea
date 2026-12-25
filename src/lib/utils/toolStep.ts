@@ -280,6 +280,11 @@ const WORDS = {
 		doneObject: m["chat.step.schedule.done_object"],
 		failedObject: m["chat.step.schedule.failed_object"],
 	},
+	this_schedule: {
+		running: m["chat.step.this_schedule.running"],
+		done: m["chat.step.this_schedule.done"],
+		failed: m["chat.step.this_schedule.failed"],
+	},
 	agent_list: {
 		running: m["chat.step.agent_list.running"],
 		done: m["chat.step.agent_list.done"],
@@ -492,6 +497,7 @@ const BUILTIN: Record<string, Resolver> = {
 	replace_knowledge_file: rule("update_knowledge"),
 	list_knowledge_files: rule("list_knowledge"),
 	schedule: rule("schedule", (i) => textOf(i, "name")),
+	this_schedule: rule("this_schedule"),
 	agent_sessions: rule("agent_list"),
 	agent_start: rule("agent_start", (i) => textOf(i, "title")),
 	agent_send: rule("agent_send"),

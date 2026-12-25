@@ -18,8 +18,9 @@
  * rate limits, persistence, resumable log and all. Only the identity differs: the user's
  * background access stands in for the session token, and `locals.scheduledRun` tells
  * the pipeline nobody is watching, so the browser sandbox, questions and the
- * `schedule` tool are withheld and a tool that needs approval is refused (as a
- * sub-agent's is). The user message is the `[Scheduled run …]` header and the prompt.
+ * `schedule` tool (on Ask, or when a run made the schedule) are withheld and a tool that needs approval is refused
+ * (as a sub-agent's is); `this_schedule` is offered. The user message is the `[Scheduled run …]`
+ * header, the prompt, and the previous run's note if it left one.
  *
  * **Statuses.** `skipped-still-running` when a turn of that conversation is still
  * generating (the last run's, for "new"); `failed` on a refusal or an error the turn
@@ -38,8 +39,8 @@
  * **Permission mode.** `ask` (default for a user on the manual approval policy): every tool that
  * needs approval is refused. `allow`: such tools run as they would for the user (their "always
  * allow" policy and what the chat already approved), and only what would still need a click is
- * refused. A user on manual cannot make an `allow` schedule. The sandbox, questions and the
- * `schedule` tool are never available.
+ * refused. A user on manual cannot make an `allow` schedule. The sandbox and questions are never
+ * available; the `schedule` tool follows the run's mode like any acting tool.
  */
 
 import {
@@ -71,7 +72,7 @@ import {
 import { clampPermission, userApprovalPolicy, type SchedulePermission } from "./permission";
 import { promptIsPersons, promptWriterOf } from "./promptAuthor";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
-import { runStamp, scheduledChatHeader } from "./runHeader";
+import { noteLine, runStamp, scheduledChatHeader } from "./runHeader";
 import {
 	backgroundToken,
 	chatRunConfig,
@@ -334,7 +335,7 @@ registerExecutor({
 		if (remaining === 0 && userId) await stopScheduleUse(userId);
 	},
 
-	async run({ schedule, now, previousRun }): Promise<ExecutorOutcome> {
+	async run({ schedule, now, previousRun, trigger, note }): Promise<ExecutorOutcome> {
 		const target = parseChatTarget(schedule.target);
 		if (!target) return { status: "failed", detail: "The schedule's target is not valid." };
 
@@ -466,7 +467,8 @@ registerExecutor({
 			previousRunAt: previousRun?.firedAt,
 			now,
 			python: executionBackend().supportsUnattended,
-		})}\n\n${schedule.prompt}`;
+			extra: trigger === "again",
+		})}\n\n${schedule.prompt}${note ? `\n\n${noteLine(note, "assistant")}` : ""}`;
 
 		if (!takeTurnSlot()) {
 			return {
@@ -487,12 +489,14 @@ registerExecutor({
 				timezone: schedule.timezone,
 				// Never looser than the person's policy as it is now, whatever was stored.
 				scheduledRun: {
+					scheduleId: schedule._id.toString(),
 					permissionMode: clampPermission(target.permissionMode, await userApprovalPolicy(userId)),
 					// The message counts as the user's words only when a person wrote the prompt (ADR 0156).
 					// Otherwise the prompt is a model's: the reviewer reads it labelled with its writer.
-					...(promptIsPersons(schedule)
+					// A note in the text is the previous run's model's, so then neither is it.
+					...(promptIsPersons(schedule) && !note
 						? { turnKind: "schedule" as const }
-						: { promptWriter: promptWriterOf(schedule) }),
+						: { promptWriter: promptIsPersons(schedule) ? "chat" : promptWriterOf(schedule) }),
 				},
 			});
 		} catch (err) {

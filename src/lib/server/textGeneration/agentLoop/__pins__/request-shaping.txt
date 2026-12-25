@@ -101,6 +101,7 @@
     "remember_for_project": "remember_for_project is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "forget_for_project": "forget_for_project is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "schedule": "schedule is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
+    "this_schedule": "this_schedule is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "search_past_chats": "search_past_chats is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "search_knowledge": "search_knowledge is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "doc_read": "doc_read is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",

@@ -613,7 +613,7 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
 			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
 			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
-			"scheduleTools": caps.ScheduleTools, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
+			"scheduleTools": caps.ScheduleTools, "scheduleAgain": caps.ScheduleAgain, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
 		},
 	}}
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{

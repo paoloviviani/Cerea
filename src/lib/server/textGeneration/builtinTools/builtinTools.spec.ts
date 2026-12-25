@@ -83,6 +83,28 @@ describe("sub-agent tools", () => {
 	const names = (params: Parameters<typeof getEnabledBuiltinTools>[0]) =>
 		getEnabledBuiltinTools(params).map((tool) => tool.name);
 
+	it("offers a scheduled run its own schedule, and `schedule` unless a run made it", async () => {
+		const base = {
+			conv: { _id: new ObjectId() },
+			toolsEnabled: true,
+			scheduling: {},
+			unattended: true,
+		};
+		expect(names(base)).not.toContain("schedule");
+		expect(names(base)).not.toContain("this_schedule");
+		const own = { ownSchedule: { id: "s", mayCreate: true } };
+		expect(names({ ...base, ...own })).toEqual(
+			expect.arrayContaining(["schedule", "this_schedule"])
+		);
+		const made = names({ ...base, ownSchedule: { id: "s", mayCreate: false } });
+		expect(made).toContain("this_schedule");
+		expect(made).not.toContain("schedule");
+		expect(names({ ...base, ...own, toolsEnabled: false })).not.toContain("this_schedule");
+		const { SUBAGENT_BUILTIN_TOOLS } = await import("./delegateTool");
+		expect(SUBAGENT_BUILTIN_TOOLS.has("this_schedule")).toBe(false);
+		expect(SUBAGENT_BUILTIN_TOOLS.has("schedule")).toBe(false);
+	});
+
 	it("offers delegate to a tool-capable chat when the deployment allows it", () => {
 		expect(
 			names({ conv: { _id: new ObjectId() }, toolsEnabled: true, delegation: { models: [] } })

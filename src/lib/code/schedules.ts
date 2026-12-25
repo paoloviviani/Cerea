@@ -98,8 +98,9 @@ function creator(by: ScheduleItem["createdBy"]): ScheduleView["createdBy"] {
 }
 
 function scheduleView(item: ScheduleItem): ScheduleView {
-	const { target, recurrence, nextRunAt, lastRunAt, createdBy, createdAt, updatedAt, ...rest } =
+	const { target, recurrence, nextRunAt, lastRunAt, createdBy, createdAt, updatedAt, ...sent } =
 		item;
+	const { again, ...rest } = sent;
 	const { type, [type as "daily"]: fields } = recurrence as Record<string, unknown> & {
 		type: Recurrence["type"];
 	};
@@ -110,6 +111,7 @@ function scheduleView(item: ScheduleItem): ScheduleView {
 		target: storedTarget(target),
 		recurrence: { type, ...(fields as object) } as Recurrence,
 		nextRunAt: nextRunAt === null ? null : new Date(nextRunAt),
+		...(again ? { again: { ...again, at: new Date(again.at) } } : {}),
 		...(lastRunAt ? { lastRunAt: new Date(lastRunAt) } : {}),
 		lastStatus: rest.lastStatus as ScheduleView["lastStatus"],
 		...(by ? { createdBy: by } : {}),

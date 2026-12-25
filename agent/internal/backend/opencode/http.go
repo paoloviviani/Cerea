@@ -204,6 +204,7 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		CoordinationGrant: false,
 		// The schedule tools are installed with the others.
 		ScheduleTools: b.toolsEnabled(),
+		ScheduleAgain: b.toolsEnabled(),
 		// show_user is installed with the others.
 		ShowUser: b.toolsEnabled(),
 		// transcribe and extract_document are installed with the others.

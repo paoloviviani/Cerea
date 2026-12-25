@@ -28,6 +28,11 @@
  * **Failures.** Three `failed` runs in a row disable the schedule, with the
  * last reason. Any `sent` resets the count; skipped and missed runs do not move it.
  *
+ * **Planned checks** (`again.ts`). A run may plan one extra run (`again`). `nextRunAt` is then the
+ * earlier of it and the next timetable occurrence, and the claim says which of the two is due (both
+ * due is one run, the timetable's). A planned check does not count towards `maxOccurrences`, is
+ * claimed even at the cap, and is made up after downtime if under an hour late.
+ *
  * **Stopping.** A schedule with `maxOccurrences` switches itself off after
  * that many scheduled fires (a fire that `sent` or `failed`; skips and misses
  * do not count, and neither does a manual "Run now"). The count moves only in
@@ -42,10 +47,15 @@ import { logger } from "#lib/server/logger.ts";
 import { claim, every, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { availableKinds, getExecutor, type ExecutorOutcome } from "./executors";
 import { schedulesEnabled } from "./limits";
-import { intervalAfter, nextOccurrence } from "./recurrence";
-import { ScheduleError, capReachedReason } from "./store";
+import { earliest, intervalAfter, MIN_INTERVAL_MS, nextOccurrence } from "./recurrence";
+import {
+	ScheduleError,
+	capReachedReason,
+	MAX_CONSECUTIVE_FAILURES,
+	MAX_EXTRA_RUNS_IN_A_ROW,
+} from "./store";
 import { afterScheduleRun, safely } from "#lib/server/push/watch.ts";
-import type { Schedule, ScheduleRun } from "#lib/types/Schedule.ts";
+import type { PlannedRun, Schedule, ScheduleRun } from "#lib/types/Schedule.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
 
@@ -54,7 +64,7 @@ export const LEASE_MS = 2 * 60_000;
 /** Later than this and a tick was missed, not merely slow. */
 export const ON_TIME_MS = 2 * 60_000;
 export const CATCH_UP_CAP_MS = 60 * 60_000;
-export const MAX_CONSECUTIVE_FAILURES = 3;
+export { MAX_CONSECUTIVE_FAILURES };
 const MAX_PER_TICK = 25;
 
 const instanceId = new ObjectId().toHexString();
@@ -65,8 +75,12 @@ const leaseFree = (now: Date) => lease.free(CLAIM, now);
 
 export interface Claim {
 	schedule: Schedule;
-	/** The occurrence claimed: the `nextRunAt` the row had before. */
+	/** The occurrence claimed: the timetable's, or the planned check's time. */
 	scheduledFor: Date;
+	/** What is due: the timetable (absent reads so) or only the planned check. */
+	trigger?: "schedule" | "again";
+	/** The planned check this claim took off the row. */
+	check?: PlannedRun;
 }
 
 /** Take the earliest due schedule, or null. Safe against any number of concurrent callers. */
@@ -82,37 +96,118 @@ export async function claimDue(
 		.limit(1)
 		.next();
 	if (!candidate?.nextRunAt) return null;
-	const next = nextOccurrence(candidate.recurrence, candidate.timezone, now, candidate.anchorAt);
+	const { recurrence, timezone, anchorAt } = candidate;
+	const check = candidate.again && candidate.again.at <= now ? candidate.again : undefined;
+	// Which timetable occurrence is due, if any: beside a due check, `nextRunAt` may be only its time.
+	let timetableDue: Date | null = candidate.nextRunAt;
+	if (check) {
+		timetableDue = null;
+		if (!atCap(candidate)) {
+			const first =
+				candidate.nextRunAt < check.at
+					? candidate.nextRunAt
+					: nextOccurrence(recurrence, timezone, new Date(check.at.getTime() - 1), anchorAt);
+			if (first && first <= now) timetableDue = first;
+		}
+	}
+	const trigger = timetableDue ? ("schedule" as const) : ("again" as const);
+	const timetableNext = nextOccurrence(recurrence, timezone, now, anchorAt);
+	const pending = check ? undefined : candidate.again?.at;
+	const next = !pending
+		? timetableNext
+		: atCap(candidate)
+			? pending
+			: earliest(timetableNext, pending);
 	const before = await claim(collections.schedules, CLAIM, {
 		filter: {
 			_id: candidate._id,
 			enabled: true,
 			nextRunAt: candidate.nextRunAt,
+			"again.at": candidate.again?.at ?? null,
 			...leaseFree(now),
 		},
 		owner,
 		ttlMs: LEASE_MS,
 		now,
 		set: { nextRunAt: next },
+		...(check ? { unset: ["again"] } : {}),
+		...(trigger === "again" ? { inc: { extraRuns: 1 } } : {}),
 		returnDocument: "before",
 	});
 	if (!before?.nextRunAt) return null;
-	return { schedule: { ...before, nextRunAt: next }, scheduledFor: before.nextRunAt };
+	const schedule: Schedule = { ...before, nextRunAt: next };
+	if (check) delete schedule.again;
+	if (trigger === "again") schedule.extraRuns = (before.extraRuns ?? 0) + 1;
+	return {
+		schedule,
+		scheduledFor: timetableDue ?? check?.at ?? before.nextRunAt,
+		trigger,
+		...(check ? { check } : {}),
+	};
+}
+
+function atCap(schedule: Schedule): boolean {
+	return (
+		schedule.maxOccurrences !== undefined && (schedule.firedCount ?? 0) >= schedule.maxOccurrences
+	);
+}
+
+/**
+ * The stopping criterion was reached: switch the schedule off, unless a check is planned, which
+ * then is all that is left to run. Both are filtered on the row as it is now, not on a claim's
+ * copy, so neither a check planned meanwhile nor a user's own switch-off is overwritten.
+ */
+async function switchOffAtCap(schedule: Schedule, max: number, now: Date): Promise<void> {
+	await collections.schedules.updateOne(
+		{
+			_id: schedule._id,
+			enabled: true,
+			again: null,
+			maxOccurrences: { $lte: max },
+			firedCount: { $gte: max },
+		} as Record<string, unknown>,
+		{
+			$set: {
+				enabled: false,
+				nextRunAt: null,
+				disabledReason: capReachedReason(max),
+				updatedAt: now,
+			},
+		}
+	);
+	await collections.schedules.updateOne(
+		{
+			_id: schedule._id,
+			enabled: true,
+			"again.at": { $exists: true },
+			// Not when the user lifted the cap meanwhile: its timetable then goes on.
+			maxOccurrences: { $lte: max },
+			firedCount: { $gte: max },
+		},
+		[{ $set: { nextRunAt: "$again.at" } }]
+	);
 }
 
 export type Decision = { fire: true; detail?: string } | { fire: false; detail: string };
 
 /** Fire on time, fire one late catch-up, or give the occurrence up. */
-export function decideLateness(schedule: Schedule, scheduledFor: Date, now: Date): Decision {
+export function decideLateness(
+	schedule: Schedule,
+	scheduledFor: Date,
+	now: Date,
+	trigger: "schedule" | "again" = "schedule"
+): Decision {
 	const late = now.getTime() - scheduledFor.getTime();
 	if (late <= ON_TIME_MS) return { fire: true };
-	const interval = intervalAfter(
-		schedule.recurrence,
-		schedule.timezone,
-		scheduledFor,
-		schedule.anchorAt
-	);
-	const window = Math.min(interval / 2, CATCH_UP_CAP_MS);
+	// A planned check is one of a kind: no interval to take half of.
+	const window =
+		trigger === "again"
+			? CATCH_UP_CAP_MS
+			: Math.min(
+					intervalAfter(schedule.recurrence, schedule.timezone, scheduledFor, schedule.anchorAt) /
+						2,
+					CATCH_UP_CAP_MS
+				);
 	const minutes = Math.round(late / 60_000);
 	if (late < window) return { fire: true, detail: `Catch-up: ${minutes} min late.` };
 	return {
@@ -125,13 +220,58 @@ async function release(schedule: Schedule, owner: string): Promise<void> {
 	await lease.release(collections.schedules, CLAIM, { _id: schedule._id }, { owner });
 }
 
+/** Outcomes where a planned check never got to look, and may a little later. */
+const NOT_LOOKED: ScheduleRun["status"][] = [
+	"skipped-still-running",
+	"skipped-no-access",
+	"missed-offline",
+];
+
+/**
+ * A planned check that found the chat or session busy, the computer offline or no access is planned
+ * again, or what it was to look at would be dropped silently. Each try is one of the checks in a
+ * row, so this ends. When the timetable runs sooner, the check joins that run. Nothing when another
+ * check was planned, or the schedule was switched off or given another timetable meanwhile.
+ */
+async function tryCheckLater(
+	schedule: Schedule,
+	check: PlannedRun,
+	trigger: ScheduleRun["trigger"],
+	now: Date
+): Promise<void> {
+	// A claim of the check alone counted it already; one the timetable took along did not.
+	const tries = (schedule.extraRuns ?? 0) + (trigger === "again" ? 0 : 1);
+	if (tries >= MAX_EXTRA_RUNS_IN_A_ROW) return;
+	const later = new Date(now.getTime() + MIN_INTERVAL_MS);
+	const at = atCap(schedule) ? later : (earliest(schedule.nextRunAt, later) ?? later);
+	await collections.schedules.updateOne(
+		{
+			_id: schedule._id,
+			enabled: true,
+			again: null,
+			recurrence: schedule.recurrence,
+			timezone: schedule.timezone,
+			anchorAt: schedule.anchorAt ?? null,
+		} as Record<string, unknown>,
+		{
+			$set: {
+				again: { ...check, at },
+				nextRunAt: at,
+				extraRuns: tries,
+				updatedAt: new Date(),
+			},
+		}
+	);
+}
+
 /** Record one occurrence and apply its outcome to the schedule. */
 async function record(
 	schedule: Schedule,
 	scheduledFor: Date,
 	trigger: ScheduleRun["trigger"],
 	firedAt: Date,
-	outcome: ExecutorOutcome
+	outcome: ExecutorOutcome,
+	check?: PlannedRun
 ): Promise<ScheduleRun> {
 	const run: ScheduleRun = {
 		_id: new ObjectId(),
@@ -168,14 +308,18 @@ async function record(
 	const counts =
 		trigger === "schedule" && (outcome.status === "sent" || outcome.status === "failed");
 	const firedCount = (schedule.firedCount ?? 0) + (counts ? 1 : 0);
-	const disableReason =
-		outcome.disable ??
-		(counts && schedule.maxOccurrences !== undefined && firedCount >= schedule.maxOccurrences
-			? capReachedReason(schedule.maxOccurrences)
-			: null) ??
-		(failures >= MAX_CONSECUTIVE_FAILURES
-			? `Switched off after ${MAX_CONSECUTIVE_FAILURES} failed runs in a row. Last: ${outcome.detail ?? "failed"}`
-			: null);
+	const max = schedule.maxOccurrences;
+	// A planned check on a schedule already at its cap leaves it off again, unless it planned another.
+	const capReached =
+		max !== undefined && (counts || trigger === "again") && firedCount >= max ? max : null;
+	// A fault switches the schedule off whatever is planned; the cap alone does not.
+	const fault = Boolean(outcome.disable) || failures >= MAX_CONSECUTIVE_FAILURES;
+	const faultReason = fault
+		? (outcome.disable ??
+			(capReached !== null
+				? capReachedReason(capReached)
+				: `Switched off after ${MAX_CONSECUTIVE_FAILURES} failed runs in a row. Last: ${outcome.detail ?? "failed"}`))
+		: null;
 	const set: Partial<Schedule> = {
 		lastRunAt: firedAt,
 		lastStatus: outcome.status,
@@ -183,12 +327,19 @@ async function record(
 		updatedAt: new Date(),
 	};
 	if (counts) set.firedCount = firedCount;
-	if (disableReason) {
+	if (faultReason) {
 		set.enabled = false;
 		set.nextRunAt = null;
-		set.disabledReason = disableReason;
+		set.disabledReason = faultReason;
 	}
-	await collections.schedules.updateOne({ _id: schedule._id }, { $set: set });
+	await collections.schedules.updateOne(
+		{ _id: schedule._id },
+		{ $set: set, ...(faultReason ? { $unset: { again: "" } } : {}) }
+	);
+	if (!faultReason && check && NOT_LOOKED.includes(outcome.status)) {
+		await tryCheckLater(schedule, check, trigger, firedAt);
+	}
+	if (!faultReason && capReached !== null) await switchOffAtCap(schedule, capReached, new Date());
 	if (outcome.settled) {
 		void outcome.settled
 			.then((late) => settleLate(run, schedule, late))
@@ -238,7 +389,7 @@ async function settleLate(
 	if (reason) {
 		await collections.schedules.updateOne(
 			{ _id: row._id },
-			{ $set: { enabled: false, nextRunAt: null, disabledReason: reason } }
+			{ $set: { enabled: false, nextRunAt: null, disabledReason: reason }, $unset: { again: "" } }
 		);
 	}
 	safely(() =>
@@ -251,7 +402,8 @@ async function execute(
 	schedule: Schedule,
 	scheduledFor: Date,
 	trigger: ScheduleRun["trigger"],
-	now: Date
+	now: Date,
+	note?: string
 ): Promise<ExecutorOutcome> {
 	const executor = getExecutor(schedule.kind);
 	if (!executor) return { status: "failed", detail: `Nothing here can run "${schedule.kind}".` };
@@ -261,7 +413,14 @@ async function execute(
 			.sort({ firedAt: -1 })
 			.limit(1)
 			.next();
-		return await executor.run({ schedule, scheduledFor, trigger, previousRun, now });
+		return await executor.run({
+			schedule,
+			scheduledFor,
+			trigger,
+			previousRun,
+			now,
+			...(note ? { note } : {}),
+		});
 	} catch (err) {
 		logger.error({ err, scheduleId: schedule._id.toString() }, "schedule_run_crashed");
 		return { status: "failed", detail: err instanceof Error ? err.message : "The run crashed." };
@@ -278,38 +437,49 @@ export async function fireClaim(
 ): Promise<ScheduleRun | null> {
 	try {
 		const { schedule } = claim;
-		if (
-			schedule.maxOccurrences !== undefined &&
-			(schedule.firedCount ?? 0) >= schedule.maxOccurrences
-		) {
+		let trigger = claim.trigger ?? "schedule";
+		let scheduledFor = claim.scheduledFor;
+		if (trigger === "schedule" && schedule.maxOccurrences !== undefined && atCap(claim.schedule)) {
 			// The cap was edited down after the count passed it, or the schedule
 			// was re-enabled at the cap: the claim disables the row instead of
 			// firing it, and records nothing.
-			await collections.schedules.updateOne(
-				{ _id: schedule._id },
-				{
-					$set: {
-						enabled: false,
-						nextRunAt: null,
-						disabledReason: capReachedReason(schedule.maxOccurrences),
-						updatedAt: now,
-					},
-				}
-			);
+			await switchOffAtCap(schedule, schedule.maxOccurrences, now);
 			return null;
 		}
-		const decision = decideLateness(schedule, claim.scheduledFor, now);
+		let decision = decideLateness(schedule, scheduledFor, now, trigger);
+		if (!decision.fire && trigger === "schedule" && claim.check) {
+			// The timetable occurrence is too old, the planned check beside it may not be.
+			const checkDecision = decideLateness(schedule, claim.check.at, now, "again");
+			if (checkDecision.fire) {
+				await record(schedule, scheduledFor, "schedule", now, {
+					status: "missed-downtime",
+					detail: decision.detail,
+				});
+				trigger = "again";
+				scheduledFor = claim.check.at;
+				decision = checkDecision;
+				// The claim was the timetable's, so this check is not counted yet.
+				schedule.extraRuns = (schedule.extraRuns ?? 0) + 1;
+				await collections.schedules.updateOne({ _id: schedule._id }, { $inc: { extraRuns: 1 } });
+			}
+		}
 		if (!decision.fire) {
-			return await record(claim.schedule, claim.scheduledFor, "schedule", now, {
+			return await record(schedule, scheduledFor, trigger, now, {
 				status: "missed-downtime",
 				detail: decision.detail,
 			});
 		}
-		const outcome = await execute(claim.schedule, claim.scheduledFor, "schedule", now);
+		if (trigger === "schedule") {
+			await collections.schedules.updateOne(
+				{ _id: schedule._id, extraRuns: { $gt: 0 } },
+				{ $set: { extraRuns: 0 } }
+			);
+		}
+		const outcome = await execute(schedule, scheduledFor, trigger, now, claim.check?.note);
 		if (decision.detail) {
 			outcome.detail = outcome.detail ? `${decision.detail} ${outcome.detail}` : decision.detail;
 		}
-		return await record(claim.schedule, claim.scheduledFor, "schedule", now, outcome);
+		return await record(schedule, scheduledFor, trigger, now, outcome, claim.check);
 	} finally {
 		await release(claim.schedule, owner).catch((err) =>
 			logger.warn({ err }, "schedule_lease_release_failed")
