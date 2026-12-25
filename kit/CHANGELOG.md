@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Cancelling or editing a waiting message is safe on a poor connection.** If the answer is lost, the page asks again and the text comes back to the box. Apps get the same by giving `DELETE` on `/api/v3/.../waiting-messages/{messageId}` a `take`, and a message an app cancels while it is still on its way is not sent. No action needed on update.
+- **Scheduled runs can check again later, or stop their schedule.** When what a run was asked to watch is not finished, it can plan one more run, 15 minutes to 30 days ahead, with a note for it, at most 20 in a row. When the job is done, it can switch its schedule off. Neither shows a card, and the prompt, the timetable and the permission mode stay as you set them. A scheduled chat on **Allow** or **Auto** can also create other schedules. For schedules of coding agents, update galopin on the computer; an older one keeps working, without the later check.
 
 ## v0.100.0 — 2026-12-25
 
