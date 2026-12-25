@@ -1,3 +1,5 @@
+import { checkAnswerLinks } from "#lib/server/linkCheck/index.ts";
+import type { GivenText } from "#lib/server/textGeneration/types.ts";
 import { clearDraft, publishDraft } from "#lib/server/generation/drafts.ts";
 import {
 	ownerFilterValue,
@@ -550,6 +552,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		}),
 	});
 
+	const givenTexts: GivenText[] = [];
 	let titleChanged = false;
 	let finalAnswerReceived = false;
 	const apply = (event: MessageUpdate) => {
@@ -739,6 +742,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			subAgentTime,
 			generationId,
 			messageId: message.id,
+			givenTexts,
 			clientAbilities: message.clientAbilities,
 			resumed: true,
 			onMadeWay: () => {
@@ -799,6 +803,9 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		}
 	} finally {
 		stop.end();
+		// Before asking whether the run was overtaken: it takes time, and the save must follow that
+		// question closely.
+		await checkAnswerLinks(conv, message, givenTexts);
 		// A newer run took this message over (the user stopped, then continued it): its content stands.
 		const overtaken = (await writer.isSuperseded()) || (await turnHeldByAnother(turnKey));
 		// Content first, then the end (a CAS: it misses when the resumed run parked again,

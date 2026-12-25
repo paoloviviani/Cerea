@@ -98,6 +98,7 @@ export type RunMcpFlowContext = Pick<
 	| "subAgentTime"
 	| "messageId"
 	| "clientAbilities"
+	| "givenTexts"
 > & { messages: EndpointMessage[] };
 
 // Only "not_applicable" means MCP never ran and the caller should generate normally.
@@ -187,6 +188,7 @@ async function* runMcpFlowInner({
 	reviewMessages,
 	clientAbilities,
 	historyFits,
+	givenTexts,
 }: RunMcpFlowInnerArgs): AsyncGenerator<MessageUpdate, McpFlowResult, undefined> {
 	// Helper to check if generation should be aborted via DB polling
 	// Also triggers the abort controller to cancel active streams/requests
@@ -876,6 +878,8 @@ async function* runMcpFlowInner({
 			prepromptPieces.push(unavailableNotice);
 		}
 		const mergedPreprompt = prepromptPieces.join("\n\n");
+		// For the check of the answer's links. The list by reference: tools loaded later appear in it.
+		givenTexts?.push(mergedPreprompt, oaTools);
 		const hasSystemMessage = messagesOpenAI.length > 0 && messagesOpenAI[0]?.role === "system";
 		if (hasSystemMessage) {
 			if (mergedPreprompt.length > 0) {

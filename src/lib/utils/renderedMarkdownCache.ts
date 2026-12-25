@@ -1,4 +1,4 @@
-import type { BlockToken } from "#lib/utils/markedLight.ts";
+import { linkMarksKey, type BlockToken, type LinkMarks } from "#lib/utils/markedLight.ts";
 
 /**
  * Finished markdown renders, by their input, so a message whose component is
@@ -16,13 +16,18 @@ const MAX_CONTENT_CHARS = 100_000;
 
 const cache = new Map<string, BlockToken[]>();
 
-function keyOf(content: string, sources: unknown[]): string | null {
+function keyOf(content: string, sources: unknown[], marks?: LinkMarks): string | null {
 	if (content.length > MAX_CONTENT_CHARS) return null;
-	return (sources.length ? JSON.stringify(sources) : "") + "\u0000" + content;
+	const rest = (sources.length ? JSON.stringify(sources) : "") + linkMarksKey(marks);
+	return rest + "\u0000" + content;
 }
 
-export function cachedMarkdownBlocks(content: string, sources: unknown[]): BlockToken[] | null {
-	const key = keyOf(content, sources);
+export function cachedMarkdownBlocks(
+	content: string,
+	sources: unknown[],
+	marks?: LinkMarks
+): BlockToken[] | null {
+	const key = keyOf(content, sources, marks);
 	if (key === null) return null;
 	const hit = cache.get(key);
 	if (!hit) return null;
@@ -34,9 +39,10 @@ export function cachedMarkdownBlocks(content: string, sources: unknown[]): Block
 export function rememberMarkdownBlocks(
 	content: string,
 	sources: unknown[],
-	blocks: BlockToken[]
+	blocks: BlockToken[],
+	marks?: LinkMarks
 ): void {
-	const key = keyOf(content, sources);
+	const key = keyOf(content, sources, marks);
 	if (key === null) return;
 	cache.delete(key);
 	cache.set(key, blocks);

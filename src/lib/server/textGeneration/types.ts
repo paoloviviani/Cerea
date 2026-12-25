@@ -4,6 +4,9 @@ import type { Endpoint } from "../endpoints/endpoints";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 
+/** Text the prompt held, or the list of tool definitions offered (read at the end of the turn). */
+export type GivenText = string | readonly unknown[];
+
 export interface TextGenerationContext {
 	model: ProcessedModel;
 	endpoint: Endpoint;
@@ -34,6 +37,11 @@ export interface TextGenerationContext {
 	messageId?: string;
 	/** This run carries on a reply that parked (an approval, a question, a timer, a code run). */
 	resumed?: boolean;
+	/**
+	 * Filled with what the prompt holds beyond the messages and their files, for the check of the
+	 * answer's links (`server/linkCheck`). Never anything the assistant wrote.
+	 */
+	givenTexts?: GivenText[];
 	/** Called when the reply ends between rounds for a message that waits for it (ADR 0172). */
 	onMadeWay?: () => void;
 }

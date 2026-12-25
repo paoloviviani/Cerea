@@ -147,6 +147,7 @@ const TURN_FIELDS = [
 	"stats",
 	"interrupted",
 	"madeWay",
+	"unseenLinks",
 	"updates",
 	"materializedSeq",
 	"updatedAt",

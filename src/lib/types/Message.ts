@@ -61,6 +61,12 @@ export type Message = Partial<Timestamps> & {
 	score?: -1 | 0 | 1;
 
 	/**
+	 * On an answer: the `linkKey`s of its web links that nothing in the chat accounts for, decided
+	 * when the turn ends (`server/linkCheck`). `[]`: checked, nothing to mark. Absent: not checked.
+	 * A link left out was not verified: it only appeared somewhere in what the chat was given.
+	 */
+	unseenLinks?: string[];
+	/**
 	 * The run that produced this message. Absent on messages written before
 	 * generation events existed, which is how a reader tells the two apart.
 	 */

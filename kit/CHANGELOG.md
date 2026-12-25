@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Links not seen in the chat are marked.** When a reply holds a link whose address did not appear in anything the chat read or was given, a small mark follows it, with one line under the reply. A link without the mark is not thereby verified. Replies written before the update have no marks. `/api/v3` publishes the list as `unseenLinks` on a message. No action needed on update.
 - **A file's card opens the file from anywhere on it.** The small Open and Download icons are gone from the card: click or tap it, and the file opens in the side panel, where Download is. A picture under a card still opens full screen. A file that cannot open in the panel, or was not saved, keeps Download on its card. No action needed on update.
 - **Artifact versions follow the branch you are on.** After **Try again** or an edited question, saving a hand edit, downloading a document, making a Word file and sharing now use the same version numbers and content as the chat shows. No action needed on update.
 - **Cancelling or editing a waiting message is safe on a poor connection.** If the answer is lost, the page asks again and the text comes back to the box. Apps get the same by giving `DELETE` on `/api/v3/.../waiting-messages/{messageId}` a `take`, and a message an app cancels while it is still on its way is not sent. No action needed on update.

@@ -14,7 +14,12 @@ const script = vi.hoisted(() => ({
 	onEnd: undefined as undefined | (() => void),
 }));
 
-vi.mock("#lib/server/textGeneration/index.ts", () => ({ textGeneration: () => script.run() }));
+vi.mock("#lib/server/textGeneration/index.ts", () => ({
+	textGeneration: (ctx: { givenTexts?: string[] }) => {
+		ctx.givenTexts?.push("");
+		return script.run();
+	},
+}));
 vi.mock("#lib/server/models.ts", () => ({
 	models: [{ id: "test/model", name: "test/model", parameters: {}, getEndpoint: async () => ({}) }],
 }));
@@ -188,5 +193,54 @@ describe("a resumed turn's end follows its content", () => {
 		// The writer was finished (not left running with a live heartbeat), as an error.
 		expect((await collections.generations.findOne({ conversationId }))?.status).toBe("error");
 		expect((await collections.parkedCalls.findOne({}))?.status).toBe("resumed");
+	});
+});
+
+describe("a resumed turn's links", () => {
+	it("are checked before the answer is saved", async () => {
+		await seed();
+		script.run = async function* () {
+			yield {
+				type: MessageUpdateType.FinalAnswer,
+				text: "[i](https://site.org/invented)",
+				interrupted: false,
+			};
+		};
+
+		await sweepParkedCalls();
+
+		expect((await storedMessage())?.unseenLinks).toEqual(["https://site.org/invented"]);
+	});
+});
+
+describe("a turn taken over while its links are checked", () => {
+	it("is not saved over the newer run", async () => {
+		await seed();
+		script.run = async function* () {
+			yield {
+				type: MessageUpdateType.FinalAnswer,
+				text: "[i](https://site.org/invented)",
+				interrupted: false,
+			};
+		};
+		const read = collections.conversations.findOne.bind(collections.conversations);
+		const reads = vi.spyOn(collections.conversations, "findOne").mockImplementation((async (
+			filter: Parameters<typeof read>[0],
+			options?: Parameters<typeof read>[1]
+		) => {
+			// The check's own read: a newer run takes the turn meanwhile.
+			if (options?.projection && "readableAddresses" in options.projection) {
+				await collections.turnStates.updateMany({}, { $set: { producerId: "newer" } });
+			}
+			return read(filter, options);
+		}) as never);
+
+		try {
+			await sweepParkedCalls();
+		} finally {
+			reads.mockRestore();
+		}
+
+		expect((await storedMessage())?.unseenLinks).toBeUndefined();
 	});
 });
