@@ -15,6 +15,7 @@
 	import LucideCloud from "~icons/lucide/cloud";
 	import NavConversationItem from "../NavConversationItem.svelte";
 	import InfiniteScroll from "../InfiniteScroll.svelte";
+	import { mock } from "#lib/stores/mock.svelte.ts";
 	import TreeLeaf from "./TreeLeaf.svelte";
 	import SessionMark from "./SessionMark.svelte";
 	import RowMenu from "../code/RowMenu.svelte";
@@ -192,7 +193,7 @@
 				<h4 class="min-w-0 truncate text-xs font-medium text-ink-faint">
 					{titles[row.group as ConversationGroup]}
 				</h4>
-				{#if row.key === firstHeading}{@render allChats()}{/if}
+				{#if row.key === firstHeading && !mock.mode}{@render allChats()}{/if}
 			</div>
 		{:else if row.kind === "chat"}
 			<NavConversationItem
