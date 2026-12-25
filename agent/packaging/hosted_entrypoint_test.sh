@@ -46,12 +46,14 @@ fresh old
 mkdir -p "$old/firefox-9" "$old/.links" "$old/__dirlock"
 echo mine > "$old/firefox-9/marker"
 echo /app/node_modules/playwright-core > "$old/.links/abc"
-ln -s "$t/seed/chromium-1" "$old/chromium-1"
-ln -s "$t/seed/chromium-2" "$old/chromium-2"
+# The links as images up to 0.99.0 made them: to a folder this image does not have.
+was=/opt/galopin-seed/galopin/browser/ms-playwright
+ln -s "$was/chromium-1" "$old/chromium-1"
+ln -s "$was/chromium-2" "$old/chromium-2"
 unenrolled
 [ "$(cat "$new/firefox-9/marker")" = mine ] && [ ! -L "$new/firefox-9" ] || fail "the download was not moved"
 has "$new/.links/abc" playwright-core
-[ -L "$new/chromium-2" ] || fail "the image's Chromium is not linked"
+[ "$(readlink "$new/chromium-2")" = "$t/seed/chromium-2" ] || fail "the image's Chromium is not linked"
 [ ! -e "$new/chromium-1" ] && [ ! -L "$new/chromium-1" ] || fail "an old link was moved"
 [ ! -e "$old" ] || fail "the emptied old folder is still there: $(ls -A "$old")"
 unenrolled

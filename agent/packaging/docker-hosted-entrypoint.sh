@@ -22,10 +22,12 @@ chmod 0700 "$state"
 # Nothing here may stop the start: a browser that could not be moved or linked is said and left.
 warn() { echo "galopin-hosted: $*" >&2; }
 browsers="$HOME/.cache/ms-playwright"
+# Where earlier images (up to 0.99.0) had their browsers. This image has nothing there, so a link to it is dead.
+old_seed=/opt/galopin-seed/galopin/browser/ms-playwright
 # A link this script (or an earlier image's) made, to one of the image's browsers. Any other link is the
 # agent's own.
 into_seed() {
-    [ -L "$1" ] && case "$(readlink "$1")" in "$seed"/*) true ;; *) false ;; esac
+    [ -L "$1" ] && case "$(readlink "$1")" in "$seed"/* | "$old_seed"/*) true ;; *) false ;; esac
 }
 
 # move_into DIR FILE...: move each FILE into DIR, leaving it where it is when DIR already has that name.
