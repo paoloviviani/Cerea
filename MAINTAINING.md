@@ -392,8 +392,9 @@ serve` holds hundreds of MB of RSS and the extraction lands in RAM.
   (`schedules/grants.ts`; `auth.ts`'s session refresh goes through it when a grant exists).
   No gateway keys: nothing is added to the Pystino console. Each schedule has an Ask/Allow
   permission mode never looser than the user's approval setting; a scheduled run in Ask
-  refuses every tool that needs approval. The assistant proposes schedules through the
-  `schedule` tool, created only by a click on the approval card. Open: the refresh path
+  refuses every tool that needs approval. The assistant makes schedules through the
+  `schedule` tool, which follows Ask/Allow/Auto like any acting tool (a grant never covers it,
+  and a turn nobody started asks). Open: the refresh path
   is unit-tested against a faked `openid-client`, not run against a live Authelia (the kit's
   Authelia config is validated by the kit tests, and a flow against Authelia 4.39.22 was run live; whether implicit consent issues a
   refresh token for `offline_access` was run live since: with `offline_access` Authelia always shows consent and never remembers it, so the chat asks for it once per browser and settles it with a cookie; the ordinary sign-in uses pre-configured consent, whose first save answers `server_error` once, which the callback retries); a per-schedule tool allow-list is the way to

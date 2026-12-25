@@ -34,6 +34,9 @@ function factsOf(row: Row): ToolFacts {
 		...(row.tool === "ownGate" ? { ownGate: true } : {}),
 		...(row.tool === "readOnly" ? { readOnly: true } : {}),
 		...(alwaysConfirms(row) ? { alwaysConfirm: true } : {}),
+		...(row.tool === "schedule" || row.tool === "scheduleNobody"
+			? { noStandingGrant: true as const }
+			: {}),
 	};
 }
 
