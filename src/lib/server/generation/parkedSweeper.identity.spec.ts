@@ -86,7 +86,7 @@ const { sweepParkedCalls, MAX_TOKEN_WAITS } = await import("./parkedSweeper.ts")
 const { seal } = await import("#lib/server/mcp/secretBox.ts");
 const { appSessionId } = await import("#lib/server/appSignIn/sessionId.ts");
 const { newGrantGeneration } = await import("#lib/server/schedules/grants.ts");
-const { createScheduleFromApproval } =
+const { createScheduleFromChat } =
 	await import("#lib/server/textGeneration/builtinTools/scheduleTool.ts");
 const { sweepExpiredToolApprovals } = await import("./toolApprovalSweeper.ts");
 const { backfillApprovalResumes, answeredPending } = await import("./roundJoin.ts");
@@ -540,12 +540,13 @@ describe("an approval an app's turn raised", () => {
 		expect(seen.turns.map((t) => t.sessionId)).toEqual(["web"]);
 		expect(seen.tools[0]).toHaveProperty("error");
 		expect(
-			await createScheduleFromApproval({
+			await createScheduleFromChat({
 				args: {},
 				conversationId,
 				userId,
 				token: "t",
 				sessionId: "web",
+				confirmed: true,
 			})
 		).toMatchObject({ error: expect.stringContaining("older than 7 days") });
 	});
@@ -654,12 +655,13 @@ describe("whose sign-in an answered turn is held to", () => {
 	}
 
 	const schedule = () =>
-		createScheduleFromApproval({
+		createScheduleFromChat({
 			args: {},
 			conversationId,
 			userId,
 			token: "t",
 			sessionId: "newer",
+			confirmed: true,
 		});
 	const tooOld = { error: expect.stringContaining("older than 7 days") };
 

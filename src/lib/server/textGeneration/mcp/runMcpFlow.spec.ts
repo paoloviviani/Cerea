@@ -503,6 +503,23 @@ describe("runMcpFlow", () => {
 	});
 });
 
+describe("runMcpFlow and a turn nobody started", () => {
+	it("tells the approval gate so on a resumed scheduled or woken turn only", async () => {
+		const gateOf = async (locals: Record<string, unknown>) => {
+			mocks.executeToolCalls.mockClear();
+			scriptRounds([
+				{ toolCalls: [{ id: "call_1", name: "do_thing", arguments: "{}" }] },
+				{ content: "ok" },
+			]);
+			scriptToolResults();
+			await runFlow({ locals: locals as never });
+			return mocks.executeToolCalls.mock.calls[0][0].toolApproval;
+		};
+		expect((await gateOf({ forSchedule: true }))?.startedByNobody).toBe(true);
+		expect((await gateOf({}))?.startedByNobody).toBeUndefined();
+	});
+});
+
 describe("runMcpFlow and deletes in a turn the user did not send", () => {
 	const built = async (locals: Record<string, unknown>) => {
 		mocks.builtinParams = [];

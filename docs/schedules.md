@@ -15,8 +15,12 @@ Chats · Agents**.
 
 - **New schedule** on the Schedules page.
 - **Schedule…** in a chat's `⋯` menu, or **Schedule this…** in an agent session's menu.
-- Ask the assistant: "remind me every Friday at 4 pm to send the report". It shows a card, and the
-  schedule exists only if you press **Create schedule**. There is no "allow for this chat" here.
+- Ask the assistant: "remind me every Friday at 4 pm to send the report". Your **Asking before
+  acting** choice for the chat decides what happens. On **Ask**, it shows a card and the schedule exists
+  only if you press **Create schedule**. There is no "allow for this chat" here, so each one asks. On
+  **Allow**, it is created at once. On **Auto**, a reviewing model lets it through or shows you the card
+  when it is not sure. When a scheduled reply goes on after you answer its card, a schedule
+  it proposes always shows a card.
 
 Give it a name, a prompt and a timetable: every N hours, daily, weekdays, weekly or a cron expression,
 never closer than **15 minutes**, in the time zone you choose. **Stop after (runs)** switches it off

@@ -83,6 +83,12 @@ export interface BuiltinToolContext {
 	/** Provider-issued tool_call id. */
 	toolCallId: string;
 	/**
+	 * How the approval gate cleared this very call: it ran without a card (`policy`: Allow, or the
+	 * reviewer on Auto), or the person confirmed it on the card of a code run (`person`). Absent where
+	 * no gate judged the call; a tool that only acts on a cleared call then does nothing.
+	 */
+	cleared?: "policy" | "person";
+	/**
 	 * The assistant message this run writes into. On a resumed parked call this
 	 * is the recorded (parked) message id, never the client's current last one.
 	 */
@@ -118,6 +124,11 @@ export interface PageReads {
 export interface BuiltinTool {
 	name: string;
 	definition: OpenAiTool;
+	/**
+	 * The arguments with what the tool would fill in itself, so that the card and the reviewer see
+	 * exactly what will be made. Read by the approval gate only.
+	 */
+	completeArgs?(args: Record<string, unknown>): Record<string, unknown>;
 	/** Static guidance appended to the tool preprompt while the tool is offered. */
 	preprompt?: string;
 	/** Whether execute may return `{awaitingInput: true}`. See BuiltinToolResult. */

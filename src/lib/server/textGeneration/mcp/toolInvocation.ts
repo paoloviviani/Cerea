@@ -152,6 +152,11 @@ export interface ExecuteToolCallsParams {
 		 */
 		unattended?: boolean;
 		/**
+		 * The person did not send this turn (a resumed scheduled or woken turn): `schedule` opens the
+		 * approval card whatever the policy, so that such a turn makes nothing on its own.
+		 */
+		startedByNobody?: boolean;
+		/**
 		 * The administrator's "Ask before generating images" switch: `generate_image` opens the
 		 * approval card whatever the person's own policy is (a grant "for the conversation" still
 		 * covers it). Off or absent, image generation runs without asking.
@@ -258,9 +263,14 @@ type ApprovalTarget = {
 	/** Grant key: server-qualified (`"server:tool"`) for MCP, else `"web_fetch"`. */
 	qualifiedName: string;
 	mcp?: { server: string; toolName: string };
-	/** Asks whatever the policy says, and a standing grant never covers it (`schedule`). */
+	/** Asks whatever the policy says, and a standing grant never covers it. */
 	alwaysConfirm?: boolean;
-	/** The arguments the card shows and the resume re-issues, when they differ from the call's (a clamped schedule mode). */
+	/** Follows the policy and reviewer, but a grant for the conversation never covers it (`schedule`). */
+	noStandingGrant?: true;
+	/**
+	 * The arguments the card shows, the resume re-issues and a call that runs without a card is made
+	 * with, when they differ from the call's (a clamped schedule mode).
+	 */
 	args?: Record<string, unknown>;
 };
 
@@ -656,20 +666,23 @@ export async function* executeToolCalls({
 		if (AGENT_ACTING_TOOLS.has(p.call.name) && builtinByName.has(p.call.name)) {
 			return { qualifiedName: p.call.name };
 		}
-		// A schedule is only ever made by the person's click on the card: proposals the
-		// tool would refuse never open one, and no grant ("for this conversation") skips it.
+		// Creating a schedule follows the person's policy like any acting tool (Ask: a card; Allow: run;
+		// Auto: the reviewer), but no grant ("for this conversation") covers it. In a turn nobody started
+		// it always asks. Proposals the tool would refuse open no card.
 		if (
 			p.call.name === SCHEDULE_TOOL_NAME &&
 			builtinByName.has(SCHEDULE_TOOL_NAME) &&
 			parseScheduleToolArgs(p.argsObj, {}).ok
 		) {
-			// The mode is never looser than this conversation's own policy: what the card shows is what is made.
+			// The mode is never looser than this turn's gate: what the card shows, the reviewer reads and
+			// `execute` is given is what is made.
 			const proposed = (p.argsObj as { permissionMode?: unknown }).permissionMode;
 			return {
 				qualifiedName: SCHEDULE_TOOL_NAME,
-				alwaysConfirm: true,
+				noStandingGrant: true,
+				...(toolApproval?.startedByNobody ? { alwaysConfirm: true } : {}),
 				args: {
-					...p.argsObj,
+					...(builtinByName.get(SCHEDULE_TOOL_NAME)?.completeArgs?.(p.argsObj) ?? p.argsObj),
 					permissionMode: clampSchedulePermission(
 						proposed === "allow" ? "allow" : "ask",
 						toolApproval?.policy ?? "manual"
@@ -696,6 +709,11 @@ export async function* executeToolCalls({
 			: "interactive";
 	const refusedUnattended = new Map<(typeof prepared)[number], string>();
 	const approvalQueue: Array<{ p: (typeof prepared)[number]; target: ApprovalTarget }> = [];
+	/** The calls the gate has let run, and how: what a builtin is told in `ctx.cleared`. */
+	const cleared = new Map<
+		(typeof prepared)[number],
+		{ how: "policy" | "person"; target: ApprovalTarget }
+	>();
 	if (toolApproval) {
 		const gate = toolApproval;
 		const decided = await Promise.all(
@@ -708,6 +726,7 @@ export async function* executeToolCalls({
 					{
 						tool: target.qualifiedName,
 						...(target.alwaysConfirm ? { alwaysConfirm: true } : {}),
+						...(target.noStandingGrant ? { noStandingGrant: true as const } : {}),
 						// A connector's read-only tool runs without a card (ADR 0075); see `ranAsReadOnly`.
 						...(entry && runsWithoutAsking(entry, serverLookup.get(entry.server))
 							? { readOnly: true }
@@ -743,7 +762,7 @@ export async function* executeToolCalls({
 				approvalQueue.push({ p: entry.p, target: entry.target });
 			else if (entry.settled.outcome === "refuse") {
 				refusedUnattended.set(entry.p, entry.settled.message);
-			}
+			} else cleared.set(entry.p, { how: "policy", target: entry.target });
 		}
 	}
 
@@ -848,6 +867,7 @@ export async function* executeToolCalls({
 				});
 				return;
 			}
+			cleared.set(p, { how: "person", target });
 		} else if (approvalIndex === 0) {
 			const { target } = approvalQueue[0];
 			const queue: QueuedApprovalCall[] = approvalQueue
@@ -921,7 +941,9 @@ export async function* executeToolCalls({
 			}
 
 			try {
-				const outcome = await builtin.execute(argsObj, {
+				const gateCleared = cleared.get(p);
+				const outcome = await builtin.execute(gateCleared?.target.args ?? argsObj, {
+					...(gateCleared ? { cleared: gateCleared.how } : {}),
 					uuid: p.uuid,
 					toolCallId: p.call.id,
 					conversationId: elicitation?.conversationId,

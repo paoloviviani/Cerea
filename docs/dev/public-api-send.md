@@ -217,7 +217,7 @@ sent anything to since the web last did.
 
 What removing an app does not stop:
 
-- A schedule that the user confirmed in an app's reply is the user's own. It keeps running after the
+- A schedule made in an app's reply (confirmed there, or made at once under Allow) is the user's own. It keeps running after the
   app is removed, and it is listed under Schedules.
 - An agent session that is already running on a computer goes on. Removing the app only stops the
   chat turn that its end would have started.

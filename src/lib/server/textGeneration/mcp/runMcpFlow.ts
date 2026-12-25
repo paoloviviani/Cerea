@@ -1061,6 +1061,8 @@ async function* runMcpFlowInner({
 				allowedFetchUrls,
 				listedPictures,
 				askBeforeImages: Boolean(imageGeneration?.askFirst),
+				// A resumed scheduled or woken turn, as for `noDeletes` above.
+				...(locals?.forSchedule ? { startedByNobody: true } : {}),
 				ip,
 				resumed,
 				...(onMadeWay ? { onMadeWay } : {}),

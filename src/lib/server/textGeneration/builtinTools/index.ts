@@ -518,10 +518,10 @@ export function getEnabledBuiltinTools(params: {
 		);
 	}
 
-	// The assistant may propose a schedule; it exists only once the person confirms it on the
-	// approval card (`scheduleTool.ts`). Never in a run nobody is watching.
+	// The assistant may make a schedule; the approval gate decides whether the person confirms it
+	// first (`scheduleTool.ts`). Never in a run nobody is watching.
 	if (params.scheduling && params.toolsEnabled && !params.unattended) {
-		tools.push(createScheduleTool({ timezone: params.scheduling.timezone }));
+		tools.push(createScheduleTool({ timezone: params.scheduling.timezone, token: params.token }));
 	}
 
 	if (params.agentSessions && params.toolsEnabled) {
