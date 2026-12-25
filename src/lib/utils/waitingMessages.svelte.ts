@@ -97,6 +97,10 @@ export class WaitingMessages {
 	#adding = $state<Adding[]>([]);
 	/** The files of the messages this page stored, to give back without fetching them. */
 	#files = new Map<string, File[]>();
+	/** The id of the withdrawal of a message, kept until it is answered, to repeat it with. */
+	#takes = new Map<string, string>();
+	/** Messages being withdrawn now: asked twice, the same `take` would answer twice. */
+	#taking = new Set<string>();
 	/** Bumped by every change made here, so that an older reading is not applied over it. */
 	#version = 0;
 	#reading: Promise<void> | undefined;
@@ -301,10 +305,11 @@ export class WaitingMessages {
 
 	/** Takes one back from the server; nothing when another tab has it, or it is already sent. */
 	async #withdraw(chat: string, id: string): Promise<WaitingContent | undefined> {
+		if (this.#taking.has(id)) return undefined;
+		this.#taking.add(id);
 		try {
-			const content = await apiV3<WaitingContent>(`${path(chat)}/${encodeURIComponent(id)}`, {
-				method: "DELETE",
-			});
+			const content = await this.#delete(chat, id);
+			this.#takes.delete(id);
 			this.#version++;
 			this.#setRows(
 				chat,
@@ -316,6 +321,24 @@ export class WaitingMessages {
 				this.#host.failed(sendRefusalSentence(err));
 			}
 			return undefined;
+		} finally {
+			this.#taking.delete(id);
+		}
+	}
+
+	/** Safe to repeat with its `take`, so a lost answer is asked for again. */
+	async #delete(chat: string, id: string): Promise<WaitingContent> {
+		const take = this.#takes.get(id) ?? v4();
+		this.#takes.set(id, take);
+		const url = `${path(chat)}/${encodeURIComponent(id)}?take=${take}`;
+		for (let attempt = 0; ; attempt++) {
+			try {
+				return await apiV3<WaitingContent>(url, { method: "DELETE" });
+			} catch (err) {
+				const delay = sendRetry.delaysMs[attempt];
+				if (sendRefused(err) || delay === undefined) throw err;
+				await new Promise((resolve) => setTimeout(resolve, delay));
+			}
 		}
 	}
 
@@ -408,7 +431,8 @@ export class WaitingMessages {
 			(row) => !items.some((item) => item.id === row.id)
 		);
 		if (gone.length && !(await this.#host.reload(chat))) return;
-		for (const row of gone) this.#files.delete(row.id);
+		// A withdrawal still unanswered keeps the files, to give them back with the text.
+		for (const row of gone) if (!this.#takes.has(row.id)) this.#files.delete(row.id);
 		// The load may have found the chat deleted.
 		if (version !== this.#version || this.#gone.has(chat)) return;
 		this.#setRows(chat, items);

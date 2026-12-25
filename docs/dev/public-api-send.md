@@ -137,7 +137,17 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
 
 - **Repeats.** The client chooses `messageId` (a version 4 UUID). The same id and content again is
   answered with the same message (`state: "sent"` once it went); other content is `send_mismatch`,
-  and a withdrawn one `gone`. A sent or withdrawn id is remembered, without its content, for 30 days.
+  and a withdrawn one `gone`. A sent or withdrawn id is remembered for 30 days, without its content
+  but for the ten minutes below.
+- **Withdrawing.** The content goes to one caller. It names its withdrawal with `?take=` (a version 4
+  UUID); the same `take` within ten minutes is answered the same content, so a lost answer loses
+  nothing. Another `take`, or none, is `not_found`. The row keeps text, files and uploads for that,
+  never the location; the sweeper removes them after `keptUntil`, and an expired one is not answered
+  before it does. The uploads are released by the first answer only. The web page keeps one `take`
+  per message and repeats an unanswered `DELETE` with it.
+- **Withdrawn before it arrived.** A `DELETE` that finds no row for a version 4 id leaves a
+  `withdrawn` marker (no content, no fingerprint) and answers `not_found`. The `POST` that follows,
+  or that was still being processed, answers `gone` whatever it says, and lets its uploads go.
 - **What it takes.** Text, `uploads` and `files`, as a send does; at most 10 per chat. Its uploads are
   kept while it waits, and `GET /uploads/{id}/content` reads their bytes back.
 - **When it goes.** When that reply ends, never while it runs or waits on a timer, an approval, a

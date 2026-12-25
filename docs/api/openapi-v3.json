@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.4",
+		"version": "3.0.5",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 4
+		"x-revision": 5
 	},
 	"servers": [
 		{
@@ -20982,7 +20982,7 @@
 		"/api/v3/conversations/{id}/waiting-messages/{messageId}": {
 			"delete": {
 				"operationId": "withdrawWaitingMessage",
-				"summary": "Take a waiting message back, to edit or drop it. Answers what it held, once. `conflict`: it is already being sent.",
+				"summary": "Take a waiting message back, to edit or drop it. Answers what it held to one caller: once, or with `take` again to that `take`. `conflict`: it is already being sent. `not_found`: nothing waits under this id for you, and in a chat of yours a version 4 UUID can then no longer be added (`POST` answers `gone`), so a `DELETE` that overtakes its `POST` still cancels it.",
 				"tags": [
 					"conversations"
 				],
@@ -21007,6 +21007,17 @@
 						"required": true,
 						"schema": {
 							"type": "string"
+						}
+					},
+					{
+						"name": "take",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "A version 4 UUID you choose for this withdrawal. Repeat a `DELETE` that got no answer with the same one: for 10 minutes it is answered the same content.",
+							"type": "string",
+							"format": "uuid",
+							"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
 						}
 					}
 				],

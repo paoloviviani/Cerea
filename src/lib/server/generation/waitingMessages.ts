@@ -28,9 +28,12 @@ import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MAX_WAITING_MESSAGES, type WaitingMessage } from "#lib/types/WaitingMessage.ts";
 import { randomUUID } from "#lib/utils/randomUuid.ts";
+import { isV4Uuid } from "#lib/utils/tree/isV4Uuid.ts";
 
 export const waitingConfig = {
 	leaseMs: 60_000,
+	/** How long a withdrawal can be repeated. */
+	keptMs: 10 * 60_000,
 	sweepMs: 10_000,
 	/** A batch whose send keeps failing for no reason of its own is held after this many. */
 	maxAttempts: 10,
@@ -89,18 +92,29 @@ const fingerprintOf = ({ waitsFor, text, uploads, files, dictated }: NewWaitingM
 
 /** What a repeat of an add is answered: the row, unless it says something else now. */
 function repeated(row: WaitingMessage, fingerprint: string): WaitingMessage {
+	// A marker of `withdrawWaitingMessage` has no content to compare.
+	if (row.state === "withdrawn" && !row.fingerprint) throw withdrawn();
 	if (row.fingerprint !== fingerprint) {
 		throw new ApiProblem("send_mismatch", "Another message was already sent with this id.");
 	}
-	if (row.state === "withdrawn") throw new ApiProblem("gone", "This message was withdrawn.");
+	if (row.state === "withdrawn") throw withdrawn();
 	return row;
 }
+
+const withdrawn = () => new ApiProblem("gone", "This message was withdrawn.");
 
 const tooMany = () =>
 	new ApiProblem(
 		"limit_reached",
 		`At most ${MAX_WAITING_MESSAGES} messages can wait in one chat. Remove one first.`
 	);
+
+/** Whose a row is, and who runs what it sends. */
+const ownerOf = async (locals: App.Locals) => ({
+	...(locals.user?._id ? { userId: await writeOwnerKey(locals.user._id) } : {}),
+	sessionId: locals.sessionId,
+	...(locals.authTime ? { authTime: locals.authTime } : {}),
+});
 
 /**
  * Stores a message to be sent when `waitsFor` ends, and sends it at once when that reply is
@@ -146,9 +160,7 @@ export async function addWaitingMessage(
 		waitsFor,
 		...where,
 		uploads,
-		...(locals.user?._id ? { userId: await writeOwnerKey(locals.user._id) } : {}),
-		sessionId: locals.sessionId,
-		...(locals.authTime ? { authTime: locals.authTime } : {}),
+		...(await ownerOf(locals)),
 		state: "waiting",
 		fingerprint,
 		createdAt: now,
@@ -159,6 +171,8 @@ export async function addWaitingMessage(
 	} catch (err) {
 		if ((err as { code?: number }).code !== 11000) throw err;
 		const first = await collections.waitingMessages.findOne(where);
+		// Withdrawn meanwhile: what was just kept for it is let go.
+		if (first?.state === "withdrawn") await release([row]);
 		if (first) return repeated(first, fingerprint);
 		throw err;
 	}
@@ -187,33 +201,83 @@ const forgotten = {
 
 /**
  * Takes a message back, giving what it held to exactly one caller. Refused once it is being sent.
- * Its uploads stay an hour, to be read or sent again.
+ * Its uploads stay an hour, to be read or sent again. A caller that names its `take` gets the same
+ * again for ten minutes, should the answer be lost. One that finds nothing leaves a marker, so
+ * that an add still on its way is not sent. The caller has checked that the chat is the sender's.
  */
 export async function withdrawWaitingMessage(
+	locals: App.Locals,
 	conversationId: ObjectId,
-	id: string
+	id: string,
+	take?: string
 ): Promise<WaitingMessage> {
-	const now = new Date();
-	const row = await collections.waitingMessages.findOneAndUpdate(
-		{
-			conversationId,
-			id,
-			// Reserved: a reply is ending for it, so it is as good as on its way.
-			$or: [{ state: "held" }, { state: "waiting", reservedUntil: { $not: { $gt: now } } }],
-		},
-		{ $set: { state: "withdrawn", doneAt: now, updatedAt: now }, $unset: forgotten },
-		{ returnDocument: "before" }
-	);
-	if (!row) {
-		const other = await collections.waitingMessages.findOne({ conversationId, id });
+	const where = { conversationId, id };
+	// Looks twice at most: the add may land, or a reply's end change the row, while this looks.
+	for (let again = true; ; again = false) {
+		const now = new Date();
+		const { text, files, ...unkept } = forgotten;
+		const row = await collections.waitingMessages.findOneAndUpdate(
+			{
+				...where,
+				// Reserved: a reply is ending for it, so it is as good as on its way.
+				$or: [{ state: "held" }, { state: "waiting", reservedUntil: { $not: { $gt: now } } }],
+			},
+			{
+				$set: {
+					state: "withdrawn",
+					doneAt: now,
+					updatedAt: now,
+					...(take ? { take, keptUntil: new Date(now.getTime() + waitingConfig.keptMs) } : {}),
+				},
+				$unset: take ? unkept : { ...unkept, text, files },
+			},
+			{ returnDocument: "before" }
+		);
+		if (row) {
+			await release([row]);
+			await ring(row);
+			return row;
+		}
+		const other = await collections.waitingMessages.findOne(where);
+		if (take && other?.take === take && other.keptUntil && other.keptUntil > now) return other;
+		const free =
+			other?.state === "held" ||
+			(other?.state === "waiting" && !(other.reservedUntil && other.reservedUntil > now));
+		if (again && free) continue;
 		if (other?.state === "sending" || other?.state === "sent" || other?.state === "waiting") {
 			throw new ApiProblem("conflict", "This message is already being sent.");
 		}
+		if (!other && again && isV4Uuid(id) && !(await markWithdrawn(locals, conversationId, id))) {
+			continue;
+		}
 		throw new ApiProblem("not_found", "No such message is waiting.");
 	}
-	await release([row]);
-	await ring(row);
-	return row;
+}
+
+/** The row that stops a later add of `id`; false when the message is there after all. */
+async function markWithdrawn(locals: App.Locals, conversationId: ObjectId, id: string) {
+	const now = new Date();
+	try {
+		await collections.waitingMessages.insertOne({
+			_id: new ObjectId(),
+			conversationId,
+			id,
+			...(await ownerOf(locals)),
+			waitsFor: "",
+			state: "withdrawn",
+			fingerprint: "",
+			uploads: [],
+			files: [],
+			abilities: [],
+			doneAt: now,
+			createdAt: now,
+			updatedAt: now,
+		});
+		return true;
+	} catch (err) {
+		if ((err as { code?: number }).code !== 11000) throw err;
+		return false;
+	}
 }
 
 /**
@@ -819,6 +883,11 @@ export async function deliver(conversationId: ObjectId, sender?: WaitingSender):
 
 /** What nobody delivered: a restart, or a reply that ended where no run called. */
 export async function sweepWaitingMessages(): Promise<void> {
+	// What was kept to repeat a withdrawal; the row stays until its `doneAt` is 30 days old.
+	await collections.waitingMessages.updateMany(
+		{ keptUntil: { $lte: new Date() } },
+		{ $unset: { text: "", files: "", uploads: "", dictated: "", take: "", keptUntil: "" } }
+	);
 	const ids = await collections.waitingMessages.distinct("conversationId", {
 		$or: [{ state: "waiting" }, { state: "sending", ...lease.expired(CLAIM, new Date()) }],
 	});

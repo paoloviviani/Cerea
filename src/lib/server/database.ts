@@ -1108,6 +1108,9 @@ export class Database {
 		waitingMessages
 			.createIndex({ doneAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for waitingMessages"));
+		waitingMessages
+			.createIndex({ keptUntil: 1 }, { partialFilterExpression: { keptUntil: { $exists: true } } })
+			.catch((e) => logger.error(e, "Error creating index for waitingMessages by keptUntil"));
 
 		parkedCalls
 			.createIndex({ parkedCallId: 1 }, { unique: true })

@@ -14,6 +14,7 @@ import {
 	readComposerDraft,
 	writeComposerDraft,
 } from "./composerDraft.ts";
+import { sendRetry } from "./apiSend.ts";
 
 vi.mock("#lib/utils/apiSend.ts", async (original) => ({
 	...(await original<typeof import("./apiSend.ts")>()),
@@ -44,7 +45,8 @@ async function answer(url: string, init: RequestInit = {}) {
 	const method = init.method ?? "GET";
 	// No upload can be read back: only a file the page kept returns.
 	if (url.includes("/uploads/")) return json({ code: "not_found", detail: "gone" }, 404);
-	const [, chat, id] = /conversations\/([^/]+)\/waiting-messages\/?([^/]*)$/.exec(url) ?? [];
+	const [, chat, id] =
+		/conversations\/([^/]+)\/waiting-messages\/?([^/]*)$/.exec(url.split("?")[0]) ?? [];
 	requests.push(`${method} ${chat}`);
 	await gates.get(`${method} ${chat}`);
 	const rows = server.get(chat) ?? [];
@@ -356,4 +358,102 @@ describe("the files of a message this page stored", () => {
 			expect(returned.some((r) => r.lostFiles)).toBe(true);
 		}
 	);
+});
+
+describe("a withdrawal whose answer is lost", () => {
+	const delays = [...sendRetry.delaysMs];
+	beforeEach(() => void sendRetry.delaysMs.splice(0, Infinity, 1, 1, 1));
+	afterEach(() => void sendRetry.delaysMs.splice(0, Infinity, ...delays));
+
+	/** The server takes the message, and `losses` answers of the DELETE do not arrive. */
+	function lossy(losses: number) {
+		const urls: string[] = [];
+		const given = new Map<string, { take: string | null; row: Row }>();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init: RequestInit = {}) => {
+				if (init.method !== "DELETE") return answer(url, init);
+				urls.push(url);
+				const [path, query] = url.split("?");
+				const id = decodeURIComponent(path.split("/").at(-1) as string);
+				const take = new URLSearchParams(query).get("take");
+				const found = server.get("a")?.find((r) => r.id === id);
+				if (found) {
+					server.set(
+						"a",
+						(server.get("a") ?? []).filter((r) => r !== found)
+					);
+					given.set(id, { take, row: found });
+				}
+				if (losses-- > 0) throw new TypeError("Failed to fetch");
+				const kept = given.get(id);
+				if (kept && take && kept.take === take) return json(kept.row);
+				return json({ code: "not_found", detail: "gone" }, 404);
+			})
+		);
+		return urls;
+	}
+
+	const takesOf = (urls: string[]) =>
+		urls.map((url) => new URLSearchParams(url.split("?")[1]).get("take"));
+
+	it("is repeated with the same take, and the text comes back once", async () => {
+		server.set("a", [row("edit me")]);
+		const urls = lossy(2);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+
+		expect(urls).toHaveLength(3);
+		expect(takesOf(urls)[0]).toMatch(/^[0-9a-f-]{36}$/);
+		expect(new Set(takesOf(urls)).size).toBe(1);
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+		expect(failed).toEqual([]);
+	});
+
+	it("keeps its take for when the user tries that message again", async () => {
+		server.set("a", [row("edit me")]);
+		const urls = lossy(4);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+		expect(failed).toHaveLength(1);
+		expect(returned).toEqual([]);
+		await waiting.edit("a", "edit me");
+
+		expect(urls).toHaveLength(5);
+		expect(new Set(takesOf(urls)).size).toBe(1);
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+	});
+
+	it("gives the text back once when asked for twice meanwhile", async () => {
+		server.set("a", [row("edit me")]);
+		lossy(1);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await Promise.all([waiting.edit("a", "edit me"), waiting.edit("a", "edit me")]);
+
+		expect(returned.map((r) => r.text)).toEqual(["edit me"]);
+	});
+
+	it("is not repeated when refused", async () => {
+		server.set("a", [row("edit me")]);
+		const fetch = vi.fn(async (url: string, init: RequestInit = {}) =>
+			init.method === "DELETE"
+				? json({ code: "conflict", detail: "already being sent" }, 409)
+				: answer(url, init)
+		);
+		vi.stubGlobal("fetch", fetch);
+		const waiting = make();
+		await waiting.refresh("a");
+
+		await waiting.edit("a", "edit me");
+
+		expect(fetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+		expect(failed).toEqual(["already being sent"]);
+		expect(returned).toEqual([]);
+	});
 });

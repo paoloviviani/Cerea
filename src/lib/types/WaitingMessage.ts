@@ -10,7 +10,8 @@ export const MAX_WAITING_MESSAGES = 10;
 /**
  * `waiting` for its reply to end, `sending`, or `held` (the reply was stopped or failed, or the
  * send was refused: never sent by itself). `sent` and `withdrawn` are what is left of one that is
- * gone, without its content, so that a repeat of its `POST` cannot make it again.
+ * gone, without its content, so that a repeat of its `POST` cannot make it again. A `withdrawn` row
+ * with no `fingerprint` marks a withdrawal that came before its message.
  */
 export type WaitingState = "waiting" | "sending" | "held" | "sent" | "withdrawn";
 
@@ -61,4 +62,7 @@ export interface WaitingMessage extends Timestamps {
 	refusal?: { code: string; detail?: string };
 	/** When it became `sent` or `withdrawn`: such a row is removed 30 days later. */
 	doneAt?: Date;
+	/** Of a withdrawal: the client's id of it, which is answered the same content until `keptUntil`. */
+	take?: string;
+	keptUntil?: Date;
 }
