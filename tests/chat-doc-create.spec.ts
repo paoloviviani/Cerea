@@ -70,12 +70,11 @@ test("the model creates a Word report with a table, an image and a native chart"
 	const assistant = page.locator('[data-message-role="assistant"]').last();
 	await expect(assistant).toContainText("The report is ready.", { timeout: 60_000 });
 
-	// A file card, with open and download.
+	// A file card that opens.
 	const card = assistant.getByTestId("file-artifact-card");
 	await expect(card).toHaveCount(1, { timeout: 30_000 });
 	await expect(card).toContainText("sales.docx");
 	await expect(assistant.getByRole("button", { name: "Open sales.docx in panel" })).toBeVisible();
-	await expect(assistant.getByRole("button", { name: /Download sales\.docx/ })).toBeVisible();
 
 	// The service was sent the spec (table, image block, native chart), the logo's bytes and the secret.
 	const calls = (await (

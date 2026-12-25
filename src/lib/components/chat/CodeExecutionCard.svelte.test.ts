@@ -90,9 +90,7 @@ describe("CodeExecutionCard file presentation (replay)", () => {
 		await expect
 			.element(screen.getByRole("button", { name: "Open report.docx in panel" }))
 			.toBeVisible();
-		await expect
-			.element(screen.getByRole("button", { name: "Download report.docx" }))
-			.toBeVisible();
+		expect(screen.baseElement.querySelector('button[aria-label^="Download"]')).toBeNull();
 	});
 
 	it("renders a persisted file with an unknown sha as the same card, without Open", async () => {

@@ -1892,7 +1892,6 @@
 	"chat.file_card.gone_error": "that file is no longer available; run the code again to make it again",
 	"chat.file_card.not_saved": "Not saved. Download it while this tab is open.",
 	"chat.file_card.not_saved_gone": "Not saved, and no longer available. Run the code again to make it again.",
-	"chat.file_card.open": "Open",
 	"chat.file_card.open_label": "Open {name} in panel",
 	"chat.file_card.retry": "Retry saving",
 	"chat.file_card.retry_failed": "Saving failed again.",

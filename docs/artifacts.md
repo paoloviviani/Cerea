@@ -101,8 +101,9 @@ presented.
 
 ## File artifacts
 
-A file made by running code (a spreadsheet, a PDF, a chart) has a card with its name, kind and size,
-**Download** and **Open**.
+A file made by running code (a spreadsheet, a PDF, a chart) has a card with its name, kind and size.
+Click or tap anywhere on the card to open the file in the side panel, where **Download** is. A file
+that cannot open there has **Download** on its card instead.
 
 - **Versions follow the name.** Writing `report.pdf` again makes v2; an identical file adds nothing.
   Within one reply it is still one version.
@@ -114,7 +115,7 @@ To edit a PDF yourself, see [Editing a PDF yourself](office.md#editing-a-pdf-you
 
 ### Images
 
-A PNG, JPEG, GIF or WebP from a run is shown **inline** under its card. Charts arrive this way (see
+A PNG, JPEG, GIF or WebP from a run is shown **inline** under its card; click it to see it full screen. Charts arrive this way (see
 [Charts](pyodide.md#charts)). **SVG is never shown inline**, because it can carry script: click to
 preview or download.
 

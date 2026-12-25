@@ -41,14 +41,13 @@ test("the model edits an attached Word file and a new file card appears", async 
 	const assistant = page.locator('[data-message-role="assistant"]').last();
 	await expect(assistant).toContainText("Acme is now Beta.", { timeout: 60_000 });
 
-	// The new version is an ordinary file card, with download.
+	// The new version is an ordinary file card.
 	const card = assistant.getByTestId("file-artifact-card");
 	await expect(card).toHaveCount(1, { timeout: 30_000 });
 	await expect(card).toContainText("contract.docx");
 	await expect(
 		assistant.getByRole("button", { name: "Open contract.docx in panel" })
 	).toBeVisible();
-	await expect(assistant.getByRole("button", { name: /Download contract\.docx/ })).toBeVisible();
 
 	// The service was sent the attachment's bytes, with the secret.
 	const calls = (await (

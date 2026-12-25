@@ -1906,7 +1906,6 @@
 	"chat.file_card.gone_error": "quel file non è più disponibile; esegui di nuovo il codice per rifarlo",
 	"chat.file_card.not_saved": "Non salvato. Scaricalo finché questa scheda è aperta.",
 	"chat.file_card.not_saved_gone": "Non salvato e non più disponibile. Esegui di nuovo il codice per crearlo ancora.",
-	"chat.file_card.open": "Apri",
 	"chat.file_card.open_label": "Apri {name} nel pannello",
 	"chat.file_card.retry": "Riprova a salvare",
 	"chat.file_card.retry_failed": "Salvataggio non riuscito di nuovo.",
