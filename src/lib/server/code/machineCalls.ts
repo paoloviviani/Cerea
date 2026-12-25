@@ -14,7 +14,9 @@
  *  - at most `MAX_ACTIVE_AGENT_SCHEDULES` running agent-created schedules per
  *    machine, and `MAX_CALLS_PER_HOUR` changes per machine per hour (a pause
  *    or a delete is counted but never refused: stopping must always work);
- *  - update and delete reach only this machine's schedules.
+ *  - update and delete reach only this machine's schedules;
+ *  - `schedule.again` acts only on the schedule the calling session is the latest run of. It is not
+ *    counted in, or refused by, the hourly limit: the limit on extra checks in a row bounds it.
  * Each change is written to the /code audit trail with the calling session.
  * Whether a change needs the person's approval is galopin's decision (the
  * `schedule` permission key), made before the call is sent.
@@ -37,6 +39,7 @@ import {
 	claimDeviceScheduleSlot,
 	releaseDeviceScheduleClaim,
 } from "#lib/server/code/deviceScheduleSlots.ts";
+import { MAX_NOTE_LENGTH, planAgain, resolveAgainAt } from "#lib/server/schedules/again.ts";
 import { recurrenceSchema } from "#lib/server/schedules/recurrence.ts";
 import {
 	createSchedule,
@@ -112,6 +115,16 @@ export const updateArgs = z.object({
 
 const deleteArgs = z.object({ id: z.string().min(1).max(64) });
 
+export const againArgs = z
+	.object({
+		inMinutes: z.number().int().optional(),
+		at: z.iso.datetime({ offset: true }).optional(),
+		note: z.string().max(MAX_NOTE_LENGTH).optional(),
+	})
+	.refine((a) => (a.inMinutes === undefined) !== (a.at === undefined), {
+		message: "Give either inMinutes or at.",
+	});
+
 function parseArgs<T>(schema: z.ZodType<T>, args: unknown): T {
 	const parsed = schema.safeParse(args);
 	if (!parsed.success) {
@@ -177,6 +190,8 @@ async function schedulesRunIn(ctx: CallContext): Promise<ObjectId[]> {
 			kind: "agent",
 			"result.ids.deviceId": ctx.deviceId,
 			"result.ids.sessionId": { $in: sessions },
+			// A skipped run names the session that was busy with something else: it never ran there.
+			status: { $in: ["sent", "failed"] },
 		})
 		.sort({ firedAt: -1, _id: -1 })
 		.project<{ scheduleId: ObjectId }>({ scheduleId: 1 })
@@ -211,6 +226,14 @@ function listItem(schedule: Schedule, self: boolean) {
 		// Absent = repeats for ever; firedCount is what the limit counts.
 		...(schedule.maxOccurrences !== undefined
 			? { maxOccurrences: schedule.maxOccurrences, firedCount: schedule.firedCount ?? 0 }
+			: {}),
+		...(schedule.enabled && schedule.again
+			? {
+					again: {
+						at: schedule.again.at.toISOString(),
+						...(schedule.again.note ? { note: schedule.again.note } : {}),
+					},
+				}
 			: {}),
 		createdBy:
 			by?.kind === "agent"
@@ -311,9 +334,56 @@ async function audit(
 	});
 }
 
-async function opContext(ctx: CallContext) {
+/** The schedule the calling session is the latest run of, or null. */
+async function latestRunOf(ctx: CallContext): Promise<ObjectId | null> {
 	const [latest] = await schedulesRunIn(ctx);
-	return { scheduledRunOf: latest ? latest.toString() : null, enabled: codeSchedulesEnabled() };
+	return latest ?? null;
+}
+
+async function opContext(ctx: CallContext) {
+	const latest = await latestRunOf(ctx);
+	const own = latest
+		? await collections.schedules.findOne(
+				{ _id: latest, userId: await ownerFilterValue(ctx.userId) },
+				{ projection: { createdBy: 1 } }
+			)
+		: null;
+	return {
+		scheduledRunOf: latest ? latest.toString() : null,
+		enabled: codeSchedulesEnabled(),
+		byRun: Boolean(own?.createdBy && own.createdBy.kind !== "person" && own.createdBy.byRunOf),
+	};
+}
+
+async function opAgain(ctx: CallContext) {
+	const args = parseArgs(againArgs, ctx.frame.args);
+	const latest = await latestRunOf(ctx);
+	if (!latest) {
+		throw new CallError(
+			"invalid",
+			"This session is not a scheduled run, so it has no schedule to check again."
+		);
+	}
+	const own = await deviceSchedule(ctx, latest.toString());
+	// The note becomes part of the next run's prompt, so it may not go to a run with looser
+	// permissions than the session that wrote it. The check alone is only the schedule once more.
+	const { permissionMode } = parseTargetOf(own);
+	const mine = ctx.frame.caller.permissionMode;
+	if (args.note?.trim() && RANK[permissionMode] > RANK[mine]) {
+		throw new CallError(
+			"forbidden",
+			`The next run is on ${WORD[permissionMode]} and you are on ${WORD[mine]}, so you cannot leave ` +
+				"it a note. Plan the check without one."
+		);
+	}
+	const at = resolveAgainAt({ inMinutes: args.inMinutes, at: args.at }, own.timezone);
+	const updated = await planAgain(ctx.userId, own._id.toString(), { at, note: args.note });
+	await audit(ctx, "schedule.again", "ok", {
+		id: own._id.toString(),
+		name: updated.name,
+		workspaceId: parseTargetOf(updated).workspaceId,
+	});
+	return { schedule: await itemFor(ctx, updated) };
 }
 
 async function opList(ctx: CallContext) {
@@ -355,6 +425,8 @@ async function opCreate(ctx: CallContext) {
 	};
 	if (!target.workspaceId) throw new CallError("invalid", "Say which workspace (workspaceId).");
 	checkWithinCaller(ctx.frame, target);
+	// Made by a scheduled run: its own runs may then make no more without the user's say.
+	const byRunOf = await latestRunOf(ctx);
 	// Claim the slot before the row exists, so two creates racing for the last one cannot both pass.
 	const deviceObjectId = new ObjectId(ctx.deviceId);
 	if (
@@ -373,6 +445,7 @@ async function opCreate(ctx: CallContext) {
 			workspaceId: ctx.frame.caller.workspaceId || target.workspaceId,
 			sessionId: ctx.frame.sessionId,
 			title: await sessionTitle(ctx),
+			...(byRunOf ? { byRunOf: byRunOf.toString() } : {}),
 		};
 		schedule = await createSchedule(
 			ctx.userId,
@@ -451,7 +524,7 @@ async function opUpdate(ctx: CallContext) {
 			...(target ? { target } : {}),
 			...(paused !== undefined ? { enabled: !paused } : {}),
 		},
-		{ promptWrittenBy: "agent" }
+		{ promptWrittenBy: "agent", keepExtraRuns: true }
 	);
 	await audit(ctx, "schedule.update", "ok", {
 		id,
@@ -492,6 +565,7 @@ const OPS: Record<
 	"schedule.create": { mutating: true, run: opCreate },
 	"schedule.update": { mutating: true, run: opUpdate },
 	"schedule.delete": { mutating: true, run: opDelete },
+	"schedule.again": { mutating: true, run: opAgain },
 };
 
 /** One machine's changes run one at a time, so its cap and rate checks see

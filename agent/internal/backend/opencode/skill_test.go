@@ -38,16 +38,16 @@ func TestDelegationSkillShipsWithTools(t *testing.T) {
 		"never tell a task subagent",            // the delegating side never routes the report through session_send
 		"## Brief it so it can start cold",      // the briefing template
 		"**Acceptance**",
-		"report: false",                // fire-and-forget opt-out
-		"## Safety",                    // the safety rules, in one block
-		"## Scheduling work",           // the schedule tools' section
-		"**List first.**",              // update instead of duplicating
-		"session: \"this\"",            // follow-ups land in this session
-		"Schedules outlive you.",       // name them clearly
-		"paused: true",                 // stop your own when done
-		"every create asks the person", // the runaway guard, so the model expects the card
-		"Deny included",                // stopping your own schedule always works
-		"## Profiles and recipes",      // delegate profiles and the three recipes
+		"report: false",                                          // fire-and-forget opt-out
+		"## Safety",                                              // the safety rules, in one block
+		"## Scheduling work",                                     // the schedule tools' section
+		"**List first.**",                                        // update instead of duplicating
+		"session: \"this\"",                                      // follow-ups land in this session
+		"Schedules outlive you.",                                 // name them clearly
+		"paused: true",                                           // stop your own when done
+		"itself made by a run asks the person", "schedule_again", // the runaway guard, so the model expects the card
+		"Deny included",           // stopping your own schedule always works
+		"## Profiles and recipes", // delegate profiles and the three recipes
 		"session_profiles", "session_committee", "**Handoff**", "**Second opinion**", "**Committee**",
 		"A profile is a model, never a permission", // a profile never widens what a delegate may do
 		"mode: \"plan\"", // read-only comes from the mode argument
@@ -69,7 +69,7 @@ func TestDelegationSkillShipsWithTools(t *testing.T) {
 		t.Fatalf("tools plugin: %v", err)
 	}
 	for _, name := range []string{"session_list", "session_spawn", "session_send", "session_profiles", "session_committee", "session_cleanup",
-		"schedule_list", "schedule_create", "schedule_update", "schedule_delete"} {
+		"schedule_list", "schedule_create", "schedule_update", "schedule_delete", "schedule_again"} {
 		if !strings.Contains(string(plugin), `name: "`+name+`"`) {
 			t.Errorf("tool %s is not registered by the plugin", name)
 		}

@@ -21,7 +21,7 @@ import {
 } from "../../../routes/api/v2/code/devices/+server";
 import { FakeMachine, type FakeMachineOptions } from "../../../../tests/fake-machine";
 import { getExecutor } from "#lib/server/schedules/executors.ts";
-import { runNow } from "#lib/server/schedules/scheduler.ts";
+import { runDue, runNow } from "#lib/server/schedules/scheduler.ts";
 import { createSchedule, getSchedule, listRuns } from "#lib/server/schedules/store.ts";
 import { runStamp } from "./scheduleAgentExecutor";
 import type { Schedule } from "#lib/types/Schedule.ts";
@@ -509,7 +509,7 @@ describe("the run header", () => {
 		const row = await make({ prompt: "line one\n\nline two" });
 		await runNow(person.user._id, row._id.toString());
 		expect(sent()).toBe(
-			'[Scheduled run of "Nightly", every day at 02:00 (Europe/Rome); previous run none]\n\nline one\n\nline two'
+			'[Scheduled run of "Nightly", every day at 02:00 (Europe/Rome); previous run none; you can check again later or stop this schedule]\n\nline one\n\nline two'
 		);
 		expect((await listRuns(person.user._id, row._id.toString()))[0].detail).not.toContain(
 			"Scheduled"
@@ -524,8 +524,20 @@ describe("the run header", () => {
 			{ $set: { firedAt: new Date(Date.now() - 3 * 3_600_000 - 60_000) } }
 		);
 		await runNow(person.user._id, row._id.toString());
-		expect(sent()).toContain("previous run 3 h ago]");
+		expect(sent()).toContain(
+			"previous run 3 h ago; you can check again later or stop this schedule]"
+		);
 		expect(sent()).not.toContain("coordination");
+	});
+
+	it("does not offer a check to a computer whose galopin has no tool for it", async () => {
+		await collections.codeDevices.updateOne(
+			{ userId: person.user._id },
+			{ $unset: { "backends.0.capabilities.scheduleAgain": "" } }
+		);
+		const row = await make();
+		await runNow(person.user._id, row._id.toString());
+		expect(sent()).toContain("previous run none; you can stop this schedule]");
 	});
 
 	it("keeps a hostile name on the one line", async () => {
@@ -576,6 +588,32 @@ describe("who wrote the prompt (ADR 0156)", () => {
 				origin: "created",
 			})
 		).toBe(1);
+	});
+
+	it("a note from the previous run makes the text a model's, whoever wrote the prompt", async () => {
+		const row = await createSchedule(
+			person.user._id,
+			{
+				name: "Nightly",
+				prompt: "run the suite",
+				recurrence: { type: "daily", at: "02:00" },
+				timezone: "Europe/Rome",
+				target: target(),
+			},
+			{ promptWrittenBy: "person" }
+		);
+		const at = new Date(Date.now() - 60_000);
+		await collections.schedules.updateOne(
+			{ _id: row._id },
+			{ $set: { again: { at, note: "red" }, nextRunAt: at } }
+		);
+		await runDue();
+		expect(ops("session.prompt").at(-1)?.args).toMatchObject({
+			text: expect.stringContaining(
+				"planned; you can check again later or stop this schedule]\n\nrun the suite\n\n[Note from the previous run, written by the agent: red]"
+			),
+		});
+		expect(await recorded()).toMatchObject([{ origin: "schedule-model", writer: "agent" }]);
 	});
 
 	it("reads a row with no stamp as an agent's: an agent may have rewritten it", async () => {

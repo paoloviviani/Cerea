@@ -64,4 +64,30 @@ test("the assistant's schedule asks on Ask and is made at once on Allow", async 
 
 	await page.goto(`${E2E_APP_BASE}/tools/schedules`);
 	await expect(page.getByTestId("schedule-row").filter({ hasText: "Made at once" })).toBeVisible();
+
+	// A scheduled run plans another check of its own schedule. A cap, so that the weekly timetable
+	// cannot be sooner than the check whenever this runs.
+	await db
+		.collection("schedules")
+		.updateOne({ name: "Made at once" }, { $set: { maxOccurrences: 5 } });
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [
+			{
+				id: `call_${randomUUID()}`,
+				name: "this_schedule",
+				arguments: JSON.stringify({
+					action: "check_again",
+					in_minutes: 30,
+					note: "The report is not sent yet.",
+				}),
+			},
+		],
+		content: ["I will look again."],
+		finishReason: "stop" as const,
+	});
+	await page.goto(`${E2E_APP_BASE}/tools/schedules`);
+	const row = page.getByTestId("schedule-row").filter({ hasText: "Made at once" });
+	await row.getByRole("button", { name: "Run now" }).click();
+	await expect(row.getByTestId("planned-check")).toContainText("Checks again", { timeout: 60_000 });
+	await expect(row.getByTestId("planned-check")).toContainText("The report is not sent yet.");
 });

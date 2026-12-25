@@ -71,6 +71,8 @@ import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
 import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { createRefreshAuth } from "../utils/freshAuth";
 import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { getSchedule } from "#lib/server/schedules/store.ts";
+import { SCHEDULE_HEADER } from "#lib/server/schedules/runHeader.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { agentSessionsOffer } from "../builtinTools/agentSessionTools";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -282,7 +284,7 @@ async function* runMcpFlowInner({
 					promptWriter === "chat"
 						? "the chat assistant (a schedule's prompt)"
 						: "a coding agent (a schedule's prompt)",
-				text: turnPrompt,
+				text: turnPrompt.replace(SCHEDULE_HEADER, ""),
 			});
 		}
 	}
@@ -434,6 +436,9 @@ async function* runMcpFlowInner({
 	const agentOffer = artifactToolsEnabled ? await agentSessionsOffer(locals) : undefined;
 	const agentSessions = agentOffer && "offered" in agentOffer ? agentOffer.offered : undefined;
 	const agentToolsWhy = agentOffer && "reason" in agentOffer ? agentOffer.reason : "";
+	// A scheduled run's own schedule, read now: what it may make depends on who made it.
+	const ownSchedule = await ownScheduleOf(locals);
+
 	const builtinTools = getEnabledBuiltinTools({
 		conv,
 		...(imageGeneration ? { imageGeneration } : {}),
@@ -492,6 +497,7 @@ async function* runMcpFlowInner({
 		...(locals?.forSchedule ? { noDeletes: true } : {}),
 		clientAbilities,
 		...(locals?.user && schedulesEnabled() ? { scheduling: { timezone: locals.timezone } } : {}),
+		...(ownSchedule ? { ownSchedule } : {}),
 		...(agentSessions ? { agentSessions } : {}),
 	});
 	// Skills (Phase 1, ADR 0072): the `load_skill` builtin joins when the
@@ -1095,4 +1101,21 @@ async function* runMcpFlowInner({
 	// closed". Idle clients are reclaimed by the pool's sweeper instead (see clientPool.ts).
 
 	return "not_applicable";
+}
+
+/**
+ * The schedule this turn is a scheduled run of, and whether it may make schedules (not in Ask
+ * mode, nor when a run made its schedule). Undefined for any other turn, and for a schedule deleted meanwhile.
+ */
+async function ownScheduleOf(
+	locals: App.Locals | undefined
+): Promise<{ id: string; mayCreate: boolean } | undefined> {
+	const id = locals?.scheduledRun?.scheduleId;
+	if (!id || !locals?.user || !schedulesEnabled()) return undefined;
+	const own = await getSchedule(locals.user._id, id).catch(() => null);
+	if (!own) return undefined;
+	const by = own.createdBy;
+	// An Ask run would only be refused it: nobody is there to confirm.
+	const allowed = locals.scheduledRun?.permissionMode === "allow";
+	return { id, mayCreate: allowed && !(by && by.kind !== "person" && by.byRunOf) };
 }

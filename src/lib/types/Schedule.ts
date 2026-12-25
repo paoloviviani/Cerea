@@ -62,6 +62,8 @@ export type ScheduleCreator =
 			conversationId: string;
 			/** The conversation's title when it made the schedule. */
 			title: string;
+			/** The schedule whose run made this one; absent when no scheduled run did. */
+			byRunOf?: string;
 	  }
 	| {
 			kind: "agent";
@@ -70,6 +72,8 @@ export type ScheduleCreator =
 			sessionId: string;
 			/** The session's title when it made the schedule. */
 			title: string;
+			/** The schedule whose run made this one; absent when no scheduled run did. */
+			byRunOf?: string;
 	  };
 
 /** Who wrote the text of a schedule's prompt (ADR 0156): a person, the chat assistant, or a coding agent. */
@@ -111,7 +115,22 @@ export interface Schedule extends Timestamps {
 	 * written before the field existed: read it with `promptIsPersons` (`schedules/promptAuthor.ts`).
 	 */
 	promptWrittenBy?: PromptAuthor;
+	/**
+	 * One extra run a run of this schedule planned (`schedules/again.ts`). `nextRunAt` is the earlier
+	 * of this and the timetable's next occurrence.
+	 */
+	again?: PlannedRun;
+	/** Extra runs since the timetable last fired or the user edited it; absent reads as 0. */
+	extraRuns?: number;
 }
+
+export interface PlannedRun {
+	at: Date;
+	/** Written by the run that planned it, for the run it plans. */
+	note?: string;
+}
+
+export type ScheduleRunTrigger = "schedule" | "manual" | "again";
 
 /** The result link of a run: where the executor put its output. */
 export interface ScheduleRunResult {
@@ -132,7 +151,7 @@ export interface ScheduleRun {
 	scheduledFor: Date;
 	firedAt: Date;
 	status: ScheduleRunStatus;
-	trigger: "schedule" | "manual";
+	trigger: ScheduleRunTrigger;
 	detail?: string;
 	result?: ScheduleRunResult;
 	/** A snapshot of the schedule's name at the time (it can be renamed or deleted later). */
@@ -155,6 +174,8 @@ export interface ScheduleView {
 	/** A warning on an enabled schedule that cannot run now (chat: background access expired); derived, gone once fixed. */
 	accessIssue?: string;
 	nextRunAt: Date | null;
+	/** A planned extra check, if a run planned one. */
+	again?: PlannedRun;
 	lastRunAt?: Date;
 	lastStatus?: ScheduleRunStatus;
 	/** The optional stopping criterion, and how far it has got. */
@@ -172,7 +193,7 @@ export interface ScheduleRunView {
 	scheduledFor: Date;
 	firedAt: Date;
 	status: ScheduleRunStatus;
-	trigger: "schedule" | "manual";
+	trigger: ScheduleRunTrigger;
 	detail?: string;
 	result?: ScheduleRunResult;
 }

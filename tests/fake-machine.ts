@@ -218,6 +218,7 @@ const DEFAULT_BACKEND: Backend = {
 		images: true,
 		files: true,
 		worktrees: false,
+		scheduleAgain: true,
 		questions: true,
 		coordinationGrant: true,
 	},

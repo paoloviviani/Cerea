@@ -21,8 +21,8 @@ const (
 )
 
 // TestScheduleDecisionTable is the whole table of PROTOCOL.md §6 "Schedule
-// tools": every tool × the session's word (grant) × scheduled run × self ×
-// the ceiling.
+// tools": every tool × the session's word (grant) × scheduled run × made by a
+// run × self × the ceiling × the machine's deny.
 func TestScheduleDecisionTable(t *testing.T) {
 	want := func(f scheduleFacts) scheduleOutcome {
 		switch {
@@ -32,13 +32,17 @@ func TestScheduleDecisionTable(t *testing.T) {
 			return scheduleAuto
 		case f.machineDeny:
 			return scheduleRefuse
+		case f.tool == "schedule_again" && !f.scheduledRun:
+			return scheduleRefuse
 		case f.ceiling == pK:
 			return scheduleAsk
+		case f.tool == "schedule_again":
+			return scheduleAuto
 		case f.tool != "schedule_create" && f.selfStop:
 			return scheduleAuto
 		case f.grant == pD:
 			return scheduleRefuse
-		case f.tool == "schedule_create" && f.scheduledRun:
+		case f.tool == "schedule_create" && f.scheduledRun && f.madeByRun:
 			return scheduleAsk
 		case f.tool == "schedule_create" && f.grant == pA:
 			return scheduleAuto
@@ -46,21 +50,23 @@ func TestScheduleDecisionTable(t *testing.T) {
 		return scheduleAsk
 	}
 	n := 0
-	for _, tool := range []string{"schedule_list", "schedule_create", "schedule_update", "schedule_delete"} {
+	for _, tool := range []string{"schedule_list", "schedule_create", "schedule_update", "schedule_delete", "schedule_again"} {
 		for _, ceiling := range []permrules.Action{pA, pK, pD} {
 			for _, grant := range []permrules.Action{pA, pK, pD} {
 				for _, run := range []bool{false, true} {
 					for _, self := range []bool{false, true} {
 						for _, machineDeny := range []bool{false, true} {
-							f := scheduleFacts{tool: tool, ceiling: ceiling, grant: grant, machineDeny: machineDeny, scheduledRun: run, selfStop: self}
-							got, reason := decideSchedule(f)
-							if got != want(f) {
-								t.Errorf("%+v: got %s (%s), want %s", f, got, reason, want(f))
+							for _, byRun := range []bool{false, true} {
+								f := scheduleFacts{tool: tool, ceiling: ceiling, grant: grant, machineDeny: machineDeny, scheduledRun: run, madeByRun: byRun, selfStop: self}
+								got, reason := decideSchedule(f)
+								if got != want(f) {
+									t.Errorf("%+v: got %s (%s), want %s", f, got, reason, want(f))
+								}
+								if got == scheduleRefuse && reason == "" {
+									t.Errorf("%+v: a refusal without a reason", f)
+								}
+								n++
 							}
-							if got == scheduleRefuse && reason == "" {
-								t.Errorf("%+v: a refusal without a reason", f)
-							}
-							n++
 						}
 					}
 				}
@@ -77,7 +83,18 @@ func TestScheduleDecisionTable(t *testing.T) {
 		{"Allow covers create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA}, scheduleAuto},
 		{"Ask cards create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pK}, scheduleAsk},
 		{"Deny refuses create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pD}, scheduleRefuse},
-		{"a scheduled run's create is scheduleAsk (Allow auto-answers the ask)", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA, scheduledRun: true}, scheduleAsk},
+		{"a run of a run-made schedule asks to create (Allow auto-answers the ask)", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA, scheduledRun: true, madeByRun: true}, scheduleAsk},
+		{"a run of a person's schedule creates like any session: Allow", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA, scheduledRun: true}, scheduleAuto},
+		{"a run of a person's schedule creates like any session: Ask", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pK, scheduledRun: true}, scheduleAsk},
+		{"a run of a person's schedule creates like any session: Deny", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pD, scheduledRun: true}, scheduleRefuse},
+		{"check again under Ask: no card", scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pK, scheduledRun: true}, scheduleAuto},
+		{"check again under Deny: no card", scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pD, scheduledRun: true}, scheduleAuto},
+		{"check again from a run-made schedule: no card", scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pK, scheduledRun: true, madeByRun: true}, scheduleAuto},
+		{"check again outside a run is refused", scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pA}, scheduleRefuse},
+		{"check again outside a run is refused, not carded", scheduleFacts{tool: "schedule_again", ceiling: pK, grant: pA}, scheduleRefuse},
+		{"ceiling ask cards a check again", scheduleFacts{tool: "schedule_again", ceiling: pK, grant: pA, scheduledRun: true}, scheduleAsk},
+		{"ceiling deny refuses a check again", scheduleFacts{tool: "schedule_again", ceiling: pD, grant: pA, scheduledRun: true}, scheduleRefuse},
+		{"a machine deny refuses a check again", scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pA, machineDeny: true, scheduledRun: true}, scheduleRefuse},
 		{"self pause under Ask: no card", scheduleFacts{tool: "schedule_update", ceiling: pA, grant: pK, selfStop: true}, scheduleAuto},
 		{"self delete under Ask: no card", scheduleFacts{tool: "schedule_delete", ceiling: pA, grant: pK, selfStop: true}, scheduleAuto},
 		{"other update under Allow asks", scheduleFacts{tool: "schedule_update", ceiling: pA, grant: pA}, scheduleAsk},
@@ -99,12 +116,12 @@ func TestScheduleDecisionTable(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
 	}
-	if n != 4*3*3*2*2*2 {
+	if n != 5*3*3*2*2*2*2 {
 		t.Fatalf("covered %d rows", n)
 	}
 }
 
-// A scheduled run's schedule_create is still scheduleAsk, and the Allow grant
+// A schedule_create the runaway guard holds is scheduleAsk, and the Allow grant
 // then answers that ask once: it runs with no card. Ask and Auto keep the card.
 func TestScheduledRunScheduleCreateRunsOnAllowAndCardsOnAskAndAuto(t *testing.T) {
 	for _, tc := range []struct {
@@ -196,6 +213,12 @@ func TestScheduleEarlyRefusal(t *testing.T) {
 	if earlyRefusal(scheduleFacts{tool: "schedule_update", ceiling: pA, grant: pA, machineDeny: true}) == nil {
 		t.Error("a machine deny must refuse before Cerea is asked")
 	}
+	if earlyRefusal(scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pD}) != nil {
+		t.Error("a check again was refused before knowing whether the caller is a run")
+	}
+	if earlyRefusal(scheduleFacts{tool: "schedule_again", ceiling: pA, grant: pA, machineDeny: true}) == nil {
+		t.Error("a machine deny must refuse a check again before Cerea is asked")
+	}
 }
 
 func TestScheduleArgsDecoding(t *testing.T) {
@@ -250,14 +273,27 @@ func TestDescribeRecurrence(t *testing.T) {
 
 // fakeCalls stands Cerea in for the schedule tools: it records every call and
 // answers list with one schedule and everything else with an empty result.
-type fakeCalls struct{ got []link.Call }
+type fakeCalls struct {
+	got []link.Call
+	// context is the schedule.context answer; "" is a session that is no run.
+	context string
+	// againErr is what schedule.again answers instead of a result.
+	againErr *link.OpError
+}
 
 func (f *fakeCalls) Supports(string) bool { return true }
 func (f *fakeCalls) Call(_ context.Context, c link.Call) (json.RawMessage, *link.OpError) {
 	f.got = append(f.got, c)
 	switch c.Op {
 	case "schedule.context":
+		if f.context != "" {
+			return json.RawMessage(f.context), nil
+		}
 		return json.RawMessage(`{"scheduledRunOf":null,"enabled":true}`), nil
+	case "schedule.again":
+		if f.againErr != nil {
+			return nil, f.againErr
+		}
 	case "schedule.list":
 		return json.RawMessage(`{"schedules":[{"id":"sch_1","name":"n","recurrenceText":"every hour","self":false}]}`), nil
 	}
@@ -337,5 +373,155 @@ func TestScheduleToolsMaxOccurrences(t *testing.T) {
 	}
 	if got := update(map[string]any{"paused": true}); func() bool { _, p := got["maxOccurrences"]; return p }() {
 		t.Errorf("update without it sent maxOccurrences: %v", got)
+	}
+}
+
+// scheduleRig is a session "caller" on the given word, against a fake Cerea
+// whose schedule.context answers context.
+func scheduleRig(t *testing.T, mode permrules.Action, context string) (*coordRig, *fakeCalls) {
+	t.Helper()
+	r := newCoordRig(t, nil)
+	r.cb.mu.Lock()
+	r.cb.sel["caller"] = permrules.Selector{Mode: mode}
+	r.cb.mu.Unlock()
+	fc := &fakeCalls{context: context}
+	r.mc.agentTools.calls = fc
+	return r, fc
+}
+
+func ops(fc *fakeCalls) string {
+	var out []string
+	for _, c := range fc.got {
+		out = append(out, c.Op)
+	}
+	return strings.Join(out, ",")
+}
+
+const (
+	runByPerson = `{"scheduledRunOf":"sch_1","enabled":true,"byRun":false}`
+	runByRun    = `{"scheduledRunOf":"sch_1","enabled":true,"byRun":true}`
+)
+
+// schedule_again sends exactly what was given ("" and 0 mean not given), runs
+// with no card in every session mode, marks autoApproved and audits the
+// schedule's id.
+func TestScheduleAgainTool(t *testing.T) {
+	for _, mode := range []permrules.Action{pA, pK, pD} {
+		for _, context := range []string{runByPerson, runByRun, `{"scheduledRunOf":"sch_1"}`} {
+			r, fc := scheduleRig(t, mode, context)
+			out, err := r.call("caller", "schedule_again", map[string]any{"in_minutes": 30, "at": "", "note": "is the build done?"})
+			if err != nil {
+				t.Fatalf("%s %s: %v", mode, context, err)
+			}
+			if !strings.Contains(out, `"autoApproved":true`) {
+				t.Errorf("%s: %s is not marked autoApproved", mode, out)
+			}
+			got := fc.last("schedule.again")
+			if len(got) != 2 || got["inMinutes"] != 30 || got["note"] != "is the build done?" {
+				t.Errorf("%s: args = %v", mode, got)
+			}
+		}
+	}
+
+	r, fc := scheduleRig(t, pK, runByPerson)
+	if _, err := r.call("caller", "schedule_again", map[string]any{"in_minutes": 0, "at": "2026-01-31T09:00:00+01:00", "note": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fc.last("schedule.again"); len(got) != 1 || got["at"] != "2026-01-31T09:00:00+01:00" {
+		t.Errorf("args = %v, want at alone", got)
+	}
+	var rows int
+	for _, row := range r.audit() {
+		if row["tool"] == "schedule_again" && row["schedule"] == "sch_1" {
+			rows++
+		}
+	}
+	if rows != 2 { // the allow and the done row
+		t.Errorf("audit rows naming the schedule = %d, want 2", rows)
+	}
+}
+
+func TestScheduleAgainRefusals(t *testing.T) {
+	// Bad arguments never reach Cerea.
+	for _, args := range []map[string]any{
+		{"in_minutes": 0, "at": "", "note": ""},
+		{"in_minutes": 30, "at": "2026-01-31T09:00:00Z"},
+		{"in_minutes": -5}, {"in_minutes": 1.5}, {"in_minutes": "30"},
+		{"at": 5}, {"in_minutes": 30, "note": strings.Repeat("x", 1001)},
+		{"in_minutes": 30, "id": "sch_2"},
+	} {
+		r, fc := scheduleRig(t, pA, runByPerson)
+		if _, err := r.call("caller", "schedule_again", args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+		if len(fc.got) != 0 {
+			t.Errorf("%v: reached Cerea (%s)", args, ops(fc))
+		}
+	}
+
+	ask := map[string]any{"in_minutes": 30}
+	r, fc := scheduleRig(t, pA, "")
+	if _, err := r.call("caller", "schedule_again", ask); err == nil || !strings.Contains(err.Error(), "schedule_create") {
+		t.Errorf("outside a run: %v, want a pointer to schedule_create", err)
+	}
+	if ops(fc) != "schedule.context" {
+		t.Errorf("ops = %s", ops(fc))
+	}
+
+	r, fc = scheduleRig(t, pA, runByPerson)
+	fc.againErr = &link.OpError{Code: "unsupported", Message: "no such op"}
+	if _, err := r.call("caller", "schedule_again", ask); err == nil || err.Error() != "this Cerea cannot plan another check yet; update it" {
+		t.Errorf("older Cerea: %v", err)
+	}
+	fc.againErr = &link.OpError{Code: "limit", Message: "20 extra checks in a row; tell the user."}
+	if _, err := r.call("caller", "schedule_again", ask); err == nil || !strings.Contains(err.Error(), "tell the user") {
+		t.Errorf("limit: %v", err)
+	}
+
+	// The rate window is the other schedule changes' own.
+	r, _ = scheduleRig(t, pA, runByPerson)
+	for i := 0; i < schedulesPerWindow; i++ {
+		if _, err := r.call("caller", "schedule_again", ask); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	if _, err := r.call("caller", "schedule_again", ask); err == nil || !strings.Contains(err.Error(), "rate limit") {
+		t.Errorf("over the window: %v", err)
+	}
+}
+
+// From a scheduled run, schedule_create follows the session's word unless the
+// run's own schedule was made by a run, or Cerea does not say.
+func TestScheduleCreateFromARun(t *testing.T) {
+	create := map[string]any{"name": "n", "prompt": "p", "recurrence": map[string]any{"type": "hours", "every": 1}, "permissionMode": "ask"}
+	for _, c := range []struct {
+		context string
+		guarded bool
+	}{
+		{runByPerson, false},
+		{runByRun, true},
+		{`{"scheduledRunOf":"sch_1","enabled":true}`, true},
+		{`{"scheduledRunOf":"sch_1","byRun":"no"}`, true},
+		{`nonsense`, true},
+	} {
+		r, fc := scheduleRig(t, pA, c.context)
+		out, err := r.call("caller", "schedule_create", create)
+		if c.guarded {
+			// The ask goes through galopin's card path (which Allow answers),
+			// never the no-card one.
+			if asks := r.asks(); len(asks) != 1 || asks[0].Metadata["reason"] != "scheduled run" {
+				t.Errorf("%s: asks = %v, want the scheduled-run ask", c.context, asks)
+			}
+			continue
+		}
+		if len(r.asks()) != 0 {
+			t.Errorf("%s: asked %v", c.context, r.asks())
+		}
+		if err != nil || !strings.Contains(out, `"autoApproved":true`) {
+			t.Errorf("%s: %s / %v, want created with no card", c.context, out, err)
+		}
+		if ops(fc) != "schedule.context,schedule.create" {
+			t.Errorf("%s: ops = %s", c.context, ops(fc))
+		}
 	}
 }

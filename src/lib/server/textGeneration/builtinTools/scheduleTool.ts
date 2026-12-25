@@ -6,8 +6,10 @@ import { collections } from "#lib/server/database.ts";
 import { isValidTimezone, validateRecurrence } from "#lib/server/schedules/recurrence.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { runStamp } from "#lib/server/schedules/runHeader.ts";
+import { offByCapOnly } from "#lib/server/schedules/again.ts";
 import {
 	createSchedule,
+	getSchedule,
 	MAX_NAME_LENGTH,
 	MAX_OCCURRENCES,
 	MAX_PROMPT_LENGTH,
@@ -37,6 +39,8 @@ export const SCHEDULE_TOOL_NAME = "schedule";
 /** What the assistant may make on a person's behalf: an approval is not a licence to fill their list. */
 export const MAX_ACTIVE_PER_CONVERSATION = 3;
 export const MAX_ASSISTANT_SCHEDULES_PER_HOUR = 10;
+/** Running schedules made by the runs of one schedule. */
+export const MAX_ACTIVE_PER_SCHEDULE_RUNS = 3;
 
 const inputSchema = z.object({
 	name: z.string().trim().min(1).max(MAX_NAME_LENGTH),
@@ -97,6 +101,8 @@ export function createScheduleTool(defaults: {
 	timezone?: string;
 	/** The turn's own token: the key a chat schedule runs with is made with it. */
 	token?: string;
+	/** The turn is a scheduled run: the schedule it is a run of. */
+	runOf?: string;
 }): BuiltinTool {
 	return {
 		name: SCHEDULE_TOOL_NAME,
@@ -179,6 +185,7 @@ export function createScheduleTool(defaults: {
 					token: await tokenNow(defaults.token, ctx.freshToken),
 					sessionId: ctx.sessionId,
 					confirmed: ctx.cleared === "person",
+					...(defaults.runOf ? { runOf: defaults.runOf } : {}),
 				});
 				return "error" in made ? made : { resultText: made.text };
 			} catch (err) {
@@ -211,8 +218,13 @@ interface CreateFromChat {
 	userId: ObjectId | undefined;
 	/** The person's own session token: the key a chat schedule runs with is made with it. */
 	token: string | undefined;
-	/** The session whose sign-in is judged: an app's by its own, never a web one. */
+	/**
+	 * The session whose sign-in is judged: an app's by its own, never a web one. A scheduled run's
+	 * (`schedule:<id>`) names no session, so the user's newest sign-in is judged.
+	 */
 	sessionId?: string;
+	/** A scheduled run is making it: the schedule it is a run of. */
+	runOf?: string;
 	/** The person confirmed it on a card, rather than their settings letting it run. */
 	confirmed: boolean;
 }
@@ -257,6 +269,26 @@ async function createOne(
 		clampSchedulePermission(value.permissionMode ?? "ask", userPolicy),
 		conversationPolicy
 	);
+	if (input.runOf) {
+		const own = await getSchedule(input.userId, input.runOf).catch(() => null);
+		// Gone, or switched off meanwhile by the user: its run makes nothing.
+		if (!own || (!own.enabled && !offByCapOnly(own))) {
+			return { error: "The schedule of this run is switched off, so it cannot make another." };
+		}
+		if (own.createdBy && own.createdBy.kind !== "person" && own.createdBy.byRunOf) {
+			return { error: "A schedule that a scheduled run made cannot make further schedules." };
+		}
+		const fromRuns = await collections.schedules.countDocuments({
+			userId: await ownerFilterValue(input.userId),
+			enabled: true,
+			"createdBy.byRunOf": input.runOf,
+		});
+		if (fromRuns >= MAX_ACTIVE_PER_SCHEDULE_RUNS) {
+			return {
+				error: `Runs of this schedule already have ${MAX_ACTIVE_PER_SCHEDULE_RUNS} running schedules. The user can delete or switch one off under Schedules.`,
+			};
+		}
+	}
 	const active = await collections.schedules.countDocuments({
 		userId: await ownerFilterValue(input.userId),
 		enabled: true,
@@ -297,6 +329,7 @@ async function createOne(
 					kind: "chat",
 					conversationId: input.conversationId.toString(),
 					title: conversation.title,
+					...(input.runOf ? { byRunOf: input.runOf } : {}),
 				},
 				token: input.token,
 				// The assistant wrote the text, whether or not the person confirmed it.

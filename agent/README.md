@@ -515,18 +515,21 @@ pages?, model?, offset?}`** (installed with the agent tools; capability
   credential file (or a link to one) is refused on every mode. PROTOCOL.md "Gateway
   tools".
 - **Schedule tools** (installed with the agent tools): `schedule_list`,
-  `schedule_create`, `schedule_update` and `schedule_delete` let a session's
-  model manage its owner's scheduled actions on this machine, through Cerea
-  (a machine call over the link; a Cerea too old for it is named in the
-  refusal). Creating one follows the session's Deny / Ask / Allow — the
-  blanket Allow covers it — except from a scheduled run, where it raises a card
-  on Ask and Auto (the guard against a schedule multiplying itself); on Allow
-  the ask is auto-answered once and the create runs, as every Allow call does.
-  A run pausing or deleting its own schedule needs no card, even on Deny; any other change
-  or delete asks on Ask and Auto (on Allow it runs, as every Allow call does). A local `--deny agents` refuses
-  all of it. Audited by schedule
-  id or name, never the prompt. See [PROTOCOL.md](PROTOCOL.md) §5 "Machine
-  calls" and §6 "Schedule tools".
+  `schedule_create`, `schedule_update`, `schedule_delete` and `schedule_again`
+  let a session's model manage its owner's scheduled actions on this machine,
+  through Cerea (a machine call over the link; a Cerea too old for it is named
+  in the refusal). Creating one follows the session's Deny / Ask / Allow — the
+  blanket Allow covers it — except from a run of a schedule that was itself
+  made by a run (or where Cerea does not say), where it raises a card on Ask and
+  Auto (the guard against schedules multiplying themselves); on Allow the ask
+  is auto-answered once and the create runs, as every Allow call does.
+  A scheduled run plans one more check of its own schedule with
+  `schedule_again` (15 minutes to 30 days ahead, at most 20 in a row), and
+  pauses or deletes its own schedule, with no card, even on Deny; any other
+  change or delete asks on Ask and Auto (on Allow it runs, as every Allow call
+  does). A local `--deny agents` refuses all of it. Audited by schedule id or
+  name, never the prompt. See [PROTOCOL.md](PROTOCOL.md) §5 "Machine calls"
+  and §6 "Schedule tools".
 - **The delegation skill** (written with the agent tools, never without
   them): `skills/delegation/SKILL.md` in the opencode config directory galopin
   owns (`internal/backend/opencode/skill.go`). It tells the model when to use

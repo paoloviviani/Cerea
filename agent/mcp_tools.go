@@ -121,13 +121,13 @@ var mcpTools = []mcpserve.Tool{
 	},
 	{
 		Name:        "schedule_list",
-		Description: "List this machine's scheduled actions (the person's schedules that run a prompt in a session here): id, name, timetable, timezone, paused, status, next and last run, workspace, session, mode, coordination grant, who created it, and self (true when you are a run of that schedule). Read-only; asks nothing. Use it before creating one, so you update an existing schedule instead of duplicating it.",
+		Description: "List this machine's scheduled actions (the person's schedules that run a prompt in a session here): id, name, timetable, timezone, paused, status, next and last run, workspace, session, mode, coordination grant, who created it, self (true when you are a run of that schedule) and again (an extra check already planned). Read-only; asks nothing. Use it before creating one, so you update an existing schedule instead of duplicating it.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"Anything, e.g. why you are listing. Ignored."}}}`),
 	},
 	{
 		Name: "schedule_create",
 		Description: "Create a scheduled action: a prompt Cerea runs on this machine on a timetable, long after this session ends. " +
-			"It follows this session's Deny / Ask / Allow like other tools (Ask shows the person a card with the whole schedule, prompt included; Deny refuses); when you are yourself a scheduled run, every create asks the person. " +
+			"It follows this session's Deny / Ask / Allow like other tools (Ask shows the person a card with the whole schedule, prompt included; Deny refuses); from a scheduled run whose schedule was itself made by a run, it asks the person. " +
 			"The schedule's mode can be no looser than yours, its coordination no wider than yours; at most 5 active agent-created schedules per machine, runs at least 15 minutes apart. Name it clearly: the person will see it in their Schedules list. " +
 			"Pass \"\" for a string you want defaulted and [] for no coordination.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short, clear name: what it does and why (it outlives you)."},` +
@@ -156,5 +156,12 @@ var mcpTools = []mcpserve.Tool{
 		Name:        "schedule_delete",
 		Description: "Delete one of this machine's schedules (id from schedule_list). Deleting a schedule you are a run of (self:true) goes through without a card, whatever this session's mode; deleting any other asks the person (and this session's Deny refuses it).",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"The schedule id, from schedule_list."}},"required":["id"]}`),
+	},
+	{
+		Name:        "schedule_again",
+		Description: "Plan ONE extra run of the schedule you are a run of, when what it checks is not finished yet (a build, a release, a reply still pending). Only in a scheduled run; asks nothing, in any mode. Choose the longest wait that makes sense, at least 15 minutes and at most 30 days, and say in note what to look at. Planning again replaces the check you planned before; at most 20 extra checks in a row, then tell the person. It changes nothing else about the schedule: do not create a new schedule for this, and pause or delete your own schedule when the job is done.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"in_minutes":{"type":"number","description":"Minutes from now, 15 to 43200; 0 when you give at."},` +
+			`"at":{"type":"string","description":"Or the exact time, ISO 8601 with its offset or Z, such as 2026-01-31T09:00:00+01:00; \"\" when you give in_minutes."},` +
+			`"note":{"type":"string","description":"What that run should look at (at most 1000 characters); \"\" for none."}}}`),
 	},
 }

@@ -139,7 +139,7 @@ Usage:
                bash can read opencode's server password out of its own
                environment, a ceiling that lets bash run lets a hijacked
                session widen its own rules, which is why bash asks by default.
-               schedule caps the agent's schedule_create/_update/_delete
+               schedule caps the agent's schedule_create/_update/_delete/_again
                (ask: every change shows a card, even a run pausing itself;
                deny: no schedule tool works at all).
   --permission-rule KEY=ACTION  This machine's own rule for KEY (repeatable;
@@ -192,7 +192,7 @@ Usage:
                 --allow-command-shell restates the default.
    --no-agent-tools  Install none of galopin's agent-coordination tools
                 (session_list/session_read/session_spawn/session_send, and
-                schedule_list/schedule_create/schedule_update/schedule_delete, and
+                schedule_list/schedule_create/schedule_update/schedule_delete/schedule_again, and
                 show_user) into opencode, and
                 leave OPENCODE_CONFIG_DIR alone (default: installed; a read needs
                 a person's approval each time unless a rule for session_read says

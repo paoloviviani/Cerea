@@ -53,7 +53,7 @@ import {
 	workspaceNameOn,
 } from "#lib/server/code/agentSessions.ts";
 import { promptIsPersons, promptWriterOf } from "#lib/server/schedules/promptAuthor.ts";
-import { runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts";
+import { noteLine, runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts";
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
 import { OpError, type Session } from "#lib/types/machineProtocol.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
@@ -199,7 +199,7 @@ registerExecutor({
 		].join(" › ");
 	},
 
-	async run({ schedule, now, previousRun }) {
+	async run({ schedule, now, previousRun, trigger, note }) {
 		const target = parseTarget(schedule.target);
 		if (!target) return { status: "failed", detail: "The schedule's target is not valid." };
 
@@ -325,21 +325,30 @@ registerExecutor({
 			await sendPrompt(
 				link,
 				session.id,
-				// One header line, then the person's prompt untouched.
+				// One header line, the prompt untouched, then the previous run's note: a reviewer is
+				// shown only the start of a long text, and that must be what was asked.
 				`${scheduledRunHeader({
 					name: schedule.name,
 					recurrence: schedule.recurrence,
 					timezone: schedule.timezone,
 					previousRunAt: previousRun?.firedAt,
 					now,
-				})}\n\n${schedule.prompt}`,
+					extra: trigger === "again",
+					// An older galopin has no tool for it.
+					canCheckAgain: device.backends?.some((b) => b.capabilities.scheduleAgain) ?? false,
+				})}\n\n${schedule.prompt}${note ? `\n\n${noteLine(note, "agent")}` : ""}`,
 				{
 					userId,
 					deviceId: target.deviceId,
 					// The user's own words only when a person wrote the schedule's current prompt (ADR 0156).
-					source: promptIsPersons(schedule)
-						? { origin: "schedule" }
-						: { origin: "schedule-model", writer: promptWriterOf(schedule) },
+					// A note in the text is an agent's, so then the text is not the user's words either.
+					source:
+						promptIsPersons(schedule) && !note
+							? { origin: "schedule" }
+							: {
+									origin: "schedule-model",
+									writer: promptIsPersons(schedule) ? "agent" : promptWriterOf(schedule),
+								},
 				}
 			);
 		} catch (err) {
@@ -388,6 +397,7 @@ export async function disableSchedulesForDevice(
 				disabledReason: reason,
 				updatedAt: new Date(),
 			},
+			$unset: { again: "" },
 		}
 	);
 	return modifiedCount;
