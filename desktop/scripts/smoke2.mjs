@@ -359,14 +359,14 @@ try {
 			})
 		);
 		const mcp4 = join(cfg4, "mcp.json");
-		// A Playwright browser set up from the command line, in the folder the first profile shares with it.
-		const standalone = {
+		// The browser of another app install, by its own connect file.
+		const elsewhere = {
 			command: "node",
-			args: ["/somewhere/cli.js", "--user-data-dir", join(cfg4, "browser", "playwright-profile")],
+			args: ["browser", "mcp-launch", "--connect-file", "/somewhere/cdp-endpoint"],
 		};
 		writeFileSync(
 			mcp4,
-			JSON.stringify({ mcpServers: { notes: {}, "cerea-playwright": standalone } })
+			JSON.stringify({ mcpServers: { notes: {}, "cerea-playwright": elsewhere } })
 		);
 		// A galopin that answers the files commands from a file, and the real one for everything else.
 		const realGalopin = join(root, "resources", "galopin", "galopin");
@@ -406,7 +406,7 @@ try {
 			throw new Error("the capability list never showed");
 		};
 
-		// 4a. the standalone browser is kept when the user says no, and the row says so
+		// 4a. another install's browser is kept when the user says no, and the row says so
 		{
 			const app = launch(ud4, env4);
 			await app.ready;
@@ -417,13 +417,13 @@ try {
 			assert.equal(by("Connectors").button, "Edit connectors\u2026", JSON.stringify(r));
 			assert.match(by("Coding agents").text, /Not added/);
 			assert.equal(by("Coding agents").button, "Add coding agents");
-			assert.match(by("Browser").text, /separate browser/);
+			assert.match(by("Browser").text, /another app profile or install/);
 			assert.equal(by("Browser").button, "Use this app's browser");
 			assert.match(by("Folders").text, /No folders shared yet/);
-			assert.equal(
-				JSON.parse(readFileSync(mcp4, "utf8")).mcpServers["cerea-playwright"].args[1],
-				"--user-data-dir",
-				"the standalone browser was not replaced without a yes"
+			assert.deepEqual(
+				JSON.parse(readFileSync(mcp4, "utf8")).mcpServers["cerea-playwright"].args,
+				elsewhere.args,
+				"the other browser was not replaced without a yes"
 			);
 			const hidden = await read(app, "return document.getElementById('g-tools').hidden");
 			assert.equal(hidden, true, "no coding tools on a connectors-only pairing");
@@ -432,10 +432,10 @@ try {
 			const info = await app.hook("galopininfo", "GINFO");
 			assert.equal(info.mode, "connectors");
 			assert.equal(info.codeAgents, "allowed");
-			assert.equal(info.browser.owner, "standalone");
+			assert.equal(info.browser.owner, "other");
 			await app.hook(`screenshot ${join(SHOTS, "this-computer-connectors.png")}`, "SHOT");
 			step(
-				"a connectors-only pairing lists its capabilities; a standalone browser is not the app's and is kept without a yes"
+				"a connectors-only pairing lists its capabilities; another install's browser is kept without a yes"
 			);
 
 			// 4b. shared folders: add, allow changes, remove
@@ -471,7 +471,7 @@ try {
 			await app.stop();
 		}
 
-		// 4c. a yes replaces the standalone browser with the app's; the row is then a check
+		// 4c. a yes replaces the other browser with this app's; the row is then a check
 		{
 			const app = launch(ud4, { ...env4, CEREA_DESKTOP_TEST_CONFIRM: "1" });
 			await app.ready;
@@ -484,7 +484,7 @@ try {
 			assert.equal(
 				owner,
 				"app",
-				`the app's browser replaced the standalone one: ${JSON.stringify(entry)}`
+				`the app's browser replaced the other one: ${JSON.stringify(entry)}`
 			);
 			assert.ok(entry.args.includes("--connect-file"));
 			await open(app);
@@ -496,16 +496,42 @@ try {
 			await app.stop();
 		}
 
-		// 4c2. the retired cerea-browser entry (ADR 0144) is replaced with no question: it is gone from Cerea
+		// 4c1. a server the user wrote under the browser's name is kept without a yes
+		{
+			const mine = { command: "node", args: ["/somewhere/mine.js"] };
+			writeFileSync(mcp4, JSON.stringify({ mcpServers: { notes: {}, "cerea-playwright": mine } }));
+			const app = launch(ud4, env4);
+			await app.ready;
+			await wait(2500);
+			await open(app);
+			const row = (await rows(app)).find((x) => x.text.startsWith("Browser"));
+			assert.match(row.text, /Your own cerea-playwright entry/);
+			assert.equal(row.button, "Use this app's browser");
+			assert.deepEqual(JSON.parse(readFileSync(mcp4, "utf8")).mcpServers["cerea-playwright"], mine);
+			step("a server written by hand under the browser's name is kept without a yes");
+			await app.stop();
+		}
+
+		// 4c2. a browser an older galopin ran by itself is replaced with no question
 		{
 			writeFileSync(
 				mcp4,
 				JSON.stringify({
 					mcpServers: {
 						notes: {},
+						"cerea-playwright": {
+							command: "node",
+							args: [
+								"/somewhere/cli.js",
+								"--user-data-dir",
+								join(cfg4, "browser", "playwright-profile"),
+							],
+						},
+						// galopin removes only what it says it wrote
 						"cerea-browser": {
 							command: "node",
-							args: ["/somewhere/runtime.mjs", "--state-dir", cfg4],
+							args: ["/somewhere/runtime.mjs"],
+							description: "Browser (managed by 'galopin browser')",
 						},
 					},
 				})
@@ -521,13 +547,11 @@ try {
 			assert.equal(
 				owner,
 				"app",
-				`the app's Playwright browser replaced the retired one: ${JSON.stringify(servers)} ${JSON.stringify(await app.hook("applog", "APPLOG"))}`
+				`the app's browser replaced the standalone one: ${JSON.stringify(servers)} ${JSON.stringify(await app.hook("applog", "APPLOG"))}`
 			);
 			assert.ok(!servers["cerea-browser"], "the retired entry is gone");
 			assert.ok(servers["cerea-playwright"].args.includes("--connect-file"));
-			step(
-				"the retired cerea-browser entry is replaced by the app's Playwright browser with no question"
-			);
+			step("a standalone browser of an older galopin is replaced by the app's with no question");
 			await app.stop();
 		}
 

@@ -109,9 +109,7 @@
 <section id="browser" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.browser.title"]()}</h2>
-		<p class="text-xs text-ink-faint">
-			<Rich parts={m["admin.browser.description"].parts({})} tags={{ code }} />
-		</p>
+		<p class="text-xs text-ink-faint">{m["admin.browser.description"]()}</p>
 	</div>
 
 	{#if failure}

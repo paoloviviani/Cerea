@@ -987,10 +987,13 @@ describe("what the web interface's screens draw and send", () => {
 		expect(drawn.map((c) => c.name)).toEqual(["c off", "b files", "a agent"]);
 		expect(drawn).toEqual(
 			// Not drawn by the tab.
-			before.map(({ pairedAt: _p, serversAt: _s, browserHeadless: _h, ...view }) => view)
+			before.map(({ pairedAt: _p, serversAt: _s, ...view }) => view)
 		);
 		expect(drawn[0]).toMatchObject({ canUseForAgents: true, mode: "connectors" });
-		expect(drawn[1]).toMatchObject({ online: false, browserRetired: true, browser: "offline" });
+		// An old galopin's `cerea-browser` is neither a browser nor a connector.
+		expect(drawn[1]).toMatchObject({ online: false });
+		expect(drawn[1].browser).toBeUndefined();
+		expect(drawn[1].servers.map((s) => s.name)).toEqual(["notes", "crm"]);
 	});
 
 	it("says which computers offer connectors, and when each last changed", async () => {

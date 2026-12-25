@@ -1,6 +1,6 @@
 /** What the galopin tab shows, worked out from files and PATH (no galopin command needed). */
 import { existsSync, readFileSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, normalize, resolve, sep } from "node:path";
 import type { OwnEngine, Tool } from "../shared/ipc.ts";
 
 export const TOOL_LABELS: Record<Tool, string> = {
@@ -82,54 +82,98 @@ export function toolsInfo(opts: {
 	}));
 }
 
-/**
- * Whose browser entry (`cerea-playwright`, or the retired `cerea-browser`) mcp.json holds. `app` only when the entry drives THIS profile's connect
- * file (the endpoint file the app writes for the profile, `--connect-file`); any other entry (a
- * standalone browser from the command line, or the connect file of another profile or install) is
- * `standalone`, which the app never reports as its own and never replaces without asking.
- */
-export type BrowserOwner = "app" | "standalone" | "none";
-
-export function browserOwner(entry: unknown, connectFile: string | undefined): BrowserOwner {
-	if (entry === undefined || entry === null) return "none";
-	const args = (entry as { args?: unknown }).args;
-	if (!Array.isArray(args) || !connectFile) return "standalone";
-	const at = args.indexOf("--connect-file");
-	const value = at >= 0 ? args[at + 1] : undefined;
-	return typeof value === "string" && resolve(value) === resolve(connectFile)
-		? "app"
-		: "standalone";
+/** A flag's value in a server entry's arguments, as `--flag value` or `--flag=value`. */
+function flagValue(entry: unknown, flag: string): string | undefined {
+	const args = (entry as { args?: unknown } | null | undefined)?.args;
+	if (!Array.isArray(args)) return undefined;
+	for (const [i, arg] of args.entries()) {
+		if (typeof arg !== "string") continue;
+		if (arg === flag) return typeof args[i + 1] === "string" ? args[i + 1] : undefined;
+		if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+	}
+	return undefined;
 }
 
-/** The managed browser entries: Playwright MCP (ADR 0144) and the retired runtime an older galopin may still have. Either is the browser, not a connector. */
-const BROWSER_ENTRIES = ["cerea-playwright", "cerea-browser"] as const;
+/**
+ * Whether what a browser entry runs is gone: the Playwright MCP that `galopin browser setup`
+ * installs in the entry's state directory, or what setup recorded about it.
+ */
+export function engineMissing(
+	entry: unknown,
+	exists: (p: string) => boolean = existsSync
+): boolean {
+	const stateDir = flagValue(entry, "--state-dir");
+	if (stateDir === undefined) return false;
+	const dir = join(stateDir, "browser");
+	return !(
+		exists(join(dir, "playwright-mcp", "node_modules", "@playwright", "mcp", "cli.js")) &&
+		exists(join(dir, "playwright.json"))
+	);
+}
+
+/**
+ * Whose browser entry (`cerea-playwright`) mcp.json holds: `app` when it drives THIS profile's connect
+ * file (the endpoint file the app writes for the profile, `--connect-file`), `other` when it drives
+ * the connect file of another profile or install, `custom` when it has no connect file and galopin
+ * did not write it (the user's own server under that name). The app never replaces `other` or
+ * `custom` without asking. No entry, or a browser an older galopin ran by itself, is `none`: the app
+ * registers its own.
+ */
+export type BrowserOwner = "app" | "other" | "custom" | "none";
+
+export function browserOwner(
+	entry: unknown,
+	connectFile: string | undefined,
+	stateDir: string
+): BrowserOwner {
+	if (entry === undefined) return "none";
+	const value = flagValue(entry, "--connect-file");
+	if (value === undefined) return writtenByGalopin(entry, stateDir) ? "none" : "custom";
+	return connectFile && resolve(value) === resolve(connectFile) ? "app" : "other";
+}
+
+/**
+ * Whether galopin wrote an entry: it says so, or it runs what is in galopin's own browser folder.
+ * The same rule as `writtenByGalopin` in agent/browser_retire.go.
+ */
+function writtenByGalopin(entry: unknown, stateDir: string): boolean {
+	const { args, description } = (entry ?? {}) as { args?: unknown; description?: unknown };
+	if (typeof description === "string" && description.includes("managed by 'galopin browser'"))
+		return true;
+	const dir = join(stateDir, "browser");
+	return (
+		Array.isArray(args) &&
+		args.some((a) => {
+			if (typeof a !== "string" || a === "") return false;
+			const path = normalize(a);
+			return path === dir || path.startsWith(dir + sep);
+		})
+	);
+}
+
+/** The managed browser entries: the browser, not a connector. `cerea-browser` is an old one galopin removes. */
+const BROWSER_ENTRIES = ["cerea-playwright", "cerea-browser"];
 
 /**
  * How many local connectors mcp.json lists (the browser is not one of them), and whose browser entry it
- * holds. `engine` is "playwright" when that entry is Playwright's (galopin keeps one browser entry at a
- * time; the Playwright one wins if a hand edit left both), `retired` when it is the old `cerea-browser`,
- * which the app replaces at start (`galopin browser setup` moves the computer over). Playwright drives
- * this app's panel through `galopin browser mcp-launch --connect-file <file>`, the same flag.
+ * holds. Playwright drives this app's panel through `galopin browser mcp-launch --connect-file <file>`.
  */
 export function mcpSummary(
 	file: string,
 	connectFile?: string
-): { connectors: number; browser: BrowserOwner; engine?: "playwright"; retired?: true } {
+): { connectors: number; browser: BrowserOwner; engineMissing: boolean } {
 	try {
 		const servers =
 			(JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: Record<string, unknown> })
 				.mcpServers ?? {};
-		const name = BROWSER_ENTRIES.find((n) => servers[n] !== undefined && servers[n] !== null);
 		return {
-			connectors: Object.keys(servers).filter(
-				(n) => !(BROWSER_ENTRIES as readonly string[]).includes(n)
-			).length,
-			browser: browserOwner(name ? servers[name] : undefined, connectFile),
-			...(name === "cerea-playwright" ? { engine: "playwright" as const } : {}),
-			...(name === "cerea-browser" ? { retired: true as const } : {}),
+			connectors: Object.keys(servers).filter((n) => !BROWSER_ENTRIES.includes(n)).length,
+			// galopin's state directory is the one mcp.json is in
+			browser: browserOwner(servers["cerea-playwright"], connectFile, dirname(file)),
+			engineMissing: engineMissing(servers["cerea-playwright"]),
 		};
 	} catch {
-		return { connectors: 0, browser: "none" };
+		return { connectors: 0, browser: "none", engineMissing: false };
 	}
 }
 

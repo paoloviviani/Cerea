@@ -154,7 +154,7 @@ async function item(
 			browser: local?.browser ?? null,
 			browserDefault: local?.browserDefault === true,
 			offered: local !== null,
-			browserReason: local?.browserRetired ? "outdated" : null,
+			browserReason: null,
 		},
 	};
 }

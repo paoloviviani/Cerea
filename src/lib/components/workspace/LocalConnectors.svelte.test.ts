@@ -76,7 +76,7 @@ function computer(view: LocalMachineView) {
 			servers: view.servers,
 			browser: view.browser ?? null,
 			browserDefault: view.browserDefault === true,
-			browserReason: view.browserRetired ? "outdated" : null,
+			browserReason: null,
 			offered: true,
 		},
 	};
@@ -634,19 +634,6 @@ describe("LocalConnectors", () => {
 			];
 			await vi.waitFor(() => expect(boxes()).toHaveLength(2));
 			expect(boxes().map((b) => b.checked)).toEqual([true, false]);
-		});
-	});
-
-	describe("the browser's state", () => {
-		it("says a computer that still has the retired browser needs galopin updated, with no Open browser", async () => {
-			stubApi(() => [machine({ id: "m1", name: "a", browser: "problem", browserRetired: true })]);
-			const screen = await mount({ browserUseEnabled: true });
-			await expect
-				.element(screen.getByText(/Browser: an old version, update galopin/))
-				.toBeInTheDocument();
-			expect(
-				screen.baseElement.querySelector('[data-testid="local-machine-open-browser"]')
-			).toBeNull();
 		});
 	});
 });

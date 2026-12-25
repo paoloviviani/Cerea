@@ -659,6 +659,9 @@ jobs:
         env:
           E2E_SKIP_BUILD: "1"
           E2E_APPS_RENDER: "1"
+          # tests/playwright-browser-e2e.spec.ts: galopin installs the pinned @playwright/mcp from
+          # npm, as `browser setup` does on a user's computer; the spec skips itself without this.
+          E2E_PLAYWRIGHT_ENGINE: "1"
       # The S3 run is the same specs against a bucket: once, on shard 1, not four times.
       - name: Blob store on S3 (RustFS)
         if: ${{ !cancelled() && matrix.shard == 1 }}

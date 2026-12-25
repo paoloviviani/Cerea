@@ -179,19 +179,45 @@ func insertMember(b []byte, open int, key string, value []byte, parentIndent, un
 // editMcpServers inserts or replaces the server `name` (value non-nil) or removes it (value nil)
 // in the mcp.json at path, leaving everything else as it was. It reports whether anything changed.
 func editMcpServers(path, name string, value []byte) (bool, error) {
+	return editMcpServersIf(path, name, value, nil)
+}
+
+// mcpEditRead, when a test sets it, runs between the read and the write of an edit.
+var mcpEditRead func()
+
+// editMcpServersIf is editMcpServers that goes ahead only when `when` accepts the server as it is in
+// the very bytes being edited (nil when there is none). Read, decision and write happen under one
+// lock that every galopin editing this mcp.json takes, so that no other edit comes between them.
+func editMcpServersIf(path, name string, value []byte, when func(current []byte) bool) (bool, error) {
 	target := path
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		target = resolved
 	}
+	if value == nil {
+		if _, err := os.Stat(target); os.IsNotExist(err) {
+			return false, nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return false, err
+	}
+	unlock, err := lockDir(filepath.Dir(target))
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	defer unlock()
 	body, err := os.ReadFile(target)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
+	}
+	if mcpEditRead != nil {
+		mcpEditRead()
 	}
 	perm := os.FileMode(0o600)
 	if st, err := os.Stat(target); err == nil {
 		perm = st.Mode().Perm()
 	}
-	out, changed, err := editServersText(body, name, value)
+	out, changed, err := editServersText(body, name, value, when)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w, so it was left alone", path, err)
 	}
@@ -201,16 +227,13 @@ func editMcpServers(path, name string, value []byte) (bool, error) {
 	if !json.Valid(out) {
 		return false, fmt.Errorf("%s: the edit would not be valid JSON, so it was left alone", path)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return false, err
-	}
 	return true, writeFileAtomic(target, out, perm)
 }
 
-func editServersText(body []byte, name string, value []byte) ([]byte, bool, error) {
+func editServersText(body []byte, name string, value []byte, when func([]byte) bool) ([]byte, bool, error) {
 	keyJSON, _ := json.Marshal(name)
 	if len(bytes.TrimSpace(body)) == 0 {
-		if value == nil {
+		if value == nil || (when != nil && !when(nil)) {
 			return nil, false, nil
 		}
 		var pretty bytes.Buffer
@@ -230,7 +253,7 @@ func editServersText(body []byte, name string, value []byte) ([]byte, bool, erro
 	topIndent := lineIndent(body, top)
 	servers := find(topMembers, "mcpServers")
 	if servers == nil {
-		if value == nil {
+		if value == nil || (when != nil && !when(nil)) {
 			return nil, false, nil
 		}
 		unit := "\t"
@@ -263,6 +286,15 @@ func editServersText(body []byte, name string, value []byte) ([]byte, bool, erro
 		unit = indentUnit(lineIndent(body, topMembers[0].keyStart), topIndent)
 	}
 	existing := find(serverMembers, name)
+	if when != nil {
+		var current []byte
+		if existing != nil {
+			current = body[existing.valStart:existing.valEnd]
+		}
+		if !when(current) {
+			return nil, false, nil
+		}
+	}
 	switch {
 	case value == nil && existing == nil:
 		return nil, false, nil

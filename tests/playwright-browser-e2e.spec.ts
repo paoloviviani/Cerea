@@ -1,18 +1,18 @@
 /**
  * The chat drives the Playwright browser end to end, with approvals (ADR 0144, #666 + #667).
  *
- * Nothing is stubbed between the chat and the page except the model: a real `galopin run
- * --connectors-only`, paired to the app, with `galopin browser setup` and
- * `enable --headless` run as a user would run them (the real pinned
- * `@playwright/mcp`, headless Chromium), a local page with a form, and a
- * scripted model that calls the browser tools. What is read back is what the user sees (the
+ * Stubbed between the chat and the page are only the model and the desktop app's window: a real
+ * `galopin run --connectors-only`, paired to the app, with `galopin browser setup` and `enable` run as
+ * the desktop app runs them (the real pinned `@playwright/mcp`, attached over a unix socket to a
+ * headless Chromium, `standInApp.ts`), a local page with a form, and a scripted model that calls the
+ * browser tools. What is read back is what the user sees (the
  * approval card, with its screenshot) and what the page's own server received.
  *
  * It also covers downloads into the conversation, uploads of a conversation file and of a shared
  * folder's file (`$file`, staging, approval), the one-browser lease (ADR 0144 §7), and "Allow again
  * in this task" across the entries of a list.
  *
- * It needs npm's registry (the engine installs `@playwright/mcp` from a lockfile and downloads a Chromium)
+ * It needs npm's registry (galopin installs `@playwright/mcp` from a lockfile)
  * so it skips in CI unless `E2E_PLAYWRIGHT_ENGINE=1` says the job has it.
  */
 import { randomUUID } from "node:crypto";
