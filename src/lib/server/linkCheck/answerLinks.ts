@@ -82,9 +82,12 @@ function targetEnd(text: string, from: number): number {
 	return at;
 }
 
-function runEnd(text: string, from: number, stop: RegExp): number {
+/** `label`: stop at `](` too. Reading past it would read the rest of the run once per link. */
+function runEnd(text: string, from: number, stop: RegExp, label = false): number {
 	let at = from;
-	while (at < text.length && !stop.test(text[at])) at += 1;
+	while (at < text.length && !stop.test(text[at]) && !(label && text.startsWith("](", at))) {
+		at += 1;
+	}
 	return at;
 }
 
@@ -112,7 +115,25 @@ function trimmedEnd(url: string): number {
 	return end;
 }
 
-function scan(prose: string, keys: Set<string>, interrupted: boolean) {
+/**
+ * A bare address as far as its first character beyond ASCII: text glued to it, such as `»` or `。`,
+ * is drawn as part of the link. Not where an accented, Greek or Cyrillic letter stands there, nor
+ * where that would leave a path or a parameter without its value: those belong to the address.
+ */
+function unglued(href: string): string | undefined {
+	const at = href.search(/[\u0080-\uffff]/);
+	if (at < 0 || /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]/u.test(href.slice(at))) {
+		return undefined;
+	}
+	const cut = href.slice(0, at);
+	const kept = cut.slice(0, trimmedEnd(cut));
+	// Before trimming, for a `_`.
+	const open =
+		/[=\-_]$/.test(cut) || (kept.endsWith("/") && !/^(?:https?:\/\/)?[^/?#]+\/$/i.test(kept));
+	return open ? undefined : kept;
+}
+
+function scan(prose: string, keys: Set<string>, interrupted: boolean, cuts?: Map<string, string>) {
 	const images = imageLabelEnds(prose);
 	const starts = /https?:\/\/|www\./gi;
 	for (let match = starts.exec(prose); match; match = starts.exec(prose)) {
@@ -124,6 +145,7 @@ function scan(prose: string, keys: Set<string>, interrupted: boolean) {
 		const angle = prose[at - 1] === "<";
 		let end: number;
 		let href: string;
+		let short: string | undefined;
 		/** A link that stops where an interrupted answer does may be half of one. */
 		let cut = false;
 		if (inline || definition) {
@@ -133,27 +155,38 @@ function scan(prose: string, keys: Set<string>, interrupted: boolean) {
 			href = prose.slice(at, end).replace(/\\([!-/:-@[-`{-~])/g, "$1");
 			if (inline && images.has(at - inline[0].length)) href = "";
 		} else {
-			end = runEnd(prose, at, angle ? /[\s<>]/ : line.startsWith("|") ? /[\s<|]/ : /[\s<]/);
+			const stop = angle ? /[\s<>]/ : line.startsWith("|") ? /[\s<|]/ : /[\s<]/;
+			end = runEnd(prose, at, stop, true);
 			// `[https://a](https://b)`: a link's label is not a link of its own.
-			const label = prose.slice(at, end).indexOf("](");
-			if (label >= 0) end = at + label;
+			const label = prose.startsWith("](", end);
 			const complete = angle && prose[end] === ">";
 			cut = !complete && end === prose.length;
-			href = label >= 0 ? "" : prose.slice(at, end);
-			if (!complete) href = href.slice(0, trimmedEnd(href));
+			href = label ? "" : prose.slice(at, end);
+			if (!complete) {
+				href = href.slice(0, trimmedEnd(href));
+				short = unglued(href);
+			}
 			if (/^www\./i.test(href)) href = `http://${href}`;
+			if (short && /^www\./i.test(short)) short = `http://${short}`;
 		}
 		starts.lastIndex = Math.max(end, at + match[0].length);
 		const key = interrupted && cut ? null : linkKey(href);
 		if (key) keys.add(key);
+		const other = key && short ? linkKey(short) : null;
+		if (key && other && other !== key) cuts?.set(key, other);
 	}
 }
 
 /**
  * The links of an answer, as `linkKey` forms; `undefined` when the answer is too large to read.
- * `interrupted`: the answer was stopped or cut.
+ * `interrupted`: the answer was stopped or cut. `cuts` takes, by key, the other key a bare link may
+ * stand for when text is glued to it.
  */
-export function answerLinks(content: string, interrupted = false): string[] | undefined {
+export function answerLinks(
+	content: string,
+	interrupted = false,
+	cuts?: Map<string, string>
+): string[] | undefined {
 	if (!/https?:\/\/|www\./i.test(content)) return [];
 	if (content.length > MAX_CONTENT) return undefined;
 	if (content.split(/<artifact/i, MAX_ARTIFACT_TAGS + 2).length > MAX_ARTIFACT_TAGS + 1) {
@@ -171,6 +204,6 @@ export function answerLinks(content: string, interrupted = false): string[] | un
 		if (key) keys.add(key);
 		return " ";
 	});
-	scan(rest, keys, interrupted && segments.at(-1)?.type !== "artifact");
+	scan(rest, keys, interrupted && segments.at(-1)?.type !== "artifact", cuts);
 	return [...keys];
 }

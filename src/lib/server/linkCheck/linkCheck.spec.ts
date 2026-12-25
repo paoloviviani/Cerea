@@ -12,6 +12,7 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 import { checkAnswerLinks, unseenLinksOf, type LinkCheckInput } from "./index";
+import { linkKey } from "#lib/utils/linkKey.ts";
 import { answerLinks } from "./answerLinks";
 import { find, normalise, probesOf } from "./search";
 
@@ -157,6 +158,27 @@ describe("a link found in a text", () => {
 		["https://arxiv.org/pdf/2101.00001v2.pdf", "https://arxiv.org/abs/2101.00001"],
 		["10.48550/arXiv.2101.00001", "https://arxiv.org/abs/2101.00001"],
 		["arXiv: hep-th/9901001", "https://arxiv.org/abs/hep-th/9901001"],
+		["https://site.org/a?utm_source=nl&id=42", "https://site.org/a?id=42"],
+		["https://site.org/a?id=42&utm_term=a%20b&p=2", "https://site.org/a?id=42&p=2"],
+		["https://site.org/a?a=1&&b=2", "https://site.org/a?a=1&b=2"],
+		["https://site.org/a/./c/../b", "https://site.org/a/b"],
+		["https://site.org/a?x=1&nbsp;", "https://site.org/a?x=1"],
+		["https://site.org/a&hellip;", "https://site.org/a"],
+		["https://site.org/a?x=1&hellip;more", "https://site.org/a?x=1"],
+		["https://site.org/a?x=1&amp;amp;y=2", "https://site.org/a?x=1&y=2"],
+		["https://site.org/a?x=1&amp;amp;amp;y=2", "https://site.org/a?x=1&y=2"],
+		["git clone https://github.com/org/repo.git", "https://github.com/org/repo"],
+		["https://pub.org/doi/10.1000/xy.pdf", "https://doi.org/10.1000/xy"],
+		["https://pub.org/content/10.1000/xyv2.full.pdf", "https://doi.org/10.1000/xy"],
+		["https://pub.org/articles/10.1000/xy/full", "https://doi.org/10.1000/xy"],
+		["https://pub.org/10.1000/xy/abstract", "https://doi.org/10.1000/xy"],
+		["https://pub.org/10.1000/xy/epdf", "https://doi.org/10.1000/xy"],
+		["https://pub.org/meta/10.1000/xy/meta", "https://doi.org/10.1000/xy"],
+		["https://pub.org/doi10.1000/xy", "https://doi.org/10.1000/xy"],
+		["https://arxiv.org/abs/2101.00001?context=cs", "https://arxiv.org/abs/2101.00001"],
+		["https://youtu.be/dQw4w9WgXcQ?si=abc", "https://youtube.com/watch?v=dQw4w9WgXcQ"],
+		["youtube.com/watch?list=1&v=dQw4w9WgXcQ&t=2", "https://youtu.be/dQw4w9WgXcQ"],
+		["_https://site.org/a_ (the guide)", "https://site.org/a"],
 	])("accounts: %s", async (text, address) => {
 		expect(await accounts(text, address)).toBe(true);
 	});
@@ -176,8 +198,87 @@ describe("a link found in a text", () => {
 		["https://site.org.evil.net/a", "https://site.org"],
 		["12101.00001 and 2101.000012", "https://arxiv.org/abs/2101.00001"],
 		["doi 10.1000/xy2", "https://doi.org/10.1000/xy"],
+		["https://pub.org/10.1000/xy/fulltext", "https://doi.org/10.1000/xy"],
+		["https://wiki.org/wiki/Mercury_(planet)", "https://wiki.org/wiki/Mercury"],
+		["https://wiki.org/wiki/Paris,_France", "https://wiki.org/wiki/Paris"],
+		["https://site.org/a/@user", "https://site.org/a"],
+		["https://site.org/a/../b", "https://site.org/a"],
+		["https://site.org/a.github", "https://site.org/a"],
+		["https://youtu.be/dQw4w9WgXcQx", "https://youtube.com/watch?v=dQw4w9WgXcQ"],
 	])("does not account: %s for %s", async (text, address) => {
 		expect(await accounts(text, address)).toBe(false);
+	});
+
+	it("is not judged when it is too long to search for", async () => {
+		const long = `https://site.org/a?sig=${"x".repeat(3_000)}`;
+		expect(await unseen(answerWith(`[s](${long}) ${linked}`))).toEqual([LINK]);
+	});
+
+	it("may be a bare link's, without the text glued to it", async () => {
+		const answer = answerWith("Voir «https://site.org/x» et https://site.org/cjk。谢谢");
+		const branch = [user("site.org/x, site.org/cjk")];
+		expect(await unseen(answer, branch)).toEqual([]);
+		expect(await unseen(answerWith("https://site.org/x"), [answer])).toEqual([]);
+		const opened = tool("open", { url: "https://site.org/x" }, "ok", { builtin: false });
+		expect(await unseen(answerWith("https://site.org/x…", opened))).toEqual([]);
+		expect(
+			await unseen(answerWith("https://site.org/wiki/東京"), [user("site.org/wiki/")])
+		).toEqual(["https://site.org/wiki/%E6%9D%B1%E4%BA%AC"]);
+	});
+
+	it("accounts for itself wherever it is written verbatim", async () => {
+		const addresses = [
+			"https://site.org",
+			"https://site.org/",
+			"http://www.Site.org:80/A/B/",
+			"https://site.org:8443/a",
+			"https://site.org/a/b.html#part-2",
+			"https://site.org/a//b",
+			"https://site.org/a/./b/../c",
+			"https://site.org/a/b/..",
+			"https://site.org/a/%2e%2e/b",
+			"https://site.org/a?",
+			"https://site.org/a?id=1&page=2",
+			"https://site.org/a?id=1&&page=2&",
+			"https://site.org/a?&id=1",
+			"https://site.org/a/?utm_source=nl",
+			"https://site.org/a?utm_source=nl&id=42",
+			"https://site.org/a?id=42&utm_medium=e-mail&utm_campaign=a+b&page=2",
+			"https://site.org/a?utm_term=a%20b&fbclid=Iw-_0&id=42&gclid=x.y",
+			"https://site.org/search?q=a+b%26c&hl=en",
+			"https://site.org/r?u=https%3A%2F%2Fother.org%2Fa%3Fb%3D1%26utm_source%3Dx",
+			"https://site.org/p?k[0]=1&k%5B1%5D=2",
+			"https://site.org/wiki/A_(b)",
+			"https://site.org/wiki/Paris,_France",
+			"https://site.org/caf%C3%A9/%E6%9D%B1",
+			"https://site.org/café",
+			"https://münchen.de/straße",
+			"https://site.org/@user/post-1",
+			"https://site.org/~user/_x_",
+			"https://github.com/org/repo.git",
+			"https://web.archive.org/web/2020/https://site.org/x?utm_source=a&id=1",
+			"https://doi.org/10.1002/(SICI)1097-0142(19960101)77:1<102::AID>3.0.CO;2-Y",
+			"https://arxiv.org/pdf/2101.00001v2",
+			"https://youtu.be/dQw4w9WgXcQ?si=a&t=1",
+			"https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1",
+		];
+		const wraps: ((a: string) => string)[] = [
+			(a) => a,
+			(a) => `name,${a},2020\nother,https://site.org/z,1`,
+			(a) => JSON.stringify({ url: a, n: 1 }),
+			(a) => `<a href="${a.replaceAll("&", "&amp;")}">${a.replaceAll("<", "&lt;")}</a>`,
+			(a) => `**[title](${a})** and <${a}>.`,
+			(a) => `请看${a}这个页面（${a}）。`,
+		];
+		const missed: string[] = [];
+		for (const address of addresses) {
+			const { whole } = probesOf(linkKey(address) ?? "");
+			for (const wrap of wraps) {
+				const text = wrap(address);
+				if ((await find(text, whole, async () => {})).size === 0) missed.push(text);
+			}
+		}
+		expect(missed).toEqual([]);
 	});
 
 	it("is found across slices of a large text, with pauses between them", async () => {
@@ -191,15 +292,21 @@ describe("a link found in a text", () => {
 		expect(pauses).toBeGreaterThan(5);
 	});
 
-	it.each(["\\", "%", "&", "/", "%e2%80", "%41", "&#", "\\u0", "\n ", "\u001b[", "a.org/x"])(
-		"reads a megabyte of %j in well under a second",
-		(piece) => {
-			const text = piece.repeat(Math.ceil((1 << 20) / piece.length));
-			const started = Date.now();
-			normalise(text);
-			expect(Date.now() - started).toBeLessThan(1_000);
-		}
-	);
+	it.each([
+		..."\\ % & / %e2%80 %41 &# \\u0 a.org/x ? ?& ?utm_a ?a=1& /. /../ /a/.. &amp; &amp; &(amp; href=".split(
+			" "
+		),
+		"\n ",
+		"\u001b[",
+		"&amp;amp;",
+		"url: ",
+		"](",
+	])("reads a megabyte of %j in well under a second", (piece) => {
+		const text = piece.repeat(Math.ceil((1 << 20) / piece.length));
+		const started = Date.now();
+		normalise(text);
+		expect(Date.now() - started).toBeLessThan(1_000);
+	});
 });
 
 describe("relative addresses", () => {
@@ -222,6 +329,26 @@ describe("relative addresses", () => {
 		expect(await unseen(answerWith(link, elsewhere))).toEqual([link]);
 		const longer = tool("browser_snapshot", {}, "site.org - /url: /guide/xy /a/guide/x", connector);
 		expect(await unseen(answerWith(link, longer))).toEqual([link]);
+	});
+
+	it("count without a leading slash, resolved from a directory of the page", async () => {
+		for (const [target, reference] of [
+			["https://news.site.org/item?id=123", "- /url: item?id=123"],
+			["https://site.org/docs/guide/transfers.html", '- /url: "guide/transfers.html"'],
+			["https://site.org/docs/guide/transfers", "- /url: ../guide/transfers/"],
+			["https://site.org/docs/guide/transfers", '<a href="./transfers#top">'],
+			["https://site.org/docs/guide/transfers", "see [t](guide/transfers)"],
+		]) {
+			const page = `Page URL: ${new URL(target).host}/docs/\n${reference}`;
+			const snapshot = tool("browser_snapshot", {}, page, connector);
+			expect(await unseen(answerWith(target, snapshot)), reference).toEqual([]);
+			const elsewhere = tool("browser_snapshot", {}, reference, connector);
+			expect(await unseen(answerWith(target, elsewhere))).toEqual([target]);
+		}
+		const other = tool("browser_snapshot", {}, "site.org - /url: xtransfers", connector);
+		expect(await unseen(answerWith(link, other))).toEqual([link]);
+		const echo = tool("execute_code", { code: `print('<a href="x">')` }, 'site.org <a href="x">');
+		expect(await unseen(answerWith(link, echo))).toEqual([link]);
 	});
 
 	it("not echoed by a built-in", async () => {
@@ -317,6 +444,11 @@ describe("what accounts for a link", () => {
 		// What it did not name itself counts.
 		const read = tool("execute_code", { code: "print(open('a').read())" }, LINK);
 		expect(await unseen(answerWith(linked, read))).toEqual([]);
+	});
+
+	it("the user's own answer to a question, though the call named it", async () => {
+		const asked = tool("ask_user_question", { q: `${LINK}?` }, `The user typed "${LINK}"`);
+		expect(await unseen(answerWith(linked, asked))).toEqual([]);
 	});
 
 	it("a connector call, whatever it was given", async () => {

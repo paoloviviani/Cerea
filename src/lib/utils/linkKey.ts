@@ -48,6 +48,19 @@ function withoutTrailingSlashes(path: string): string {
 const arxivKey = (id: string) =>
 	`https://arxiv.org/abs/${id.replace(/\.pdf$/i, "").replace(/v\d+$/i, "")}`;
 
+/** A YouTube video by any of its addresses; other parameters, such as a time, are dropped. */
+function videoKey(host: string, path: string, query: URLSearchParams): string | undefined {
+	let id: string | null | undefined;
+	if (host === "youtu.be") id = path.slice(1);
+	else if (host === "youtube.com" || host === "m.youtube.com") {
+		id = path === "/watch" ? query.get("v") : /^\/(?:embed|shorts)\/([^/]+)$/.exec(path)?.[1];
+	}
+	// `/embed/videoseries` is a playlist.
+	return id && /^[\w-]{11}$/.test(id) && id !== "videoseries"
+		? `https://youtube.com/watch?v=${id}`
+		: undefined;
+}
+
 /** Null for what is not judged: not a web page on the public internet. */
 export function linkKey(href: string): string | null {
 	if (!/^\s*https?:\/\//i.test(href)) return null;
@@ -61,6 +74,8 @@ export function linkKey(href: string): string | null {
 	if (!host.includes(".") || RESERVED.test(host) || PRIVATE_IPV4.test(host)) return null;
 	if (host === "dx.doi.org") host = "doi.org";
 	let path = withoutTrailingSlashes(normalised(url.pathname));
+	const video = videoKey(host, path, url.searchParams);
+	if (video) return video;
 	if (host === "doi.org") {
 		// A DOI is not case-sensitive, and is written with its characters escaped or not.
 		path = decoded(path).toLowerCase();

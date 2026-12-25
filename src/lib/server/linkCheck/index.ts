@@ -5,6 +5,7 @@
  */
 import type { ObjectId } from "mongodb";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { ASK_USER_QUESTION_TOOL_NAME } from "#lib/server/askUserQuestion.ts";
 import { collections } from "#lib/server/database.ts";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -26,7 +27,7 @@ import { linkKey } from "#lib/utils/linkKey.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { requestedAddress } from "#lib/utils/webAddress.ts";
 import { answerLinks } from "./answerLinks.ts";
-import { find, probesOf, stringsIn } from "./search.ts";
+import { find, probesOf, relativeReferences, resolves, stringsIn } from "./search.ts";
 
 const TIME_LIMIT_MS = 2_000;
 const PAUSE_AFTER_MS = 10;
@@ -96,11 +97,30 @@ class Remaining {
 	readonly links: Map<string, ReturnType<typeof probesOf>>;
 	/** Something the model read cannot be searched: a picture, an answer too large to read. */
 	unsure = false;
+	/** By the other key a link may stand for (`answerLinks`' `cuts`), the links it accounts for. */
+	private readonly aliases = new Map<string, string[]>();
 	constructor(
 		links: string[],
+		cuts: Map<string, string>,
 		readonly pace: () => Promise<void>
 	) {
-		this.links = new Map(links.map((key) => [key, probesOf(key)]));
+		this.links = new Map();
+		for (const key of links) {
+			const probes = probesOf(key);
+			// Too long to search for: not judged.
+			if (probes.whole.length === 0) continue;
+			const cut = cuts.get(key);
+			if (cut) {
+				const other = probesOf(cut);
+				for (const part of ["whole", "hosts", "paths"] as const) {
+					probes[part].push(...other[part].map((probe) => ({ ...probe, key })));
+				}
+				const same = this.aliases.get(cut);
+				if (same) same.push(key);
+				else this.aliases.set(cut, [key]);
+			}
+			this.links.set(key, probes);
+		}
 	}
 	get none() {
 		return this.links.size === 0;
@@ -108,6 +128,7 @@ class Remaining {
 	accept(key: string) {
 		this.links.delete(key);
 		this.links.delete(`https://${new URL(key).host}`);
+		for (const link of this.aliases.get(key) ?? []) this.links.delete(link);
 	}
 	private probes(part: "whole" | "hosts" | "paths") {
 		return [...this.links.values()].flatMap((probes) => probes[part]);
@@ -130,15 +151,31 @@ class Remaining {
 		const args = stringsIn(run.args).join("\n");
 		const options = { wrapped: run.builtin && DOCUMENT_TOOLS.has(run.tool) };
 		const found = await find(result, this.probes("whole"), this.pace, options);
+		// Cerea cannot see what a coding agent or the old browser opened, and an answer to
+		// `ask_user_question` is the user's own words: what they name is no echo.
+		const trusted =
+			run.builtin &&
+			(run.tool.startsWith("agent_") ||
+				run.tool === "browse" ||
+				run.tool === ASK_USER_QUESTION_TOOL_NAME);
+		const echoes = run.failed || (run.builtin && !trusted);
 		// A relative address, on a page of the same site.
-		const paths = await find(result, this.probes("paths"), this.pace);
+		const relative = this.probes("paths");
+		const paths = await find(result, relative, this.pace);
+		if (relative.length) {
+			const references = await relativeReferences(result, this.pace);
+			if (echoes && references.size) {
+				for (const named of await relativeReferences(args, this.pace)) references.delete(named);
+			}
+			for (const probe of relative) {
+				if (references.size && resolves(probe.needle, references)) paths.add(probe.key);
+			}
+		}
 		if (paths.size) {
 			const hosts = this.probes("hosts").filter((probe) => paths.has(probe.key));
 			for (const key of await find(`${result}\n${args}`, hosts, this.pace)) found.add(key);
 		}
-		// Cerea cannot see what a coding agent or the old browser opened.
-		const trusted = run.builtin && (run.tool.startsWith("agent_") || run.tool === "browse");
-		if (run.failed || (run.builtin && !trusted)) {
+		if (echoes) {
 			// The very address, not another page of the site.
 			const asked = [
 				...this.probes("whole").map((probe) => ({ ...probe, anyPage: false })),
@@ -328,11 +365,13 @@ async function check(
 	{ conversationId, branch, answer, given }: LinkCheckInput,
 	pace: () => Promise<void>
 ): Promise<string[] | undefined> {
-	const links = answerLinks(answer.content, answer.interrupted);
+	const cuts = new Map<string, string>();
+	const links = answerLinks(answer.content, answer.interrupted, cuts);
 	if (!links) return undefined;
 	const own = ownHost();
 	const remaining = new Remaining(
 		links.filter((key) => new URL(key).host !== own).slice(0, MAX_LINKS),
+		cuts,
 		pace
 	);
 	if (remaining.none) return [];
@@ -363,10 +402,16 @@ async function check(
 	for (const message of branch) {
 		if (remaining.none || message.from !== "assistant") continue;
 		await remaining.pace();
-		const earlier = answerLinks(message.content, message.interrupted);
+		const glued = new Map<string, string>();
+		const earlier = answerLinks(message.content, message.interrupted, glued);
 		if (!earlier) remaining.unsure = true;
 		const unseen = new Set(message.unseenLinks);
-		for (const key of earlier ?? []) if (!unseen.has(key)) remaining.accept(key);
+		for (const key of earlier ?? []) {
+			if (unseen.has(key)) continue;
+			remaining.accept(key);
+			const cut = glued.get(key);
+			if (cut) remaining.accept(cut);
+		}
 	}
 
 	for (const text of given) {

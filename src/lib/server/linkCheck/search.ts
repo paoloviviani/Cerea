@@ -16,8 +16,8 @@ export interface Probe {
 	/** The link this stands for. */
 	key: string;
 	needle: string;
-	/** What may stand before a hit: a host name, a paper's id, the start of a relative address. */
-	before: "host" | "id" | "relative";
+	/** What may stand before a hit: a host name, a paper's or a video's id, a DOI, a relative address. */
+	before: "host" | "id" | "doi" | "relative";
 	/** A bare site address: any page of the site will do. */
 	anyPage?: boolean;
 }
@@ -46,6 +46,54 @@ const ZERO_WIDTH = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
 /** Ordering a very long run of accents takes quadratic time: such a text is left as it is. */
 const ACCENT_RUN = /\p{M}{64}/u;
 
+/** A query, up to what surely ends it. Each `?` starts one, so that each is read once. */
+const QUERY = /\?[^\s"'<>`#?]*/g;
+const PARAMETER_NAME = /^[a-z0-9_-]*/i;
+const PARAMETER_VALUE = /^(?:=[a-z0-9\-._~%+*!:@/$=]*)?/i;
+/** A path from its first `/`. */
+const PATH = /\/[^\s"'<>`?#]*/g;
+/** `.` or `..`, and what a CSV row or CJK text glues to it. */
+const DOT_SEGMENT = /^(\.\.?)($|[,)\]}|\u0080-\uffff].*)/;
+
+/**
+ * A query without tracking or empty parameters, as `linkKey` leaves it. What follows a tracking
+ * value in the same piece, such as the next field of a CSV row, stays.
+ */
+function canonicalQuery(query: string): string {
+	let out = "";
+	let kept = 0;
+	for (const piece of query.slice(1).split("&")) {
+		const name = PARAMETER_NAME.exec(piece)?.[0] ?? "";
+		if (TRACKING.test(name)) {
+			const rest = piece.slice(name.length);
+			out += rest.slice(PARAMETER_VALUE.exec(rest)?.[0].length ?? 0);
+		} else if (piece) {
+			out += `${kept ? "&" : "?"}${piece}`;
+			kept += 1;
+		}
+	}
+	return out;
+}
+
+/** `.` and `..` resolved, as a URL parser does. */
+function withoutDotSegments(path: string): string {
+	if (!path.includes("/.")) return path;
+	const out = [""];
+	for (const part of path.split("/").slice(1)) {
+		const [, dots, tail = ""] = DOT_SEGMENT.exec(part) ?? [];
+		if (!dots) {
+			out.push(part);
+			continue;
+		}
+		if (dots === "..") {
+			if (out.length > 1 && out[out.length - 1] !== "..") out.pop();
+			else out.push(dots);
+		}
+		out[out.length - 1] += tail;
+	}
+	return out.join("/");
+}
+
 /** The one form a source and a link are compared in. */
 export function normalise(text: string): string {
 	const plain = text
@@ -53,13 +101,19 @@ export function normalise(text: string): string {
 		.replace(SPACE_ESCAPE, " ")
 		.replaceAll("\\", "")
 		.replace(ANSI, "")
+		// Escaped twice or more.
+		.replace(/&(?:amp;){2,}/g, "&amp;")
+		.replace(/&amp;(?=#?[a-z0-9]{1,8};)/gi, "&")
 		.replace(ENTITY, (whole, name?: string, decimal?: string, hex?: string) => {
 			if (name) return NAMED[name];
 			const code = decimal ? Number(decimal) : parseInt(hex ?? "", 16);
 			return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		})
+		// Before percent-decoding, so that an encoded space does not end a tracking value.
+		.replace(QUERY, canonicalQuery)
 		.replace(ENCODED, (sequence) => decodeURIComponent(sequence))
 		.replace(ZERO_WIDTH, "")
+		.replace(PATH, withoutDotSegments)
 		.toLowerCase();
 	return (ACCENT_RUN.test(plain) ? plain : plain.normalize("NFC"))
 		.replaceAll("+", " ")
@@ -73,7 +127,8 @@ export function probesOf(key: string) {
 	const whole: Probe[] = [];
 	const hosts: Probe[] = [];
 	const paths: Probe[] = [];
-	const paper = /^arxiv\.org\/abs\/(.+)$/.exec(address);
+	// An arXiv paper or a YouTube video is known by its id.
+	const paper = /^(?:arxiv\.org\/abs\/|youtube\.com\/watch\?v=)(.+)$/.exec(address);
 	const doi = address.startsWith("doi.org/10.") ? address.slice("doi.org/".length) : undefined;
 	const slash = address.search(/[/?]/);
 	const host = slash < 0 ? address : address.slice(0, slash);
@@ -89,7 +144,7 @@ export function probesOf(key: string) {
 		if (needle && needle.length <= MAX_NEEDLE) list.push({ key, needle, before, anyPage });
 	};
 	if (paper) add(whole, paper[1], "id");
-	else if (doi) add(whole, doi, "host");
+	else if (doi) add(whole, doi, "doi");
 	else for (const name of names) add(whole, name + rest, "host", !rest);
 	if (!paper && !doi && rest.startsWith("/") && rest.length > 1) {
 		for (const name of names) add(hosts, name, "host", true);
@@ -103,11 +158,14 @@ const HOST_CHAR = /[a-z0-9\-_]/;
 /** Whether a parameter that names another page starts here. */
 function parameter(text: string, at: number): boolean {
 	const name = text.slice(at, at + 40).split(/[=&#\s]/, 1)[0];
-	return /^[a-z0-9_[\]-]/.test(name) && !TRACKING.test(name);
+	// `&nbsp;` and `&hellip;` are entities, not parameters.
+	return /^[a-z0-9_[\]-]/.test(name) && !/^[a-z][a-z0-9]*;/.test(name) && !TRACKING.test(name);
 }
 
 /** Whether the address in the text clearly goes on to another page. */
 function goesOn(text: string, at: number, probe: Probe): boolean {
+	// `Mercury_(planet)` and `Paris,_France` name other pages than `Mercury` and `Paris`.
+	if (!probe.anyPage && (text.startsWith("_(", at) || text.startsWith(",_", at))) return true;
 	let end = at;
 	// `_url_` and `~~url~~` are emphasis, not part of the address.
 	while (end < at + 8 && (text[end] === "_" || text[end] === "~")) end += 1;
@@ -116,7 +174,10 @@ function goesOn(text: string, at: number, probe: Probe): boolean {
 	const next = text[end + 1] ?? "";
 	if (probe.anyPage) return HOST_CHAR.test(char) || (char === "." && /[a-z0-9]/.test(next));
 	if (/[a-z0-9\-=%]/.test(char)) return true;
-	if (char === "/" || char === ".") return /[a-z0-9]/.test(next);
+	// A repository's address with `.git` is the repository.
+	if (text.startsWith(".git", end) && !/[a-z0-9\-_]/.test(text[end + 4] ?? "")) return false;
+	if (char === "/") return /[a-z0-9@]/.test(next);
+	if (char === ".") return /[a-z0-9]/.test(next);
 	if (char === "?") return parameter(text, end + 1);
 	// Without a query of its own, an `&` belongs to whatever holds the address.
 	return char === "&" && probe.needle.includes("?") && parameter(text, end + 1);
@@ -129,12 +190,19 @@ function mayPrecede(text: string, at: number, probe: Probe): boolean {
 	if (probe.before === "id") {
 		return !/[a-z0-9\-_]/.test(char) && !(char === "." && /\d/.test(text[at - 2] ?? ""));
 	}
+	// `…/doi10.1000/x`
+	if (probe.before === "doi" && text.slice(at - 3, at) === "doi") {
+		return !/[a-z0-9]/.test(text[at - 4] ?? "");
+	}
 	if (char === "_") return !/[a-z0-9]/.test(text[at - 2] ?? "");
 	if (char === ".") {
 		return text.slice(at - 4, at) === "www." && !/[a-z0-9\-_.]/.test(text[at - 5] ?? "");
 	}
 	return !HOST_CHAR.test(char);
 }
+
+/** What publishers put after a DOI in an address. */
+const DOI_TAIL = /v\d{1,3}|\.pdf|\.full|\/(?:full|pdf|abstract|html|epdf|meta)/y;
 
 function holds(text: string, probe: Probe): boolean {
 	for (let at = text.indexOf(probe.needle); at >= 0; at = text.indexOf(probe.needle, at + 1)) {
@@ -143,6 +211,12 @@ function holds(text: string, probe: Probe): boolean {
 		// A version and `.pdf` are the same paper.
 		if (probe.before === "id") {
 			end += /^(?:v\d{1,3})?(?:\.pdf)?/.exec(text.slice(end, end + 8))?.[0].length ?? 0;
+			// Nor does a query make it another one.
+			if (text[end] === "?") return true;
+		}
+		if (probe.before === "doi") {
+			DOI_TAIL.lastIndex = end;
+			for (let tails = 0; tails < 4 && DOI_TAIL.test(text); tails += 1) end = DOI_TAIL.lastIndex;
 		}
 		if (!goesOn(text, end, probe)) return true;
 	}
@@ -179,6 +253,51 @@ export async function find(
 		if (from + CHUNK + OVERLAP >= text.length) break;
 	}
 	return found;
+}
+
+/** A link attribute, a page snapshot's `url:` or a Markdown target, and its address. */
+const REFERENCE = /(?:href=|src=|\burl: |\]\()["']?([^\s"'<>`]{1,2000})/g;
+
+/** A relative address without what `./`, `../`, a fragment or punctuation add; else nothing. */
+function relative(reference: string): string | undefined {
+	const bare = reference.split("#", 1)[0].replace(/^(?:\.{1,2}\/)+/, "");
+	// Already covered when it starts with `/`; a scheme makes it absolute.
+	if (/^(?:[/?]|[a-z][a-z0-9+.-]*:)/.test(bare)) return undefined;
+	let end = bare.length;
+	const closing = bare.includes("(") ? "" : ")";
+	while (end > 0 && `/.,;${closing}`.includes(bare[end - 1])) end -= 1;
+	return bare.slice(0, end) || undefined;
+}
+
+/** The relative addresses a page snapshot or HTML links to. */
+export async function relativeReferences(
+	text: string,
+	pace: () => Promise<void>
+): Promise<Set<string>> {
+	const found = new Set<string>();
+	for (let from = 0; from < text.length; from += CHUNK) {
+		await pace();
+		for (const [, reference] of normalise(text.slice(from, from + CHUNK + OVERLAP)).matchAll(
+			REFERENCE
+		)) {
+			const address = relative(reference);
+			if (address) found.add(address);
+		}
+		if (from + CHUNK + OVERLAP >= text.length) break;
+	}
+	return found;
+}
+
+/** Whether one of the references is the end of the path, from some directory on. */
+export function resolves(path: string, references: Set<string>): boolean {
+	const query = path.indexOf("?");
+	const end = query < 0 ? path.length : query;
+	for (let at = 0, tried = 0; at < end && tried < 32; at += 1) {
+		if (path[at] !== "/") continue;
+		tried += 1;
+		if (references.has(path.slice(at + 1))) return true;
+	}
+	return false;
 }
 
 /** Every string inside a stored value; the bytes of pictures and sound are not text. */

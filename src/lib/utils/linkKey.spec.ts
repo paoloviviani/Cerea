@@ -77,6 +77,25 @@ describe("linkKey", () => {
 		);
 	});
 
+	it("knows a YouTube video by any of its addresses", () => {
+		same(
+			"https://youtube.com/watch?v=dQw4w9WgXcQ",
+			"https://youtu.be/dQw4w9WgXcQ?si=abc&t=10",
+			"https://www.youtube.com/watch?list=PL1&v=dQw4w9WgXcQ&t=3s",
+			"https://m.youtube.com/watch?v=dQw4w9WgXcQ",
+			"https://youtube.com/embed/dQw4w9WgXcQ",
+			"https://youtube.com/shorts/dQw4w9WgXcQ/"
+		);
+		expect(linkKey("https://youtu.be/dQw4w9WgXcQ")).toBe("https://youtube.com/watch?v=dQw4w9WgXcQ");
+		expect(linkKey("https://youtu.be/dQw4w9WgXcq")).not.toBe(
+			linkKey("https://youtu.be/dQw4w9WgXcQ")
+		);
+		expect(linkKey("https://youtube.com/embed/videoseries?list=a")).toBe(
+			"https://youtube.com/embed/videoseries?list=a"
+		);
+		expect(linkKey("https://youtube.com/@channel")).toBe("https://youtube.com/@channel");
+	});
+
 	it.each([
 		"mailto:a@site.org",
 		"ftp://site.org/a",

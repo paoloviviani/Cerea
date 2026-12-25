@@ -45,6 +45,37 @@ describe("the links of realistic answers", () => {
 		expect(read(content)).toEqual(drawn(content));
 	});
 
+	it("give the key a bare link with text glued to it may stand for", () => {
+		const cut = (content: string) => {
+			const cuts = new Map<string, string>();
+			answerLinks(content, false, cuts);
+			return [...cuts.values()];
+		};
+		for (const content of [
+			"«https://site.org/x»",
+			"“https://site.org/x”",
+			"https://site.org/x…",
+			"https://site.org/x—and",
+			"https://site.org/x’s",
+			"https://site.org/x。谢谢",
+			"https://site.org/x).”",
+			"www.site.org/x这个页面",
+		]) {
+			expect(cut(content), content).toEqual(["https://site.org/x"]);
+		}
+		expect(cut("https://site.org。谢谢")).toEqual(["https://site.org"]);
+		// Part of the address, or not a bare link.
+		for (const content of [
+			"https://site.org/wiki/東京",
+			"https://site.org/wiki/Zürich",
+			"https://site.org/s?q=東京",
+			"https://site.org/a_–_b",
+			"[a](https://site.org/x…)",
+		]) {
+			expect(cut(content), content).toEqual([]);
+		}
+	});
+
 	it("include the target of a reference definition", () => {
 		expect(read('Ref [r][1].\n\n[1]: https://site.org/a_(b). "T"')).toEqual([
 			"https://site.org/a_(b).",
@@ -99,6 +130,25 @@ describe("hostile text", () => {
 		const started = Date.now();
 		read(text);
 		read(text, true);
+		expect(Date.now() - started).toBeLessThan(1_000);
+	});
+
+	const runs = [
+		"https://a](x",
+		"www.a](x",
+		"https://a.org](x",
+		"https://a](b)",
+		"<https://a",
+		"](https://a(",
+		"](<https://a",
+		"【https://a",
+		"https://a](x<https://a【https://a](https://a(www.a](x",
+	];
+	it.each(runs)("reads each character once: %j", (piece) => {
+		const lead = "https://site.org/a ";
+		const text = lead + piece.repeat(Math.floor((500_000 - lead.length) / piece.length));
+		const started = Date.now();
+		expect(read(text)).toContain("https://site.org/a");
 		expect(Date.now() - started).toBeLessThan(1_000);
 	});
 
