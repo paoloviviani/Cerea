@@ -287,6 +287,8 @@ describe("the permission mode", () => {
 			{
 				$set: {
 					promptWrittenBy: "person",
+					// Counted from now, so that the timetable is never due in the same minute.
+					recurrence: { type: "hours", every: 4 },
 					again: { at: new Date(Date.now() - 60_000), note: "build ]\nwas red" },
 					nextRunAt: new Date(Date.now() - 60_000),
 				},
