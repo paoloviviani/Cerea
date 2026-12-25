@@ -15,13 +15,16 @@ import { localDevicesOf, serversOf } from "#lib/server/mcp/local.ts";
 import { PLAYWRIGHT_BROWSER_SERVER } from "./contract";
 import { browserEnabled } from "./settings";
 
-/** What galopin's entry says of itself when the browser runs with no window (`browser enable --headless`). */
+/**
+ * What galopin's entry says of itself when the browser runs with no window. Only a galopin not yet
+ * updated writes it: the server is upgraded before the computers.
+ */
 export const HEADLESS_MARKER = "runs without a window";
 
 export interface BrowseMachine {
 	id: string;
 	name: string;
-	/** The browser has no window: a page opened for the user would be invisible. */
+	/** The browser has no window (a galopin not yet updated): a page opened there would be invisible. */
 	headless?: boolean;
 }
 

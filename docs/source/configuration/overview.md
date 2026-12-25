@@ -47,13 +47,13 @@ Override properties:
 
 ## Task Model
 
-Set a specific model for internal tasks (title generation, etc.):
+Set the fallback model for reasoning summaries:
 
 ```ini
 TASK_MODEL=meta-llama/Llama-3.1-8B-Instruct
 ```
 
-If not set, the current conversation model is used.
+Chat titles are written by each chat's own model, or by the public model set in `TITLE_MODEL`.
 
 ## Voice Transcription
 

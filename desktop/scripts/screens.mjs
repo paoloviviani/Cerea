@@ -604,17 +604,24 @@ await session("g-noagents", { ...base, ...CONN, mcp: MCP_PLAIN, folders: [] }, a
 });
 account.agents = true;
 await session(
-	"g-standalone",
+	"g-other-browser",
 	{
 		...base,
 		...CONN,
-		mcp: { mcpServers: { "cerea-playwright": { command: "node", args: ["/x/runtime.mjs"] } } },
+		mcp: {
+			mcpServers: {
+				"cerea-playwright": {
+					command: "node",
+					args: ["browser", "mcp-launch", "--connect-file", "/x/cdp-endpoint"],
+				},
+			},
+		},
 		folders: [],
 	},
 	async (c) => {
 		await galopin(c);
 		await c.sleep(2500);
-		await c.snap("galopin-standalone-browser");
+		await c.snap("galopin-other-browser");
 	}
 );
 account.devices = [{ name: hostname(), status: "pending" }];

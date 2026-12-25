@@ -17,9 +17,8 @@
 import { z } from "zod";
 
 /**
- * The well-known name the RETIRED runtime goes by in a machine's `mcp.json` (ADR 0144). An older
- * galopin may still have it; it is never mixed into the user's own connector list
- * (`isBrowserRuntimeServer`) and the chat cannot use it.
+ * The entry of a runtime retired by ADR 0144. A computer with an old galopin may still list it: it is
+ * never mixed into the user's own connector list (`isBrowserRuntimeServer`) and the chat cannot use it.
  */
 export const BROWSER_RUNTIME_SERVER = "cerea-browser";
 
@@ -48,12 +47,12 @@ export type RuntimeToolName = (typeof RUNTIME_TOOLS)[number];
  */
 export const PLAYWRIGHT_BROWSER_SERVER = "cerea-playwright";
 
-/** The retired runtime's entry: kept out of every connector list; never the Playwright browser. */
+/** The retired runtime's entry: kept out of every connector list. */
 export function isBrowserRuntimeServer(name: string): boolean {
 	return name === BROWSER_RUNTIME_SERVER;
 }
 
-/** Either managed browser entry (Playwright, or the retired one): for listing a computer's browser. */
+/** Either managed browser entry (Playwright, or the retired one): neither is listed as a connector. */
 export function isBrowserServer(name: string): boolean {
 	return name === BROWSER_RUNTIME_SERVER || name === PLAYWRIGHT_BROWSER_SERVER;
 }

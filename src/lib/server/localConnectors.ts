@@ -6,7 +6,6 @@ import { isMachineOnline } from "#lib/server/code/machines.ts";
 import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { localConnectorId } from "#lib/server/mcp/localUrl.ts";
 import { serversOf, servesLocalConnectors } from "#lib/server/mcp/local.ts";
-import { HEADLESS_MARKER } from "#lib/server/browser/availability.ts";
 import { isBrowserServer, PLAYWRIGHT_BROWSER_SERVER } from "#lib/server/browser/contract.ts";
 import { machineMode } from "#lib/types/machineProtocol.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
@@ -67,15 +66,12 @@ export async function machineView(
 			...(server.detail ? { detail: server.detail } : {}),
 			...(server.allowedTools ? { allowedTools: server.allowedTools } : {}),
 		}));
-	const runtime = servers.find((server) => isBrowserServer(server.name));
-	// The retired runtime (`cerea-browser`) answers nothing the chat can use: the computer's galopin
-	// replaces it at its next `browser setup` (the desktop app runs it at start).
-	const retired = runtime?.name !== PLAYWRIGHT_BROWSER_SERVER;
+	const runtime = servers.find((server) => server.name === PLAYWRIGHT_BROWSER_SERVER);
 	const browser = !runtime
 		? undefined
 		: !online
 			? ("offline" as const)
-			: runtime.state === "ready" && !retired
+			: runtime.state === "ready"
 				? device.browserLease && device.browserLease.until.getTime() > Date.now()
 					? ("busy" as const)
 					: ("ready" as const)
@@ -97,10 +93,6 @@ export async function machineView(
 		...(device.mcpServersAt ? { serversAt: device.mcpServersAt.toISOString() } : {}),
 		servers: views,
 		...(browser ? { browser } : {}),
-		...(browser && retired ? { browserRetired: true as const } : {}),
 		...(browser && device.browserDefault ? { browserDefault: true } : {}),
-		...(browser && runtime?.description?.includes(HEADLESS_MARKER)
-			? { browserHeadless: true }
-			: {}),
 	};
 }

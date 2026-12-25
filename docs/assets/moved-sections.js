@@ -124,17 +124,17 @@ const MOVED_SECTIONS = {
 		"version-pin": "browser/#keep-the-versions-matched",
 	},
 	"browser-runtime": {
-		"*": "browser-use/#a-separate-browser-with-galopin",
+		"*": "browser-use/#which-browser",
 		"if-something-is-off": "browser-use/#if-something-is-off",
 		"in-the-desktop-app": "browser-use/#the-desktop-apps-panel",
-		"signing-in-to-a-site": "browser-use/#a-separate-browser-with-galopin",
+		"signing-in-to-a-site": "browser-use/#which-browser",
 		"what-the-browser-may-do-the-ceiling": "browser-use/#what-the-assistant-can-do",
 	},
 	"browser-use": {
 		"browser-use": "browser-use/#letting-cerea-use-a-browser",
 		"cost-and-safety": "browser-use/#for-administrators",
 		"for-developers": "browser-use/#for-administrators",
-		"for-users-without-agents": "browser-use/#a-separate-browser-with-galopin",
+		"for-users-without-agents": "browser-use/#which-browser",
 		"in-the-desktop-app": "browser-use/#the-desktop-apps-panel",
 		"moving-from-the-old-browser": "browser-use/#if-something-is-off",
 		"settings-operators": "browser-use/#for-administrators",
@@ -253,9 +253,9 @@ const MOVED_SECTIONS = {
 			"connectors-microsoft/#work-iq-microsofts-own-server",
 	},
 	"local-connectors": {
-		"a-browser-as-a-local-connector": "browser-use/#a-separate-browser-with-galopin",
+		"a-browser-as-a-local-connector": "browser-use/#which-browser",
 		"apps-from-local-connectors": "local-connectors/#lifecycle-and-limits",
-		"nodejs-for-the-browser": "browser-use/#a-separate-browser-with-galopin",
+		"nodejs-for-the-browser": "browser-use/#which-browser",
 	},
 	office: {
 		"office-previews-gotenberg-the-office-profile": "office/#for-administrators",

@@ -10,15 +10,7 @@
  * `agent/` in this checkout.
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +19,7 @@ import { promisify } from "node:util";
 import type { Db, ObjectId } from "mongodb";
 import { E2E_APP_URL, MOCK_OIDC_ISSUER, MOCK_OPENAI_BASE_URL } from "./fixtures.ts";
 import { stopTree, sweepStaleRunProcesses } from "./e2eProc.ts";
+import { startStandInApp, type StandInApp } from "./standInApp.ts";
 
 const AGENT_SRC = fileURLToPath(new URL("../agent", import.meta.url));
 const GO =
@@ -201,19 +194,10 @@ export interface MachinePolicy {
 	safeDirsUnderHome?: string[];
 }
 
-/**
- * One Chromium cache for every machine of the e2e, kept apart from the developer's own
- * `~/.cache/ms-playwright`: `setup` runs `playwright install`, which deletes the browser versions
- * the pinned package does not want, and it must never do that to a cache other work depends on.
- */
-function playwrightCache(): string {
-	return join(E2E_CACHE_ROOT, "ms-playwright");
-}
-
-/** Why the real Playwright engine cannot be exercised here, or null when it can. */
+/** Why the real Playwright MCP cannot be exercised here, or null when it can. */
 export function playwrightEngineUnavailable(): string | null {
 	if (process.env.CI && !process.env.E2E_PLAYWRIGHT_ENGINE) {
-		return "this spec installs @playwright/mcp from npm and downloads a Chromium, which the CI job is not set up for; set E2E_PLAYWRIGHT_ENGINE=1 to run it";
+		return "this spec installs @playwright/mcp from npm, which the CI job is not set up for; set E2E_PLAYWRIGHT_ENGINE=1 to run it";
 	}
 	try {
 		execFileSync("node", ["--version"], { stdio: "pipe" });
@@ -224,26 +208,22 @@ export function playwrightEngineUnavailable(): string | null {
 	return null;
 }
 
-function setUpPlaywrightEngine(stateDir: string, home: string): void {
-	const browserDir = join(stateDir, "browser");
-	mkdirSync(browserDir, { recursive: true });
-	// Setup downloads Chromium into <state>/browser/ms-playwright: point that at the shared cache,
-	// so only the first machine of a run downloads it.
-	mkdirSync(playwrightCache(), { recursive: true });
-	symlinkSync(playwrightCache(), join(browserDir, "ms-playwright"));
+/** Sets galopin's browser connector up against a stand-in for the desktop app, as the app does. */
+async function setUpPlaywrightEngine(stateDir: string, home: string): Promise<StandInApp> {
+	const app = await startStandInApp(stateDir);
 	const env = {
 		...process.env,
 		HOME: home,
 		npm_config_cache: join(E2E_CACHE_ROOT, "npm-cache"),
 	};
-	const run = (...args: string[]) =>
-		execFileSync(agentBinary(), ["browser", ...args, "--state-dir", stateDir], {
-			env,
-			stdio: "pipe",
-			timeout: 300_000,
-		});
-	run("setup");
-	run("enable", "--headless");
+	for (const command of ["setup", "enable"]) {
+		execFileSync(
+			agentBinary(),
+			["browser", command, "--connect-file", app.connectFile, "--state-dir", stateDir],
+			{ env, stdio: "pipe", timeout: 300_000 }
+		);
+	}
+	return app;
 }
 
 export async function startMachine(input: {
@@ -259,10 +239,9 @@ export async function startMachine(input: {
 	/** A folder shared through the built-in `cerea-files` connector (`galopin files add`). */
 	sharedFolder?: string;
 	/**
-	 * Set the real Playwright browser engine up and enable it, as a user would
-	 * (`galopin browser setup`, then `enable --headless`):
-	 * the pinned `@playwright/mcp` is installed from its lockfile (needs npm's registry) and driven
-	 * by a Chromium downloaded once into a cache the run's machines share.
+	 * Set the real Playwright MCP up and enable it as the desktop app does (`galopin browser setup`
+	 * and `enable` with `--connect-file`): the pinned `@playwright/mcp` is installed from its lockfile
+	 * (needs npm's registry) and attached to a stand-in for the app's browser (`standInApp.ts`).
 	 */
 	playwrightEngine?: boolean;
 }): Promise<Machine> {
@@ -384,7 +363,7 @@ export async function startMachine(input: {
 			env: { ...process.env, HOME: join(root, "home") },
 		});
 	}
-	if (input.playwrightEngine) setUpPlaywrightEngine(stateDir, home);
+	const app = input.playwrightEngine ? await setUpPlaywrightEngine(stateDir, home) : null;
 	if (input.mcpServers) {
 		writeFileSync(join(stateDir, "mcp.json"), JSON.stringify({ mcpServers: input.mcpServers }));
 	}
@@ -446,6 +425,7 @@ export async function startMachine(input: {
 		logs: () => output,
 		stop: async () => {
 			await stopTree(child);
+			await app?.stop();
 			rmSync(root, { recursive: true, force: true });
 		},
 	};

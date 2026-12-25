@@ -628,7 +628,8 @@ Full reference: [docs/dev/push-notifications.md](docs/dev/push-notifications.md)
 ### Browser use (ADR 0144, ADR 0116)
 
 The chat model drives a computer's browser itself: a computer offers Microsoft's Playwright MCP as the
-managed local connector `cerea-playwright` (`galopin browser setup` and `enable`; it shows as
+managed local connector `cerea-playwright` (the desktop app's panel, through `galopin browser setup` and
+`enable`, or the browser extension; galopin runs no browser of its own; it shows as
 "Browser · on <computer>"), and every call it makes passes Cerea's gate (`playwrightGate.ts`) before it
 is sent. The gate classifies the call (`classifier.ts`), applies the rules (`policy.ts`: reads and typing
 run, commits ask, the site lists, "allow on this site for this chat" in `kept.ts`) and asks through

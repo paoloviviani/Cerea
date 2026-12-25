@@ -431,7 +431,8 @@ To remove galopin completely, do it in this order:
 2. **Remove the service:** `galopin service uninstall` (or stop `galopin run` with
    Ctrl-C).
 3. **Undo changes to other tools:** `galopin browser disable --remove-profile`
-   (deletes the browser profile and its saved logins), and
+   (takes away the browser connector, and deletes the profile and saved logins an older galopin's
+   browser left), and
    `galopin setup TOOL --remove` for each tool you set up (for goose,
    `galopin setup goose --desktop --remove`).
 4. **Delete the binaries:** `~/.local/bin/galopin`, `galopin-goose/` and

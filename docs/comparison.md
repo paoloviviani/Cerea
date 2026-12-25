@@ -378,8 +378,8 @@ The claim is **approvals for real effects in a browser on the user's computer**,
 in to the sites:
 
 - With the [browser extension](browser-extension.md) it is the user's own Chrome or Edge, in one tab
-  group. With galopin or the desktop app it is a separate profile, where the user signs in once by
-  hand ([browser use](browser-use.md#a-separate-browser-with-galopin)).
+  group. With the desktop app it is the app's own panel, where the user signs in once by hand
+  ([browser use](browser-use.md#the-desktop-apps-panel)).
 - The survey notes that Playwright MCP's extension mode attaches to the user's own signed-in Chrome
   ([Playwright MCP](https://playwright.dev/docs/getting-started-mcp)) and works under any chat that
   has local MCP, such as Open WebUI's Tether or LobeHub's desktop app. That does not ask per

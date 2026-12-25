@@ -571,14 +571,15 @@ between turns and closes it after 10 idle minutes of its own.
 ### 10.7 The browser (ADR 0144)
 
 A machine can offer a browser to Cerea's chat as a local MCP server named `cerea-playwright`
-(§10.1): Microsoft's Playwright MCP, installed and launched by `galopin browser` with a ceiling of
-tools galopin chooses. It is never listed among the user's connectors. Its tools are Playwright
+(§10.1): Microsoft's Playwright MCP, attached to the desktop app's browser (or the server of the
+Cerea browser extension), with a ceiling of tools galopin chooses. galopin runs no browser of its own. It is never listed among the user's connectors. Its tools are Playwright
 MCP's own; the chat model calls them, and Cerea judges every call before it is sent (the approval
 gate; nothing on the machine decides an approval). There is no machine call family for the browser:
 the `browser` family (`browser.key`, the runtime's approval key) and the runtime it served,
 `cerea-browser` with its `browse` tool (ADR 0116), are gone. A Cerea that sends `"browser"` in
 `features.machineCalls`, or a galopin that still registers `cerea-browser`, is read as an older
-version: galopin replaces the entry at its next `browser setup`.
+version; galopin removes a `cerea-browser` entry, and a `cerea-playwright` one that is not the
+desktop app's, when it starts.
 
 **Staging a file for a browser file field (ADR 0144, ops `browser.stage` and `browser.unstage`).**
 Playwright's `browser_file_upload` and `browser_drop` take paths on the machine, and refuse any

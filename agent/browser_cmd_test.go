@@ -26,31 +26,22 @@ type fakeBrowserRig struct {
 	calls []runCall
 	state string
 	mcp   string
-	// selfTest is what the runtime's --self-test prints.
-	selfTest string
 	// nodeVersion is what node --version prints.
 	nodeVersion string
 	hasNPM      bool
 	hasNode     bool
-	// chrome says an installed Google Chrome is found; chromeSelfTest is what it prints.
-	chrome         bool
-	chromeSelfTest string
 }
 
 func newBrowserRig(t *testing.T) *fakeBrowserRig {
 	t.Helper()
-	r := &fakeBrowserRig{out: &bytes.Buffer{}, state: t.TempDir(), selfTest: `{"ok":true,"sandbox":true,"version":"158.0.1"}`, chromeSelfTest: `{"ok":true,"sandbox":true,"version":"142.0.7"}`, nodeVersion: "v24.22.2", hasNPM: true, hasNode: true}
+	r := &fakeBrowserRig{out: &bytes.Buffer{}, state: t.TempDir(), nodeVersion: "v24.22.2", hasNPM: true, hasNode: true}
 	r.mcp = filepath.Join(r.state, "mcp.json")
 	r.env = &browserEnv{
 		stateDir: r.state,
 		mcpPath:  r.mcp,
 		goos:     "linux",
-		getenv:   func(k string) string { return map[string]string{"DISPLAY": ":0"}[k] },
-		exists:   func(path string) bool { return false },
+		getenv:   func(string) string { return "" },
 		lookPath: func(name string) (string, error) {
-			if name == "google-chrome" && r.chrome {
-				return "/usr/bin/google-chrome", nil
-			}
 			if (name == "node" && r.hasNode) || (name == "npm" && r.hasNPM) {
 				return "/fake/bin/" + name, nil
 			}
@@ -70,10 +61,6 @@ func newBrowserRig(t *testing.T) *fakeBrowserRig {
 				_ = os.WriteFile(filepath.Join(mcp, "cli.js"), []byte("//"), 0o644)
 				_ = os.WriteFile(filepath.Join(mcp, "package.json"), []byte(`{"version":"`+playwrightMCPVersion()+`"}`), 0o644)
 				return nil, nil
-			case contains(args, "--input-type=module") && len(args) == 4:
-				return []byte(r.chromeSelfTest + "\n"), nil
-			case contains(args, "--input-type=module"):
-				return []byte(r.selfTest + "\n"), nil
 			}
 			return nil, nil
 		},
@@ -114,10 +101,13 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// appFile is where the desktop app writes its browser's endpoint.
+func (r *fakeBrowserRig) appFile() string { return filepath.Join(r.state, "cdp-endpoint") }
+
 func TestBrowserSetupRefusesWithoutNodeOrWithAnOldOne(t *testing.T) {
 	r := newBrowserRig(t)
 	r.hasNode = false
-	err := r.run(t, "setup")
+	err := r.run(t, "setup", "--connect-file", r.appFile())
 	if err == nil || !strings.Contains(err.Error(), "Node.js is not installed") || !strings.Contains(err.Error(), "nothing system-wide") {
 		t.Fatalf("%v", err)
 	}
@@ -126,35 +116,45 @@ func TestBrowserSetupRefusesWithoutNodeOrWithAnOldOne(t *testing.T) {
 	}
 	r = newBrowserRig(t)
 	r.nodeVersion = "v22.17.0"
-	if err := r.run(t, "setup"); err == nil || !strings.Contains(err.Error(), "too old") {
+	if err := r.run(t, "setup", "--connect-file", r.appFile()); err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), "22.18") {
 		t.Fatalf("%v", err)
 	}
 	r = newBrowserRig(t)
 	r.hasNPM = false
-	if err := r.run(t, "setup"); err == nil || !strings.Contains(err.Error(), "npm is not installed") {
+	if err := r.run(t, "setup", "--connect-file", r.appFile()); err == nil || !strings.Contains(err.Error(), "npm is not installed") {
 		t.Fatalf("%v", err)
 	}
 }
 
-func TestBrowserSetupNotesAMissingSandbox(t *testing.T) {
-	r := newBrowserRig(t)
-	r.selfTest = `{"ok":true,"sandbox":false,"version":"158.0.1"}`
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(r.out.String(), "sandbox does not work") {
-		t.Errorf("no warning:\n%s", r.out.String())
-	}
-	r = newBrowserRig(t)
-	r.selfTest = `{"ok":false,"error":"no chromium"}`
-	if err := r.run(t, "setup"); err == nil || !strings.Contains(err.Error(), "no chromium") {
-		t.Fatalf("%v", err)
+func TestBrowserSetupAndEnableNeedTheDesktopAppsConnectFile(t *testing.T) {
+	for _, args := range [][]string{
+		{"setup"}, {"enable"}, {"setup", "--engine", "playwright"}, {"enable", "--headless"},
+		{"enable", "--headed", "--no-sandbox"},
+	} {
+		r := newBrowserRig(t)
+		// An older galopin's standalone set-up records no connect file.
+		p := pathsFor(r.state)
+		_ = os.MkdirAll(p.dir, 0o700)
+		_ = os.WriteFile(p.pwInfo, []byte(`{"node":"/fake/bin/node","browser":"chromium","sandbox":true}`), 0o600)
+		err := r.run(t, args...)
+		if err == nil || err.Error() != noOwnBrowser {
+			t.Errorf("%v: %v", args, err)
+		}
+		if len(r.calls) != 0 {
+			t.Errorf("%v ran %v", args, r.calls)
+		}
+		if _, err := os.Stat(r.mcp); err == nil {
+			t.Errorf("%v wrote mcp.json", args)
+		}
 	}
 }
 
 func TestBrowserEnableLeavesAnInvalidMcpJsonAlone(t *testing.T) {
 	r := newBrowserRig(t)
-	_ = r.run(t, "setup")
+	if err := r.run(t, "setup", "--connect-file", r.appFile()); err != nil {
+		t.Fatal(err)
+	}
+	r.env.executable = func() (string, error) { return "/opt/cerea/galopin", nil }
 	_ = os.WriteFile(r.mcp, []byte(`{not json`), 0o600)
 	if err := r.run(t, "enable"); err == nil || !strings.Contains(err.Error(), "left alone") {
 		t.Fatalf("%v", err)
@@ -174,9 +174,7 @@ func TestBrowserUnknownSubcommandAndExtraArguments(t *testing.T) {
 	}
 }
 
-// ---- the approval key ----
-
-func TestBrowserSetupNeedsNode2218(t *testing.T) {
+func TestBrowserNodeVersions(t *testing.T) {
 	for _, tc := range []struct {
 		v  string
 		ok bool
@@ -185,87 +183,48 @@ func TestBrowserSetupNeedsNode2218(t *testing.T) {
 			t.Errorf("nodeOK(%q) = %v", tc.v, !tc.ok)
 		}
 	}
-	r := newBrowserRig(t)
-	r.nodeVersion = "v22.17.0"
-	if err := r.run(t, "setup"); err == nil || !strings.Contains(err.Error(), "22.18") {
-		t.Fatalf("%v", err)
-	}
 }
 
-func TestFindChromePerOperatingSystem(t *testing.T) {
-	has := map[string]bool{}
-	e := &browserEnv{
-		getenv: func(k string) string {
-			return map[string]string{"HOME": "/Users/u", "ProgramFiles": `C:\Program Files`, "LocalAppData": `C:\Users\u\AppData\Local`}[k]
-		},
-		lookPath: func(string) (string, error) { return "", errors.New("no") },
-		exists:   func(p string) bool { return has[p] },
-	}
-	e.goos = "darwin"
-	if e.findChrome() != "" {
-		t.Error("found a Chrome that is not there")
-	}
-	has["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] = true
-	if e.findChrome() != "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" {
-		t.Error("macOS")
-	}
-	e.goos = "linux"
-	has["/opt/google/chrome/chrome"] = true
-	if e.findChrome() != "/opt/google/chrome/chrome" {
-		t.Error("linux path")
-	}
-	e.goos = "windows"
-	has[filepath.Join(`C:\Program Files`, "Google", "Chrome", "Application", "chrome.exe")] = true
-	if !strings.HasSuffix(e.findChrome(), "chrome.exe") {
-		t.Error("windows")
-	}
-}
-
-func TestEnginePlaywrightIsAcceptedAsANoOpAndAnyOtherEngineIsRefused(t *testing.T) {
+// Released desktop apps (v0.94 to v0.98) run exactly these, with --creds for a second profile; older
+// ones also passed --engine playwright.
+func TestBrowserAcceptsWhatReleasedDesktopAppsPass(t *testing.T) {
 	r := newBrowserRig(t)
-	for _, sub := range []string{"setup", "enable"} {
-		if sub == "enable" {
-			if err := r.run(t, "setup"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := r.run(t, sub, "--engine", "playwright"); err != nil {
-			t.Errorf("%s --engine playwright: %v", sub, err)
+	r.env.executable = func() (string, error) { return "/opt/cerea/galopin", nil }
+	creds := filepath.Join(r.state, "credentials.json")
+	for _, args := range [][]string{
+		{"setup", "--creds", creds, "--connect-file", r.appFile()},
+		{"enable", "--creds", creds, "--connect-file", r.appFile()},
+		{"setup", "--engine", "playwright", "--connect-file", r.appFile()},
+		{"enable", "--engine", "playwright", "--connect-file", r.appFile()},
+	} {
+		if err := r.run(t, args...); err != nil {
+			t.Errorf("%v: %v", args, err)
 		}
 	}
-	n := len(r.calls)
 	for _, e := range []string{"cerea", "selenium"} {
-		for _, sub := range []string{"setup", "enable"} {
-			err := r.run(t, sub, "--engine", e)
-			if err == nil || !strings.Contains(err.Error(), "is not known") || !strings.Contains(err.Error(), e) {
-				t.Errorf("%s --engine %s: %v", sub, e, err)
-			}
+		err := r.run(t, "enable", "--engine", e)
+		if err == nil || !strings.Contains(err.Error(), "is not known") || !strings.Contains(err.Error(), e) {
+			t.Errorf("--engine %s: %v", e, err)
 		}
-	}
-	if len(r.calls) != n {
-		t.Error("a refused engine ran something")
 	}
 }
 
-func TestBrowserDisableRemovesBothEntriesAndKeepsTheProfile(t *testing.T) {
+func TestBrowserDisableRemovesBothEntriesAndKeepsTheProfiles(t *testing.T) {
 	r := newBrowserRig(t)
 	p := pathsFor(r.state)
-	_ = os.WriteFile(r.mcp, []byte(`{"mcpServers":{"notes":{"command":"x"},"cerea-browser":{"command":"n"}}}`), 0o600)
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
+	_ = os.WriteFile(r.mcp, []byte(`{"mcpServers":{"notes":{"command":"x"},"cerea-browser":{"command":"n"},"cerea-playwright":{"command":"n"}}}`), 0o600)
+	for _, d := range []string{p.pwProfile, p.oldProfile} {
+		_ = os.MkdirAll(d, 0o700)
+		_ = os.WriteFile(filepath.Join(d, "Cookies"), []byte("x"), 0o600)
 	}
-	if err := r.run(t, "enable"); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.WriteFile(filepath.Join(p.pwProfile, "Cookies"), []byte("x"), 0o600)
 	if err := r.run(t, "disable"); err != nil {
 		t.Fatal(err)
 	}
 	if servers := readServers(t, r.mcp); len(servers) != 1 {
 		t.Fatalf("servers %v", servers)
 	}
-	if _, err := os.Stat(filepath.Join(p.pwProfile, "Cookies")); err != nil {
-		t.Error("the profile was not kept")
+	if _, err := os.Stat(filepath.Join(p.pwProfile, "Cookies")); err != nil || !strings.Contains(r.out.String(), p.pwProfile) {
+		t.Errorf("profile should be kept and named: %v\n%s", err, r.out.String())
 	}
 	r.out.Reset()
 	if err := r.run(t, "disable"); err != nil || !strings.Contains(r.out.String(), "nothing to remove") {
@@ -274,114 +233,9 @@ func TestBrowserDisableRemovesBothEntriesAndKeepsTheProfile(t *testing.T) {
 	if err := r.run(t, "disable", "--remove-profile"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(p.pwProfile); err == nil {
-		t.Error("--remove-profile left the profile")
-	}
-}
-
-// oldBrowserOn lays out a computer set up for the retired runtime.
-func oldBrowserOn(t *testing.T, r *fakeBrowserRig, args string) browserPaths {
-	t.Helper()
-	p := pathsFor(r.state)
-	for _, d := range []string{p.oldRuntime, p.oldProfile} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
+	for _, d := range []string{p.pwProfile, p.oldProfile} {
+		if _, err := os.Stat(d); err == nil {
+			t.Errorf("--remove-profile left %s", d)
 		}
 	}
-	_ = os.WriteFile(filepath.Join(p.oldRuntime, "cerea-browser.mjs"), []byte("//"), 0o600)
-	_ = os.WriteFile(filepath.Join(p.oldProfile, "Cookies"), []byte("login"), 0o600)
-	_ = os.WriteFile(filepath.Join(p.oldProfile, "SingletonLock"), []byte("x"), 0o600)
-	_ = os.WriteFile(p.oldKey, []byte("k"), 0o600)
-	_ = os.WriteFile(p.oldInfo, []byte(`{"node":"/fake/bin/node"}`), 0o600)
-	_ = os.WriteFile(r.mcp, []byte(`{"mcpServers":{"notes":{"command":"x"},"cerea-browser":{"command":"/fake/bin/node","args":[`+args+`]}}}`), 0o600)
-	return p
-}
-
-func TestSetupMovesAComputerFromTheRetiredRuntimeKeepingItsLogins(t *testing.T) {
-	r := newBrowserRig(t)
-	p := oldBrowserOn(t, r, `"/x/cerea-browser.mjs","--headless"`)
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
-	}
-	servers := readServers(t, r.mcp)
-	if _, ok := servers[legacyBrowserConnectorName]; ok {
-		t.Error("cerea-browser is still in mcp.json")
-	}
-	if _, ok := servers[playwrightConnectorName]; !ok || len(servers) != 2 {
-		t.Fatalf("servers %v", servers)
-	}
-	if !contains(pwEntry(t, r).Args, "--headless") {
-		t.Error("the entry lost the old one's headless mode")
-	}
-	for _, gone := range []string{p.oldRuntime, p.oldProfile, p.oldKey, p.oldInfo} {
-		if _, err := os.Stat(gone); err == nil {
-			t.Errorf("%s is still there", gone)
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(p.pwProfile, "Cookies")); err != nil || string(b) != "login" {
-		t.Errorf("the logins were not moved: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(p.pwProfile, "SingletonLock")); err == nil {
-		t.Error("a stale profile lock was carried over")
-	}
-	// Running it again changes nothing and does not fail.
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readServers(t, r.mcp); len(got) != 2 {
-		t.Errorf("servers after a second setup: %v", got)
-	}
-}
-
-func TestSetupDoesNotOverwriteAnExistingPlaywrightProfile(t *testing.T) {
-	r := newBrowserRig(t)
-	p := oldBrowserOn(t, r, `"/x/cerea-browser.mjs"`)
-	_ = os.MkdirAll(p.pwProfile, 0o700)
-	_ = os.WriteFile(filepath.Join(p.pwProfile, "Cookies"), []byte("new"), 0o600)
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(p.pwProfile, "Cookies")); string(b) != "new" {
-		t.Error("the Playwright profile was overwritten")
-	}
-	if _, err := os.Stat(filepath.Join(p.oldProfile, "Cookies")); err != nil {
-		t.Error("the old profile was deleted though it was not moved")
-	}
-}
-
-func TestSetupMigratesTheDesktopAppsBrowserToTheLauncher(t *testing.T) {
-	r := newBrowserRig(t)
-	p := pathsFor(r.state)
-	cf := filepath.Join(r.state, "endpoint")
-	_ = oldBrowserOn(t, r, `"/x/cerea-browser.mjs","--connect-file","`+cf+`"`)
-	_ = os.WriteFile(p.oldInfo, []byte(`{"connectFile":"`+cf+`"}`), 0o600)
-	r.env.executable = func() (string, error) { return "/opt/cerea/galopin", nil }
-	if err := r.run(t, "setup"); err != nil {
-		t.Fatal(err)
-	}
-	e := pwEntry(t, r)
-	if e.Command != "/opt/cerea/galopin" || argAfter(e.Args, "--connect-file") != cf {
-		t.Errorf("entry %s %v", e.Command, e.Args)
-	}
-	if _, err := os.Stat(p.oldRuntime); err == nil {
-		t.Error("the old runtime is still there")
-	}
-}
-
-func TestStatusSaysWhenTheRetiredEntryIsStillThere(t *testing.T) {
-	r := newBrowserRig(t)
-	_ = oldBrowserOn(t, r, `"/x/cerea-browser.mjs"`)
-	_ = r.run(t, "status")
-	if !strings.Contains(r.out.String(), "retired") {
-		t.Errorf("status:\n%s", r.out.String())
-	}
-}
-
-func (r *fakeBrowserRig) ranChromiumInstall() bool {
-	for _, c := range r.calls {
-		if len(c.args) >= 2 && c.args[len(c.args)-2] == "install" && c.args[len(c.args)-1] == "chromium" {
-			return true
-		}
-	}
-	return false
 }

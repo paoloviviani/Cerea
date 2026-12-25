@@ -3,13 +3,13 @@
 # galopin-hosted: the image Cerea's sandbox manager runs for a cloud environment (ADR 0130, class P
 # of ADR 0115). It is the galopin image (agent/Dockerfile: the same galopin, the same pinned
 # opencode, python, node, uv, git and gh) plus a headless Chromium with the system libraries
-# Playwright needs, for the coding agents' own use (tests, scripts, scraping). The chat's browse tool
-# is not enabled here until the live view exists.
+# Playwright needs, for the coding agents' own use (tests, scripts, scraping). The chat has no browser
+# here: galopin runs none of its own.
 #
 # Differences from the image people run on their own machine:
-#   - the browser runtime and Chromium are baked in, under /opt/galopin-seed, because a hosted
-#     container has no way to the npm registry or Playwright's CDN (its network is the egress
-#     proxy's allow-list). The entrypoint links Chromium into galopin's state at start;
+#   - Playwright and Chromium are baked in, because a hosted container has no way to the npm registry
+#     or Playwright's CDN (its network is the egress proxy's allow-list). The entrypoint links
+#     Chromium into the home at start;
 #   - it starts with `galopin cloud-enroll` (a one-time code from the environment) instead of an
 #     identity-provider sign-in, then runs the agent;
 #   - it runs as uid 1000 with a home on a named volume and a read-only root file system; there is no
@@ -28,35 +28,16 @@ FROM ${GALOPIN_BASE}
 USER root
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Chromium comes from galopin's own `browser setup`, so the Playwright version is the one galopin
-# pins (agent/internal/pwmcp/package.json) and the library list is the one that version asks for
-# (`install-deps`), not a copy that drifts. There is no system Chrome in the image, so setup uses
-# Playwright's Chromium. The directory is root's and world-readable: the container's user reads it and
-# can't change it.
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright
-RUN set -eu; \
-    mkdir -p /opt/galopin-seed/galopin; \
-    # The first setup installs Playwright MCP and downloads Chromium, then fails its own start-up test:
-    # the system libraries are not there yet. install-deps adds them, and the second run proves it.
-    galopin browser setup --state-dir /opt/galopin-seed/galopin || true; \
-    node /opt/galopin-seed/galopin/browser/playwright-mcp/node_modules/playwright-core/cli.js install-deps chromium; \
-    galopin browser setup --state-dir /opt/galopin-seed/galopin; \
-    rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm; \
-    chmod -R a+rX /opt/galopin-seed; \
-    # the self-test left a profile and a key under the seed: neither belongs in an image
-    rm -rf /opt/galopin-seed/galopin/browser/playwright-profile; \
-    test -d /opt/galopin-seed/galopin/browser/ms-playwright
-# For the coding agents: a stable Playwright of its own (agent/playwright-agents, pinned and locked),
-# not the pre-release the Playwright MCP pins. `require('playwright')` and `require('playwright-core')`
-# work from any directory (NODE_PATH), and `playwright` / `npx playwright screenshot ...` are on PATH.
-# Its Chromium goes into the same browsers directory as the MCP's: Playwright keeps one folder per
-# browser revision, so a revision both want is downloaded once. Its system libraries are added too
-# (install-deps), in case that revision asks for more.
+# For the coding agents: a stable Playwright (agent/playwright-agents, pinned and locked) and its
+# Chromium. `require('playwright')` and `require('playwright-core')` work from any directory
+# (NODE_PATH), and `playwright` / `npx playwright screenshot ...` are on PATH. The browsers are
+# root's and world-readable under /opt/galopin-seed: the container's user reads them and can't change
+# them. Their system libraries come from install-deps, the list that version asks for.
 COPY playwright-agents/package.json playwright-agents/package-lock.json /opt/playwright-agents/
 RUN set -eu; \
     cd /opt/playwright-agents; \
     npm ci --ignore-scripts --no-audit --no-fund; \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright node_modules/.bin/playwright install chromium; \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/ms-playwright node_modules/.bin/playwright install chromium; \
     node_modules/.bin/playwright install-deps chromium; \
     # the base image left a root-owned ~/.npm, which would make the user's own `npx` fail with EACCES
     rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm /home/galopin/.npm; \
@@ -65,7 +46,6 @@ RUN set -eu; \
     ln -s /opt/playwright-agents/node_modules /node_modules; \
     chmod -R a+rX /opt/playwright-agents /opt/galopin-seed
 # The entrypoint points PLAYWRIGHT_BROWSERS_PATH at the seeded browsers (every revision in the seed).
-# The chat's own browser is not enabled in a cloud environment.
 ENV PLAYWRIGHT_BROWSERS_PATH= \
     NODE_PATH=/opt/playwright-agents/node_modules \
     PATH=/opt/playwright-agents/node_modules/.bin:${PATH}

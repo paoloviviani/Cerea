@@ -48,12 +48,13 @@ beforeEach(() => {
 });
 
 describe("a computer's browser state", () => {
-	it("says which engine: Playwright, or the retired runtime an older galopin still has", async () => {
+	it("is the Playwright browser; an old galopin's retired entry is no browser and no connector", async () => {
 		state.servers = [{ name: "cerea-playwright", state: "ready" }];
 		expect(await viewOf(device())).toMatchObject({ browser: "ready" });
 		state.servers = [{ name: "cerea-browser", state: "ready" }];
-		// Never "ready": the chat cannot use it until galopin replaces it (`galopin browser setup`).
-		expect(await viewOf(device())).toMatchObject({ browser: "problem", browserRetired: true });
+		const old = await viewOf(device());
+		expect(old.browser).toBeUndefined();
+		expect(old.servers).toEqual([]);
 	});
 
 	it("is in use while a task holds the lease, and ready again once it has lapsed", async () => {
@@ -78,7 +79,6 @@ describe("a computer's browser state", () => {
 		state.servers = [];
 		const none = await viewOf(device());
 		expect(none.browser).toBeUndefined();
-		expect(none.browserRetired).toBeUndefined();
 	});
 
 	it("never lists the browser as a connector", async () => {

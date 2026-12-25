@@ -224,7 +224,6 @@ describe("the Connectors tab's calls", () => {
 							...item.connectors,
 							servers: [server],
 							browser: "problem",
-							browserReason: "outdated",
 						},
 					},
 				],
@@ -241,7 +240,7 @@ describe("the Connectors tab's calls", () => {
 				description: "Notes on this computer.",
 			},
 		]);
-		expect(machine).toMatchObject({ browser: "problem", browserRetired: true });
+		expect(machine).toMatchObject({ browser: "problem" });
 	});
 
 	it("approves, removes and signs in", async () => {

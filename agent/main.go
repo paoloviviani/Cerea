@@ -54,7 +54,7 @@ Commands:
             to the chat ('connectors list|test|login').
   files     Choose the folders this computer shares with the chat through the
             built-in cerea-files connector ('files list|add|remove|set').
-  browser   Set up and offer a browser to Cerea's browse tool ('browser
+  browser   Offer the Cerea desktop app's browser to the chat ('browser
             setup|enable|disable|status').
   policy    Show, or locally tighten, this machine's policy.json.
   reset     Return this machine's policy to the defaults (keeps credentials
