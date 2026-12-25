@@ -615,7 +615,8 @@ describe("confirming the card", () => {
 		});
 
 		it("this_schedule runs with no gate in an Ask run, on its own schedule only", async () => {
-			const runOf = await ownSchedule();
+			// Counted from when it was made: a weekly time could fall within the 30 minutes below.
+			const runOf = await ownSchedule({ recurrence: { type: "hours", every: 4 } });
 			expect(
 				await call(runOf, "this_schedule", { action: "check_again", in_minutes: 30, note: "n" })
 			).toContain("Planned an extra check");
