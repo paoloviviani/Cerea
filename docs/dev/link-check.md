@@ -26,10 +26,12 @@ in code, images, think blocks or artifacts.
 - The user's messages on the branch, with or without `https://`. Not `wake` messages, which the server
   writes from what models wrote.
 - `readableAddresses`: what searches returned and pages read, of helpers too.
-- Successful tool results on the branch and the answer. An address the call's own arguments named does
-  not count (a code run printing an invented address has not found it), except:
-  - a connector call given the address as an argument of its own, which opens it;
-  - a `web_fetch` or `web_fetch_structured` result that is a page (`Title:`, `URL:`).
+- Successful tool results on the branch and the answer. For a built-in tool, an address the call's own
+  arguments named does not count (a code run printing an invented address has not found it). Connector
+  results count whole.
+- An address that was opened, even if the result does not repeat it: an argument of a connector call
+  that is nothing but an address, and the `url` of a `web_fetch` or `web_fetch_structured` whose result
+  is a page (`Title:`, `URL:`).
 - `agent_*` and the old `browse`: always, Cerea cannot see what they opened.
 - `delegate`, `research` and the background task tools answer in a model's words: what the helper's own
   tools returned counts instead (`subAgentTranscripts`, `backgroundTasks.thread`). Where that record
@@ -44,6 +46,7 @@ in code, images, think blocks or artifacts.
 
 - A link the assistant wrote into a document or a file and read back later counts as seen.
 - An address a model put in a memory or a project note counts as seen.
-- A connector that answers for a page that does not exist, having been asked to open it, counts.
+- A connector that repeats what it was given, or answers for a page that does not exist after being
+  asked to open it, makes the address count.
 - A link typed by the user into a file in the editor, and nowhere else, can be marked.
 - An address built in pieces by code, and fetched by it, is known only if the result shows it.

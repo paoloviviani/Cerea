@@ -93,29 +93,30 @@ class Remaining {
 }
 
 /**
- * A result accounts for the addresses in it, except those the call itself named: a code run that
- * prints an invented address has not found it. Opening an address is the point of a page read and of
- * a connector call with an address for an argument, so those count.
+ * A built-in's result accounts for the addresses in it, except those the call itself named: a code
+ * run that prints an invented address has not found it. A connector call is excepted, as opening the
+ * address is its point, and so is a page that was really read.
  */
 function acceptRun(remaining: Remaining, run: ToolRun) {
 	const found = new Set<string>();
 	for (const text of run.result) for (const key of keysInText(text)) found.add(key);
 	// Cerea cannot see what a coding agent or the old browser opened.
 	const trusted = run.builtin && (run.tool.startsWith("agent_") || run.tool === "browse");
-	if (!trusted) {
+	if (run.builtin && !trusted) {
 		for (const text of stringsIn(run.args)) {
 			for (const key of keysInText(text)) found.delete(key);
 		}
-		const opened = !run.builtin
-			? stringsIn(run.args)
-			: PAGE_TOOLS.has(run.tool) && run.result.some((text) => PAGE_HEADER.test(text))
-				? stringsIn((run.args as { url?: unknown } | undefined)?.url)
-				: [];
-		for (const value of opened) {
-			const address = /\s/.test(value.trim()) ? null : requestedAddress(value);
-			const key = address && linkKey(address);
-			if (key) found.add(key);
-		}
+	}
+	// What was opened counts, whether or not the result repeats it.
+	const opened = !run.builtin
+		? stringsIn(run.args)
+		: PAGE_TOOLS.has(run.tool) && run.result.some((text) => PAGE_HEADER.test(text))
+			? stringsIn((run.args as { url?: unknown } | undefined)?.url)
+			: [];
+	for (const value of opened) {
+		const address = /\s/.test(value.trim()) ? null : requestedAddress(value);
+		const key = address && linkKey(address);
+		if (key) found.add(key);
 	}
 	for (const key of found) remaining.accept(key);
 }

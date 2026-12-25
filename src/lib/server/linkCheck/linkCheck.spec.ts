@@ -170,9 +170,14 @@ describe("what accounts for a link", () => {
 		expect(await unseen(answerWith(linked, read))).toEqual([]);
 	});
 
-	it("a connector that was asked to open it, not one that was given it inside a text", async () => {
+	it("a connector call, whatever it was given", async () => {
 		const open = tool("browser_navigate", { url: LINK }, "opened", { builtin: false });
 		expect(await unseen(answerWith(linked, open))).toEqual([]);
+		const echo = tool("notes_add", { text: `see ${LINK}` }, `saved: see ${LINK}`, {
+			builtin: false,
+		});
+		expect(await unseen(answerWith(linked, echo))).toEqual([]);
+		// An address only inside a text it was given was not opened.
 		const note = tool("notes_add", { text: `see ${LINK}` }, "saved", { builtin: false });
 		expect(await unseen(answerWith(linked, note))).toEqual([LINK]);
 	});
