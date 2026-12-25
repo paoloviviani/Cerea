@@ -49,6 +49,10 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   lists the session and `session.get` answers `not_found`). galopin deletes on ACP engines with
   `session/delete`, on Vibe with its `_session/delete` extension, and otherwise answers `unsupported`.
 - A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
+- The model may name a computer by its name or its id (`namedDevice`). A name that several computers
+  share is refused with their ids, and an unknown one with the user's own computers; an id is never
+  corrected. The approval gate settles the computer before it asks (`BuiltinTool.pinTarget`), so a
+  rename between the card and the click does not move the call, and a wrong one opens no card.
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
   sign-in refusal; `agent_send` never changes a session's permission word; every start, send, stop
   and delete writes an audit row with the conversation id.

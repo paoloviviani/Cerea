@@ -6,9 +6,9 @@
  * parked. The race is a matter of milliseconds, so the spec runs the same first turn several
  * times in fresh conversations: before the fix about one in four lost its click.
  *
- * The tool is `agent_start` aimed at a machine id that is nobody's: the gate asks first, and
- * the refusal after the click is all the turn needs. A paired device row is what makes the
- * chat offer the tool; no machine runs.
+ * The tool is `agent_start` aimed at a paired computer that is offline: the gate asks first, and
+ * the refusal after the click is all the turn needs. Its device row is also what makes the chat
+ * offer the tool; no machine runs.
  */
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
@@ -53,7 +53,7 @@ test("an approval answered on a conversation's first turn resumes it, every time
 					name: "agent_start",
 					arguments: JSON.stringify({
 						prompt: "x",
-						deviceId: "ffffffffffffffffffffffff",
+						deviceId: "a-paired-box",
 						workspaceId: "w",
 					}),
 				},

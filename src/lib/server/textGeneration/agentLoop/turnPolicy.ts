@@ -78,6 +78,7 @@ import {
 	MAX_TOOL_ROUNDS,
 	MAX_TURN_MS,
 	MAX_TURN_TOKENS,
+	turnWork,
 	turnLimitInstruction,
 	type TurnLimit,
 } from "./budgets";
@@ -540,7 +541,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 							limit,
 							rounds: roundCount,
 							elapsedMs: Date.now() - turnStartedAt,
-							tokens: turnStats.mainTokens,
+							work: turnWork(turnStats.mainReports),
 						},
 						"[mcp] turn budget exhausted"
 					);
@@ -820,7 +821,10 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				// Time a sub-agent worked is not the turn's.
 				{ reached: () => turnTime() >= MAX_TURN_MS, end: limitEnding("time") },
 				// The main model's tokens only: helpers' are not counted here.
-				{ reached: () => turnStats.mainTokens >= MAX_TURN_TOKENS, end: limitEnding("tokens") },
+				{
+					reached: () => turnWork(turnStats.mainReports) >= MAX_TURN_TOKENS,
+					end: limitEnding("tokens"),
+				},
 				...contextLimits(),
 			],
 			nudges: [],
