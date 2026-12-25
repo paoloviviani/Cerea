@@ -400,6 +400,16 @@ describe("pystinoUsageProvider.getReport", () => {
 		).toEqual(["Your group · Team spend", "Your group · Lab spend", "Your group", "Everyone"]);
 	});
 
+	it("tells two shared budgets apart by what they count, else by name", async () => {
+		expect(
+			await labelsOf([aggregateLimit, { ...aggregateLimit, name: "Team tokens", metric: "tokens" }])
+		).toEqual(["Your group together", "Your group together"]);
+		expect(await labelsOf([aggregateLimit, { ...aggregateLimit, name: "Lab requests" }])).toEqual([
+			"Your group together · Team requests",
+			"Your group together · Lab requests",
+		]);
+	});
+
 	it("carries a null applies_to (a gateway Optional) as a shared rule, not the caller's own", async () => {
 		mockUsage({
 			limits: [{ ...aggregateLimit, applies_to: null }],

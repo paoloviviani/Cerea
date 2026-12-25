@@ -124,8 +124,7 @@ function limitLabel(limit: MyLimitResponse): string {
  * same (two groups' monthly budgets, say) also carry their rules' names. */
 function limitEntries(limits: MyLimitResponse[], currency?: string): UsageEntry[] {
 	const entries = limits.map((limit) => limitEntry(limit, currency));
-	const key = (entry: UsageEntry) =>
-		JSON.stringify([entry.label, entry.period, entry.noFigures ? null : entry.unit]);
+	const key = (entry: UsageEntry) => JSON.stringify([entry.label, entry.period, entry.unit]);
 	const seen = new Map<string, number>();
 	for (const entry of entries) seen.set(key(entry), (seen.get(key(entry)) ?? 0) + 1);
 	return entries.map((entry, i) =>

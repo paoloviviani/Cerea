@@ -57,7 +57,7 @@ describe("UsageBar", () => {
 		expect(container.querySelector('[role="progressbar"]')).toBeNull();
 		expect(container.textContent).toContain("Your group together");
 		expect(container.textContent).toContain("per day");
-		expect(container.textContent).toContain("figures not shown");
+		expect(container.textContent).toContain("requests, figures not shown");
 		expect(container.textContent).not.toContain("NaN");
 		expect(container.textContent).not.toMatch(/0/);
 	});
