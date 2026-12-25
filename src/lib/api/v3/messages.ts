@@ -78,6 +78,10 @@ export const messageSchema = z
 					identifier: z.string(),
 					content: z.string(),
 					beforeAssistant: z.boolean().optional(),
+					branchId: z
+						.string()
+						.optional()
+						.describe("It counts only on a branch that contains this message."),
 					at: z.string(),
 				})
 			)

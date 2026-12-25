@@ -16,7 +16,7 @@
 		conversationId: string;
 		identifier: string;
 		version: number;
-		/** The answer the displayed version belongs to: its branch, and where the Word file's card goes. */
+		/** The message that made the displayed version: its branch, and where the Word file's card goes. */
 		messageId: string;
 		loading?: boolean;
 	}

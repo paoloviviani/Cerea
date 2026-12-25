@@ -421,6 +421,8 @@ export interface ArtifactVersion {
 	/** 1-based version number within the artifact */
 	version: number;
 	messageId: Message["id"];
+	/** A hand edit that counts only on a branch containing this message (`ArtifactEdit.branchId`). */
+	branchId?: Message["id"];
 	/** For updates: number of find/replace pairs that did not match */
 	failedPairs?: number;
 	/** Who made it: absent is the assistant. A `user` version is a hand edit in the editor. */
@@ -530,9 +532,11 @@ export function artifactEditKey(messageId: Message["id"], editId: string): strin
 function applyArtifactEdits(
 	artifacts: Map<string, Artifact>,
 	message: Partial<Pick<Message, "artifactEdits">> & Pick<Message, "id">,
+	onPath: () => ReadonlySet<string>,
 	pruned?: ReadonlySet<string>
 ): void {
 	for (const edit of message.artifactEdits ?? []) {
+		if (edit.branchId && !onPath().has(edit.branchId)) continue;
 		const artifact = artifacts.get(edit.identifier);
 		const base = artifact?.versions.at(-1);
 		if (!artifact || !base) continue;
@@ -549,6 +553,7 @@ function applyArtifactEdits(
 			version: artifact.versions.length + 1,
 			messageId: message.id,
 			author: "user",
+			...(edit.branchId ? { branchId: edit.branchId } : {}),
 			...(edit.beforeAssistant ? { beforeAssistant: true as const } : {}),
 			opKey: key,
 			opKeys: [key],
@@ -558,8 +563,21 @@ function applyArtifactEdits(
 }
 
 /**
+ * The artifact operations a message writes, in order (`opIndex` numbering). Think reasoning is
+ * dropped before parsing: models rehearse artifact tags in there, which must not become phantom
+ * versions. Mirrors ChatMessage, which splits think blocks out before expanding artifact cards,
+ * keeping opIndex numbering consistent between the two.
+ */
+export function artifactOpsOf(content: string): ArtifactOperation[] {
+	if (!content.includes("<artifact")) return [];
+	return splitArtifactSegments(content.replace(thinkBlockPattern("gi"), "")).flatMap((segment) =>
+		segment.type === "artifact" ? [segment.op] : []
+	);
+}
+
+/**
  * Walk the active conversation path and fold artifact operations into
- * versioned artifacts. Updates apply onto the latest version of the same
+ * versioned artifacts. `messages` is the whole path, not only its answers (see `ArtifactEdit.branchId`). Updates apply onto the latest version of the same
  * identifier; re-emitting a known identifier counts as a rewrite.
  *
  * `liveMessageId` is the message currently receiving tokens, if any. An
@@ -579,24 +597,15 @@ export function collectArtifacts(
 	const artifacts = new Map<string, Artifact>();
 	const byMessageOp = new Map<string, ArtifactCardRef>();
 	let streaming: ArtifactCardRef | undefined;
+	// The ids of the whole path, questions too: a hand edit can count from any of them.
+	let ids: Set<string> | undefined;
+	const onPath = () => (ids ??= new Set(messages.map((m) => m.id)));
 
 	for (const message of messages) {
 		if (message.from !== "assistant") continue;
-		if (!message.content.includes("<artifact")) {
-			applyArtifactEdits(artifacts, message, pruned);
-			continue;
-		}
-
-		// Drop think reasoning before parsing: models rehearse artifact tags in
-		// there, which must not become phantom versions. Mirrors ChatMessage,
-		// which splits think blocks out before expanding artifact cards, keeping
-		// opIndex numbering consistent between the two.
-		const visibleContent = message.content.replace(thinkBlockPattern("gi"), "");
 
 		let opIndex = 0;
-		for (const segment of splitArtifactSegments(visibleContent)) {
-			if (segment.type !== "artifact") continue;
-			const op = segment.op;
+		for (const op of artifactOpsOf(message.content)) {
 			const key = artifactOpKey(message.id, opIndex);
 			opIndex += 1;
 
@@ -715,7 +724,7 @@ export function collectArtifacts(
 				streaming = { identifier: artifact.identifier, version: version.version };
 			}
 		}
-		applyArtifactEdits(artifacts, message, pruned);
+		applyArtifactEdits(artifacts, message, onPath, pruned);
 	}
 
 	return { artifacts, byMessageOp, streaming };

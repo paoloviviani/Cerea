@@ -170,7 +170,7 @@ type ArtifactMessage = Pick<
 	createdAt?: Date;
 };
 
-/** The assistant messages of the chats that mention an artifact tag, grouped by chat. */
+/** The messages of the chats that mention an artifact tag, grouped by chat. */
 async function artifactMessages(scope: ArtifactListScope) {
 	return collections.conversations
 		.aggregate<{
@@ -195,31 +195,33 @@ async function artifactMessages(scope: ArtifactListScope) {
 					title: 1,
 					updatedAt: 1,
 					prunedArtifactVersions: 1,
+					// Every message of the path, questions too (a hand edit can count from one); only an
+					// answer that writes an artifact carries its text.
 					messages: {
 						$map: {
-							input: {
-								$filter: {
-									input: "$messages",
-									as: "m",
-									cond: {
-										$and: [
-											{ $eq: ["$$m.from", "assistant"] },
-											{
-												$regexMatch: {
-													input: { $ifNull: ["$$m.content", ""] },
-													regex: "<+artifact\\b",
-													options: "i",
-												},
-											},
-										],
-									},
-								},
-							},
+							input: "$messages",
 							as: "m",
 							in: {
 								id: "$$m.id",
 								from: "$$m.from",
-								content: "$$m.content",
+								content: {
+									$cond: [
+										{
+											$and: [
+												{ $eq: ["$$m.from", "assistant"] },
+												{
+													$regexMatch: {
+														input: { $ifNull: ["$$m.content", ""] },
+														regex: "<+artifact\\b",
+														options: "i",
+													},
+												},
+											],
+										},
+										"$$m.content",
+										"",
+									],
+								},
 								oneVersionPerTurn: "$$m.oneVersionPerTurn",
 								createdAt: "$$m.createdAt",
 								// Left absent on a legacy message: that is how it is told apart.

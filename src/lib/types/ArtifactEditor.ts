@@ -33,6 +33,7 @@ export interface ArtifactEditRow {
 	/** The answer the edited version belongs to: the edit sits after it, before the next answer's. */
 	messageId: string;
 	/** `ArtifactEdit` fields: */
+	branchId?: string;
 	id: string;
 	identifier: string;
 	content: string;

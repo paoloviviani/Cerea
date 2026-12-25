@@ -60,7 +60,13 @@ export async function documentOf(
 		: newestArtifacts(messages, pruned).get(identifier);
 	const version: ArtifactVersion | undefined =
 		wanted === undefined ? artifact?.versions.at(-1) : artifact?.versions[wanted - 1];
-	if (!artifact || !version || version.deleted || version.type !== "markdown") {
+	// A number counted on one branch must name a version that message made.
+	const elsewhere =
+		wanted !== undefined &&
+		messageId !== undefined &&
+		version?.messageId !== messageId &&
+		version?.branchId !== messageId;
+	if (!artifact || !version || elsewhere || version.deleted || version.type !== "markdown") {
 		error(404, "No such document");
 	}
 	return { conversationId, version };
@@ -119,12 +125,17 @@ export async function makeWordFile(
 ) {
 	const { identifier, messageId } = input;
 	const { conversationId, version } = await documentOf(req, identifier, input.version, messageId);
-	// The card sits on an assistant answer of this chat: the one that holds this version.
-	const host = await collections.conversations.findOne(
-		{ _id: conversationId, "messages.id": messageId },
-		{ projection: { messages: { $elemMatch: { id: messageId } } } }
-	);
-	if (host?.messages?.[0]?.from !== "assistant") error(404, "No such version");
+	// The card sits on an assistant answer of this chat: the one named, or the version's own when
+	// the name is the question a hand edit counts from.
+	const isAnswer = async (id: string) => {
+		const found = await collections.conversations.findOne(
+			{ _id: conversationId, "messages.id": id },
+			{ projection: { messages: { $elemMatch: { id } } } }
+		);
+		return found?.messages?.[0]?.from === "assistant";
+	};
+	const cardId = (await isAnswer(messageId)) ? messageId : version.messageId;
+	if (cardId !== messageId && !(await isAnswer(cardId))) error(404, "No such version");
 	const stem = stemOf(identifier);
 	try {
 		const made = await makeDocumentFile({
@@ -145,15 +156,21 @@ export async function makeWordFile(
 			summary: `Word file of ${version.title ?? identifier}`,
 		});
 		if (!stored.ok) error(stored.status, stored.error);
-		await noteRunProducer(conversationId, [stored.ref], messageId).catch(() => undefined);
+		await noteRunProducer(conversationId, [stored.ref], cardId).catch(() => undefined);
 		const runKey = `export:${identifier}:${version.version}`;
 		const fingerprint = stored.ref.sha256;
 		await collections.codeRunFiles
 			.updateOne(
-				{ conversationId, messageId, runKey, fingerprint },
+				{ conversationId, messageId: cardId, runKey, fingerprint },
 				{
 					$set: { files: [stored.ref] },
-					$setOnInsert: { conversationId, messageId, runKey, fingerprint, createdAt: new Date() },
+					$setOnInsert: {
+						conversationId,
+						messageId: cardId,
+						runKey,
+						fingerprint,
+						createdAt: new Date(),
+					},
 				},
 				{ upsert: true }
 			)

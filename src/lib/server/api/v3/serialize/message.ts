@@ -146,6 +146,7 @@ export async function publishMessage({
 			identifier: edit.identifier,
 			content: edit.content,
 			beforeAssistant: edit.beforeAssistant,
+			branchId: edit.branchId,
 			at: date(edit.at),
 		})),
 		web: web

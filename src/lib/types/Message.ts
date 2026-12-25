@@ -192,6 +192,8 @@ export type ArtifactEdit = {
 	content: string;
 	/** Saved because the assistant's turn is about to read or write the artifact. */
 	beforeAssistant?: true;
+	/** It counts only on a branch that contains this message; absent, on every branch below its host. */
+	branchId?: Message["id"];
 	/** The editing session that made it: a later save of the same session updates it. */
 	session?: string;
 	at: Date | string;

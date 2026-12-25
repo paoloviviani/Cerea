@@ -65,6 +65,12 @@ Version numbers are counted on a branch of the chat, as the page counts them
 (`server/artifactEdits/branch.ts`): the path to the message that made the version, or, with no
 message named, the path to the newest message that writes the artifact.
 
+Two branches can share the answer an edit is stored on. When a branch below that answer writes
+the artifact, the edit carries `branchId`, a message of the branch it was made on, and counts only
+on paths that contain it (`editBranchId`). So `collectArtifacts` and `userEditPlacements` take the
+whole path, questions included, and a version is named by `branchId ?? messageId` when it is shared
+or exported. An editor saves with the message, leaf and base version it opened on.
+
 ## The turn lock
 
 `server/documents/live/turnLock.ts` is editor-neutral (ADR 0135, amended: turn-based):

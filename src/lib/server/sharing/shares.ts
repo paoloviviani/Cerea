@@ -176,7 +176,13 @@ async function snapshotOf(
 			target.version === undefined
 				? artifact?.versions.at(-1)
 				: artifact?.versions[target.version - 1];
-		if (!artifact || !version || version.deleted) {
+		// A number counted on one branch must name a version that message made.
+		const elsewhere =
+			target.version !== undefined &&
+			target.messageId !== undefined &&
+			version?.messageId !== target.messageId &&
+			version?.branchId !== target.messageId;
+		if (!artifact || !version || elsewhere || version.deleted) {
 			throw new ShareError(404, "No such artifact.");
 		}
 		if (Buffer.byteLength(version.content) > MAX_SHARED_TEXT_BYTES) {

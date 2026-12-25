@@ -250,6 +250,10 @@ export const createDocumentVersionEndpoint = defineEndpoint({
 			createdAt: z.string().describe("ISO 8601."),
 			session: z.string().optional(),
 			beforeAssistant: z.boolean().optional(),
+			branchId: z
+				.string()
+				.optional()
+				.describe("It counts only on a branch that contains this message."),
 		}),
 	}),
 	errors: ["not_found", "conflict", "unsupported_file_type", "file_too_large"],

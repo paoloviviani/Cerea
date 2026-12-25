@@ -4,7 +4,7 @@ import { collections } from "#lib/server/database.ts";
 import type { ArtifactEditorRecord } from "#lib/types/ArtifactEditor.ts";
 import type { ArtifactEdit, Message } from "#lib/types/Message.ts";
 import { collectArtifacts } from "#lib/utils/artifacts.ts";
-import { extendNewest, pathTo } from "./branch";
+import { editBranchId, extendNewest, pathTo } from "./branch";
 import { withArtifactEdits } from "./rows";
 
 type StoredMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "ancestors">;
@@ -146,16 +146,19 @@ export async function saveUserVersion(
 	// still streaming may not be stored yet. Later messages of the branch still count.
 	const leaf = request.leafId ? pathTo(messages, request.leafId) : undefined;
 	const shown = leaf?.some((m) => m.id === host.id) ? leaf : (pathTo(messages, host.id) ?? []);
-	const artifact = collectArtifacts(extendNewest(messages, shown)).artifacts.get(
-		request.identifier
-	);
+	const branch = extendNewest(messages, shown);
+	const artifact = collectArtifacts(branch).artifacts.get(request.identifier);
 	const latest = artifact?.versions.at(-1);
 	if (!artifact || !latest) throw new ArtifactEditError(404, "No such document.");
 	if (!EDITABLE_ARTIFACT_TYPES.includes(latest.type)) {
 		throw new ArtifactEditError(400, "Only a text document can be edited here.");
 	}
+	// An earlier save of this session that counts on another branch is left as it is there.
 	const own = host.artifactEdits?.find(
-		(e) => e.identifier === request.identifier && e.session === request.session
+		(e) =>
+			e.identifier === request.identifier &&
+			e.session === request.session &&
+			(!e.branchId || branch.some((m) => m.id === e.branchId))
 	);
 	// The version the session built on: its own earlier save is the latest while it keeps editing.
 	const expected = own ? request.baseVersion + 1 : request.baseVersion;
@@ -184,8 +187,10 @@ export async function saveUserVersion(
 			unchanged: true,
 		};
 	}
+	const branchId = editBranchId(messages, branch, host, request.identifier);
 	const edit: ArtifactEdit = {
 		id: randomUUID(),
+		...(branchId ? { branchId } : {}),
 		identifier: request.identifier,
 		content: request.content,
 		session: request.session,

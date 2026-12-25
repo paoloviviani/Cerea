@@ -15408,6 +15408,10 @@
 												},
 												"beforeAssistant": {
 													"type": "boolean"
+												},
+												"branchId": {
+													"description": "It counts only on a branch that contains this message.",
+													"type": "string"
 												}
 											},
 											"required": [
@@ -49497,6 +49501,10 @@
 								},
 								"beforeAssistant": {
 									"type": "boolean"
+								},
+								"branchId": {
+									"description": "It counts only on a branch that contains this message.",
+									"type": "string"
 								},
 								"at": {
 									"type": "string"

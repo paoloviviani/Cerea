@@ -23,6 +23,7 @@ export async function artifactEditsOf(
 			content: row.content,
 			at: row.at,
 			...(row.session ? { session: row.session } : {}),
+			...(row.branchId ? { branchId: row.branchId } : {}),
 			...(row.beforeAssistant ? { beforeAssistant: true as const } : {}),
 		});
 		byMessage.set(row.messageId, list);
