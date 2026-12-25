@@ -25480,7 +25480,7 @@
 													]
 												},
 												"console": {
-													"description": "The gateway's console, as a full address. Null where the server has none or the user may not use it.",
+													"description": "The gateway's console, as a full address. Null where the server has none, or the gateway says the user may not use it.",
 													"type": [
 														"string",
 														"null"

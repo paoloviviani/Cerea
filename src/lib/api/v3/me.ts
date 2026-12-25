@@ -73,7 +73,7 @@ export const meEndpoint = defineEndpoint({
 					.string()
 					.nullable()
 					.describe(
-						"The gateway's console, as a full address. Null where the server has none or the user may not use it."
+						"The gateway's console, as a full address. Null where the server has none, or the gateway says the user may not use it."
 					),
 			})
 			.describe(
