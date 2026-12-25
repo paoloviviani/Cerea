@@ -1,5 +1,5 @@
 /**
- * One base: who is offered Reindex and Retry, when, and the one confirm.
+ * One base: who is offered Reindex and Retry, when, and the one confirm; adding a note.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -244,5 +244,21 @@ describe("adding a file", () => {
 			expect(document.body.textContent).toContain("No search model is set up yet.")
 		);
 		expect(sent.some((c) => c.method === "DELETE" && c.url.endsWith("/uploads/u1"))).toBe(true);
+	});
+});
+
+describe("Add note", () => {
+	it("saves the note without the browser submitting the form", async () => {
+		const calls = await open();
+		const field = document.querySelector<HTMLTextAreaElement>("form textarea");
+		if (!field) throw new Error("no note field");
+		field.value = "A note";
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		const submit = new SubmitEvent("submit", { bubbles: true, cancelable: true });
+		field.form?.dispatchEvent(submit);
+		expect(submit.defaultPrevented).toBe(true);
+		await vi.waitFor(() =>
+			expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/documents/text"))).toBe(true)
+		);
 	});
 });
