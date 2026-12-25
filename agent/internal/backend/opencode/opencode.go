@@ -661,6 +661,7 @@ func (b *Backend) runOnce(ctx context.Context) error {
 	b.mu.Unlock()
 	setProcAttrs(cmd)
 
+	b.spawning()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting opencode: %w", err)
 	}

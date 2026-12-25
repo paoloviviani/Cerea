@@ -35,6 +35,19 @@ type jobState struct {
 	// timer runs only while an ordinary command does, for the oldest of them.
 	timer      *time.Timer
 	listFailed bool
+	// since is when the current opencode process was spawned, in Unix ms.
+	// opencode persists its jobs and goes on listing an earlier process's as
+	// running, so a job that started before it is not one of this process's.
+	since int64
+}
+
+// spawning is called before every launch of opencode, so that no job of the
+// new process is earlier than the mark. Same machine, same wall clock as
+// opencode's time.started, both cut to whole milliseconds.
+func (b *Backend) spawning() {
+	b.jobs.mu.Lock()
+	b.jobs.since = b.now().UnixMilli()
+	b.jobs.mu.Unlock()
 }
 
 func (b *Backend) backgroundLimit() time.Duration {
@@ -109,6 +122,10 @@ func (b *Backend) noteJobLocked(info map[string]any, dir string) string {
 		return ""
 	}
 	j := &b.jobs
+	ms := int64(getFloat(getMap(info, "time"), "started"))
+	if ms > 0 && ms < j.since {
+		return ""
+	}
 	if dir != "" {
 		j.dirs[sid] = dir
 	}
@@ -118,8 +135,8 @@ func (b *Backend) noteJobLocked(info map[string]any, dir string) string {
 	}
 	persistent, _ := info["persistent"].(bool)
 	started := b.now()
-	if ms := getFloat(getMap(info, "time"), "started"); ms > 0 {
-		started = time.UnixMilli(int64(ms))
+	if ms > 0 {
+		started = time.UnixMilli(ms)
 	}
 	j.jobs[id] = shellJob{sessionID: sid, started: started, persistent: persistent}
 	return sid

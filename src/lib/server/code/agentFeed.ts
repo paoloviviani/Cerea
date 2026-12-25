@@ -10,7 +10,12 @@ import type { ObjectId } from "mongodb";
 import { logger } from "#lib/server/logger.ts";
 import { ringAgents } from "#lib/server/bus/channels.ts";
 import { isAskHeld, onAskReleased, reviewNoteFor } from "#lib/server/review/wording.ts";
-import { OpError, type Envelope, type SessionStatus } from "#lib/types/machineProtocol.ts";
+import {
+	OpError,
+	type Envelope,
+	type Session as ListedSession,
+	type SessionStatus,
+} from "#lib/types/machineProtocol.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
 
 /** Sessions and asks held for one user, over all their computers. More are not taken in. */
@@ -99,6 +104,20 @@ interface Computer {
 	/** When it was last asked because a removed session was heard of, and the next time, if waiting. */
 	doubtedAt: number;
 	doubtTimer?: ReturnType<typeof setTimeout>;
+}
+
+/** Another holder of state that a computer's session list settles (`push/watch.ts`). */
+interface ListFollower {
+	/** Keeps the computer asked again while it holds something. */
+	holds(deviceId: string): boolean;
+	/** A list is about to be asked: a whole answer goes to what this returns. */
+	asking(deviceId: string): (list: { sessions: ListedSession[]; fromMemory?: boolean }) => void;
+}
+
+let follower: ListFollower | undefined;
+
+export function followSessionLists(by: ListFollower): void {
+	follower = by;
 }
 
 const computers = new Map<string, Computer>();
@@ -434,7 +453,8 @@ function askInDoubt(c: Computer) {
 /** Asks again later: what failed, else everything while there is anything to be wrong about. */
 function schedule(c: Computer) {
 	if (c.timer || c.release || queue.has(c)) return;
-	const holds = () => c.sessions.size + c.commands.size + c.asks.size > 0;
+	const holds = () =>
+		c.sessions.size + c.commands.size + c.asks.size > 0 || (follower?.holds(c.deviceId) ?? false);
 	if (!c.failed.size && !holds()) return;
 	const wait = c.failed.size ? RETRY_MS[Math.min(c.attempt, RETRY_MS.length) - 1] : REFRESH_MS;
 	c.timer = setTimeout(() => {
@@ -493,6 +513,7 @@ async function ask(c: Computer): Promise<void> {
 	c.log = [];
 	c.overflowed = false;
 	const asOf = touches;
+	const follow = wanted.has("sessions") ? follower?.asking(c.deviceId) : undefined;
 	const [list, pending] = await Promise.allSettled([
 		wanted.has("sessions") ? c.link.sessionList() : undefined,
 		wanted.has("asks") ? c.link.permissionsPending() : undefined,
@@ -516,6 +537,7 @@ async function ask(c: Computer): Promise<void> {
 		if (complete === false) c.failed.add("sessions");
 		else {
 			c.answeredAt.sessions = Date.now();
+			follow?.(list.value);
 			for (const [id, { root }] of c.sessions) {
 				if (there.has(id)) continue;
 				if (!there.has(root)) markRemoved(c, root);

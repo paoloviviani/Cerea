@@ -86,7 +86,8 @@ type permRigOpts struct {
 	// env is extra environment for opencode (a feature flag under test).
 	env []string
 	// config is merged over the static opencode.json (a config switch under test).
-	config map[string]any
+	config     map[string]any
+	saveConfig *backendopencode.Config // receives what the backend was built from
 }
 
 func newPermRig(t *testing.T, o permRigOpts) *permRig {
@@ -153,6 +154,9 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 	}
 	if o.tools {
 		cfgOC.ToolsDir = filepath.Join(r.stateDir, "opencode-tools")
+	}
+	if o.saveConfig != nil {
+		*o.saveConfig = cfgOC
 	}
 	r.oc = backendopencode.New(cfgOC)
 	var cancel context.CancelFunc

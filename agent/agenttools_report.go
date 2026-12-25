@@ -54,6 +54,10 @@ type delegateRec struct {
 	busy     bool // busy seen since Pending was set
 	held     bool // its turn ended with work still going: not reported yet
 	recheck  int  // the newest scheduled re-check of a held one
+	armed    bool // that re-check is still waiting
+	turn     bool // a turn is running
+	running  int  // its own waited-for commands, as last announced
+	drained  bool // they ended since its current turn started (or after it)
 	deleting bool // a user's delete is running (holdReport)
 	stopped  bool
 	errMsg   string
@@ -263,20 +267,25 @@ func (at *agentTools) stoppedLately(id string) bool {
 const reportRecheck = 5 * time.Second
 
 // recheckHeld arms that wait for every held delegate with nothing left going.
+// One already waiting is left alone, or a busy machine would postpone it for ever.
 func (at *agentTools) recheckHeld() {
 	rs := at.reports
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	for id, rec := range rs.Delegates {
-		if !rec.held || at.mc.mat.Working(id) {
+		if !rec.held || rec.armed || at.mc.mat.Working(id) {
 			continue
 		}
+		rec.armed = true
 		rec.recheck++
 		n := rec.recheck
 		at.afterFunc(reportRecheck, func() {
 			rs.mu.Lock()
 			cur := rs.Delegates[id]
-			due := cur != nil && cur.held && cur.recheck == n
+			due := cur == rec && cur.recheck == n
+			if due {
+				cur.armed, due = false, cur.held
+			}
 			rs.mu.Unlock()
 			if due {
 				at.delegateIdle(id) // checks the turn and the work again
@@ -297,6 +306,7 @@ func (at *agentTools) observe(env sessions.Envelope) {
 	switch env.Event.Kind {
 	case backend.EventStatus, backend.EventError:
 	case backend.EventBackground:
+		at.noteRunning(env.SessionID, env.Event.Background.Running)
 		if env.Event.Background.Running == 0 {
 			at.recheckHeld()
 		}
@@ -314,6 +324,20 @@ func (at *agentTools) observe(env sessions.Envelope) {
 	rs.mu.Lock()
 	rec := rs.Delegates[id]
 	isSpawner := len(rs.Queue[id]) > 0 || rs.holds[id] != nil
+	if rec != nil && env.Event.Kind == backend.EventStatus {
+		switch env.Event.Status {
+		case backend.StatusBusy, backend.StatusRetry:
+			if !rec.turn {
+				// this turn carries the news of what ended before it
+				rec.turn, rec.drained = true, false
+			}
+			// a wait armed for an earlier turn's end is not this one's
+			rec.armed = false
+			rec.recheck++
+		case backend.StatusIdle:
+			rec.turn = false
+		}
+	}
 	if rec != nil && rec.Pending {
 		switch env.Event.Kind {
 		case backend.EventStatus:
@@ -325,7 +349,12 @@ func (at *agentTools) observe(env sessions.Envelope) {
 					rec.held, rec.errMsg = false, ""
 				}
 			case backend.StatusIdle:
-				if rec.busy {
+				// A command that ended during the turn brings a turn of its
+				// own: hold for it (recheckHeld below), report if none comes.
+				// One still counted here ended after this idle was read.
+				if rec.busy && !rec.stopped && (rec.drained || rec.running > 0) {
+					rec.held, rec.drained = true, false
+				} else if rec.busy {
 					rs.mu.Unlock()
 					at.async(func() { at.delegateIdle(id) })
 					goto spawnerSide
@@ -355,6 +384,19 @@ spawnerSide:
 	rs.mu.Unlock()
 	if isSpawner && env.Event.Status == backend.StatusIdle {
 		at.async(func() { at.flush(id) })
+	}
+}
+
+// noteRunning keeps a delegate's own count of waited-for commands.
+func (at *agentTools) noteRunning(id string, running int) {
+	rs := at.reports
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rec := rs.Delegates[id]; rec != nil {
+		if running == 0 && rec.running > 0 {
+			rec.drained = true
+		}
+		rec.running = running
 	}
 }
 

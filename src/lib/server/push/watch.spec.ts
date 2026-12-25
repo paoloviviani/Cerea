@@ -4,6 +4,13 @@ import type { Envelope, NormalizedEvent } from "#lib/types/machineProtocol.ts";
 import { must } from "./testSupport";
 import { LONG_TURN_MS } from "#lib/utils/pushEvents.ts";
 import {
+	agentFeedEvent,
+	agentFeedForget,
+	closeAgentFeed,
+	openAgentFeed,
+	REFRESH_MS,
+} from "#lib/server/code/agentFeed.ts";
+import {
 	_resetWatchState,
 	afterScheduleRun,
 	chatTurnFinished,
@@ -545,5 +552,203 @@ describe("background commands count as work", () => {
 			},
 		} as unknown as NormalizedEvent);
 		expect(notify).not.toHaveBeenCalled();
+	});
+});
+
+describe("a command that goes just before its turn ends", () => {
+	const commands = (running: number) =>
+		({ kind: "background", running, persistent: 0 }) as NormalizedEvent;
+	const sessionEnded = vi.fn(async (..._args: unknown[]) => true);
+	const see = (event: NormalizedEvent) =>
+		observeMachineEvent(me, "dev1", envelope(event), { ...deps, sessionEnded });
+	const wait = (ms = watchTiming.releaseMs) => vi.advanceTimersByTimeAsync(ms);
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		sessionEnded.mockClear();
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it("gives one end when its report starts a second turn", async () => {
+		see(status("busy"));
+		see(commands(1));
+		see(commands(0));
+		see(status("idle"));
+		see(status("busy"));
+		see(status("idle"));
+		await wait(60_000);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("tells the end after the wait when no turn follows, however long the turn ran on", async () => {
+		see(status("busy"));
+		see(commands(1));
+		see(commands(0));
+		clock += 10 * 60_000;
+		see(status("idle"));
+		await wait(watchTiming.releaseMs - 1);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		await wait(1);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("does not delay the end of a turn well after it", async () => {
+		see(commands(1));
+		see(commands(0));
+		clock += watchTiming.releaseMs + 1;
+		see(status("busy"));
+		see(status("idle"));
+		await wait(0);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+});
+
+describe("what is at work is set right from the computer's session list", () => {
+	const commands = (running: number) =>
+		({ kind: "background", running, persistent: 0 }) as NormalizedEvent;
+	const sessionEnded = vi.fn(async (..._args: unknown[]) => true);
+	const wakeDeps = { ...deps, sessionEnded };
+	const see = (event: NormalizedEvent, sessionId = "s1", root = "s1") => {
+		observeMachineEvent(me, "dev1", envelope(event, sessionId, root), wakeDeps);
+		agentFeedEvent("dev1", envelope(event, sessionId, root));
+	};
+	const wait = (ms = watchTiming.releaseMs) => vi.advanceTimersByTimeAsync(ms);
+	const refresh = () => wait(REFRESH_MS * 1.3);
+	const row = (over: object = {}) => ({ id: "s1", rootId: "s1", status: "idle", ...over });
+	let answer: () => Promise<unknown>;
+	const connect = async () => {
+		openAgentFeed("dev1", me, {
+			sessionList: () => answer(),
+			permissionsPending: async () => ({ permissions: [], questions: [] }),
+		} as never);
+		await wait(0);
+	};
+	const lists = (sessions: object[], more: object = {}) => {
+		answer = async () => ({ sessions, ...more });
+	};
+	const holdOnCommand = () => {
+		see(status("busy"));
+		see(commands(1));
+		see(status("idle"));
+	};
+
+	beforeEach(async () => {
+		vi.useFakeTimers();
+		sessionEnded.mockClear();
+		lists([]);
+		await connect();
+	});
+	afterEach(() => {
+		closeAgentFeed("dev1");
+		vi.useRealTimers();
+	});
+
+	it("tells the held end once when the command's end was missed while the link was down", async () => {
+		holdOnCommand();
+		closeAgentFeed("dev1");
+		lists([row()]);
+		await connect();
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+		await refresh();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+		// And later turns are told at once.
+		see(status("busy"));
+		see(status("idle"));
+		await wait(0);
+		expect(sessionEnded).toHaveBeenCalledTimes(2);
+	});
+
+	it("finds a missed end of a command or a subagent on the periodic refresh", async () => {
+		lists([row({ background: { running: 1, persistent: 0 } })]);
+		see(status("busy"), "kid", "s1");
+		holdOnCommand();
+		lists([row()]);
+		await refresh();
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("holds a turn for work it learned of only from the list", async () => {
+		closeAgentFeed("dev1");
+		lists([row({ status: "busy" }), row({ id: "kid", status: "busy" })]);
+		await connect();
+		see(status("busy"));
+		see(status("idle"));
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+	});
+
+	it("tells no end while the list says the session is busy", async () => {
+		holdOnCommand();
+		lists([row({ status: "busy" })]);
+		await refresh();
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		see(status("idle"));
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("drops a session a whole list lacks, without an end, even once the feed forgot it", async () => {
+		holdOnCommand();
+		agentFeedForget("dev1", "s1");
+		await refresh();
+		observeMachineEvent(me, "dev1", envelope(commands(0)), wakeDeps);
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["cut short", () => lists([], { complete: false })],
+		[
+			"failed",
+			() => {
+				answer = async () => {
+					throw new Error("no");
+				};
+			},
+		],
+		["only what the engine has seen", () => lists([], { fromMemory: true })],
+	])("changes nothing for a list that is %s", async (_name, set) => {
+		holdOnCommand();
+		set();
+		await refresh();
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		// The held end is still there for the command's own end.
+		see(commands(0));
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("does not undo what was heard after the list was asked", async () => {
+		closeAgentFeed("dev1");
+		let reply: (v: unknown) => void = () => undefined;
+		answer = () => new Promise((resolve) => (reply = resolve));
+		await connect();
+		holdOnCommand();
+		reply({ sessions: [row()] });
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+	});
+
+	it("releases a held end when its work gets too old, with no further event", async () => {
+		closeAgentFeed("dev1");
+		holdOnCommand();
+		clock += 7 * 3600_000;
+		await wait(7 * 3600_000);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("releases a held end whose work another turn's end finds too old", async () => {
+		closeAgentFeed("dev1");
+		holdOnCommand();
+		clock += 7 * 3600_000;
+		see(status("busy"), "s2", "s2");
+		see(status("idle"), "s2", "s2");
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "s1", "ended");
 	});
 });

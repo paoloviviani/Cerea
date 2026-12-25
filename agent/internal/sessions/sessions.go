@@ -1839,16 +1839,28 @@ func (m *Materializer) LatestUserMessage(sessionID string) (backend.Message, boo
 // takes no more for them: nobody can answer them, and they must not be listed
 // as waiting. Their transcripts are dropped too: an engine may give a deleted
 // session's id to the next one (goose does), which TrackNew then starts anew.
+// Background counts that were announced are announced as 0 here: the backend's
+// own news of it would be dropped as a deleted session's.
 func (m *Materializer) ForgetAsks(sessionID string) {
 	m.mu.Lock()
 	var envs []Envelope
 	var ids []string
-	for id, st := range m.sessions {
+	for id := range m.sessions {
 		if id != sessionID && !m.descendsFromLocked(id, sessionID) {
 			continue
 		}
-		envs = append(envs, m.withdrawLocked(st)...)
 		ids = append(ids, id)
+	}
+	// Deepest first, and while the parents are there to name the root.
+	for _, st := range m.deepestFirstLocked() {
+		if !slices.Contains(ids, st.sessionID) {
+			continue
+		}
+		envs = append(envs, m.withdrawLocked(st)...)
+		if st.background != (backend.BackgroundWork{}) {
+			st.background = backend.BackgroundWork{}
+			envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventBackground}))
+		}
 	}
 	// Replaced only once all are found: descendsFromLocked reads the parents.
 	for _, id := range ids {

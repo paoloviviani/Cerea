@@ -260,3 +260,22 @@ func TestADeletedSessionForgetsItsCommands(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// opencode persists its jobs: after a restart it lists the old ones as running.
+func TestJobsOfAnEarlierProcessAreIgnored(t *testing.T) {
+	now := time.Now()
+	s, b, events := newJobServer(t, func(b *Backend) { b.cfg.Now = func() time.Time { return now } })
+	b.spawning()
+	old := job("sh_old", "ses_a", "running", "persistent", true,
+		"time", map[string]any{"started": now.UnixMilli() - 1})
+	s.send(old)
+	quiet(t, events)
+	s.mu.Lock()
+	s.list = []map[string]any{old, job("sh_new", "ses_b", "running", "time", map[string]any{"started": now.UnixMilli()})}
+	s.mu.Unlock()
+	s.lines <- ""
+	if got := counts(t, events); got != "ses_b 1/0" {
+		t.Fatal(got)
+	}
+	quiet(t, events)
+}

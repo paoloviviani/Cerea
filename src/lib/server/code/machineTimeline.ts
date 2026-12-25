@@ -204,6 +204,15 @@ function usageToUpdate(usage: Usage): AgentUsageUpdate {
 	};
 }
 
+/** The text of the first `<tag>` element. Not a lazy regex, which is quadratic on unclosed tags. */
+function inside(text: string, tag: string): string | undefined {
+	const open = text.indexOf(`<${tag}>`);
+	if (open < 0) return undefined;
+	const from = open + tag.length + 2;
+	const end = text.indexOf(`</${tag}>`, from);
+	return end < 0 ? undefined : text.slice(from, end);
+}
+
 /**
  * opencode's background-task envelope (1.18.32 task tool, behind
  * OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS): `<task id state>` with a
@@ -232,10 +241,8 @@ export function parseBackgroundTaskXml(text: string | undefined): BackgroundTask
 		open[0].length,
 		text.lastIndexOf("</task>") >= 0 ? text.lastIndexOf("</task>") : undefined
 	);
-	const summary = body.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim() || undefined;
-	const result =
-		body.match(/<task_result>([\s\S]*?)<\/task_result>/)?.[1] ??
-		body.match(/<task_error>([\s\S]*?)<\/task_error>/)?.[1];
+	const summary = inside(body, "summary")?.trim() || undefined;
+	const result = inside(body, "task_result") ?? inside(body, "task_error");
 	return {
 		id: open[1],
 		state,
@@ -245,6 +252,9 @@ export function parseBackgroundTaskXml(text: string | undefined): BackgroundTask
 }
 
 const SHELL_RESULT_OPEN = '<background-result kind="shell" ';
+const SHELL_RESULT_CLOSE = "\n</background-result>";
+const SHELL_RESULT_HEAD =
+	/^<background-result kind="shell" id="([^"\n]+)" state="(completed|error|cancelled)" command="/;
 /** Output shown behind "Show result": the end of it, which says how the command went. */
 const MAX_SHELL_OUTPUT = 4000;
 const MAX_SHELL_COMMAND = 500;
@@ -263,13 +273,19 @@ export interface ShellResult {
  * `completed`: opencode says so only in the last line. Null when the whole text is not that shape.
  */
 export function parseShellResult(text: string | undefined): ShellResult | null {
-	const found = text?.match(
-		/^<background-result kind="shell" id="([^"\n]+)" state="(completed|error|cancelled)" command="([\s\S]*?)">\n([\s\S]*)\n<\/background-result>$/
-	);
-	if (!found) return null;
-	const [, id, reported, command, body] = found;
+	// Not one regex over the whole text: that takes quadratic time on text that does not close.
+	if (!text?.startsWith(SHELL_RESULT_OPEN) || !text.endsWith(SHELL_RESULT_CLOSE)) return null;
+	const head = SHELL_RESULT_HEAD.exec(text);
+	if (!head) return null;
+	const [opening, id, reported] = head;
+	const end = text.indexOf('">\n', opening.length);
+	const close = text.length - SHELL_RESULT_CLOSE.length;
+	if (end < 0 || end + 3 > close) return null;
+	const command = text.slice(opening.length, end);
+	const body = text.slice(end + 3, close);
 	const output = body.trim();
-	const exited = /(?:^|\n\n)(?:Command timed out[^\n]*\n)?Exit code: [^\n]+$/.test(output);
+	// Untrimmed: opencode's own last line has no newline after it, a printed one does.
+	const exited = /(?:^|\n\n)(?:Command timed out[^\n]*\n)?Exit code: [^\n]+$/.test(body);
 	const state = reported === "completed" && exited ? "error" : (reported as ShellResult["state"]);
 	const cut = output.length > MAX_SHELL_OUTPUT;
 	return {

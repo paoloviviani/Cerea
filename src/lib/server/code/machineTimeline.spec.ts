@@ -2355,6 +2355,21 @@ describe("a background command's result", () => {
 		).toBeNull();
 	});
 
+	it("does not say failed for an exit line the command printed itself", () => {
+		expect(parseShellResult(result("make", "ok\n\nExit code: 7\n"))?.state).toBe("completed");
+	});
+
+	it("reads a large text that does not close in linear time", () => {
+		const open = '<background-result kind="shell" id="a" state="completed" command="';
+		const started = performance.now();
+		expect(parseShellResult(`${open}${'">\n'.repeat(350_000)}`)).toBeNull();
+		for (const tag of ["summary", "task_result", "task_error"]) {
+			const text = `<task id="t" state="error">${`<${tag}>`.repeat(100_000)}`;
+			expect(parseBackgroundTaskXml(text)).toEqual({ id: "t", state: "error" });
+		}
+		expect(performance.now() - started).toBeLessThan(1000);
+	});
+
 	it("becomes a row from a synthetic part, and the counts a frame of their own", () => {
 		const updates = eventToUpdates({
 			kind: "part",

@@ -365,7 +365,8 @@ func (b *Backend) OnProcessStart(fn func()) {
 // whatever the old one held in memory — its pending asks — is gone.
 func (b *Backend) processStarted() {
 	b.forgetAgentRules()
-	// The old process's background commands died with it.
+	// The old process's background commands are no longer this server's, though
+	// opencode persists them and still lists them as running (see jobState.since).
 	if sids := b.forgetJobs(""); len(sids) > 0 {
 		b.injectBackground(sids)
 	}

@@ -22,7 +22,12 @@
  * out.
  *
  * A turn that ends while such work goes on is held: nothing is sent. The turn that follows (the
- * work's report) counts, or, when the work goes and no turn starts, the held end goes out.
+ * work's report) counts, or, when the work goes and no turn starts, the held end goes out. An end
+ * whose last background command finished during the turn or just before it is held the same way,
+ * since the report's turn is still to come.
+ *
+ * What is at work is heard from events, which can be missed, so it is set right from each complete
+ * session list the event feed (`code/agentFeed.ts`) asks a computer for.
  *
  * State here is in memory and bounded; a restart forgets a turn in flight,
  * which loses one notification and never sends a wrong one.
@@ -31,9 +36,10 @@
 import type { ObjectId } from "mongodb";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { logger } from "#lib/server/logger.ts";
+import { followSessionLists } from "#lib/server/code/agentFeed.ts";
 import { parseBackgroundTaskXml } from "#lib/server/code/machineTimeline.ts";
 import { holdAsk, releaseAsk } from "#lib/server/review/wording.ts";
-import type { Envelope } from "#lib/types/machineProtocol.ts";
+import type { Envelope, Session } from "#lib/types/machineProtocol.ts";
 import type { ScheduleRun } from "#lib/types/Schedule.ts";
 import { LONG_TURN_MS, type PushEvent } from "#lib/utils/pushEvents.ts";
 import { notifyUser, type PushMessage } from "./notify";
@@ -133,9 +139,17 @@ const heldEnds = new Map<
 		envelope: Envelope;
 		turn: TurnState;
 		deps: Deps;
+		/** The release wait, once nothing is at work. */
 		timer?: ReturnType<typeof setTimeout>;
+		/** Until the work gets too old to be waited for, while something is. */
+		ageTimer?: ReturnType<typeof setTimeout>;
 	}
 >();
+/** When a root's last background command went, until a turn accounts for it. */
+const droppedAt = new Map<string, number>();
+/** By session, the order in which it was last heard of: a list asked before that does not undo it. */
+const heardAt = new Map<string, number>();
+let heard = 0;
 const announced = new Map<string, number>();
 /** Asks (approvals, questions) not yet answered, by `device:requestId`, with the root session they belong to. */
 const openAsks = new Map<string, string>();
@@ -145,16 +159,32 @@ function hasOpenAsk(rootKey: string): boolean {
 	return false;
 }
 
-/** Forget sessions that stopped reporting (a missed idle) and keep the map bounded. */
+/** Sets a key as the latest, keeping the map bounded. */
+function setLatest(map: Map<string, number>, k: string, value: number) {
+	map.delete(k);
+	if (map.size >= MAX_TRACKED) map.delete(map.keys().next().value as string);
+	map.set(k, value);
+}
+
+/** Forget a root's sessions that stopped reporting (a missed idle). */
+function expire(map: Map<string, Map<string, number>>, root: string, now: number) {
+	const entries = map.get(root);
+	if (!entries) return;
+	for (const [id, at] of entries) if (now - at > STALE_MS) entries.delete(id);
+	if (!entries.size) map.delete(root);
+}
+
+/** The same for every root, keeping the map bounded. A held end left with no work is released. */
 function prune(map: Map<string, Map<string, number>>, now: number) {
-	for (const [root, entries] of map) {
-		for (const [id, at] of entries) if (now - at > STALE_MS) entries.delete(id);
-		if (!entries.size) map.delete(root);
+	for (const root of map.keys()) {
+		expire(map, root, now);
+		if (!map.has(root)) recheckHeld(root);
 	}
 	while (map.size > MAX_TRACKED) {
 		const oldest = map.keys().next().value;
 		if (oldest === undefined) break;
 		map.delete(oldest);
+		recheckHeld(oldest);
 	}
 }
 
@@ -180,6 +210,7 @@ const hasWork = (rootKey: string) =>
 
 function dropHeld(rootKey: string) {
 	clearTimeout(heldEnds.get(rootKey)?.timer);
+	clearTimeout(heldEnds.get(rootKey)?.ageTimer);
 	heldEnds.delete(rootKey);
 }
 
@@ -187,14 +218,30 @@ function dropHeld(rootKey: string) {
 function recheckHeld(rootKey: string) {
 	const held = heldEnds.get(rootKey);
 	if (!held) return;
+	clearTimeout(held.ageTimer);
 	if (hasWork(rootKey)) {
 		clearTimeout(held.timer);
 		held.timer = undefined;
+		const newest = Math.max(
+			...(workingChildren.get(rootKey)?.values() ?? []),
+			...(runningCommands.get(rootKey)?.values() ?? [])
+		);
+		held.ageTimer = setTimeout(
+			() => {
+				expire(workingChildren, rootKey, held.deps.now());
+				expire(runningCommands, rootKey, held.deps.now());
+				recheckHeld(rootKey);
+			},
+			newest + STALE_MS + 1 - held.deps.now()
+		);
+		held.ageTimer.unref?.();
 		return;
 	}
 	if (held.timer) return;
 	held.timer = setTimeout(() => {
 		heldEnds.delete(rootKey);
+		// The wait for this command's report is over.
+		droppedAt.delete(rootKey);
 		try {
 			deliverEnd(held.userId, held.deviceId, held.envelope, held.turn, held.deps);
 		} catch (err) {
@@ -218,6 +265,81 @@ function sweep(map: Map<string, { at?: number; busySince?: number }>, now: numbe
 		map.delete(k);
 	}
 }
+
+/** Something of this computer that only its session list can settle. */
+function holdsWork(deviceId: string): boolean {
+	const prefix = key(deviceId, "");
+	return [heldEnds, runningCommands, workingChildren].some((map) =>
+		[...map.keys()].some((k) => k.startsWith(prefix))
+	);
+}
+
+const atWork = (s: Session) => s.status === "busy" || s.status === "retry";
+
+/**
+ * Sets what is at work, and the held ends, right from a computer's complete session list, asked
+ * when `asOf` was the latest heard. A session heard of since is left as it is. One the list lacks
+ * is gone, without an end, unless the engine only lists what it has seen (`fromMemory`).
+ */
+function reconcile(deviceId: string, sessions: Session[], fromMemory: boolean, asOf: number) {
+	const prefix = key(deviceId, "");
+	const listed = new Map(sessions.map((s) => [s.id, s]));
+	const newer = (k: string) => (heardAt.get(k) ?? 0) > asOf;
+	const gone = (id: string) => !fromMemory && !listed.has(id) && !newer(key(deviceId, id));
+
+	for (const [rk, held] of heldEnds) {
+		if (!rk.startsWith(prefix) || newer(rk)) continue;
+		const id = rk.slice(prefix.length);
+		if (gone(id)) {
+			dropHeld(rk);
+			continue;
+		}
+		const session = listed.get(id);
+		if (!session || !atWork(session)) continue;
+		// Its busy was missed: the end of the turn now running is the one that counts.
+		turns.set(rk, { busySince: held.turn.busySince, failed: false });
+		dropHeld(rk);
+	}
+
+	const now = (rk: string) => heldEnds.get(rk)?.deps.now() ?? Date.now();
+	for (const map of [runningCommands, workingChildren]) {
+		for (const [rk, entries] of map) {
+			if (!rk.startsWith(prefix)) continue;
+			for (const id of entries.keys()) {
+				if (newer(key(deviceId, id))) continue;
+				const session = listed.get(id);
+				if (!session) {
+					if (gone(id)) entries.delete(id);
+					continue;
+				}
+				const still = map === runningCommands ? session.background?.running : atWork(session);
+				if (still) continue;
+				entries.delete(id);
+				if (map === runningCommands && !entries.size) setLatest(droppedAt, rk, now(rk));
+			}
+			if (!entries.size) map.delete(rk);
+		}
+	}
+	// What is at work and was not heard of, or was last heard of long ago.
+	for (const s of sessions) {
+		if (newer(key(deviceId, s.id))) continue;
+		const rk = key(deviceId, s.rootId || s.id);
+		if (s.background?.running) noteWork(runningCommands, rk, s.id, true, now(rk));
+		if (s.rootId && s.rootId !== s.id && atWork(s)) {
+			noteWork(workingChildren, rk, s.id, true, now(rk));
+		}
+	}
+	for (const rk of heldEnds.keys()) if (rk.startsWith(prefix)) recheckHeld(rk);
+}
+
+followSessionLists({
+	holds: holdsWork,
+	asking: (deviceId) => {
+		const asOf = heard;
+		return ({ sessions, fromMemory }) =>
+			safely(() => reconcile(deviceId, sessions, fromMemory === true, asOf));
+	},
+});
 
 export function agentUrl(deviceId: string, sessionId: string): string {
 	return `/code?device=${encodeURIComponent(deviceId)}&agent=${encodeURIComponent(sessionId)}`;
@@ -307,6 +429,7 @@ export function observeMachineEvent(
 		}
 		case "status": {
 			const k = key(deviceId, sessionId);
+			setLatest(heardAt, k, ++heard);
 			if (envelope.rootSessionId && envelope.rootSessionId !== sessionId) {
 				const rk = key(deviceId, envelope.rootSessionId);
 				if (event.status !== "error") {
@@ -319,6 +442,11 @@ export function observeMachineEvent(
 					sweep(turns, deps.now());
 					// A held end gives way to this turn, which keeps its start: a long job is one.
 					const since = heldEnds.get(k)?.turn.busySince;
+					// The turn that reports a command, or one long after it, owes no wait.
+					const dropped = droppedAt.get(k);
+					if (since !== undefined || deps.now() - (dropped ?? 0) > watchTiming.releaseMs) {
+						droppedAt.delete(k);
+					}
 					dropHeld(k);
 					turns.set(k, { busySince: since ?? deps.now(), failed: false });
 				}
@@ -333,7 +461,10 @@ export function observeMachineEvent(
 		}
 		case "background": {
 			const rk = key(deviceId, envelope.rootSessionId ?? sessionId);
+			setLatest(heardAt, key(deviceId, sessionId), ++heard);
+			const had = runningCommands.has(rk);
 			noteWork(runningCommands, rk, sessionId, event.running > 0, deps.now());
+			if (had && !runningCommands.has(rk)) setLatest(droppedAt, rk, deps.now());
 			recheckHeld(rk);
 			return;
 		}
@@ -381,12 +512,15 @@ function turnEnded(
 	const scheduled = scheduledSessions.get(rk);
 	// A subagent finishing is part of its parent's turn, not an event.
 	if (!scheduled && envelope.rootSessionId && envelope.rootSessionId !== sessionId) return;
-	if (hasWork(rk) && (scheduled || !hasOpenAsk(rk))) {
-		// Idle, but subagents or commands are still at work: not finished. Their report starts
-		// another turn of this session, and that turn's end is what tells.
+	// A command that has just gone has its report still to come.
+	const dropped = droppedAt.delete(rk);
+	if ((hasWork(rk) || dropped) && (scheduled || !hasOpenAsk(rk))) {
+		// Idle, but not finished: the report of the subagents or commands starts another turn of
+		// this session, and that turn's end is what tells.
 		if (heldEnds.size >= MAX_TRACKED) dropHeld(heldEnds.keys().next().value as string);
 		dropHeld(rk);
 		heldEnds.set(rk, { userId, deviceId, envelope, turn, deps });
+		recheckHeld(rk);
 		return;
 	}
 	deliverEnd(userId, deviceId, envelope, turn, deps);
@@ -521,6 +655,8 @@ export function _resetWatchState(): void {
 	for (const rootKey of heldEnds.keys()) dropHeld(rootKey);
 	announced.clear();
 	openAsks.clear();
+	droppedAt.clear();
+	heardAt.clear();
 }
 
 /** Log-and-continue wrapper for the call sites: a push must never break what it reports. */
