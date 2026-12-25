@@ -19,7 +19,7 @@ const delegationSkillName = "delegation"
 
 const delegationSkill = `---
 name: delegation
-description: Use when the person asks you to hand work off, get a second opinion or a review from a fresh session, parallelise independent parts, or run something long or slow (CI, a full test suite, a build, a big download) without blocking, which is a background shell command; when you are stuck and a clean session might see what you cannot; or when work should happen later or repeatedly. Covers task, session_spawn and the machine's model profiles, the handoff, second-opinion and committee recipes, session_send, session_read, background tasks and schedules.
+description: Use when the person asks you to hand work off, get a second opinion or a review from a fresh session, parallelise independent parts, or run something long or slow (CI, a full test suite, a build, a release) without blocking; when you are stuck and a clean session might see what you cannot; or when work should happen later or repeatedly. Covers task, session_spawn and the machine's model profiles, the handoff, second-opinion and committee recipes, session_send, session_read, background tasks and schedules.
 ---
 
 # Delegating work
