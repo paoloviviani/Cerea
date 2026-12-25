@@ -596,7 +596,8 @@ describe("who wrote the prompt (ADR 0156)", () => {
 			{
 				name: "Nightly",
 				prompt: "run the suite",
-				recurrence: { type: "daily", at: "02:00" },
+				// Counted from now, so that the timetable is never due in the same minute.
+				recurrence: { type: "hours", every: 4 },
 				timezone: "Europe/Rome",
 				target: target(),
 			},
