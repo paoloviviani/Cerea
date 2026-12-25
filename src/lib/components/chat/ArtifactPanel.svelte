@@ -106,6 +106,8 @@
 		/** Everything the pane can show, for the cross-item nav in the header. */
 		items: PaneItem[];
 		loading?: boolean;
+		/** The last message of the branch shown, sent with a hand edit. */
+		leafId?: string;
 		/**
 		 * Live `artifact`-tool drafts for the message currently receiving
 		 * tokens (latest per tool call, stale ones already filtered out by the
@@ -160,6 +162,7 @@
 		fileRegistry,
 		items,
 		loading = false,
+		leafId,
 		drafts = [],
 		canScreenshot = false,
 		onsend,
@@ -1223,9 +1226,12 @@
 		if (!editing && agentSession?.kind === "markdown") untrack(() => (agentSession = null));
 	});
 	let tableLink = $state<ArtifactEditLink>();
+	/** What the grid's editing session is of, taken as it opens (as `ArtifactEditor` does). */
+	let tableOpened: { messageId: string; leafId?: string; baseVersion: number } | undefined;
 	function tableEditing(on: boolean) {
 		if (on) {
 			if (!conversationId || !version) return;
+			tableOpened = { messageId: version.messageId, leafId, baseVersion: totalVersions };
 			tableLink?.stop();
 			tableLink = new ArtifactEditLink(conversationId, version.identifier);
 			tableLink.start();
@@ -1237,15 +1243,15 @@
 	}
 	async function saveTable(csv: string, session: string) {
 		const link = tableLink;
-		if (!link || !version) throw new Error("no editing session");
+		const opened = tableOpened;
+		if (!link || !opened) throw new Error("no editing session");
 		const edit = await link.save({
-			messageId: version.messageId,
-			baseVersion: totalVersions,
+			...opened,
 			content: csv,
 			session,
 			beforeAssistant: link.locked,
 		});
-		if (edit) clientArtifactEdits.add(version.messageId, edit);
+		if (edit) clientArtifactEdits.add(opened.messageId, edit);
 		if (link.locked) await link.ack();
 	}
 	// The assistant took the table: if the grid had nothing to save it says nothing, so acknowledge
@@ -1324,7 +1330,8 @@
 			const result = await deleteOlderVersions({
 				conversationId,
 				identifier: artifact ? artifact.identifier : (fileArtifact?.name ?? ""),
-				leafMessageId: latest.messageId,
+				// A hand edit of one branch counts from a message of its own, not the one it is stored on.
+				leafMessageId: ("branchId" in latest ? latest.branchId : undefined) ?? latest.messageId,
 			});
 			prunedVersions.set(result.pruned);
 			deleteOlderNote =
@@ -1524,7 +1531,7 @@
 						{conversationId}
 						identifier={version.identifier}
 						version={displayVersionNumber}
-						messageId={version.messageId}
+						messageId={version.branchId ?? version.messageId}
 						{loading}
 					/>
 				{/if}
@@ -1688,6 +1695,7 @@
 						{conversationId}
 						identifier={version.identifier}
 						messageId={version.messageId}
+						{leafId}
 						baseVersion={totalVersions}
 						content={version.content}
 						{loading}
@@ -2086,6 +2094,10 @@
 					title: version.title,
 					type: version.type,
 					version: version.version,
+					// A hand edit can count only from further down than the answer it is stored on.
+					messageId: version.branchId ?? version.messageId,
+					latestMessageId:
+						artifact?.versions.at(-1)?.branchId ?? artifact?.versions.at(-1)?.messageId,
 					latestVersion: agentRef?.latest ?? totalVersions,
 					content: version.content,
 				}

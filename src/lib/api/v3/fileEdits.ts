@@ -235,6 +235,7 @@ export const createDocumentVersionEndpoint = defineEndpoint({
 		identifier,
 		key: editorKey,
 		messageId: messageId.describe("The answer the edited version belongs to."),
+		leafId: messageId.optional().describe("The last message of the branch shown."),
 		baseVersion: z.number().int().min(1),
 		content: z.string(),
 		beforeAssistant: z.boolean().optional(),
@@ -249,6 +250,10 @@ export const createDocumentVersionEndpoint = defineEndpoint({
 			createdAt: z.string().describe("ISO 8601."),
 			session: z.string().optional(),
 			beforeAssistant: z.boolean().optional(),
+			branchId: z
+				.string()
+				.optional()
+				.describe("It counts only on a branch that contains this message."),
 		}),
 	}),
 	errors: ["not_found", "conflict", "unsupported_file_type", "file_too_large"],
@@ -295,6 +300,7 @@ export const exportDocumentEndpoint = defineEndpoint({
 	query: z.object({
 		identifier,
 		version: z.coerce.number().int().min(1).optional().describe("The newest when absent."),
+		messageId: messageId.optional().describe("The message that made the version."),
 		format: z.enum(["docx", "pdf"]),
 	}),
 	...bytes,

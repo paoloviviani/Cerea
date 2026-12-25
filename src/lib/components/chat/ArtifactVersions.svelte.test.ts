@@ -80,6 +80,25 @@ describe("Delete older versions", () => {
 			.toBeVisible();
 	});
 
+	it("names what the newest version counts from, for a hand edit of one branch", async () => {
+		const asked: string[] = [];
+		vi.stubGlobal("fetch", async (url: RequestInfo | URL) => {
+			asked.push(String(url));
+			return Response.json({ deleted: 1, keptShared: 0, freedFiles: 0, web: { pruned: [] } });
+		});
+		sidePane.openArtifact("notes");
+		const edit = { id: "e1", identifier: "notes", content: "# mine", at: new Date() };
+		const screen = await panel(
+			collectArtifacts([
+				{ ...messages[0], artifactEdits: [{ ...edit, branchId: "b" }] },
+				{ id: "b", from: "user" as const, content: "Thanks" },
+			])
+		);
+		await screen.getByTestId("delete-older-versions").click();
+		await screen.getByTestId("delete-older-confirm").click();
+		await vi.waitFor(() => expect(asked.join()).toContain("leafId=b"));
+	});
+
 	it("is not offered without older versions, or away from the owner's chat", async () => {
 		sidePane.openArtifact("notes");
 		const single = await panel(collectArtifacts(messages.slice(0, 1)));

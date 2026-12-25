@@ -14,7 +14,7 @@ describe("ArtifactEditLink", () => {
 		return sent;
 	}
 
-	const save = { messageId: "m1", baseVersion: 2, content: "a,b\n", session: "s1" };
+	const save = { messageId: "m1", leafId: "m2", baseVersion: 2, content: "a,b\n", session: "s1" };
 	const edit = {
 		id: "e1",
 		identifier: "t",
@@ -30,6 +30,7 @@ describe("ArtifactEditLink", () => {
 			identifier: "t",
 			key: "s1",
 			messageId: "m1",
+			leafId: "m2",
 			baseVersion: 2,
 			content: "a,b\n",
 		});

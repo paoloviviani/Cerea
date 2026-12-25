@@ -1409,6 +1409,7 @@
 		{fileRegistry}
 		items={paneItems}
 		{loading}
+		leafId={messages.at(-1)?.id}
 		drafts={artifactDrafts}
 		canScreenshot={!isReadOnly && mimeMatchesAllowlist("image/png", activeMimeTypes)}
 		canPersistFiles={!isReadOnly}

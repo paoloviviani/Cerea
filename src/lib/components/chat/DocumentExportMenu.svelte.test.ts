@@ -34,7 +34,7 @@ describe("DocumentExportMenu", () => {
 			.element(screen.getByTestId("export-note"))
 			.toMatchTextContent("The server says why.");
 		expect(urls[0]).toBe(
-			"/api/v3/conversations/c1/documents/export?identifier=notes&version=2&format=pdf"
+			"/api/v3/conversations/c1/documents/export?identifier=notes&version=2&messageId=m1&format=pdf"
 		);
 	});
 

@@ -13,6 +13,7 @@ export type DocumentEditorCall = { identifier: string; key: string } & (
 	| {
 			action: "save";
 			messageId: string;
+			leafId?: string;
 			baseVersion: number;
 			content: string;
 			beforeAssistant?: boolean;
@@ -30,8 +31,8 @@ export function documentEditorCall(
 	if (call.action !== "save") {
 		return apiV3Response(`${documents}/editor`, { ...options, body: call });
 	}
-	const { identifier, key, messageId, baseVersion, content, beforeAssistant } = call;
-	const body = { identifier, key, messageId, baseVersion, content, beforeAssistant };
+	const { identifier, key, messageId, leafId, baseVersion, content, beforeAssistant } = call;
+	const body = { identifier, key, messageId, leafId, baseVersion, content, beforeAssistant };
 	return apiV3Response(`${documents}/versions`, { ...options, body });
 }
 

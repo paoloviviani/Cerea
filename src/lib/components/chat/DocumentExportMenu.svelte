@@ -16,7 +16,7 @@
 		conversationId: string;
 		identifier: string;
 		version: number;
-		/** The answer the displayed version belongs to: where the Word file's card goes. */
+		/** The message that made the displayed version: its branch, and where the Word file's card goes. */
 		messageId: string;
 		loading?: boolean;
 	}
@@ -54,7 +54,12 @@
 		busy = true;
 		note = null;
 		try {
-			const query = new URLSearchParams({ identifier, version: String(version), format });
+			const query = new URLSearchParams({
+				identifier,
+				version: String(version),
+				messageId,
+				format,
+			});
 			const res = await apiV3Response(`${documents}/export?${query}`);
 			if (!res.ok) {
 				const problem = (await res.json().catch(() => null)) as Partial<Problem> | null;

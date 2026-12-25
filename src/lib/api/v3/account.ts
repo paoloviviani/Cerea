@@ -87,6 +87,7 @@ const create = z.discriminatedUnion("kind", [
 			conversationId: z.string(),
 			identifier: z.string().min(1).max(500).describe(listed),
 			version: z.number().int().min(1).optional().describe("Absent: the latest."),
+			messageId: z.string().max(128).optional().describe("The message that made the version."),
 			...linkOptions,
 		})
 		.meta({ id: "ShareTextArtifact" }),
@@ -151,6 +152,11 @@ export const updateShareEndpoint = defineEndpoint({
 			"7, 30 or 90 days from now; null: no expiry. Absent: unchanged."
 		),
 		toLatest: z.boolean().optional(),
+		messageId: z
+			.string()
+			.max(128)
+			.optional()
+			.describe("With `toLatest`: the message that made the latest version of the branch shown."),
 		rotate: z.boolean().optional(),
 	}),
 	maxBodyBytes: 4096,

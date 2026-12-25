@@ -73,6 +73,7 @@ export const updateShare = (
 		audience?: "signed_in" | "anyone";
 		expiryDays?: ShareExpiry;
 		toLatest?: boolean;
+		messageId?: string;
 		rotate?: boolean;
 	}
 ) =>

@@ -32,6 +32,7 @@ const body = z.discriminatedUnion("kind", [
 		conversationId: z.string(),
 		identifier: z.string().min(1).max(500),
 		version: z.number().int().min(1).optional(),
+		messageId: z.string().min(1).max(128).optional(),
 		audience: audience.optional(),
 		expiryDays: expiry.optional(),
 	}),
@@ -84,7 +85,12 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					conversationId: new ObjectId(input.conversationId),
 					target:
 						input.kind === "text"
-							? { kind: "text", identifier: input.identifier, version: input.version }
+							? {
+									kind: "text",
+									identifier: input.identifier,
+									version: input.version,
+									messageId: input.messageId,
+								}
 							: { kind: "file", name: input.name, sha256: input.sha256 },
 					audience: input.audience,
 					expiryDays: input.expiryDays,

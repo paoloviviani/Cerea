@@ -58,6 +58,8 @@ const artifact = {
 	title: "Plan",
 	type: "markdown",
 	version: 1,
+	messageId: "m1",
+	latestMessageId: "m2",
 	latestVersion: 2,
 	content: "# The plan\n\nDo the thing.",
 };
@@ -101,6 +103,7 @@ describe("Share link dialog", () => {
 			kind: "artifact",
 			identifier: "plan",
 			version: 1,
+			messageId: "m1",
 		});
 		await expect
 			.element(page.getByLabelText("Link", { exact: true }))
@@ -129,6 +132,8 @@ describe("Share link dialog", () => {
 			)
 			.toBe(true);
 		await expect.element(page.getByText("The link now shows the latest version.")).toBeVisible();
+		const patch = calls.find((c) => c.init?.method === "PATCH");
+		expect(JSON.parse(String(patch?.init?.body))).toEqual({ toLatest: true, messageId: "m2" });
 
 		await page.getByRole("button", { name: "Replace link" }).click();
 		await expect

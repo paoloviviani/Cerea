@@ -28,9 +28,11 @@ function timeOf(value: Date | string | number | undefined): number | undefined {
  */
 export function userEditPlacements(messages: Placed[]): Map<string, UserEditCard[]> {
 	const placed = new Map<string, UserEditCard[]>();
+	const ids = new Set(messages.map((message) => message.id));
 	messages.forEach((host, hostIndex) => {
 		if (host.from !== "assistant") return;
 		for (const edit of host.artifactEdits ?? []) {
+			if (edit.branchId && !ids.has(edit.branchId)) continue;
 			const at = timeOf(edit.at);
 			let anchor = host.id;
 			let following = hostIndex + 1;

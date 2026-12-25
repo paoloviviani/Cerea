@@ -1,3 +1,4 @@
+import { newestArtifacts, pathTo } from "#lib/server/artifactEdits/branch.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { ObjectId } from "mongodb";
 import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
@@ -50,7 +51,8 @@ export class ShareError extends Error {
  * hash, or by the ids the chat's files are listed with.
  */
 export type ShareTarget =
-	| { kind: "text"; identifier: string; version?: number }
+	/** `messageId`: the message that made the version, which says which branch counts it. */
+	| { kind: "text"; identifier: string; version?: number; messageId?: string }
 	| { kind: "file"; name: string; sha256: string }
 	| { kind: "version"; fileId: string; versionId: string };
 
@@ -150,25 +152,39 @@ async function snapshotOf(
 		{
 			projection: {
 				title: 1,
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, ancestors: 1 },
+				prunedArtifactVersions: 1,
 			},
 		}
 	);
 	if (!conversation) throw new ShareError(404, "No such artifact.");
 
 	if (target.kind === "text") {
-		const artifact = collectArtifacts(
-			await withArtifactEdits(
-				conversationId,
-				conversation.messages as Array<
-					Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">
-				>
-			)
-		).artifacts.get(target.identifier);
+		const messages = await withArtifactEdits(
+			conversationId,
+			conversation.messages as Array<
+				Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "ancestors">
+			>
+		);
+		const pruned = new Set(conversation.prunedArtifactVersions ?? []);
+		const artifact = target.messageId
+			? collectArtifacts(pathTo(messages, target.messageId) ?? [], undefined, pruned).artifacts.get(
+					target.identifier
+				)
+			: newestArtifacts(messages, pruned).get(target.identifier);
 		const version =
-			(target.version ? artifact?.versions[target.version - 1] : undefined) ??
-			artifact?.versions.at(-1);
-		if (!artifact || !version) throw new ShareError(404, "No such artifact.");
+			target.version === undefined
+				? artifact?.versions.at(-1)
+				: artifact?.versions[target.version - 1];
+		// A number counted on one branch must name a version that message made.
+		const elsewhere =
+			target.version !== undefined &&
+			target.messageId !== undefined &&
+			version?.messageId !== target.messageId &&
+			version?.branchId !== target.messageId;
+		if (!artifact || !version || elsewhere || version.deleted) {
+			throw new ShareError(404, "No such artifact.");
+		}
 		if (Buffer.byteLength(version.content) > MAX_SHARED_TEXT_BYTES) {
 			throw new ShareError(413, "This artifact is too large to share.");
 		}
@@ -221,10 +237,11 @@ async function snapshotOf(
 
 /** The newest version of the same artifact: a text artifact's last, a file name's current row. */
 async function latestTarget(
-	row: SharedArtifact & { conversationId: ObjectId }
+	row: SharedArtifact & { conversationId: ObjectId },
+	messageId?: string
 ): Promise<ShareTarget> {
 	if (row.snapshot.kind === "text") {
-		return { kind: "text", identifier: row.artifactId };
+		return { kind: "text", identifier: row.artifactId, messageId };
 	}
 	if (row.snapshot.kind !== "file") throw new ShareError(404, "No such artifact.");
 	const [latest] = await collections.codeExecutionOutputs
@@ -409,6 +426,8 @@ export interface ShareChanges {
 	expiryDays?: number | null;
 	/** Point the link at the artifact's latest version. */
 	toLatest?: boolean;
+	/** With `toLatest`, a text artifact's: the message that made the latest version of its branch. */
+	messageId?: string;
 	/** Mint a new token and retire the old one (the only way to see a link again). */
 	rotate?: boolean;
 }
@@ -468,7 +487,7 @@ export async function updateShare(
 			const { snapshot, artifactId } = await snapshotOf(
 				ownerUserId,
 				row.conversationId,
-				await latestTarget({ ...row, conversationId: row.conversationId })
+				await latestTarget({ ...row, conversationId: row.conversationId }, changes.messageId)
 			);
 			if (artifactId !== row.artifactId) throw new ShareError(404, "No such artifact.");
 			set.snapshot = snapshot;

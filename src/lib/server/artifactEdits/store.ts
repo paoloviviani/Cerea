@@ -4,7 +4,10 @@ import { collections } from "#lib/server/database.ts";
 import type { ArtifactEditorRecord } from "#lib/types/ArtifactEditor.ts";
 import type { ArtifactEdit, Message } from "#lib/types/Message.ts";
 import { collectArtifacts } from "#lib/utils/artifacts.ts";
+import { editBranchId, extendNewest, pathTo, writtenElsewhere } from "./branch";
 import { withArtifactEdits } from "./rows";
+
+type StoredMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "ancestors">;
 
 /** The most Markdown one editing session saves (the same bound the share link uses is far larger). */
 export const MAX_EDIT_CHARS = 500_000;
@@ -102,6 +105,8 @@ export interface SaveRequest {
 	identifier: string;
 	/** The message the version being edited belongs to (where the edit is recorded). */
 	messageId: string;
+	/** The last message on screen: says which branch the editor is on. */
+	leafId?: string;
 	/** The version number the editor opened on: a newer one means the assistant (or another window) changed it. */
 	baseVersion: number;
 	content: string;
@@ -111,7 +116,7 @@ export interface SaveRequest {
 
 /**
  * A hand edit as a `user` version (`utils/turnVersions.ts`): the first save of an editing session
- * makes it, later saves of the same session update it. The edit is recorded on the answer the
+ * makes it, later saves of the same session update it (or add one, `writtenElsewhere`). The edit is recorded on the answer the
  * edited version belongs to, so it sits between that answer's version and the next answer's.
  */
 export async function saveUserVersion(
@@ -125,7 +130,7 @@ export async function saveUserVersion(
 		{ _id: conversationId },
 		{
 			projection: {
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, ancestors: 1 },
 				prunedArtifactVersions: 1,
 			},
 		}
@@ -133,30 +138,41 @@ export async function saveUserVersion(
 	if (!conv) throw new ArtifactEditError(404, "No such conversation.");
 	const messages = (await withArtifactEdits(
 		conversationId,
-		conv.messages as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>
-	)) as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "artifactEdits">>;
+		conv.messages as StoredMessage[]
+	)) as Array<StoredMessage & Pick<Message, "artifactEdits">>;
 	const host = messages.find((m) => m.id === request.messageId && m.from === "assistant");
 	if (!host) throw new ArtifactEditError(404, "No such version.");
-	const artifact = collectArtifacts(messages.filter((m) => m.from === "assistant")).artifacts.get(
-		request.identifier
-	);
+	// The leaf decides the branch when it is known and passes through the edited message: an answer
+	// still streaming may not be stored yet. Later messages of the branch still count.
+	const leaf = request.leafId ? pathTo(messages, request.leafId) : undefined;
+	const shown = leaf?.some((m) => m.id === host.id) ? leaf : (pathTo(messages, host.id) ?? []);
+	const branch = extendNewest(messages, shown);
+	const artifact = collectArtifacts(branch).artifacts.get(request.identifier);
 	const latest = artifact?.versions.at(-1);
 	if (!artifact || !latest) throw new ArtifactEditError(404, "No such document.");
 	if (!EDITABLE_ARTIFACT_TYPES.includes(latest.type)) {
 		throw new ArtifactEditError(400, "Only a text document can be edited here.");
 	}
-	const own = host.artifactEdits?.find(
-		(e) => e.identifier === request.identifier && e.session === request.session
-	);
-	// The version the session built on: its own earlier save is the latest while it keeps editing.
-	const expected = own ? request.baseVersion + 1 : request.baseVersion;
+	// An earlier save of this session that counts on another branch is left as it is there.
+	const saves =
+		host.artifactEdits?.filter(
+			(e) =>
+				e.identifier === request.identifier &&
+				e.session === request.session &&
+				(!e.branchId || branch.some((m) => m.id === e.branchId))
+		) ?? [];
+	const own = saves.at(-1);
+	// The version the session built on: its own saves are the latest while it keeps editing.
+	const expected = request.baseVersion + saves.length;
 	if (latest.version !== expected && latest.version !== request.baseVersion) {
 		throw new ArtifactEditError(409, "This document changed while you were editing.");
 	}
-	if (own) {
-		if (own.content === request.content) {
-			return { version: latest.version, edit: own, unchanged: true };
-		}
+	if (own?.content === request.content) {
+		return { version: latest.version, edit: own, unchanged: true };
+	}
+	// Changed in place unless another branch has since written below it: then this branch gets
+	// an edit of its own.
+	if (own && !writtenElsewhere(messages, branch, own.branchId ?? host.id, request.identifier)) {
 		const at = new Date();
 		await collections.artifactEdits.updateOne(
 			{ conversationId, id: own.id },
@@ -175,8 +191,10 @@ export async function saveUserVersion(
 			unchanged: true,
 		};
 	}
+	const branchId = editBranchId(messages, branch, host, request.identifier);
 	const edit: ArtifactEdit = {
 		id: randomUUID(),
+		...(branchId ? { branchId } : {}),
 		identifier: request.identifier,
 		content: request.content,
 		session: request.session,

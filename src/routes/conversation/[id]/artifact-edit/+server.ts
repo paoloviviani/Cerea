@@ -29,6 +29,7 @@ const body = z.discriminatedUnion("action", [
 		identifier: z.string().min(1).max(64),
 		key: z.string().uuid(),
 		messageId: z.string().min(1).max(128),
+		leafId: z.string().min(1).max(128).optional(),
 		baseVersion: z.number().int().min(1),
 		content: z.string(),
 		beforeAssistant: z.boolean().optional(),
@@ -66,6 +67,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 				const saved = await saveUserVersion(conversationId, {
 					identifier: req.identifier,
 					messageId: req.messageId,
+					leafId: req.leafId,
 					baseVersion: req.baseVersion,
 					content: req.content,
 					session: req.key,
