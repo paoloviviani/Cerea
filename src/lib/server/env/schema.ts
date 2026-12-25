@@ -139,12 +139,16 @@ export const ENV_KEYS = {
 	MODELS: json(MODELS, "JSON5 per-model overrides (artifacts, image limits, tool images).", {
 		defaultText: "empty (no overrides)",
 	}),
-	TASK_MODEL: str(MODELS, "The model for background tasks such as titles and summaries.", {
+	TASK_MODEL: str(MODELS, "The fallback model for reasoning summaries. It does not write titles.", {
 		defaultText: "empty (the first model)",
 	}),
-	TITLE_MODEL: str(MODELS, "The model that titles chats; the administrator's saved choice wins.", {
-		defaultText: "empty",
-	}),
+	TITLE_MODEL: str(
+		MODELS,
+		"A public model that titles chats (else each chat's own); a saved choice wins.",
+		{
+			defaultText: "empty",
+		}
+	),
 	HIDDEN_MODELS: str(
 		MODELS,
 		"Comma-separated model ids hidden from users; the administrator's saved list wins.",
@@ -152,7 +156,7 @@ export const ENV_KEYS = {
 	),
 	LLM_SUMMARIZATION: off(
 		MODELS,
-		"Titles and summaries come from the task model instead of the first words."
+		"Titles and summaries are written by a model instead of the first words."
 	),
 	REASONING_SUMMARY: off(
 		MODELS,

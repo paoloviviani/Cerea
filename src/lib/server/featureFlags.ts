@@ -21,6 +21,7 @@ import {
 } from "#lib/server/codeExecution/backend.ts";
 import { getChatToolAutoConfig, secondOptionOf } from "#lib/server/review/chatTools.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { chosenTitleModel } from "#lib/server/titleModel.ts";
 
 /** How a read that can fail is made. `otherwise` stands for one the caller lets fail. */
 export type FlagRead = <T>(name: string, read: () => Promise<T>, otherwise: T) => Promise<T>;
@@ -33,16 +34,13 @@ export async function featureFlagsFor(
 	locals: App.Locals,
 	guard: FlagRead = (_name, read) => read()
 ): Promise<FeatureFlags> {
-	// Mirror the title-generation resolution (generateFromDefaultEndpoint): the
-	// live TASK_MODEL value wins over the startup-resolved task model, so the
-	// reported id stays correct when TASK_MODEL changes via the config manager.
-	// With LLM_SUMMARIZATION off, titles never invoke a model, so report none.
+	// The title model the settings page shows: the administrator's, when one applies. None on
+	// Automatic (each chat's own model writes its title) or with LLM_SUMMARIZATION off.
 	let taskModelId: string | null = null;
-	const configuredTaskModel = appConfig.TASK_MODEL;
-	if (appConfig.LLM_SUMMARIZATION && configuredTaskModel?.trim()) {
+	if (appConfig.LLM_SUMMARIZATION) {
 		try {
-			const { models, taskModel } = await import("#lib/server/models.ts");
-			taskModelId = (models.find((m) => m.id === configuredTaskModel) ?? taskModel)?.id ?? null;
+			const { models } = await import("#lib/server/models.ts");
+			taskModelId = chosenTitleModel(models)?.id ?? null;
 		} catch {
 			taskModelId = null;
 		}
