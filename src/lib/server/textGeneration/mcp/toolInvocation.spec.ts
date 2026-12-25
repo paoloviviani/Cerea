@@ -1528,6 +1528,70 @@ describe("executeToolCalls over the agent tools (ADR 0106)", () => {
 		expect(execute).toHaveBeenCalledTimes(1);
 	});
 
+	describe("a call whose target the tool settles first", () => {
+		const pinned = (pinTarget: BuiltinTool["pinTarget"]) =>
+			builtins.map((b) => (b.name === "agent_send" ? { ...b, pinTarget } : b));
+		const drainPinned = (
+			pinTarget: BuiltinTool["pinTarget"],
+			toolApproval: ReturnType<typeof approval>
+		) =>
+			drain(
+				[call("agent_send")],
+				{ conversationId: new ObjectId(), generationId: "g", messageId: "m1" },
+				pinned(pinTarget),
+				undefined,
+				toolApproval
+			);
+		const settle = async (args: Record<string, unknown>) => ({
+			args: { ...args, deviceId: "settled" },
+		});
+
+		it("puts the settled target on the card and in the call kept for the click", async () => {
+			await ready;
+			const events = await drainPinned(settle, approval());
+			const request = events.flatMap((e) =>
+				e.type === "update" &&
+				e.update.type === MessageUpdateType.Elicitation &&
+				e.update.subtype === "request"
+					? [e.update.request]
+					: []
+			)[0];
+			expect(request?.toolApproval?.args).toMatchObject({ deviceId: "settled", sessionId: "s" });
+			const row = await collections.mcpElicitations.findOne({
+				elicitationId: request?.elicitationId,
+			});
+			expect(row?.pending).toMatchObject({ args: { deviceId: "settled" } });
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it("runs the settled target when no card is needed", async () => {
+			await ready;
+			await drainPinned(settle, approval({ policy: "always-allow" }));
+			expect(execute.mock.calls[0][0]).toMatchObject({ deviceId: "settled" });
+		});
+
+		it("refuses without a card and without running when it cannot be settled", async () => {
+			await ready;
+			for (const pin of [
+				async () => ({ error: "No such machine: say which." }),
+				async () => {
+					throw new Error("database away");
+				},
+			]) {
+				for (const policy of ["manual", "always-allow"] as const) {
+					const events = await drainPinned(pin, approval({ policy }));
+					expect(summaryOf(events).awaitingInput).toBeUndefined();
+					const errors = toolUpdatesOf(events).filter(
+						(u) => u.subtype === MessageToolUpdateType.Error
+					);
+					expect(errors).toHaveLength(1);
+					expect(JSON.stringify(errors)).not.toContain("database away");
+				}
+			}
+			expect(execute).not.toHaveBeenCalled();
+		});
+	});
+
 	it("runs them in a scheduled run on Allow (always-allow policy)", async () => {
 		await ready;
 		await drainOne("agent_start", approval({ unattended: true, policy: "always-allow" }));

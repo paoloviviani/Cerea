@@ -1305,7 +1305,8 @@ describe("turn loop pins: limits", () => {
 	it("tokens", async () => {
 		script([
 			{ ...tool("c1"), report: usage(2_000_000, 499_999) },
-			{ ...tool("c2"), report: usage(1, 0) },
+			// Sent again, four tokens count as one: exactly the budget.
+			{ ...tool("c2"), report: usage(4, 0) },
 			{ content: "Stopped on tokens." },
 		]);
 		await pin("limit-tokens");

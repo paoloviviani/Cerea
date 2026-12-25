@@ -601,10 +601,37 @@ export async function* executeToolCalls({
 	// Decided once, before the round's calls start failing under each other, so
 	// a call is refused or run the same way whatever the tasks' timing.
 	const refusedByBlocker = new Map<(typeof prepared)[number], string>();
+	const refusedTarget = new Map<(typeof prepared)[number], string>();
 	for (const p of prepared) {
 		if (toolBlocker?.blocked(p.call.name)) {
 			refusedByBlocker.set(p, toolBlocker.message(p.call.name));
 		}
+	}
+
+	// A name for what a call acts on becomes the thing itself before the gate judges it, or the call
+	// is refused: what is approved is what runs. See `BuiltinTool.pinTarget`.
+	const pinnedArgs = new Map<(typeof prepared)[number], Record<string, unknown>>();
+	if (toolApproval) {
+		await Promise.all(
+			prepared.map(async (p) => {
+				const pin = builtinByName.get(p.call.name)?.pinTarget;
+				if (!pin || p.argsObj === null || refusedByBlocker.has(p)) return;
+				const pinned = await pin(p.argsObj, {
+					userId: owner?.userId,
+					sessionId: owner?.sessionId,
+				}).catch((err) => {
+					logger.warn(
+						{ tool: p.call.name, err: String(err) },
+						"[mcp] could not settle a call's target"
+					);
+					return {
+						error: "What this call acts on could not be checked, so nothing was run. Try again.",
+					};
+				});
+				if ("error" in pinned) refusedTarget.set(p, pinned.error);
+				else pinnedArgs.set(p, pinned.args);
+			})
+		);
 	}
 
 	/**
@@ -619,7 +646,7 @@ export async function* executeToolCalls({
 	 * unrelated refusal above.
 	 */
 	function approvalTargetFor(p: (typeof prepared)[number]): ApprovalTarget | null {
-		if (p.argsObj === null || refusedByBlocker.has(p)) return null;
+		if (p.argsObj === null || refusedByBlocker.has(p) || refusedTarget.has(p)) return null;
 		const mappingEntry = mapping[p.call.name];
 		// The managed Playwright server has its own gate (ADR 0144): an allowed read never opens the
 		// generic MCP card, and a commit opens the browser's card, from the dispatch below.
@@ -664,7 +691,8 @@ export async function* executeToolCalls({
 		// Starting or prompting a coding session on the person's machine acts for them: the approval
 		// policy gates it like any acting tool (ADR 0106). Reads (`agent_sessions`, `agent_read`) do not.
 		if (AGENT_ACTING_TOOLS.has(p.call.name) && builtinByName.has(p.call.name)) {
-			return { qualifiedName: p.call.name };
+			const args = pinnedArgs.get(p);
+			return { qualifiedName: p.call.name, ...(args ? { args } : {}) };
 		}
 		// Creating a schedule follows the person's policy like any acting tool (Ask: a card; Allow: run;
 		// Auto: the reviewer), but no grant ("for this conversation") covers it. In a turn nobody started
@@ -805,14 +833,14 @@ export async function* executeToolCalls({
 			return;
 		}
 
-		const unattendedRefusal = refusedUnattended.get(p);
-		if (unattendedRefusal !== undefined) {
-			results.push({ index, error: unattendedRefusal, uuid: p.uuid, paramsClean: p.paramsClean });
+		const refusal = refusedTarget.get(p) ?? refusedUnattended.get(p);
+		if (refusal !== undefined) {
+			results.push({ index, error: refusal, uuid: p.uuid, paramsClean: p.paramsClean });
 			updatesQueue.push({
 				type: MessageUpdateType.Tool,
 				subtype: MessageToolUpdateType.Error,
 				uuid: p.uuid,
-				message: unattendedRefusal,
+				message: refusal,
 			});
 			return;
 		}

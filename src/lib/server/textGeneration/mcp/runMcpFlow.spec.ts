@@ -3015,6 +3015,20 @@ describe("runMcpFlow turn limits", () => {
 		expect(lastStats(updates)?.stoppedAt).toBe("tokens");
 	});
 
+	it("lets a long chat work on: the chat sent again each round does not use the budget up", async () => {
+		const round = (i: number) => ({
+			...toolRound,
+			report: { usage: { prompt_tokens: 400_000 + i * 1_000, completion_tokens: 100 } },
+		});
+		// 4 million tokens sent in all: counted in full, the turn ended after the seventh round.
+		scriptRounds([...Array.from({ length: 10 }, (_, i) => round(i)), { content: "Done." }]);
+		const { updates, result } = await runFlow();
+		expect(result).toBe("completed");
+		expect(mocks.create).toHaveBeenCalledTimes(11);
+		expect(mocks.create.mock.calls[10][0].tools).toBeDefined();
+		expect(lastStats(updates)?.stoppedAt).toBeUndefined();
+	});
+
 	it("never tells the model, or promises the user, that it is continuing", async () => {
 		const { turnLimitInstruction } = await import("./runMcpFlow");
 		for (const limit of ["rounds", "time", "tokens"] as const) {
