@@ -172,6 +172,7 @@ describe("a link found in a text", () => {
 		["https://pub.org/content/10.1000/xyv2.full.pdf", "https://doi.org/10.1000/xy"],
 		["https://pub.org/articles/10.1000/xy/full", "https://doi.org/10.1000/xy"],
 		["https://pub.org/10.1000/xy/abstract", "https://doi.org/10.1000/xy"],
+		["https://pub.org/doi/abstract/10.1000/xy?a=1", "https://doi.org/10.1000/xy"],
 		["https://pub.org/10.1000/xy/epdf", "https://doi.org/10.1000/xy"],
 		["https://pub.org/meta/10.1000/xy/meta", "https://doi.org/10.1000/xy"],
 		["https://pub.org/doi10.1000/xy", "https://doi.org/10.1000/xy"],

@@ -211,13 +211,13 @@ function holds(text: string, probe: Probe): boolean {
 		// A version and `.pdf` are the same paper.
 		if (probe.before === "id") {
 			end += /^(?:v\d{1,3})?(?:\.pdf)?/.exec(text.slice(end, end + 8))?.[0].length ?? 0;
-			// Nor does a query make it another one.
-			if (text[end] === "?") return true;
 		}
 		if (probe.before === "doi") {
 			DOI_TAIL.lastIndex = end;
 			for (let tails = 0; tails < 4 && DOI_TAIL.test(text); tails += 1) end = DOI_TAIL.lastIndex;
 		}
+		// Nor does a query make it another one.
+		if ((probe.before === "id" || probe.before === "doi") && text[end] === "?") return true;
 		if (!goesOn(text, end, probe)) return true;
 	}
 	return false;
