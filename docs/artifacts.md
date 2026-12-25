@@ -101,8 +101,9 @@ presented.
 
 ## File artifacts
 
-A file made by running code (a spreadsheet, a PDF, a chart) has a card with its name, kind and size,
-**Download** and **Open**.
+A file made by running code (a spreadsheet, a PDF, a chart) has a card with its name, kind and size.
+Click or tap anywhere on the card to open the file in the side panel, where **Download** is. A file
+that cannot open there has **Download** on its card instead.
 
 - **Versions follow the name.** Writing `report.pdf` again makes v2; an identical file adds nothing.
   Within one reply it is still one version.

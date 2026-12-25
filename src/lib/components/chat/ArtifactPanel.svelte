@@ -89,6 +89,8 @@
 	import LucideChevronLeft from "~icons/lucide/chevron-left";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideCamera from "~icons/lucide/camera";
+	import { cachedFileBytes, fileBaseName } from "#lib/utils/execution/fileIdentity.ts";
+	import { triggerBrowserDownload } from "#lib/utils/fileBytes.ts";
 	import LucideDownload from "~icons/lucide/download";
 	import LucideShare2 from "~icons/lucide/share-2";
 	import LucidePencil from "~icons/lucide/pencil";
@@ -1361,6 +1363,19 @@
 				? `${base}/conversation/${conversationId}/code-execution/output/${shownFileVersion.sha256}`
 				: undefined
 	);
+	// This tab's own copy of the file: what there is to download before (or without) the store.
+	const keptFileBytes = () =>
+		shownFileVersion ? cachedFileBytes(shownFileVersion.sha256) : undefined;
+	let fileDownloadable = $derived(
+		(fileDownloadUrl !== undefined && shownFileVersion?.uploaded !== false) ||
+			keptFileBytes() !== undefined
+	);
+	function downloadKeptFile(event: MouseEvent, name: string) {
+		const bytes = keptFileBytes();
+		if (!bytes) return; // the link itself downloads it from the store
+		event.preventDefault();
+		triggerBrowserDownload(fileBaseName(name), bytes as Uint8Array<ArrayBuffer>);
+	}
 
 	const tabBase =
 		"rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40";
@@ -1545,7 +1560,7 @@
 						<LucideMaximize2 />
 					</button>
 				{/if}
-			{:else if shownFileVersion && fileDownloadUrl}
+			{:else if shownFileVersion && fileDownloadable}
 				{@const name = shownFileVersion.name}
 				{@const ext = name.includes(".") ? (name.split(".").pop() ?? "").toUpperCase() : ""}
 				{@const label = ext
@@ -1554,8 +1569,9 @@
 						: m["chat.panel.download_original"]({ ext })
 					: m["chat.panel.download_named"]({ name })}
 				<a
-					href={fileDownloadUrl}
+					href={fileDownloadUrl ?? "#"}
 					download={name}
+					onclick={(event) => downloadKeptFile(event, name)}
 					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={label}
 					aria-label={label}

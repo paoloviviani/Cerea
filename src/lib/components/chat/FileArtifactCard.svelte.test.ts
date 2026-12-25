@@ -1,7 +1,7 @@
 import FileArtifactCard from "./FileArtifactCard.svelte";
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { cacheFileBytes, clearFileByteCache } from "#lib/utils/execution/fileIdentity.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { ARTIFACTS_CONTEXT_KEY, type ArtifactsContext } from "#lib/utils/artifactsContext.ts";
@@ -85,9 +85,45 @@ describe("FileArtifactCard", () => {
 		await expect
 			.element(screen.getByRole("button", { name: "Open report.docx in panel" }))
 			.toBeVisible();
-		await expect
-			.element(screen.getByRole("button", { name: "Download report.docx" }))
-			.toBeVisible();
+		// Download is in the panel the card opens.
+		expect(screen.baseElement.querySelector('button[aria-label^="Download"]')).toBeNull();
+	});
+
+	it("opens from anywhere on the card, once, and from the keyboard", async () => {
+		const open = vi.spyOn(sidePane, "openArtifact");
+		const screen = await mountCard({
+			file: { path: "report.docx", size: 12 },
+			sha256: SHA_V2,
+			prompt: "a prompt to copy",
+		});
+		const card = screen.getByTestId("file-artifact-card");
+		const box = card.element().getBoundingClientRect();
+		// The far right edge, where nothing is drawn.
+		await card.click({ position: { x: box.width - 6, y: 12 } });
+		expect(open).toHaveBeenCalledTimes(1);
+		await screen.getByText("report.docx").click();
+		expect(open).toHaveBeenCalledTimes(2);
+		(
+			screen.getByRole("button", { name: "Open report.docx in panel" }).element() as HTMLElement
+		).focus();
+		await userEvent.keyboard("{Enter}");
+		expect(open).toHaveBeenCalledTimes(3);
+
+		// Text selected on the card is being copied, not clicked.
+		const prompt = screen.getByText("Prompt: a prompt to copy").element() as HTMLElement;
+		window.getSelection()?.selectAllChildren(prompt);
+		prompt.click();
+		expect(open).toHaveBeenCalledTimes(3);
+		window.getSelection()?.removeAllRanges();
+	});
+
+	it("offers Download itself when the caller's open did not open anything", async () => {
+		const onopen = vi.fn(async () => false);
+		const screen = await mountCard({ file: { path: "memo.docx", size: 12 }, onopen });
+		expect(screen.baseElement.querySelector('button[aria-label^="Download"]')).toBeNull();
+		await screen.getByRole("button", { name: "Open memo.docx in panel" }).click();
+		await expect.element(screen.getByRole("button", { name: "Download memo.docx" })).toBeVisible();
+		expect(onopen).toHaveBeenCalledTimes(1);
 	});
 
 	it("opens the panel at the exact version the sha resolves to", async () => {
@@ -269,7 +305,12 @@ describe("FileArtifactCard", () => {
 			]),
 		};
 		const screen = await mountCard({ file: { path: "kept.csv", size: 3 }, sha256: NS }, registry);
-		await expect.element(screen.getByRole("button", { name: "Download kept.csv" })).toBeVisible();
+		const open = vi.spyOn(sidePane, "openArtifact");
+		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		await screen.getByRole("button", { name: "Download kept.csv" }).click();
+		await vi.waitFor(() => expect(click).toHaveBeenCalled());
+		// The card's own controls do not also open the panel.
+		expect(open).not.toHaveBeenCalled();
 		await expect.element(screen.getByRole("button", { name: /Retry saving/ })).toBeVisible();
 		clearFileByteCache();
 	});
@@ -308,7 +349,7 @@ describe("FileArtifactCard", () => {
 
 	it("middle-truncates a long name keeping the extension, at phone width", async () => {
 		await page.viewport(390, 800);
-		const name = "preview_Cerea_and_Pystino_Overview_final.pptx";
+		const name = "preview_Cerea_and_Pystino_Overview_for_the_board_final.pptx";
 		const screen = await mountCard({ file: { path: name, size: 31_000 }, sha256: SHA_V2 });
 		const el = screen.baseElement.querySelector('[data-testid="file-name"]') as HTMLElement;
 		expect(el.getAttribute("title")).toBe(name);
@@ -317,9 +358,17 @@ describe("FileArtifactCard", () => {
 		const head = el.firstElementChild as HTMLElement;
 		expect(head.scrollWidth).toBeGreaterThan(head.clientWidth);
 		expect(el.getBoundingClientRect().height).toBeLessThan(26);
-		// Icon-only actions below 520px keep their accessible names.
-		const open = screen.baseElement.querySelector('button[aria-label^="Download"]') as HTMLElement;
-		expect(open.innerText.trim()).toBe("");
+	});
+
+	it("names the icon-only Download at phone width", async () => {
+		await page.viewport(390, 800);
+		const screen = await mountCard({
+			file: { path: "other.docx", size: 12 },
+			sha256: "f".repeat(64),
+		});
+		const download = screen.getByRole("button", { name: "Download other.docx" });
+		await expect.element(download).toBeVisible();
+		expect((download.element() as HTMLElement).innerText.trim()).toBe("");
 	});
 
 	it("downloads from the persisted store", async () => {
@@ -337,7 +386,7 @@ describe("FileArtifactCard", () => {
 		try {
 			const screen = await mountCard({
 				file: { path: "report.docx", size: 3 },
-				sha256: SHA_V2,
+				sha256: "f".repeat(64),
 				downloadUrl: "/conversation/c/code-execution/output/x",
 			});
 			await screen.getByRole("button", { name: "Download report.docx" }).click();
