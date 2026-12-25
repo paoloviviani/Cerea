@@ -37,6 +37,7 @@ import {
 	MAX_LAST_ANSWER_CHARS,
 	MAX_TRANSCRIPT_CHARS,
 	NOT_THIS_CHATS_SESSION,
+	NO_TARGET_ERROR,
 	agentSessionsFor,
 	createAgentSessionBuiltins,
 	pinAgentTarget,
@@ -336,29 +337,67 @@ describe("naming the computer", () => {
 
 	it("settles the name before the approval: a later rename does not move the call", async () => {
 		const pinned = await pinAgentTarget(
+			AGENT_SEND_TOOL_NAME,
 			{ deviceId: "build box", computer: "something else", sessionId: "s", prompt: "x" },
 			ctx()
 		);
 		expect(pinned).toEqual({
 			args: { computer: "build box", deviceId, sessionId: "s", prompt: "x" },
 		});
-		expect(await pinAgentTarget({ computer: "claimed", prompt: "x" }, ctx())).toEqual({
+		expect(
+			await pinAgentTarget(AGENT_SEND_TOOL_NAME, { computer: "claimed", prompt: "x" }, ctx())
+		).toEqual({
 			args: { prompt: "x" },
 		});
-		expect(await pinAgentTarget({ deviceId: "nowhere" }, ctx())).toMatchObject({
+		expect(
+			await pinAgentTarget(AGENT_SEND_TOOL_NAME, { deviceId: "nowhere" }, ctx())
+		).toMatchObject({
 			error: expect.stringContaining(deviceId),
 		});
 	});
 
+	it("settles a start that names no computer before the approval, or refuses it", async () => {
+		const start = (args: Record<string, unknown> = {}) =>
+			pinAgentTarget(AGENT_START_TOOL_NAME, { prompt: "x", ...args }, ctx());
+		expect(await start({ computer: "claimed" })).toEqual({
+			args: { prompt: "x", computer: "build box", deviceId, workspaceId: "ws1" },
+		});
+		expect(await start({ workspaceId: "ws1" })).toEqual({ error: NO_TARGET_ERROR });
+		await pairFor(person);
+		expect(await start()).toEqual({ error: NO_TARGET_ERROR });
+	});
+
+	it("refuses the id of a removed or connectors-only computer before the approval, with the valid ones", async () => {
+		const other = await pairFor(person);
+		const _id = new ObjectId(other.deviceId as string);
+		const args = { deviceId: other.deviceId, sessionId: "s", prompt: "x" };
+		for (const [set, words] of [
+			[{ status: "revoked" }, "not paired"],
+			[{ status: "paired", "machine.mode": "connectors" }, "only offers connectors"],
+		] as const) {
+			await collections.codeDevices.updateOne({ _id }, { $set: set });
+			const pinned = await pinAgentTarget(AGENT_SEND_TOOL_NAME, args, ctx());
+			const refusal = "error" in pinned ? pinned.error : "";
+			expect(refusal).toContain(words);
+			expect(refusal).toContain(`deviceId ${deviceId}`);
+			expect(refusal).not.toContain(other.deviceId as string);
+			expect(errorOf(await run(AGENT_SEND_TOOL_NAME, args))).toBe(refusal);
+		}
+	});
+
 	it("lists no computers to a caller who may not use the tools", async () => {
 		expect(
-			await pinAgentTarget({ deviceId: "nowhere" }, { ...ctx(), access: async () => "refused" })
+			await pinAgentTarget(
+				AGENT_SEND_TOOL_NAME,
+				{ deviceId: "nowhere" },
+				{ ...ctx(), access: async () => "refused" }
+			)
 		).toEqual({ error: AGENTS_REFUSED_MESSAGE });
 		await collections.sessions.updateOne(
 			{ sessionId: person.session.sessionId },
 			{ $set: { authTime: new Date(Date.now() - 9 * 24 * 3600 * 1000) } }
 		);
-		expect(await pinAgentTarget({ deviceId: "nowhere" }, ctx())).toEqual({
+		expect(await pinAgentTarget(AGENT_SEND_TOOL_NAME, { deviceId: "nowhere" }, ctx())).toEqual({
 			error: SIGN_IN_REFUSAL,
 		});
 	});

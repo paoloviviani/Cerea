@@ -1,5 +1,9 @@
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
-import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
+import {
+	AGENT_DEVICE_FILTER,
+	CONNECTORS_ONLY_REFUSAL,
+	isConnectorsDevice,
+} from "#lib/server/code/deviceMode.ts";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -200,14 +204,26 @@ async function namedDevice(
 	named: string
 ): Promise<{ device: CodeDevice } | { error: string }> {
 	const byId = await ownedDevice(userId, named);
-	if (byId) return { device: byId };
+	const unusable = !byId
+		? undefined
+		: byId.status !== "paired"
+			? "That machine is not paired."
+			: isConnectorsDevice(byId)
+				? CONNECTORS_ONLY_REFUSAL
+				: undefined;
+	if (byId && !unusable) return { device: byId };
 	const devices = await collections.codeDevices
 		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.sort({ name: 1 })
 		.toArray();
 	const fold = (name: string) => name.trim().toLowerCase();
 	const exact = devices.filter((d) => d.name.trim() === named);
-	const matches = exact.length ? exact : devices.filter((d) => fold(d.name) === fold(named));
+	// An id that is one of theirs is never read as a name.
+	const matches = unusable
+		? []
+		: exact.length
+			? exact
+			: devices.filter((d) => fold(d.name) === fold(named));
 	if (matches.length === 1) return { device: matches[0] };
 	const listed = (matches.length ? matches : devices).map(
 		(d) =>
@@ -220,7 +236,7 @@ async function namedDevice(
 		error: matches.length
 			? `Nothing was done: ${matches.length} of the user's computers have that name: ${list}. ` +
 				"Call again with the deviceId of the one the user means; ask them when you cannot tell."
-			: `No such machine: that is neither the id nor the name of one. Nothing was done. ` +
+			: `${unusable ?? "No such machine: that is neither the id nor the name of one."} Nothing was done. ` +
 				(list
 					? `The user's machines: ${list}. Call again with the name or the exact deviceId of the one you mean.`
 					: "The user has no machine that runs coding agents."),
@@ -393,7 +409,7 @@ export const NO_TARGET_ERROR =
  */
 async function singleTarget(
 	userId: ObjectId
-): Promise<{ deviceId: string; workspaceId: string } | null> {
+): Promise<{ deviceId: string; workspaceId: string; name: string } | null> {
 	const devices = await collections.codeDevices
 		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.limit(MAX_LISTED_MACHINES)
@@ -403,7 +419,9 @@ async function singleTarget(
 	const deviceId = online[0]._id.toString();
 	try {
 		const { workspaces } = await new MachineLink(deviceId).workspaceList();
-		return workspaces.length === 1 ? { deviceId, workspaceId: workspaces[0].id } : null;
+		return workspaces.length === 1
+			? { deviceId, workspaceId: workspaces[0].id, name: online[0].name }
+			: null;
 	} catch {
 		return null;
 	}
@@ -1580,18 +1598,30 @@ async function callerRefusal(
  * The call with its computer settled, before anyone is asked to approve it: `deviceId` is the id and
  * `computer` its name, for the card and the reviewer (the tools do not read it, and what the model
  * wrote there is dropped). A name could belong to another computer by the time of the click. A
- * computer that is not there is refused at once, instead of after an approval.
+ * computer that is not there is refused at once, instead of after an approval. So is a start that
+ * names no target and has no single one (`singleTarget`).
  */
 export async function pinAgentTarget(
+	tool: string,
 	args: Record<string, unknown>,
 	ctx: { userId?: ObjectId; sessionId?: string; access?: () => Promise<AgentAccess> }
 ): Promise<{ args: Record<string, unknown> } | { error: string }> {
 	const rest = { ...args };
 	delete rest.computer;
-	const named = idString.safeParse(args.deviceId);
-	// Nothing named, or not a string: the tool itself decides what that means.
-	if (!named.success || !ctx.userId) return { args: rest };
 	const { userId } = ctx;
+	if (!userId) return { args: rest };
+	if (tool === AGENT_START_TOOL_NAME && !args.deviceId) {
+		const refusal = await callerRefusal(userId, ctx);
+		if (refusal) return { error: refusal };
+		// Chosen now, not at the click: another computer may be the only one online by then.
+		const only = args.workspaceId ? null : await singleTarget(userId);
+		if (!only) return { error: NO_TARGET_ERROR };
+		const { name, ...target } = only;
+		return { args: { computer: name, ...rest, ...target } };
+	}
+	const named = idString.safeParse(args.deviceId);
+	// Nothing named, or not a string: the tool itself refuses it.
+	if (!named.success) return { args: rest };
 	const found = await namedDevice(userId, named.data);
 	if ("device" in found) {
 		const { device } = found;
@@ -1715,8 +1745,10 @@ export function createAgentSessionBuiltins(
 			);
 	};
 
-	const pinTarget: BuiltinTool["pinTarget"] = (args, ctx) =>
-		pinAgentTarget(args, { ...ctx, access: options.access });
+	const pinTarget =
+		(tool: string): BuiltinTool["pinTarget"] =>
+		(args, ctx) =>
+			pinAgentTarget(tool, args, { ...ctx, access: options.access });
 
 	return [
 		{
@@ -1762,7 +1794,7 @@ export function createAgentSessionBuiltins(
 					},
 				},
 			},
-			pinTarget,
+			pinTarget: pinTarget(AGENT_START_TOOL_NAME),
 			execute: run(AGENT_START_TOOL_NAME),
 		},
 		{
@@ -1784,7 +1816,7 @@ export function createAgentSessionBuiltins(
 					},
 				},
 			},
-			pinTarget,
+			pinTarget: pinTarget(AGENT_SEND_TOOL_NAME),
 			execute: run(AGENT_SEND_TOOL_NAME),
 		},
 		{
