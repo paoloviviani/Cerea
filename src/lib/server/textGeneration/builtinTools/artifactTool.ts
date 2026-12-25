@@ -3,6 +3,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { pathTo } from "#lib/server/artifactEdits/branch.ts";
 import { artifactFileName, collectArtifacts, type ArtifactKind } from "#lib/utils/artifacts.ts";
 import { versionWriteFor } from "#lib/utils/turnVersions.ts";
 import { turnLockKey, withTurnLock } from "#lib/server/execution/turnRows.ts";
@@ -411,10 +412,12 @@ export async function artifactHistory(
 			ctx.conversationId,
 			conv?.messages ?? []
 		)) as HistoryMessage[];
+		// Only the branch this turn answers on has the versions the user sees.
+		const branch = (ctx.messageId ? pathTo(stored, ctx.messageId) : undefined) ?? stored;
 		// The message this turn writes into may already be stored with
 		// this turn's earlier blocks in it; those come from `turnBlocks`
 		// below instead, so they are counted once, and in order.
-		history = stored.filter((m) => m?.from === "assistant" && m.id !== ctx.messageId);
+		history = branch.filter((m) => m?.from === "assistant" && m.id !== ctx.messageId);
 	}
 	if (turnBlocks.length > 0) {
 		history = [

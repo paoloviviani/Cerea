@@ -85,6 +85,13 @@ async function chat(
 	return conversationId;
 }
 
+/** The answer being written (`a1`) comes after `earlier` on the chat's branch. */
+const answerAfter = (conversationId: ObjectId, earlier: string) =>
+	collections.conversations.updateOne(
+		{ _id: conversationId, "messages.id": "a1" },
+		{ $set: { "messages.$.ancestors": ["u1", earlier] } }
+	);
+
 function tool(conversationId: ObjectId, messageId = "a1") {
 	const turnBlocks: string[] = [];
 	const artifact = createArtifactTool({ turnBlocks });
@@ -358,6 +365,7 @@ describe("limits", () => {
 				},
 			}
 		);
+		await answerAfter(id, "a0");
 		const edit = await tool(id).call({
 			command: "update",
 			identifier: "doc",
@@ -569,6 +577,7 @@ describe("the forms a picture is read in", () => {
 				},
 			}
 		);
+		await answerAfter(id, "a0");
 		const t = tool(id);
 		const result = await t.call({
 			command: "update",

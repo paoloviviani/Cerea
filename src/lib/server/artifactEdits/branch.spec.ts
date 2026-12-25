@@ -15,6 +15,8 @@ const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const store = await import("./store");
 const { documentOf } = await import("./documentFile");
 const { pathTo, extendNewest, newestArtifacts } = await import("./branch");
+const { artifactHistory } = await import("#lib/server/textGeneration/builtinTools/artifactTool.ts");
+const { collectArtifacts } = await import("#lib/utils/artifacts.ts");
 const shares = await import("#lib/server/sharing/shares.ts");
 const { allArtifacts, latestArtifactFile } = await import("#lib/server/artifactsList.ts");
 const versionsRoute =
@@ -210,6 +212,16 @@ describe("exporting a version", () => {
 			(await documentOf(req, "memo", undefined, messageId)).version.content;
 		expect(await content("a2")).toBe("edited on a2");
 		expect(await content("b2")).toBe("beta base B2");
+	});
+});
+
+describe("the assistant's tool", () => {
+	it("reads the versions of the branch being answered", async () => {
+		const answer = node("a3", ["q", "a1", "qa", "a2", "qc"], "");
+		const { id } = await setup([...tree(), node("qc", ["q", "a1", "qa", "a2"], "Show"), answer]);
+		const { history } = await artifactHistory({ conversationId: id, messageId: "a3" } as never, []);
+		const versions = collectArtifacts(history).artifacts.get("memo")?.versions;
+		expect(versions?.map((v) => v.content)).toEqual(["alpha base", "alpha base A2"]);
 	});
 });
 
