@@ -126,6 +126,15 @@ async function openEditor(page: Page) {
 	};
 	page.on("request", onRequest);
 	page.on("response", onResponse);
+	// A phone's pane slides in from the side. A click is a press and a release at one point: sent
+	// while the button still moves, the release can land beside it, and then nothing is clicked.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() => document.querySelector("[data-side-pane]")?.getBoundingClientRect().x ?? 0
+			)
+		)
+		.toBe(0);
 	const started = Date.now();
 	await panel.getByTestId("artifact-edit-button").click();
 	await expect(panel.getByTestId("artifact-editor")).toHaveAttribute("data-state", "ready", {
