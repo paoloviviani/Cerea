@@ -69,6 +69,7 @@ export class ArtifactEditLink {
 	 */
 	async save(args: {
 		messageId: string;
+		leafId?: string;
 		baseVersion: number;
 		content: string;
 		session: string;
@@ -80,6 +81,7 @@ export class ArtifactEditLink {
 			identifier: this.#identifier,
 			key: args.session,
 			messageId: args.messageId,
+			leafId: args.leafId,
 			baseVersion: args.baseVersion,
 			content: args.content,
 			...(args.beforeAssistant ? { beforeAssistant: true } : {}),

@@ -61,6 +61,10 @@ and the model's `read` all see it. One editing session is one version: later sav
 session change it (`ArtifactEdit.session`). A save built on a version that is no longer
 the latest is refused (409).
 
+Version numbers are counted on a branch of the chat, as the page counts them
+(`server/artifactEdits/branch.ts`): the path to the message that made the version, or, with no
+message named, the path to the newest message that writes the artifact.
+
 ## The turn lock
 
 `server/documents/live/turnLock.ts` is editor-neutral (ADR 0135, amended: turn-based):

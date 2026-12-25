@@ -8,9 +8,10 @@ export const GET = apiRoute(exportDocumentEndpoint, async ({ event, locals, para
 		downloadDocument(
 			{ locals, params },
 			query.identifier,
-			query.version ?? 0,
+			query.version,
 			query.format,
-			event.request.signal
+			event.request.signal,
+			query.messageId
 		)
 	);
 	response.headers.set("X-Content-Type-Options", "nosniff");

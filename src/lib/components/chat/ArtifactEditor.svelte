@@ -32,6 +32,8 @@
 		identifier: string;
 		/** The answer the edited version belongs to (where the edit is recorded). */
 		messageId?: string;
+		/** The last message of the branch shown. */
+		leafId?: string;
 		/** The version number the session opens on. */
 		baseVersion?: number;
 		content: string;
@@ -57,6 +59,7 @@
 		conversationId = "",
 		identifier,
 		messageId = "",
+		leafId,
 		baseVersion = 0,
 		content,
 		loading = false,
@@ -267,6 +270,7 @@
 		const res = await post({
 			action: "save",
 			messageId,
+			leafId,
 			baseVersion,
 			content: markdown,
 			...(beforeAssistant ? { beforeAssistant: true } : {}),
@@ -354,7 +358,7 @@
 			if (editor && isDirty() && !locked && !released) {
 				// Leaving with unsaved words (another document, the pane closed) keeps them as the session's version.
 				void post(
-					{ action: "save", messageId, baseVersion, content: editor.getMarkdown() },
+					{ action: "save", messageId, leafId, baseVersion, content: editor.getMarkdown() },
 					true
 				).catch(() => undefined);
 			} else {

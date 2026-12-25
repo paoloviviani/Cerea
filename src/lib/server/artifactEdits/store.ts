@@ -4,7 +4,10 @@ import { collections } from "#lib/server/database.ts";
 import type { ArtifactEditorRecord } from "#lib/types/ArtifactEditor.ts";
 import type { ArtifactEdit, Message } from "#lib/types/Message.ts";
 import { collectArtifacts } from "#lib/utils/artifacts.ts";
+import { extendNewest, pathTo } from "./branch";
 import { withArtifactEdits } from "./rows";
+
+type StoredMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "ancestors">;
 
 /** The most Markdown one editing session saves (the same bound the share link uses is far larger). */
 export const MAX_EDIT_CHARS = 500_000;
@@ -102,6 +105,8 @@ export interface SaveRequest {
 	identifier: string;
 	/** The message the version being edited belongs to (where the edit is recorded). */
 	messageId: string;
+	/** The last message on screen: says which branch the editor is on. */
+	leafId?: string;
 	/** The version number the editor opened on: a newer one means the assistant (or another window) changed it. */
 	baseVersion: number;
 	content: string;
@@ -125,7 +130,7 @@ export async function saveUserVersion(
 		{ _id: conversationId },
 		{
 			projection: {
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, ancestors: 1 },
 				prunedArtifactVersions: 1,
 			},
 		}
@@ -133,11 +138,15 @@ export async function saveUserVersion(
 	if (!conv) throw new ArtifactEditError(404, "No such conversation.");
 	const messages = (await withArtifactEdits(
 		conversationId,
-		conv.messages as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>
-	)) as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "artifactEdits">>;
+		conv.messages as StoredMessage[]
+	)) as Array<StoredMessage & Pick<Message, "artifactEdits">>;
 	const host = messages.find((m) => m.id === request.messageId && m.from === "assistant");
 	if (!host) throw new ArtifactEditError(404, "No such version.");
-	const artifact = collectArtifacts(messages.filter((m) => m.from === "assistant")).artifacts.get(
+	// The leaf decides the branch when it is known and passes through the edited message: an answer
+	// still streaming may not be stored yet. Later messages of the branch still count.
+	const leaf = request.leafId ? pathTo(messages, request.leafId) : undefined;
+	const shown = leaf?.some((m) => m.id === host.id) ? leaf : (pathTo(messages, host.id) ?? []);
+	const artifact = collectArtifacts(extendNewest(messages, shown)).artifacts.get(
 		request.identifier
 	);
 	const latest = artifact?.versions.at(-1);

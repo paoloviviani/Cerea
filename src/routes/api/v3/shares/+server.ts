@@ -48,7 +48,12 @@ export const POST = apiRoute(createShareEndpoint, async ({ locals, body }) => {
 			conversationId: ownId(body.conversationId, "conversationId"),
 			target:
 				body.kind === "artifact"
-					? { kind: "text", identifier: body.identifier, version: body.version }
+					? {
+							kind: "text",
+							identifier: body.identifier,
+							version: body.version,
+							messageId: body.messageId,
+						}
 					: { kind: "version", fileId: body.fileId, versionId: body.versionId },
 			audience,
 			expiryDays,

@@ -9,6 +9,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { ObjectId } from "mongodb";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
+import { newestArtifacts, pathTo } from "#lib/server/artifactEdits/branch.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { DocumentExportError, makeDocumentFile } from "#lib/server/artifactEdits/exportDocument.ts";
 import { noteRunProducer, storeDeliverable } from "#lib/server/execution/deliverables.ts";
@@ -26,11 +27,16 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { Message } from "#lib/types/Message.ts";
 
-/** The version `wanted` (1-based, else the newest) of a Markdown document of the user's chat. */
+/**
+ * A version of a Markdown document of the user's chat. `wanted` is its number (absent: the
+ * latest), counted on the branch of `messageId`, the message that made it; without it, on the
+ * newest branch that writes the document.
+ */
 export async function documentOf(
 	req: { locals: App.Locals; params: { id: string } },
 	identifier: string,
-	wanted: number
+	wanted?: number,
+	messageId?: string
 ) {
 	if (!req.locals.user && !req.locals.sessionId) error(401, "Unauthorized");
 	if (!ObjectId.isValid(req.params.id)) error(404, "Conversation not found");
@@ -39,22 +45,21 @@ export async function documentOf(
 		{ _id: conversationId, ...ownerCondition(req.locals) },
 		{
 			projection: {
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, ancestors: 1 },
 				prunedArtifactVersions: 1,
 			},
 		}
 	);
 	if (!conversation) error(404, "Conversation not found");
-	const artifact = collectArtifacts(
-		(await withArtifactEdits(conversationId, conversation.messages as Message[])).filter(
-			(m) => m.from === "assistant"
-		),
-		undefined,
-		new Set(conversation.prunedArtifactVersions ?? [])
-	).artifacts.get(identifier);
+	const messages = await withArtifactEdits(conversationId, conversation.messages as Message[]);
+	const pruned = new Set(conversation.prunedArtifactVersions ?? []);
+	const artifact = messageId
+		? collectArtifacts(pathTo(messages, messageId) ?? [], undefined, pruned).artifacts.get(
+				identifier
+			)
+		: newestArtifacts(messages, pruned).get(identifier);
 	const version: ArtifactVersion | undefined =
-		(Number.isInteger(wanted) && wanted > 0 ? artifact?.versions[wanted - 1] : undefined) ??
-		artifact?.versions.at(-1);
+		wanted === undefined ? artifact?.versions.at(-1) : artifact?.versions[wanted - 1];
 	if (!artifact || !version || version.deleted || version.type !== "markdown") {
 		error(404, "No such document");
 	}
@@ -73,11 +78,12 @@ function failed(err: unknown): never {
 export async function downloadDocument(
 	req: { locals: App.Locals; params: { id: string } },
 	identifier: string,
-	wanted: number,
+	wanted: number | undefined,
 	format: "docx" | "pdf",
-	signal: AbortSignal
+	signal: AbortSignal,
+	messageId?: string
 ): Promise<Response> {
-	const { conversationId, version } = await documentOf(req, identifier, wanted);
+	const { conversationId, version } = await documentOf(req, identifier, wanted, messageId);
 	const stem = stemOf(identifier);
 	const started = Date.now();
 	try {
@@ -112,7 +118,7 @@ export async function makeWordFile(
 	signal: AbortSignal
 ) {
 	const { identifier, messageId } = input;
-	const { conversationId, version } = await documentOf(req, identifier, input.version);
+	const { conversationId, version } = await documentOf(req, identifier, input.version, messageId);
 	// The card sits on an assistant answer of this chat: the one that holds this version.
 	const host = await collections.conversations.findOne(
 		{ _id: conversationId, "messages.id": messageId },

@@ -18,6 +18,9 @@
 				title: string;
 				type: string;
 				version: number;
+				/** The messages that made this version and the newest: they say which branch counts. */
+				messageId?: string;
+				latestMessageId?: string;
 				/** The newest version the chat has, to say when the link is behind it. */
 				latestVersion: number;
 				content: string;
@@ -152,6 +155,7 @@
 					kind: "artifact",
 					identifier: artifact.identifier,
 					version: artifact.version,
+					messageId: artifact.messageId,
 				};
 			} else {
 				const ids = await fileShareIds(conversationId ?? "", artifact.name, artifact.sha256);
@@ -171,6 +175,16 @@
 			if (done.url) url = done.url;
 			if (message) note = message;
 		});
+
+	const toLatest = () =>
+		change(
+			{
+				toLatest: true,
+				// A file agent's copies are not a chat's messages.
+				messageId: !agent && artifact.kind === "text" ? artifact.latestMessageId : undefined,
+			},
+			m["share.dialog.updated"]()
+		);
 
 	const revoke = () =>
 		run(async () => {
@@ -337,12 +351,7 @@
 					>
 						{m["share.dialog.replace"]()}
 					</button>
-					<button
-						type="button"
-						class={ghost}
-						disabled={busy || !behind}
-						onclick={() => change({ toLatest: true }, m["share.dialog.updated"]())}
-					>
+					<button type="button" class={ghost} disabled={busy || !behind} onclick={toLatest}>
 						{m["share.dialog.update_latest"]()}
 					</button>
 				{:else}

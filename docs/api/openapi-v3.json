@@ -14618,6 +14618,17 @@
 						}
 					},
 					{
+						"name": "messageId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The message that made the version.",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128
+						}
+					},
+					{
 						"name": "format",
 						"in": "query",
 						"required": true,
@@ -15330,6 +15341,12 @@
 										"minLength": 1,
 										"maxLength": 128,
 										"description": "The answer the edited version belongs to."
+									},
+									"leafId": {
+										"description": "The last message of the branch shown.",
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
 									},
 									"baseVersion": {
 										"type": "integer",
@@ -31547,6 +31564,11 @@
 									},
 									"toLatest": {
 										"type": "boolean"
+									},
+									"messageId": {
+										"description": "With `toLatest`: the message that made the latest version of the branch shown.",
+										"type": "string",
+										"maxLength": 128
 									},
 									"rotate": {
 										"type": "boolean"
@@ -51827,6 +51849,11 @@
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 9007199254740991
+					},
+					"messageId": {
+						"description": "The message that made the version.",
+						"type": "string",
+						"maxLength": 128
 					},
 					"audience": {
 						"description": "Absent: `signed_in`. `signed_in`: anyone who has the address and signs in on this server. `anyone`: anyone who has the address, without signing in.",

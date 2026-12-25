@@ -4,7 +4,8 @@ import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
 import { agentVersionId } from "#lib/server/transfer/agentArtifacts.ts";
 import type { FileManifestEntry } from "#lib/types/FileRegistry.ts";
-import { artifactFileName, collectArtifacts } from "#lib/utils/artifacts.ts";
+import { newestArtifacts } from "#lib/server/artifactEdits/branch.ts";
+import { artifactFileName } from "#lib/utils/artifacts.ts";
 import type { Message } from "#lib/types/Message.ts";
 
 /**
@@ -161,7 +162,10 @@ async function fileItems(chats: Map<string, string>, rowIds = false): Promise<Ar
 	}));
 }
 
-type ArtifactMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn"> & {
+type ArtifactMessage = Pick<
+	Message,
+	"id" | "from" | "content" | "oneVersionPerTurn" | "ancestors"
+> & {
 	artifactEdits?: Message["artifactEdits"];
 	createdAt?: Date;
 };
@@ -218,6 +222,8 @@ async function artifactMessages(scope: ArtifactListScope) {
 								content: "$$m.content",
 								oneVersionPerTurn: "$$m.oneVersionPerTurn",
 								createdAt: "$$m.createdAt",
+								// Left absent on a legacy message: that is how it is told apart.
+								ancestors: "$$m.ancestors",
 							},
 						},
 					},
@@ -233,7 +239,7 @@ async function textItems(scope: ArtifactListScope): Promise<ArtifactListItem[]> 
 		chat.messages = await withArtifactEdits(chat._id, chat.messages);
 		const when = new Map(chat.messages.map((message) => [message.id, message.createdAt]));
 		const pruned = new Set(chat.prunedArtifactVersions ?? []);
-		for (const artifact of collectArtifacts(chat.messages, undefined, pruned).artifacts.values()) {
+		for (const artifact of newestArtifacts(chat.messages, pruned).values()) {
 			const latest = artifact.versions.at(-1);
 			if (!latest) continue;
 			items.push({
@@ -439,13 +445,17 @@ export async function latestArtifactFile(
 		{ _id: conversationId, ...owner } as never,
 		{
 			projection: {
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, ancestors: 1 },
+				prunedArtifactVersions: 1,
 			},
 		}
 	);
 	if (!conversation) return undefined;
-	const latest = collectArtifacts(await withArtifactEdits(conversationId, conversation.messages))
-		.artifacts.get(identifier)
+	const latest = newestArtifacts(
+		await withArtifactEdits(conversationId, conversation.messages),
+		new Set(conversation.prunedArtifactVersions ?? [])
+	)
+		.get(identifier)
 		?.versions.at(-1);
 	return latest ? { name: artifactFileName(latest), content: latest.content } : undefined;
 }

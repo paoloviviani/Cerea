@@ -106,6 +106,8 @@
 		/** Everything the pane can show, for the cross-item nav in the header. */
 		items: PaneItem[];
 		loading?: boolean;
+		/** The last message of the branch shown, sent with a hand edit. */
+		leafId?: string;
 		/**
 		 * Live `artifact`-tool drafts for the message currently receiving
 		 * tokens (latest per tool call, stale ones already filtered out by the
@@ -160,6 +162,7 @@
 		fileRegistry,
 		items,
 		loading = false,
+		leafId,
 		drafts = [],
 		canScreenshot = false,
 		onsend,
@@ -1240,6 +1243,7 @@
 		if (!link || !version) throw new Error("no editing session");
 		const edit = await link.save({
 			messageId: version.messageId,
+			leafId,
 			baseVersion: totalVersions,
 			content: csv,
 			session,
@@ -1688,6 +1692,7 @@
 						{conversationId}
 						identifier={version.identifier}
 						messageId={version.messageId}
+						{leafId}
 						baseVersion={totalVersions}
 						content={version.content}
 						{loading}
@@ -2086,6 +2091,8 @@
 					title: version.title,
 					type: version.type,
 					version: version.version,
+					messageId: version.messageId,
+					latestMessageId: artifact?.versions.at(-1)?.messageId,
 					latestVersion: agentRef?.latest ?? totalVersions,
 					content: version.content,
 				}

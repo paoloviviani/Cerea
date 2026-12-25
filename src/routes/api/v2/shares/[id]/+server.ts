@@ -10,6 +10,7 @@ const patch = z.object({
 	audience: z.enum(["signed_in", "anyone"]).optional(),
 	expiryDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.null()]).optional(),
 	toLatest: z.boolean().optional(),
+	messageId: z.string().min(1).max(128).optional(),
 	rotate: z.boolean().optional(),
 });
 

@@ -13,12 +13,14 @@ import type { RequestHandler } from "./$types";
 export const GET: RequestHandler = async ({ locals, params, url, request }) => {
 	const format = url.searchParams.get("format");
 	if (format !== "docx" && format !== "pdf") error(400, "Unknown format");
+	const version = url.searchParams.get("version");
 	return downloadDocument(
 		{ locals, params },
 		url.searchParams.get("identifier") ?? "",
-		Number(url.searchParams.get("version") ?? ""),
+		version ? Number(version) : undefined,
 		format,
-		request.signal
+		request.signal,
+		url.searchParams.get("messageId") || undefined
 	);
 };
 
