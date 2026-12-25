@@ -34,6 +34,11 @@ export interface TextGenerationContext {
 	messageId?: string;
 	/** This run carries on a reply that parked (an approval, a question, a timer, a code run). */
 	resumed?: boolean;
+	/**
+	 * Filled with what the prompt holds beyond the messages and their files, for the check of the
+	 * answer's links (`server/linkCheck`). Never anything the assistant wrote.
+	 */
+	givenTexts?: string[];
 	/** Called when the reply ends between rounds for a message that waits for it (ADR 0172). */
 	onMadeWay?: () => void;
 }

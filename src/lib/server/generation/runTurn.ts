@@ -47,6 +47,7 @@ import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 import type { PreparedTurn } from "#lib/server/generation/startTurn.ts";
 import { deliver } from "#lib/server/generation/waitingMessages.ts";
+import { checkAnswerLinks } from "#lib/server/linkCheck/index.ts";
 
 /** A preview of a call still being written: never logged. */
 export type DraftUpdate = MessageArtifactDraftUpdate | MessageToolDraftUpdate;
@@ -127,6 +128,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 	let disarmTurnCap: () => void = () => {};
 	let abortMarkerWatcher: ReturnType<typeof setInterval> | undefined;
 
+	const givenTexts: string[] = [];
 	let finalAnswerReceived = false;
 	// A turn can end having produced no text and still have done something —
 	// a tool call that parked the turn is the case that matters. Without this
@@ -439,6 +441,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				subAgentTime,
 				generationId: effectiveGenerationId,
 				messageId: messageToWriteTo.id,
+				givenTexts,
 				clientAbilities: messageToWriteTo.clientAbilities,
 				resumed: Boolean(resumeElicitationId),
 				onMadeWay: () => {
@@ -591,6 +594,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 					"[generation] run overtaken by a newer producer; not persisting its snapshot"
 				);
 			} else {
+				await checkAnswerLinks(conv, messageToWriteTo, givenTexts);
 				// Content first: whoever sees the turn end must find the answer already saved.
 				try {
 					// Nobody typed a scheduled or woken turn: its answer is unread until the chat is

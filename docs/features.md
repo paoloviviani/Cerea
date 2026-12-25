@@ -16,6 +16,8 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
 - **Attachments**: PDFs, Office files, images and text, sent with or without a message, plus voice
   dictation: [Files, images and dictation](attachments.md).
 - **Web search** _(Pystino)_ and reading web pages: [Search, tools and helpers](chat-tools.md).
+- **Link check**: a link in a reply whose address the chat never found, opened or was given is
+  marked: [Search, tools and helpers](chat-tools.md#unseen-links).
 - **Helpers** (sub-agents) take on sub-tasks. **Open transcript** shows what each one was asked, did
   and answered: [Search, tools and helpers](chat-tools.md).
 - **Approvals**: the assistant asks before actions that change something, or an optional reviewer

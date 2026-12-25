@@ -3,7 +3,12 @@ type SimpleSource = {
 	title?: string;
 	link: string;
 };
-import { processBlocks, fallbackBlocks, type BlockToken } from "#lib/utils/marked.ts";
+import {
+	processBlocks,
+	fallbackBlocks,
+	type BlockToken,
+	type LinkMarks,
+} from "#lib/utils/marked.ts";
 
 export type IncomingMessage = {
 	type: "process";
@@ -11,6 +16,7 @@ export type IncomingMessage = {
 	sources: SimpleSource[];
 	requestId: number;
 	streaming?: boolean;
+	marks?: LinkMarks;
 };
 
 export type OutgoingMessage = {
@@ -32,11 +38,11 @@ onmessage = async (event) => {
 		return;
 	}
 
-	const { content, sources, requestId, streaming } = data;
+	const { content, sources, requestId, streaming, marks } = data;
 
 	let blocks: BlockToken[];
 	try {
-		blocks = await processBlocks(content, sources ?? [], streaming ?? false);
+		blocks = await processBlocks(content, sources ?? [], streaming ?? false, marks);
 	} catch {
 		// Never strand the pool: it waits for a reply to free this worker, so on failure
 		// degrade to the lightweight fallback rendering instead of going silent.

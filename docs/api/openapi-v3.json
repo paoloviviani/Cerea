@@ -49479,6 +49479,13 @@
 					"dictated": {
 						"type": "boolean"
 					},
+					"unseenLinks": {
+						"description": "On a reply: web links in it that the chat never found, opened or was given. Compare a link with these as `https://host/path?query`: host without `www.`, no fragment, trailing slash or tracking parameters. A link left out is not verified.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
 					"score": {
 						"type": "integer",
 						"minimum": -9007199254740991,

@@ -25,6 +25,7 @@
 	import ImageGroup from "./ImageGroup.svelte";
 
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
+	import IconUnseenLink from "~icons/lucide/circle-question-mark";
 	import OpenReasoningResults from "./OpenReasoningResults.svelte";
 	import Alternatives from "./Alternatives.svelte";
 	import MessageAvatar from "./MessageAvatar.svelte";
@@ -366,6 +367,13 @@
 
 	let editContentEl: HTMLTextAreaElement | undefined = $state();
 	let editFormEl: HTMLFormElement | undefined = $state();
+
+	// Never on an answer still being written: the check is of the finished text.
+	let linkMarks = $derived(
+		message.unseenLinks?.length && !(isLast && loading)
+			? { keys: message.unseenLinks, label: m["chat.link_check.mark"]() }
+			: undefined
+	);
 
 	// Zero-config reasoning autodetection: detect think blocks in content
 	const THINK_BLOCK_REGEX = thinkBlockWholePattern("gi");
@@ -1114,7 +1122,12 @@
 
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<div bind:this={contentEl} oncopy={handleCopy} onclick={handleContentClick}>
+			<div
+				class="group/answer"
+				bind:this={contentEl}
+				oncopy={handleCopy}
+				onclick={handleContentClick}
+			>
 				{#if compaction}
 					<div data-exclude-from-copy>
 						<CompactionNote update={compaction} loading={isLast && loading} />
@@ -1139,6 +1152,7 @@
 									content={block.content}
 									loading={isLast && loading}
 									autorun={codeAutorun}
+									marks={linkMarks}
 								/>
 							</div>
 						{/if}
@@ -1260,6 +1274,19 @@
 						{/if}
 					{/if}
 				{/each}
+				{#if linkMarks}
+					<!-- Shown only once a marked link is drawn above it. -->
+					<p
+						data-exclude-from-copy
+						data-link-note
+						class="mt-2 hidden items-start gap-2 text-xs text-ink-muted select-none group-has-[[data-link-mark]]/answer:flex"
+					>
+						<IconUnseenLink class="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden="true" />
+						{linkMarks.keys.length === 1
+							? m["chat.link_check.note_one"]()
+							: m["chat.link_check.note_many"]()}
+					</p>
+				{/if}
 				<!-- The ridge trails the last block while the turn runs, unless an empty text block
 				     already draws it or a block shows progress. -->
 				{#if isLast && loading && blocks.length > 0 && !waitingOnUser && !trailingBlockShowsProgress && !(lastBlock?.type === "text" && lastBlock.content.length === 0)}
