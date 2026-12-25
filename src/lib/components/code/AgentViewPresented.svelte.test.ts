@@ -536,7 +536,7 @@ describe("an agent shows the user other kinds of file", () => {
 		await vi.waitFor(() => expect(frame.getAttribute("srcdoc") ?? "").toContain("graph TD"));
 	});
 
-	it("shows a file card with Download for a pdf, reading the bytes from the computer", async () => {
+	it("a file card nothing could open offers Download, reading the bytes from the computer", async () => {
 		const fetched: string[] = [];
 		vi.stubGlobal(
 			"fetch",
@@ -552,7 +552,12 @@ describe("an agent shows the user other kinds of file", () => {
 		);
 		await expect.element(screen.getByTestId("file-artifact-card")).toBeVisible();
 		await expect.element(screen.getByTestId("file-artifact-card")).toMatchTextContent("doc.pdf");
-		// a pdf is kept in Cerea on its first open (ADR 0150 item 3); Download reads the computer until then
+		// A pdf is kept in Cerea on its first open (ADR 0150 item 3). When no copy could be made, nothing
+		// opens and the card offers the computer's own file.
+		await expect
+			.element(screen.getByRole("button", { name: "Download doc.pdf" }))
+			.not.toBeInTheDocument();
+		await press(screen.getByRole("button", { name: "Open doc.pdf" }));
 		await press(screen.getByRole("button", { name: "Download doc.pdf" }));
 		await vi.waitFor(() => expect(fetched).toContain("/dl/out/doc.pdf"));
 	});

@@ -10,7 +10,7 @@
  */
 import type { Db, ObjectId } from "mongodb";
 import { devices } from "playwright/test";
-import { test, expect, E2E_APP_BASE } from "./fixtures.ts";
+import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
 import {
 	codeRunUpdates,
 	finalAnswer,
@@ -107,12 +107,9 @@ test("@smoke a stored run shows one header and the same card for every file, at 
 	// A file whose save failed says so instead of vanishing.
 	await expect(message.getByTestId("file-not-saved")).toContainText("no longer available");
 
-	// Phone: actions are icon-only but still named.
-	await expect(message.getByRole("button", { name: "Download report.pdf" })).toBeVisible();
-	const label = await message
-		.getByRole("button", { name: "Download report.pdf" })
-		.evaluate((el: HTMLElement) => el.innerText.trim());
-	expect(label).toBe("");
+	// The card is the way in: no separate Open or Download icon to aim at.
+	await expect(message.getByRole("button", { name: "Open report.pdf in panel" })).toBeVisible();
+	await expect(message.getByRole("button", { name: /^Download / })).toHaveCount(0);
 
 	// No horizontal overflow of the page.
 	const overflow = await page.evaluate(
@@ -147,6 +144,27 @@ test("a PDF opens drawn in the panel by pdf.js on a phone, not as a new-tab dead
 	expect(dark).toBe(true);
 	// The secondary actions exist.
 	await expect(page.getByRole("button", { name: "Open report.pdf in a new tab" })).toBeVisible();
+});
+
+test("a tap on the edge of a card opens the file, and the panel downloads it", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const cid = await seedTurn(db, seedConversation);
+	await page.goto(`${E2E_APP_BASE}/conversation/${cid}`);
+	await waitForHydration(page);
+	const card = page
+		.locator('[data-message-role="assistant"]')
+		.last()
+		.getByTestId("file-artifact-card")
+		.filter({ hasText: "report.pdf" });
+	const box = await card.boundingBox();
+	await card.tap({ position: { x: box!.width - 8, y: box!.height / 2 } });
+	const link = page.getByTestId("download-original");
+	await expect(link).toBeVisible();
+	const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+	expect(download.suggestedFilename()).toBe("report.pdf");
 });
 
 test("a deck opens as slide images on a phone", async ({ page, db, seedConversation }) => {

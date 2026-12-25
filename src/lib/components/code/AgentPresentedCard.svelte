@@ -42,9 +42,11 @@
 	// Download falls back to the newest copy when none was made for this show: say so.
 	let otherCopy = $derived(!artifactKind && copied !== undefined && own === undefined);
 	// The first open of a file keeps it in Cerea, then opens it in the chat's file view.
-	async function openFile() {
+	async function openFile(): Promise<boolean> {
 		await store.openCopy(presented);
-		if (store.copies[presented.path]) ctx?.panel.openArtifact(presented.path, null);
+		if (!ctx || !store.copies[presented.path]) return false;
+		ctx.panel.openArtifact(presented.path, null);
+		return true;
 	}
 	let notKept = $derived(store.notKept[presented.path]?.callId === presented.callId);
 </script>

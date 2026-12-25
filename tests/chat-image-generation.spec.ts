@@ -99,7 +99,7 @@ test("the assistant draws an image: a card with the prompts and a download, mete
 	await expect(card).toContainText(FILE);
 	await expect(card.getByTestId("image-prompt")).toContainText("a red fox on a hill");
 	await expect(card.getByTestId("image-revised-prompt")).toContainText(MOCK_REVISED_PROMPT);
-	await expect(card.getByRole("button", { name: `Download ${FILE}` })).toBeVisible();
+	await expect(card.getByRole("button", { name: `Open ${FILE} in panel` })).toBeVisible();
 
 	// One call to the gateway, as the user, asking for the inline format and the landscape size.
 	const requests = await mockOpenAI.requests();
@@ -122,7 +122,7 @@ test("the assistant draws an image: a card with the prompts and a download, mete
 	expect(sent).toContain(FILE);
 	expect(sent).toContain(MOCK_REVISED_PROMPT);
 
-	// It is a stored file of the conversation: the card's download answers with a PNG.
+	// It is a stored file of the conversation: its address answers with a PNG.
 	const conversationId = page.url().split("/").pop() ?? "";
 	const rows = (await (
 		await page.request.get(`${E2E_APP_URL}/conversation/${conversationId}/code-execution/output`)
