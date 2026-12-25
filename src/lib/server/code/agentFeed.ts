@@ -56,6 +56,7 @@ interface Ask {
 /** A change from an event or from a delete: only what it needs, as it is kept while asking. */
 type Change =
 	| { type: "status"; sessionId: string; root: string; status: SessionStatus }
+	| { type: "commands"; sessionId: string; root: string; running: number }
 	| { type: "failed"; sessionId: string }
 	| { type: "asked"; id: string; sessionId: string; root: string }
 	| { type: "answered"; id: string; sessionId: string }
@@ -69,6 +70,8 @@ interface Computer {
 	link: Link;
 	/** By session: every one that is not idle, sub-agents included. */
 	sessions: Map<string, Session>;
+	/** By session: the root of each one with background commands it waits for. */
+	commands: Map<string, string>;
 	asks: Map<string, Ask>;
 	/** Root sessions that were deleted or left with their folder, as opposed to idle. */
 	removed: Set<string>;
@@ -113,7 +116,7 @@ const jittered = (ms: number) => ms * (1 + JITTER * (2 * Math.random() - 1));
 function held(owner: string): number {
 	let n = 0;
 	for (const c of computers.values()) {
-		if (c.owner === owner) n += c.sessions.size + c.asks.size;
+		if (c.owner === owner) n += c.sessions.size + c.commands.size + c.asks.size;
 	}
 	return n;
 }
@@ -269,6 +272,9 @@ function removeWhere(c: Computer, gone: (sessionId: string, row: Session | Ask) 
 	for (const [key, ask] of c.asks) {
 		if (gone(ask.sessionId, ask)) roots.add(ask.root) && c.asks.delete(key);
 	}
+	for (const [id, root] of c.commands) {
+		if (gone(id, { root } as Session)) roots.add(root) && c.commands.delete(id);
+	}
 	return roots;
 }
 
@@ -277,6 +283,18 @@ function apply(c: Computer, change: Change): boolean {
 	switch (change.type) {
 		case "status":
 			return setStatus(c, change.sessionId, change.root, change.status);
+		case "commands": {
+			const { sessionId, root, running } = change;
+			if (!running) {
+				if (!c.commands.delete(sessionId) && c.removed.has(sessionId)) return false;
+			} else {
+				c.removed.delete(root);
+				if (!put(c, c.commands, sessionId, root)) return false;
+			}
+			// Said again even when the state is the same: what runs under it changed.
+			touch(c, root);
+			return true;
+		}
 		case "failed": {
 			const { sessionId } = change;
 			// The last words of a deleted session.
@@ -323,6 +341,8 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 			return agentFeedSession(deviceId, event.session, envelope.rootSessionId ?? undefined);
 		case "status":
 			return change(c, { type: "status", sessionId, root, status: event.status });
+		case "background":
+			return change(c, { type: "commands", sessionId, root, running: event.running });
 		case "error":
 			// galopin's engines report a failed turn as this, then `idle`.
 			if (root !== sessionId) return;
@@ -414,7 +434,7 @@ function askInDoubt(c: Computer) {
 /** Asks again later: what failed, else everything while there is anything to be wrong about. */
 function schedule(c: Computer) {
 	if (c.timer || c.release || queue.has(c)) return;
-	const holds = () => c.sessions.size + c.asks.size > 0;
+	const holds = () => c.sessions.size + c.commands.size + c.asks.size > 0;
 	if (!c.failed.size && !holds()) return;
 	const wait = c.failed.size ? RETRY_MS[Math.min(c.attempt, RETRY_MS.length) - 1] : REFRESH_MS;
 	c.timer = setTimeout(() => {
@@ -501,6 +521,7 @@ async function ask(c: Computer): Promise<void> {
 				if (!there.has(root)) markRemoved(c, root);
 				c.sessions.delete(id);
 			}
+			for (const id of c.commands.keys()) if (!there.has(id)) c.commands.delete(id);
 		}
 		for (const s of sessions) {
 			c.removed.delete(s.id);
@@ -508,6 +529,9 @@ async function ask(c: Computer): Promise<void> {
 			if (!c.titles.has(s.id)) {
 				noteTitle(c, s.id, s.rootId || s.id, s.title ?? "", s.workspaceId);
 			}
+			const root = s.rootId || s.id;
+			if (s.background?.running) put(c, c.commands, s.id, root);
+			else c.commands.delete(s.id);
 			// A failure first heard of here may be long past: it is not news.
 			if (s.status === "error" && !c.sessions.has(s.id)) continue;
 			setStatus(c, s.id, s.rootId || s.id, s.status, { workspaceId: s.workspaceId });
@@ -545,6 +569,7 @@ export function openAgentFeed(deviceId: string, owner: ObjectId | string, link: 
 		connection: ++connections,
 		link,
 		sessions: new Map(),
+		commands: new Map(),
 		asks: new Map(),
 		removed: new Set(),
 		unsure: new Map(),
@@ -605,6 +630,7 @@ function statesOf(c: Computer): Map<string, FeedAgent["state"]> {
 		if (status !== "error") roots.set(root, "running");
 		else if (!roots.has(id)) roots.set(id, "error");
 	}
+	for (const root of c.commands.values()) roots.set(root, "running");
 	for (const { id, root } of c.asks.values()) {
 		if (theirs(id)) roots.set(root, "waiting_approval");
 	}

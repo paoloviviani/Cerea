@@ -384,6 +384,7 @@ func (b *Backend) DeleteSession(ctx context.Context, _ string, sessionID string)
 	}
 	b.att.Forget(sessionID)
 	b.diffs.Forget(sessionID)
+	b.injectBackground(b.forgetJobs(sessionID))
 	return nil
 }
 

@@ -121,3 +121,20 @@ describe("a parent whose subagents run in the background", () => {
 		expect(busyReason(stuck)).toBeNull();
 	});
 });
+
+describe("commands left running in the background", () => {
+	const running = { ...idle, background: { running: 1, persistent: 0 } } as Session;
+
+	it("count as work, but still let a prompt in when asked to", () => {
+		expect(sessionState(running)).toBe("working");
+		expect(sessionState({ ...running, status: "error" })).toBe("working");
+		expect(busyReason(running)).toBe("has background commands still running");
+		expect(busyReason(running, { commands: false })).toBeNull();
+	});
+
+	it("do not count when left running on purpose", () => {
+		const kept = { ...idle, background: { running: 0, persistent: 2 } } as Session;
+		expect(sessionState(kept)).toBe("idle");
+		expect(busyReason(kept)).toBeNull();
+	});
+});

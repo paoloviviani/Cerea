@@ -490,6 +490,9 @@ type fxWireEvent struct {
 	Answers   [][]string             `json:"answers"`
 	Rejected  bool                   `json:"rejected"`
 	Queued    []backend.QueuedPrompt `json:"queued"`
+	// background
+	Running    int `json:"running"`
+	Persistent int `json:"persistent"`
 }
 
 // eventFromWire is eventToWire's inverse, strict: the fixture names only
@@ -542,6 +545,8 @@ func eventFromWire(raw []byte) (backend.Event, error) {
 		ev.QuestionRequestID, ev.Questions, ev.QuestionCallID = r.ID, r.Questions, r.CallID
 	case backend.EventQueue:
 		ev.Queued = w.Queued
+	case backend.EventBackground:
+		ev.Background = backend.BackgroundWork{Running: w.Running, Persistent: w.Persistent}
 	case backend.EventQuestionResolved:
 		ev.QuestionRequestID = w.RequestID
 		if w.Rejected {

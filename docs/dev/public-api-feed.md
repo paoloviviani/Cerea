@@ -80,6 +80,9 @@ details with the other endpoints.
 | `agent_approval`   | `id`, `computerId`, `agentId` (the session that asks), `state` (`open`, `closed`)                                                                                                        |
 | `reauth_required`  | `code`: the sign-in grew older than 7 days during the stream                                                                                                                             |
 
+An agent session reads `running` while its turn, a subagent or a background command works. An
+`agent` event is also sent when its command counts change, with the state unchanged.
+
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
 conversations are not in the snapshot; list them again. Ignore kinds and states you do not know. The

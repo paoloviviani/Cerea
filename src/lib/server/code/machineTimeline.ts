@@ -18,6 +18,7 @@
  */
 
 import { LOOP_STOPPED_REASON } from "#lib/utils/generationState.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
 import {
 	MessageElicitationUpdateType,
@@ -221,7 +222,8 @@ export interface BackgroundTaskXml {
 }
 
 export function parseBackgroundTaskXml(text: string | undefined): BackgroundTaskXml | null {
-	if (!text) return null;
+	// A command's output is its own: a `<task>` it printed is no task.
+	if (!text || text.startsWith(SHELL_RESULT_OPEN)) return null;
 	const open = text.match(/<task\s+id="([^"]+)"\s+state="([^"]+)">/);
 	if (!open) return null;
 	const state = open[2];
@@ -239,6 +241,45 @@ export function parseBackgroundTaskXml(text: string | undefined): BackgroundTask
 		state,
 		...(summary ? { summary } : {}),
 		...(result !== undefined ? { text: result.trim() || undefined } : {}),
+	};
+}
+
+const SHELL_RESULT_OPEN = '<background-result kind="shell" ';
+/** Output shown behind "Show result": the end of it, which says how the command went. */
+const MAX_SHELL_OUTPUT = 4000;
+const MAX_SHELL_COMMAND = 500;
+
+export interface ShellResult {
+	id: string;
+	state: "completed" | "error" | "cancelled";
+	command: string;
+	text?: string;
+}
+
+/**
+ * The message opencode adds when a background command ends:
+ * `<background-result kind="shell" id state command>` and its output. Nothing in it is escaped, so
+ * the command ends at the first `">` that closes a line. A command that exits non-zero is still
+ * `completed`: opencode says so only in the last line. Null when the whole text is not that shape.
+ */
+export function parseShellResult(text: string | undefined): ShellResult | null {
+	const found = text?.match(
+		/^<background-result kind="shell" id="([^"\n]+)" state="(completed|error|cancelled)" command="([\s\S]*?)">\n([\s\S]*)\n<\/background-result>$/
+	);
+	if (!found) return null;
+	const [, id, reported, command, body] = found;
+	const output = body.trim();
+	const exited = /(?:^|\n\n)(?:Command timed out[^\n]*\n)?Exit code: [^\n]+$/.test(output);
+	const state = reported === "completed" && exited ? "error" : (reported as ShellResult["state"]);
+	const cut = output.length > MAX_SHELL_OUTPUT;
+	return {
+		id,
+		state,
+		command:
+			command.length > MAX_SHELL_COMMAND ? `${safeSlice(command, 0, MAX_SHELL_COMMAND)}…` : command,
+		...(output
+			? { text: cut ? `…${safeSlice(output, output.length - MAX_SHELL_OUTPUT)}` : output }
+			: {}),
 	};
 }
 
@@ -262,6 +303,7 @@ function backgroundTaskUpdate(
 		text?: string;
 		followUp?: boolean;
 		automatic?: boolean;
+		command?: string;
 	}
 ): MessageBackgroundTaskUpdate {
 	return {
@@ -273,6 +315,7 @@ function backgroundTaskUpdate(
 		...(options?.text ? { text: options.text } : {}),
 		...(options?.followUp ? { followUp: true } : {}),
 		...(options?.automatic ? { automatic: true } : {}),
+		...(options?.command ? { command: options.command } : {}),
 	};
 }
 
@@ -486,6 +529,16 @@ function partToUpdates(
 			// half of a visible parent marker (parsed strictly, never shown
 			// as prose). Anything else synthetic stays dropped.
 			if (part.synthetic) {
+				const shell = parseShellResult(part.text);
+				if (shell) {
+					return [
+						backgroundTaskUpdate(shell.id, shell.state, {
+							command: shell.command,
+							text: shell.text,
+							automatic: true,
+						}),
+					];
+				}
 				const parsed = parseBackgroundTaskXml(part.text);
 				if (!parsed) return [];
 				return [
@@ -818,6 +871,10 @@ export function eventToUpdates(
 	sessionId?: string,
 	thinking: ThinkingState = newThinkingState()
 ): AgentStreamUpdate[] {
+	// Not part of the turn: it leaves an open thinking block open.
+	if (!child && event.kind === "background") {
+		return [{ type: "backgroundWork", running: event.running, persistent: event.persistent }];
+	}
 	if (child) {
 		switch (event.kind) {
 			case "permission.asked":
@@ -897,6 +954,8 @@ function liveFrames(
 			return []; // routed by part type in `applyThinking`, never here
 		case "part.removed":
 			return [];
+		case "background":
+			return []; // routed by `eventToUpdates`, never here
 		case "status":
 			return [statusToTurnState(event.status, lastAssistantError, event.detail, event.retry)];
 		case "permission.asked":

@@ -1,5 +1,6 @@
 import type { CodeDeviceView } from "#lib/codeApi.ts";
 import type { DeviceSubtree } from "#lib/stores/codeTreeCache.svelte.ts";
+import { hasBackgroundWork } from "#lib/utils/sessionWork.ts";
 
 /** What a session card or pane row says about a session's live state. */
 export type AgentSessionState =
@@ -43,6 +44,8 @@ export function agentSessionState(
 	if (!session) return "missing";
 	if (session.state === "waiting-permission") return "needs-you";
 	if (session.state === "running") return "working";
+	if ((session.childSummary?.waiting ?? 0) > 0) return "needs-you";
+	if (hasBackgroundWork(session)) return "working";
 	if (session.state === "error") return "error";
 	return "idle";
 }

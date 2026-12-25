@@ -57,6 +57,7 @@ for each event:
                   else keep it beside the messages
   usage, queued, state -> replace what you hold
   subagent     -> read the sub-agent again if it is on screen
+  background   -> replace the session's background command counts
   ready        -> show what you hold; after a reset, take hasMore and before
   caughtUp     -> what follows is new: animate, notify
   reauth_required -> sign in again

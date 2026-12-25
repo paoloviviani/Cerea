@@ -125,7 +125,7 @@ func TestChildEnvEnablesTodoToolAndFloorStaysClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, `"experimental":{"todo":true}`) {
+	if !strings.Contains(body, `"experimental":{"subagent_join":true,"todo":true}`) {
 		t.Errorf("floor config dropped the flag: %s", body)
 	}
 	if strings.Contains(body, "todowrite") {

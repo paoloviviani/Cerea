@@ -103,6 +103,10 @@ type Config struct {
 	// the integration test overrides it rather than this package assuming
 	// every environment is warm.
 	StartupTimeout time.Duration
+	// BackgroundLimit is how long a background command is waited for (default
+	// 6h); Now is the clock it is measured with (default time.Now).
+	BackgroundLimit time.Duration
+	Now             func() time.Time
 	// Logf receives lifecycle-only messages: started, healthy, restarting,
 	// exited (R6 — never frame or response bodies).
 	Logf func(format string, args ...any)
@@ -201,6 +205,9 @@ type Backend struct {
 	pendingMu        sync.Mutex
 	pendingClientMsg map[string]pendingClaim
 	pendingCmd       map[string]pendingCommand
+
+	// jobs is the background commands (jobs.go).
+	jobs jobState
 
 	// asm is the 2.x event adapter's state (v2.go); selMu guards the
 	// per-session record of the agent/model/variant last written to opencode
@@ -305,6 +312,7 @@ func New(cfg Config) *Backend {
 		sessionUsage:     map[string]*backend.Usage{},
 		sessionModel:     map[string]string{},
 		commandMarkers:   map[string]backend.MessageCommand{},
+		jobs:             jobState{jobs: map[string]shellJob{}, dirs: map[string]string{}, sent: map[string]backend.BackgroundWork{}},
 	}
 	b.asm.isPreface = b.isPreface
 	b.port.Store(int32(cfg.Port))
@@ -746,6 +754,7 @@ func (b *Backend) Stop() error {
 	b.mu.Unlock()
 
 	b.stopWatching()
+	b.forgetJobs("") // stops the age timer
 
 	if stopCh != nil {
 		close(stopCh)
@@ -834,9 +843,12 @@ func toolsConfig(toolsDir string) map[string]any {
 }
 
 // todoToolConfig is the config fragment that turns on opencode 2's todowrite
-// tool (`experimental.todo`, off by default; verified against 2.5.1).
+// tool (`experimental.todo`, off by default; verified against 2.5.1), and on
+// `experimental.subagent_join` (verified against 2.6.0): a subagent reports to
+// its parent only when its own background commands are done, and the shell
+// tool takes `persistent: true` for one meant to outlive the task.
 func todoToolConfig() map[string]any {
-	return map[string]any{"experimental": map[string]any{"todo": true}}
+	return map[string]any{"experimental": map[string]any{"todo": true, "subagent_join": true}}
 }
 
 // automationsOffConfig turns off opencode's own scheduled automations: they act

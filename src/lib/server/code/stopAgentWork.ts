@@ -29,7 +29,11 @@ export async function stopAgentWork(
 			{}
 		);
 		const open = sessions.filter(
-			(s) => s.status === "busy" || s.status === "retry" || s.pendingPermissions > 0
+			(s) =>
+				s.status === "busy" ||
+				s.status === "retry" ||
+				s.pendingPermissions > 0 ||
+				(s.background?.running ?? 0) > 0
 		);
 		// Nothing running in a listing that is not whole says nothing: as a failed listing.
 		if (open.length === 0 && complete === false) {
@@ -68,7 +72,7 @@ export async function stopAgentWork(
 		if (!isCurrent()) return;
 		// The next listing is what says whether these worked.
 		const results = await Promise.allSettled([
-			...sessions.map((s) => send("session.cancel", { sessionId: s.id })),
+			...sessions.map((s) => send("session.cancel", { sessionId: s.id, background: true })),
 			...terminals.map((t) => send("terminal.close", { terminalId: t.id })),
 		]);
 		refused = results.find((r) => r.status === "rejected")?.reason ?? refused;

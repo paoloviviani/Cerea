@@ -37,6 +37,8 @@ Choose under **Tell me when**. The switches apply to all your devices.
 | **A background task fails**     | A task ended with an error    | on      |
 | **A long chat answer is ready** | A reply took over 90 seconds  | off     |
 
+- **An agent turn is not finished** while its subagents or background commands still work: you are
+  told when the work is done.
 - **A scheduled run** is reported when it answered, failed, found the computer offline, or was skipped
   because you must sign in again (once, not at every run). A run skipped because the last one was still
   working, or missed while Cerea was down, is only in the schedule's **History**.

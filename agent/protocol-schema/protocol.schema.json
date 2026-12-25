@@ -1716,6 +1716,26 @@
 						"kind",
 						"queued"
 					]
+				},
+				{
+					"type": "object",
+					"properties": {
+						"kind": {
+							"type": "string",
+							"const": "background"
+						},
+						"running": {
+							"type": "number"
+						},
+						"persistent": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"kind",
+						"running",
+						"persistent"
+					]
 				}
 			]
 		},
@@ -2793,6 +2813,21 @@
 						"children",
 						"running",
 						"waiting"
+					]
+				},
+				"background": {
+					"type": "object",
+					"properties": {
+						"running": {
+							"type": "number"
+						},
+						"persistent": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"running",
+						"persistent"
 					]
 				},
 				"effort": {
@@ -5162,6 +5197,9 @@
 			"properties": {
 				"sessionId": {
 					"type": "string"
+				},
+				"background": {
+					"type": "boolean"
 				}
 			},
 			"required": [

@@ -133,6 +133,7 @@ export function toAgent(session: Session): AgentItem {
 					},
 				}
 			: {}),
+		...(session.background ? { background: session.background } : {}),
 		...(spawned
 			? {
 					startedBy: {

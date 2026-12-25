@@ -287,6 +287,12 @@ export class AgentTranscript {
 			case "childActivity":
 				this.send({ event: "subagent", data: { agentId: update.childId } });
 				return;
+			case "backgroundWork":
+				this.send({
+					event: "background",
+					data: { running: update.running, persistent: update.persistent },
+				});
+				return;
 		}
 	}
 

@@ -5,6 +5,7 @@
  */
 import type { CodeAgentSession } from "#lib/types/CodeAgent.ts";
 import { parentRow } from "#lib/utils/codeSubagents.ts";
+import { isWorking } from "#lib/utils/sessionWork.ts";
 
 export type SessionMark = "needs-you" | "working";
 
@@ -63,7 +64,8 @@ export function chatOfChain(
 
 /**
  * A session needs the user when its state says so, an ask of it (or of a subagent under it) is
- * pending, or a subagent under it waits; it works while it runs. A computer that is offline has
+ * pending, or a subagent under it waits; it works while it runs, or while subagents or background
+ * commands of it do. A computer that is offline has
  * only old news, so its sessions carry no mark. `session` is undefined when the tree does not
  * hold it: a pending ask still counts.
  *
@@ -86,7 +88,7 @@ export function sessionMark(input: {
 	) {
 		return "needs-you";
 	}
-	return session?.state === "running" ? "working" : null;
+	return session && isWorking(session) ? "working" : null;
 }
 
 /** Several sessions as one mark: waiting for the user outranks working. */

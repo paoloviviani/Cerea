@@ -32,6 +32,7 @@ import {
 import { CONNECTORS_ONLY_REFUSAL, isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { hasBackgroundWork } from "#lib/utils/sessionWork.ts";
 
 /** A device of this user's, by its hex id. A malformed id or somebody else's row is `null`. */
 export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<CodeDevice | null> {
@@ -144,8 +145,11 @@ export async function workspaceNameOn(
 /** How long a child may be silent before it stops counting as working. */
 const CHILD_STALE_MS = 6 * 3600_000;
 
-/** Why a session cannot take a prompt right now, or `null` when it can. */
-export function busyReason(session: Session): string | null {
+/**
+ * Why a session cannot take a prompt right now, or `null` when it can. `commands: false` leaves its
+ * background commands out: a session whose only work is one is idle and takes a prompt.
+ */
+export function busyReason(session: Session, { commands = true } = {}): string | null {
 	if (visiblePendingPermissions(session) > 0) return "is waiting for an approval";
 	if (session.status === "busy" || session.status === "retry") return "is still working";
 	// opencode 2 subagents run in the background: an idle parent can have children at work
@@ -156,6 +160,9 @@ export function busyReason(session: Session): string | null {
 	if ((session.childSummary?.waiting ?? 0) > 0 && !stale)
 		return "has a subagent waiting for an approval";
 	if ((session.childSummary?.running ?? 0) > 0 && !stale) return "has subagents still working";
+	// No clock here: the computer itself stops waiting for an old command.
+	if (commands && (session.background?.running ?? 0) > 0)
+		return "has background commands still running";
 	return null;
 }
 
@@ -166,7 +173,7 @@ export function sessionState(session: Session, openQuestions = 0): AgentSessionS
 	if (visiblePendingPermissions(session) > 0 || openQuestions > 0) return "needs-you";
 	if (session.status === "busy" || session.status === "retry") return "working";
 	if ((session.childSummary?.waiting ?? 0) > 0) return "needs-you";
-	if ((session.childSummary?.running ?? 0) > 0) return "working";
+	if (hasBackgroundWork(session)) return "working";
 	if (session.status === "error") return "error";
 	return "idle";
 }

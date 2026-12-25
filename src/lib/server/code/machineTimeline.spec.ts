@@ -22,6 +22,7 @@ import {
 	lastAssistantErrorOf,
 	newThinkingState,
 	parseBackgroundTaskXml,
+	parseShellResult,
 	permissionRequestToUpdate,
 	providerRefusalReason,
 	trackedErrorReason,
@@ -2308,5 +2309,76 @@ describe("a file the agent showed the user (PROTOCOL.md §7 presented)", () => {
 	it("is a plain call for a machine that lists nothing (an older galopin)", () => {
 		const outputs = outputsOf(showPart({ presented: undefined }))!;
 		expect(outputs.some((o) => "presented" in o)).toBe(false);
+	});
+});
+
+describe("a background command's result", () => {
+	const result = (command: string, body: string, state = "completed") =>
+		`<background-result kind="shell" id="sh_1" state="${state}" command="${command}">\n${body}\n</background-result>`;
+
+	it("reads the command as it is written, unescaped", () => {
+		const command = `echo "a<b>&c"; echo '<x y="1">'`;
+		expect(parseShellResult(result(command, "a<b>&c\n"))).toEqual({
+			id: "sh_1",
+			state: "completed",
+			command,
+			text: "a<b>&c",
+		});
+	});
+
+	it("says failed for a non-zero exit, which opencode reports as completed", () => {
+		expect(parseShellResult(result("false", "one\n\n\nExit code: 1"))?.state).toBe("error");
+		expect(
+			parseShellResult(
+				result("sleep 9", "x\n\nCommand timed out after 1 seconds.\nExit code: 143 (SIGTERM)")
+			)?.state
+		).toBe("error");
+		expect(parseShellResult(result("make", "boom", "error"))?.state).toBe("error");
+		expect(parseShellResult(result("sleep 60", "Cancelled", "cancelled"))?.state).toBe("cancelled");
+	});
+
+	it("keeps only the end of a long output", () => {
+		const text = parseShellResult(result("yes", `${"y".repeat(9000)}end`))?.text ?? "";
+		expect(text.length).toBeLessThan(4100);
+		expect(text.startsWith("…")).toBe(true);
+		expect(text.endsWith("end")).toBe(true);
+	});
+
+	it("takes nothing but the whole text being that one element", () => {
+		expect(parseShellResult(`Look: ${result("ls", "a")}`)).toBeNull();
+		expect(parseShellResult(`${result("ls", "a")} trailing`)).toBeNull();
+		expect(
+			parseShellResult('<background-result kind="subagent" sessionID="s" state="completed">')
+		).toBeNull();
+		expect(
+			parseBackgroundTaskXml(result("cat t", '<task id="x" state="error"></task>'))
+		).toBeNull();
+	});
+
+	it("becomes a row from a synthetic part, and the counts a frame of their own", () => {
+		const updates = eventToUpdates({
+			kind: "part",
+			part: {
+				id: "p",
+				messageId: "m",
+				role: "assistant",
+				type: "text",
+				synthetic: true,
+				text: result("npm test", "ok"),
+			},
+		});
+		expect(updates).toEqual([
+			{
+				type: MessageUpdateType.BackgroundTask,
+				taskId: "sh_1",
+				state: "completed",
+				command: "npm test",
+				text: "ok",
+				automatic: true,
+			},
+		]);
+		expect(eventToUpdates({ kind: "background", running: 1, persistent: 2 })).toEqual([
+			{ type: "backgroundWork", running: 1, persistent: 2 },
+		]);
 	});
 });

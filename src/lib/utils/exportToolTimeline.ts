@@ -100,6 +100,7 @@ export type ExportTurnEvent =
 	| {
 			kind: "backgroundTask";
 			taskId: string;
+			command?: string;
 			state: string;
 			summary?: string;
 			text?: string;
@@ -392,6 +393,7 @@ export function buildToolTimeline(message: Message): ExportToolTimeline {
 				const next: ExportTurnEvent = {
 					kind: "backgroundTask",
 					taskId: update.taskId,
+					...(update.command ? { command: update.command } : {}),
 					state: update.state,
 					...(update.summary ? { summary: update.summary } : {}),
 					...(update.text ? { text: update.text } : {}),

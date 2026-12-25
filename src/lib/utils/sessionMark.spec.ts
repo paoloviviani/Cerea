@@ -44,6 +44,14 @@ describe("sessionMark", () => {
 		expect(mark(session("s", { state: "error" }))).toBeNull();
 	});
 
+	it("works while subagents or background commands do, not for commands left running", () => {
+		expect(mark(session("s", { background: { running: 1, persistent: 0 } }))).toBe("working");
+		expect(mark(session("s", { childSummary: { children: 1, running: 1, waiting: 0 } }))).toBe(
+			"working"
+		);
+		expect(mark(session("s", { background: { running: 0, persistent: 3 } }))).toBeNull();
+	});
+
 	it("has no mark on an offline computer", () => {
 		expect(
 			mark(session("s", { state: "waiting-permission" }), { online: false, pending: ["d:s"] })

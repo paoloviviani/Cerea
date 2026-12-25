@@ -16,9 +16,13 @@
  *   for one thing.
  * - **A chat generation** (`chatTurnFinished`), default off.
  *
- * A root session that ends (busy to idle, nothing asked, no subagent at work) is also told to
- * `code/chatWake.ts` (`sessionEnded`): when a chat started it, that chat is picked up and the
- * wake sends the notification, so the generic "An agent finished" push is left out.
+ * A root session that ends (busy to idle, nothing asked, no subagent and no background command
+ * at work) is also told to `code/chatWake.ts` (`sessionEnded`): when a chat started it, that chat
+ * is picked up and the wake sends the notification, so the generic "An agent finished" push is left
+ * out.
+ *
+ * A turn that ends while such work goes on is held: nothing is sent. The turn that follows (the
+ * work's report) counts, or, when the work goes and no turn starts, the held end goes out.
  *
  * State here is in memory and bounded; a restart forgets a turn in flight,
  * which loses one notification and never sends a wrong one.
@@ -99,6 +103,9 @@ const realDeps: Deps = {
 const MAX_TRACKED = 2000;
 const STALE_MS = 6 * 3600_000;
 
+/** How long a held end waits, its work gone, for the turn that reports it. Mutable for specs. */
+export const watchTiming = { releaseMs: 10_000 };
+
 interface TurnState {
 	busySince: number;
 	failed: boolean;
@@ -115,6 +122,20 @@ const scheduledSessions = new Map<
  * parent turn): the run is not finished until they are.
  */
 const workingChildren = new Map<string, Map<string, number>>();
+/** Sessions with background commands being waited for, by their root session, as above. */
+const runningCommands = new Map<string, Map<string, number>>();
+/** Turns that ended while work went on, by root session. */
+const heldEnds = new Map<
+	string,
+	{
+		userId: ObjectId;
+		deviceId: string;
+		envelope: Envelope;
+		turn: TurnState;
+		deps: Deps;
+		timer?: ReturnType<typeof setTimeout>;
+	}
+>();
 const announced = new Map<string, number>();
 /** Asks (approvals, questions) not yet answered, by `device:requestId`, with the root session they belong to. */
 const openAsks = new Map<string, string>();
@@ -124,17 +145,63 @@ function hasOpenAsk(rootKey: string): boolean {
 	return false;
 }
 
-/** Forget children that stopped reporting (a missed idle) and keep the map bounded. */
-function pruneChildren(now: number) {
-	for (const [root, kids] of workingChildren) {
-		for (const [id, at] of kids) if (now - at > STALE_MS) kids.delete(id);
-		if (!kids.size) workingChildren.delete(root);
+/** Forget sessions that stopped reporting (a missed idle) and keep the map bounded. */
+function prune(map: Map<string, Map<string, number>>, now: number) {
+	for (const [root, entries] of map) {
+		for (const [id, at] of entries) if (now - at > STALE_MS) entries.delete(id);
+		if (!entries.size) map.delete(root);
 	}
-	while (workingChildren.size > MAX_TRACKED) {
-		const oldest = workingChildren.keys().next().value;
+	while (map.size > MAX_TRACKED) {
+		const oldest = map.keys().next().value;
 		if (oldest === undefined) break;
-		workingChildren.delete(oldest);
+		map.delete(oldest);
 	}
+}
+
+/** One session of a root's set of those at work. */
+function noteWork(
+	map: Map<string, Map<string, number>>,
+	rootKey: string,
+	sessionId: string,
+	atWork: boolean,
+	now: number
+) {
+	const entries = map.get(rootKey) ?? new Map<string, number>();
+	if (atWork) entries.set(sessionId, now);
+	else entries.delete(sessionId);
+	for (const [id, at] of entries) if (now - at > STALE_MS) entries.delete(id);
+	if (entries.size) map.set(rootKey, entries);
+	else map.delete(rootKey);
+	if (map.size > MAX_TRACKED) prune(map, now);
+}
+
+const hasWork = (rootKey: string) =>
+	Boolean(workingChildren.get(rootKey)?.size || runningCommands.get(rootKey)?.size);
+
+function dropHeld(rootKey: string) {
+	clearTimeout(heldEnds.get(rootKey)?.timer);
+	heldEnds.delete(rootKey);
+}
+
+/** Starts, or calls off, the wait of a held end as its work goes or comes back. */
+function recheckHeld(rootKey: string) {
+	const held = heldEnds.get(rootKey);
+	if (!held) return;
+	if (hasWork(rootKey)) {
+		clearTimeout(held.timer);
+		held.timer = undefined;
+		return;
+	}
+	if (held.timer) return;
+	held.timer = setTimeout(() => {
+		heldEnds.delete(rootKey);
+		try {
+			deliverEnd(held.userId, held.deviceId, held.envelope, held.turn, held.deps);
+		} catch (err) {
+			logger.warn({ err: String(err) }, "push: trigger failed");
+		}
+	}, watchTiming.releaseMs);
+	held.timer.unref?.();
 }
 
 const key = (deviceId: string, sessionId: string) => `${deviceId}:${sessionId}`;
@@ -242,18 +309,18 @@ export function observeMachineEvent(
 			const k = key(deviceId, sessionId);
 			if (envelope.rootSessionId && envelope.rootSessionId !== sessionId) {
 				const rk = key(deviceId, envelope.rootSessionId);
-				const kids = workingChildren.get(rk) ?? new Map<string, number>();
-				if (event.status === "busy" || event.status === "retry") kids.set(sessionId, deps.now());
-				else if (event.status === "idle") kids.delete(sessionId);
-				for (const [id, at] of kids) if (deps.now() - at > STALE_MS) kids.delete(id);
-				if (kids.size) workingChildren.set(rk, kids);
-				else workingChildren.delete(rk);
-				if (workingChildren.size > MAX_TRACKED) pruneChildren(deps.now());
+				if (event.status !== "error") {
+					noteWork(workingChildren, rk, sessionId, event.status !== "idle", deps.now());
+					recheckHeld(rk);
+				}
 			}
 			if (event.status === "busy" || event.status === "retry") {
 				if (!turns.has(k)) {
 					sweep(turns, deps.now());
-					turns.set(k, { busySince: deps.now(), failed: false });
+					// A held end gives way to this turn, which keeps its start: a long job is one.
+					const since = heldEnds.get(k)?.turn.busySince;
+					dropHeld(k);
+					turns.set(k, { busySince: since ?? deps.now(), failed: false });
 				}
 				return;
 			}
@@ -262,6 +329,12 @@ export function observeMachineEvent(
 			if (!turn) return;
 			turns.delete(k);
 			turnEnded(userId, deviceId, envelope, turn, deps);
+			return;
+		}
+		case "background": {
+			const rk = key(deviceId, envelope.rootSessionId ?? sessionId);
+			noteWork(runningCommands, rk, sessionId, event.running > 0, deps.now());
+			recheckHeld(rk);
 			return;
 		}
 		case "permission.replied":
@@ -302,13 +375,33 @@ function turnEnded(
 	deps: Deps
 ): void {
 	const { sessionId } = envelope;
-	pruneChildren(deps.now());
-	const scheduled = scheduledSessions.get(key(deviceId, sessionId));
-	if (scheduled && workingChildren.get(key(deviceId, sessionId))?.size) {
-		// Idle, but subagents are still working: not finished. Their report starts another turn of
-		// this session, and that turn's end is what tells the run is over.
+	const rk = key(deviceId, sessionId);
+	prune(workingChildren, deps.now());
+	prune(runningCommands, deps.now());
+	const scheduled = scheduledSessions.get(rk);
+	// A subagent finishing is part of its parent's turn, not an event.
+	if (!scheduled && envelope.rootSessionId && envelope.rootSessionId !== sessionId) return;
+	if (hasWork(rk) && (scheduled || !hasOpenAsk(rk))) {
+		// Idle, but subagents or commands are still at work: not finished. Their report starts
+		// another turn of this session, and that turn's end is what tells.
+		if (heldEnds.size >= MAX_TRACKED) dropHeld(heldEnds.keys().next().value as string);
+		dropHeld(rk);
+		heldEnds.set(rk, { userId, deviceId, envelope, turn, deps });
 		return;
 	}
+	deliverEnd(userId, deviceId, envelope, turn, deps);
+}
+
+function deliverEnd(
+	userId: ObjectId,
+	deviceId: string,
+	envelope: Envelope,
+	turn: TurnState,
+	deps: Deps
+): void {
+	const { sessionId } = envelope;
+	const rk = key(deviceId, sessionId);
+	const scheduled = scheduledSessions.get(rk);
 	if (scheduled) {
 		scheduledSessions.delete(key(deviceId, sessionId));
 		deps.notify(scheduled.userId, "scheduleRun", {
@@ -321,8 +414,6 @@ function turnEnded(
 		});
 		return;
 	}
-	// A subagent finishing is part of its parent's turn, not an event.
-	if (envelope.rootSessionId && envelope.rootSessionId !== sessionId) return;
 	const generic = () => {
 		if (deps.now() - turn.busySince < LONG_TURN_MS) return;
 		deps.notify(userId, "agentTurn", {
@@ -334,10 +425,9 @@ function turnEnded(
 			tag: `turn-${sessionId}`,
 		});
 	};
-	// Not an end while an approval or a question is open, or a subagent is at work: the end that
-	// follows the answer (or the subagent's report) is the one that counts.
-	const rk = key(deviceId, sessionId);
-	if (!deps.sessionEnded || hasOpenAsk(rk) || workingChildren.get(rk)?.size) {
+	// Not an end while an approval or a question is open: the end that follows the answer is the
+	// one that counts.
+	if (!deps.sessionEnded || hasOpenAsk(rk)) {
 		generic();
 		return;
 	}
@@ -427,6 +517,8 @@ export function _resetWatchState(): void {
 	turns.clear();
 	scheduledSessions.clear();
 	workingChildren.clear();
+	runningCommands.clear();
+	for (const rootKey of heldEnds.keys()) dropHeld(rootKey);
 	announced.clear();
 	openAsks.clear();
 }

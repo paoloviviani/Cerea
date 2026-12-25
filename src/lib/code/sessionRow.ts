@@ -51,6 +51,7 @@ export function sessionRow(agent: AgentRow): CodeAgentSession {
 					},
 				}
 			: {}),
+		...(agent.background ? { background: agent.background } : {}),
 		...(startedBy
 			? {
 					spawnedBy: {

@@ -304,7 +304,7 @@ func (at *agentTools) coordList(ctx context.Context, a coordArgs) (any, *link.Op
 		}
 		row := coordSession{
 			SessionID: l.s.ID, Title: l.s.Title, WorkspaceID: l.ws.ID, Workspace: l.ws.Name,
-			Mode: modeLabel(l.s.ModeID), PermissionMode: at.mc.permissionWord(l.s), Status: string(l.s.Status),
+			Mode: modeLabel(l.s.ModeID), PermissionMode: at.mc.permissionWord(l.s), Status: at.statusWord(l.s),
 		}
 		if !l.s.UpdatedAt.IsZero() {
 			row.LastActivity = l.s.UpdatedAt.UTC().Format(time.RFC3339)

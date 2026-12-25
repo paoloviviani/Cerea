@@ -23,7 +23,11 @@ and `src/service-worker.ts`, the Settings screen
     **before** its "nobody is watching" return (a person with no tab open is who
     needs it): `permission.asked`/`question.asked` → `permission`; busy→idle on a
     root session after `LONG_TURN_MS` → `agentTurn`; a synthetic background-task
-    part in state `error` → `backgroundTask`;
+    part in state `error` → `backgroundTask` (a `<background-result kind="shell">` is not one);
+  - a root turn that ends while subagents or ordinary background commands are at work
+    (`background` events) is **held**: no push, no chat wake, no scheduled-run end. The session's
+    next turn takes over and keeps the first start time; if the work goes and no turn starts
+    within `watchTiming.releaseMs` (10 s), the held end goes out;
   - the scheduler's `record()` calls `afterScheduleRun`: a failed or missed
     dispatch is told at once, a `sent` one registers the session so the end of its
     turn is the run's end (one notification, not also `agentTurn`);

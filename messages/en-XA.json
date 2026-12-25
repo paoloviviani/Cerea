@@ -1036,6 +1036,67 @@
 			}
 		}
 	],
+	"code.view.bg_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "[Á ćóḿḿáńď íś śťíľľ ŕúńńíńǧ íń ťȟé ƀáćķǧŕóúńď.]",
+				"countPlural=other": "[{count} ćóḿḿáńďś áŕé śťíľľ ŕúńńíńǧ íń ťȟé ƀáćķǧŕóúńď.]"
+			}
+		}
+	],
+	"code.view.bg_both": "[{subagents} áńď {commands} áŕé śťíľľ ŕúńńíńǧ íń ťȟé ƀáćķǧŕóúńď.]",
+	"code.view.bg_part_subagents": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "[1 śúƀáǧéńť]",
+				"countPlural=other": "[{count} śúƀáǧéńťś]"
+			}
+		}
+	],
+	"code.view.bg_part_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "[1 ćóḿḿáńď]",
+				"countPlural=other": "[{count} ćóḿḿáńďś]"
+			}
+		}
+	],
+	"code.view.bg_left": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "[1 ćóḿḿáńď ŵáś ľéƒť ŕúńńíńǧ.]",
+				"countPlural=other": "[{count} ćóḿḿáńďś ŵéŕé ľéƒť ŕúńńíńǧ.]"
+			}
+		}
+	],
 	"code.view.changes": "[Ćȟáńǧéś]",
 	"code.view.changes_label": "[Áǧéńť ćȟáńǧéś]",
 	"code.view.changes_title": "[Ƒíľéś ťȟíś áǧéńť ćȟáńǧéď, áś ďíƒƒś]",
@@ -1747,6 +1808,9 @@
 	"chat.background.automatic": "[áúťóḿáťíć]",
 	"chat.background.automatic_title": "[Ŕéþóŕťéď áúťóḿáťíćáľľý ŵȟéń ťȟé ȟéľþéŕ ƒíńíśȟéď. Ťȟé áśśíśťáńť ďíď ńóť ŵŕíťé íť.]",
 	"chat.background.completed": "[Ɓáćķǧŕóúńď ťáśķ ƒíńíśȟéď]",
+	"chat.background.command_completed": "[Ćóḿḿáńď ƒíńíśȟéď]",
+	"chat.background.command_error": "[Ćóḿḿáńď ƒáíľéď]",
+	"chat.background.command_cancelled": "[Ćóḿḿáńď ćáńćéľľéď]",
 	"chat.background.error": "[Ɓáćķǧŕóúńď ťáśķ ƒáíľéď]",
 	"chat.background.follow_up": "[ƒóľľóŵ-úþ]",
 	"chat.background.follow_up_title": "[Ťȟíś ćáŕŕíéď óń ťȟé ȟéľþéŕ ťȟáť ŵáś áľŕéáďý ŕúńńíńǧ íńśťéáď óƒ śťáŕťíńǧ á ńéŵ óńé.]",

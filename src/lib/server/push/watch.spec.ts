@@ -1,9 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import type { Envelope, NormalizedEvent } from "#lib/types/machineProtocol.ts";
 import { must } from "./testSupport";
 import { LONG_TURN_MS } from "#lib/utils/pushEvents.ts";
-import { _resetWatchState, afterScheduleRun, chatTurnFinished, observeMachineEvent } from "./watch";
+import {
+	_resetWatchState,
+	afterScheduleRun,
+	chatTurnFinished,
+	observeMachineEvent,
+	watchTiming,
+} from "./watch";
 
 const me = new ObjectId();
 let clock = 1_000_000;
@@ -425,5 +431,119 @@ describe("a root session ending (ADR 0106 amendment: the chat that started it pi
 		await flush();
 		expect(sessionEnded).toHaveBeenCalledOnce();
 		expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "root", "ended");
+	});
+});
+
+describe("background commands count as work", () => {
+	const commands = (running: number, persistent = 0) =>
+		({ kind: "background", running, persistent }) as NormalizedEvent;
+	const sessionEnded = vi.fn(async (..._args: unknown[]) => false);
+	const wakeDeps = { ...deps, sessionEnded };
+	const see = (event: NormalizedEvent, sessionId = "s1", root = "s1") =>
+		observeMachineEvent(me, "dev1", envelope(event, sessionId, root), wakeDeps);
+	const wait = (ms = watchTiming.releaseMs) => vi.advanceTimersByTimeAsync(ms);
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		sessionEnded.mockClear().mockResolvedValue(false);
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it("holds a turn that ends with a command running: nothing is told", async () => {
+		see(status("busy"));
+		see(commands(1));
+		clock += LONG_TURN_MS + 1;
+		see(status("idle"));
+		await wait(60_000);
+		expect(notify).not.toHaveBeenCalled();
+		expect(sessionEnded).not.toHaveBeenCalled();
+	});
+
+	it("lets the turn that reports the command count, from the job's start", async () => {
+		see(status("busy"));
+		see(commands(1));
+		clock += LONG_TURN_MS + 1;
+		see(status("idle"));
+		see(commands(0));
+		see(status("busy"));
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		see(status("idle"));
+		await wait(0);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+		// The second turn was short: the push is for the whole job.
+		expect(notify.mock.calls.map((c) => c[1])).toEqual(["agentTurn"]);
+	});
+
+	it("sends the held end when the work goes and no turn starts", async () => {
+		see(status("busy"));
+		see({ kind: "error", message: "x" });
+		see(commands(1));
+		see(status("idle"));
+		see(commands(0));
+		await wait(watchTiming.releaseMs - 1);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		// Work again: the wait is off.
+		see(commands(1));
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		see(commands(0));
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "s1", "failed");
+	});
+
+	it("counts a subagent's command, and holds the generic push for subagents too", async () => {
+		see(status("busy"));
+		see(commands(1), "kid");
+		clock += LONG_TURN_MS + 1;
+		see(status("idle"));
+		await wait(60_000);
+		expect(sessionEnded).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+		see(commands(0), "kid");
+		await wait();
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("does not hold for commands left running on purpose", async () => {
+		see(status("busy"));
+		see(commands(0, 2));
+		see(status("idle"));
+		await wait(0);
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
+	it("keeps a scheduled run open while a command runs", async () => {
+		afterScheduleRun(
+			{
+				status: "sent",
+				kind: "agent",
+				userId: me,
+				scheduleName: "Nightly",
+				scheduleId: new ObjectId(),
+				result: { type: "agent-session", ids: { deviceId: "dev1", sessionId: "s1" } },
+			},
+			wakeDeps
+		);
+		see(status("busy"));
+		see(commands(1));
+		see(status("idle"));
+		await wait(60_000);
+		expect(notify).not.toHaveBeenCalled();
+		see(commands(0));
+		await wait();
+		expect(firstCall()[2].title).toBe("Scheduled run finished");
+	});
+
+	it("never calls a command's result a failed background task", () => {
+		see({
+			kind: "part",
+			part: {
+				type: "text",
+				synthetic: true,
+				text: '<background-result kind="shell" id="sh_1" state="completed" command="make">\n<task id="x" state="error"></task>\n\nExit code: 1\n</background-result>',
+			},
+		} as unknown as NormalizedEvent);
+		expect(notify).not.toHaveBeenCalled();
 	});
 });
