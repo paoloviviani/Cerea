@@ -19,7 +19,6 @@
 	import TypeTile from "#lib/components/artifacts/TypeTile.svelte";
 	import { fileIcon, fileTag } from "#lib/utils/artifactIcons.ts";
 	import LucideDownload from "~icons/lucide/download";
-	import LucideExternalLink from "~icons/lucide/external-link";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 
 	/**
@@ -30,6 +29,10 @@
 	 * upload has answered; the join to the file-artifact registry (by sha256
 	 * and name, never by name alone) only decides whether the file can open in
 	 * the panel and which version it is.
+	 *
+	 * The whole card opens the file in the side panel, which offers Download.
+	 * The card itself carries Download only when the panel cannot be the way to
+	 * it: the file does not open there, it was not saved, or it is already in it.
 	 *
 	 * `variant="row"` is a row inside a surface that already frames it (the
 	 * run card), separated by dividers; `"card"` is a standalone surface for a
@@ -50,7 +53,7 @@
 		downloadUrl?: string;
 		/** Whether the stored reference says the bytes are in the store. */
 		uploaded?: boolean;
-		/** Rendered inside the artifact panel: omit the "Open in panel" action. */
+		/** Rendered inside the artifact panel: the card does not open anything. */
 		inPanel?: boolean;
 		/** Show a raster image under the row without a click (a chat figure). */
 		autoExpand?: boolean;
@@ -70,9 +73,10 @@
 		unavailable?: string;
 		/**
 		 * Open is the caller's to do (a file an agent showed: the first open keeps a copy in Cerea,
-		 * then opens the panel; ADR 0150 item 3). Shows Open even before the file is in the registry.
+		 * then opens the panel; ADR 0150 item 3). The card opens even before the file is in the
+		 * registry. `false` says nothing opened: the card then offers Download itself.
 		 */
-		onopen?: () => void | Promise<void>;
+		onopen?: () => Promise<boolean>;
 	}
 
 	let {
@@ -92,6 +96,7 @@
 	}: Props = $props();
 
 	const ctx = getArtifactsContext();
+	const metaId = $props.id();
 
 	/** Full name: relative path under the working directory. */
 	let fullName = $derived(runFileName(file.path));
@@ -156,12 +161,25 @@
 		return displayed === resolved.version;
 	});
 
+	// The panel looks a name up among the text artifacts first: a file of the same name would show
+	// that artifact instead, so its card offers Download and does not open.
+	const shadowed = $derived(!!resolved && !onopen && !!ctx?.registry.artifacts.has(resolved.name));
+	const canOpen = $derived(
+		((!!resolved && !shadowed) || !!onopen) && !inPanel && !gone && !deleted
+	);
+	let openFailed = $state(false);
+	const showsDownload = $derived(!gone && !deleted && (!canOpen || notSaved || openFailed));
+
 	let opening = $state(false);
 	async function openInPanel(): Promise<void> {
+		if (!canOpen || opening) return;
 		if (onopen) {
 			opening = true;
+			openFailed = false;
 			try {
-				await onopen();
+				openFailed = !(await onopen());
+			} catch {
+				openFailed = true;
 			} finally {
 				opening = false;
 			}
@@ -173,6 +191,30 @@
 			resolved.name,
 			resolved.version >= resolved.total ? null : resolved.version
 		);
+	}
+
+	/**
+	 * A click anywhere on the card opens the file. The name is a real button, for the keyboard and
+	 * screen readers, and its click arrives here too. The card's other controls keep their own
+	 * action, a chat's picture opens full screen (the message's own handler), and selecting text (a
+	 * generated image's prompt) is not a click on the card. The click still reaches the window, where
+	 * open menus close on it.
+	 */
+	function onCardClick(event: MouseEvent): void {
+		if (!canOpen) return;
+		const target = event.target instanceof Element ? event.target : null;
+		const control = target?.closest("button, a");
+		if (control && !control.hasAttribute("data-card-open")) return;
+		if (target instanceof HTMLImageElement && !onopen) return;
+		const selection = window.getSelection();
+		if (
+			!control &&
+			selection?.isCollapsed === false &&
+			event.currentTarget instanceof Node &&
+			event.currentTarget.contains(selection.anchorNode)
+		)
+			return;
+		void openInPanel();
 	}
 
 	const load = () =>
@@ -220,23 +262,50 @@
 		"flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 @[520px]:px-2 text-xs text-accent hover:bg-accent-subtle disabled:cursor-not-allowed disabled:opacity-60";
 </script>
 
+{#snippet nameAndMeta()}
+	<MiddleTruncate
+		text={baseName}
+		class="text-sm font-medium text-ink {canOpen && variant === 'row'
+			? 'group-hover/card:underline'
+			: ''}"
+	/>
+	<span id={metaId} class="block truncate text-xs text-ink-faint">
+		{meta}
+	</span>
+{/snippet}
+
+<!-- The keyboard's way in is the button inside; this only makes the rest of the card a target. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <li
-	class="@container list-none {variant === 'row'
+	class="group/card @container list-none {variant === 'row'
 		? 'py-3 first:pt-1 last:pb-1 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-gray-300/50 dark:[&:not(:first-child)]:border-gray-600/40'
-		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-lg border bg-surface px-3.5 py-3 dark:bg-raised ${isActive ? 'border-accent ring-1 ring-blue-300 ' : 'border-line'}`}"
+		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-lg border bg-surface px-3.5 py-3 dark:bg-raised ${isActive ? 'border-accent ring-1 ring-blue-300 ' : canOpen ? 'border-line transition-colors hover:border-line-strong' : 'border-line'}`} {canOpen
+		? 'cursor-pointer'
+		: ''}"
 	data-exclude-from-copy
 	data-testid="file-artifact-card"
+	onclick={onCardClick}
 >
 	<div class="flex items-center gap-2.5 @[520px]:gap-3">
 		<div class="flex-none @max-[380px]:hidden">
 			<TypeTile icon={FileIcon} tag={fileTag(baseName)} />
 		</div>
-		<div class="min-w-[8ch] flex-1">
-			<MiddleTruncate text={baseName} class="text-sm font-medium text-ink" />
-			<p class="truncate text-xs text-ink-faint">
-				{meta}
-			</p>
-		</div>
+		{#if canOpen}
+			<button
+				type="button"
+				class="min-w-[8ch] flex-1 cursor-pointer text-left"
+				data-card-open
+				aria-busy={opening}
+				aria-describedby={metaId}
+				aria-label={m["chat.file_card.open_label"]({ name: baseName })}
+			>
+				{@render nameAndMeta()}
+			</button>
+		{:else}
+			<div class="min-w-[8ch] flex-1">
+				{@render nameAndMeta()}
+			</div>
+		{/if}
 		<div class="flex flex-none items-center gap-0.5">
 			{#if deleted && !inPanel}
 				<button
@@ -248,20 +317,7 @@
 					{m["chat.artifact.card.open_current"]()}
 				</button>
 			{/if}
-			{#if (resolved || onopen) && !inPanel && !gone && !deleted}
-				<button
-					type="button"
-					class={ACTION}
-					disabled={opening}
-					aria-label={m["chat.file_card.open_label"]({ name: baseName })}
-					title={m["chat.file_card.open_label"]({ name: baseName })}
-					onclick={openInPanel}
-				>
-					<LucideExternalLink class="size-4 @[520px]:size-3.5" />
-					<span class="hidden @[520px]:inline">{m["chat.file_card.open"]()}</span>
-				</button>
-			{/if}
-			{#if !gone && !deleted}
+			{#if showsDownload}
 				<button
 					type="button"
 					class={ACTION}
