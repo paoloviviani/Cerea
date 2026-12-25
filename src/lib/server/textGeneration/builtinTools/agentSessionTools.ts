@@ -948,6 +948,8 @@ interface OpenWork {
 	questions: Ask[];
 	/** Background commands of the session and its subagents that are waited for. */
 	commands: number;
+	/** Background commands left running on purpose, such as a server: a stop does not end them. */
+	leftRunning: number;
 	/** Something could not be read, or there were too many subagents to look at them all. */
 	unknown: boolean;
 }
@@ -1022,9 +1024,11 @@ async function openWork(link: MachineLink, sessionId: string, wait: Within): Pro
 			);
 		})
 	);
+	const all = [root, ...levels.flat()];
 	return {
 		turn: root ? running(root) : false,
-		commands: [root, ...levels.flat()].reduce((n, s) => n + (s?.background?.running ?? 0), 0),
+		commands: all.reduce((n, s) => n + (s?.background?.running ?? 0), 0),
+		leftRunning: all.reduce((n, s) => n + (s?.background?.persistent ?? 0), 0),
 		subagents: busy.map((level) => level.map((c) => c.id)).reverse(),
 		approvals,
 		questions,
@@ -1142,7 +1146,14 @@ async function stopWork(
 ): Promise<
 	| { refused: unknown }
 	| { gone: true }
-	| { stopped: boolean; attempted: boolean; sawWork: boolean; stillOpen: OpenWork | undefined }
+	| {
+			stopped: boolean;
+			attempted: boolean;
+			sawWork: boolean;
+			sawCommands: boolean;
+			leftRunning: number;
+			stillOpen: OpenWork | undefined;
+	  }
 > {
 	const wait = within(deadline);
 	const audit = {
@@ -1158,6 +1169,7 @@ async function stopWork(
 	const forget = () => forgetSession(userId, deviceId, sessionId, conversationId);
 	let sent = false;
 	let sawWork = false;
+	let sawCommands = false;
 	let quiet = 0;
 	let surelyQuiet = 0;
 	let last: OpenWork | undefined;
@@ -1174,6 +1186,7 @@ async function stopWork(
 		// The first look sends the stop even when it could not tell.
 		if (nothing && !(round === 0 && last.unknown)) continue;
 		if (!nothing) sawWork = true;
+		if (last.commands > 0) sawCommands = true;
 		restore ??= await forget();
 		try {
 			await cancelWork(link, sessionId, last, wait);
@@ -1211,7 +1224,14 @@ async function stopWork(
 		...audit,
 		outcome: !attempted ? "not-running" : stopped ? "ok" : stillOpen ? "still-working" : "unknown",
 	});
-	return { stopped, attempted, sawWork, stillOpen };
+	return {
+		stopped,
+		attempted,
+		sawWork,
+		sawCommands,
+		leftRunning: last?.leftRunning ?? 0,
+		stillOpen,
+	};
 }
 
 /** The deadline of a call that waits on the computer: its own, or the turn's abort. */
@@ -1282,7 +1302,7 @@ async function stopSession(
 			}),
 		};
 	}
-	const { stopped, attempted, sawWork, stillOpen } = result;
+	const { stopped, attempted, sawWork, sawCommands, leftRunning, stillOpen } = result;
 	const others = await startedByIt(link, sessionId, wait);
 	const notes = [
 		!attempted && stopped
@@ -1292,6 +1312,13 @@ async function stopSession(
 				: stillOpen
 					? `The stop was sent but the session is NOT stopped: ${openText(stillOpen)}. Do not say it stopped: tell the user what is still open, and that they can check it under Computers. This chat will not be picked up when it ends.`
 					: "The stop was sent, but the session and its subagents could not all be read afterwards, so it is not known whether everything stopped. Do not say it stopped: tell the user to check it under Computers. This chat will not be picked up when it ends.",
+		// Said, or the model guesses what became of them.
+		...(stopped && sawCommands ? ["The commands it ran in the background were ended too."] : []),
+		...(leftRunning
+			? [
+					`${leftRunning} background command(s) it left running on purpose, such as a server, were NOT ended.`,
+				]
+			: []),
 		...startedNotes(
 			others,
 			"stopped",

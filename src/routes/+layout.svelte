@@ -267,7 +267,9 @@
 				: page.route.id === "/code"
 					? // The agent screen names itself once the daemon answers.
 						codeNav.agentTitle || m["app.layout.agents"]()
-					: convsStore.list.find((conv) => conv.id === page.params.id)?.title
+					: // An older chat is not among those the sidebar has loaded: the page knows its title.
+						(convsStore.list.find((conv) => conv.id === page.params.id)?.title ??
+						(page.route.id === "/conversation/[id]" ? page.data.title : undefined))
 	);
 </script>
 
