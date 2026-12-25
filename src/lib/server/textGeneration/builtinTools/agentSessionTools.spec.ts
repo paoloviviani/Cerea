@@ -363,6 +363,10 @@ describe("naming the computer", () => {
 			args: { prompt: "x", computer: "build box", deviceId, workspaceId: "ws1" },
 		});
 		expect(await start({ workspaceId: "ws1" })).toEqual({ error: NO_TARGET_ERROR });
+		expect(await start({ deviceId: "build box" })).toEqual({ error: NO_TARGET_ERROR });
+		expect(await start({ deviceId: "build box", workspaceId: "ws1" })).toMatchObject({
+			args: { deviceId, workspaceId: "ws1" },
+		});
 		await pairFor(person);
 		expect(await start()).toEqual({ error: NO_TARGET_ERROR });
 	});

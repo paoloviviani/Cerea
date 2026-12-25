@@ -1625,6 +1625,8 @@ export async function pinAgentTarget(
 	const found = await namedDevice(userId, named.data);
 	if ("device" in found) {
 		const { device } = found;
+		// `agent_start` would refuse it after the approval.
+		if (tool === AGENT_START_TOOL_NAME && !args.workspaceId) return { error: NO_TARGET_ERROR };
 		return { args: { computer: device.name, ...rest, deviceId: device._id.toString() } };
 	}
 	return { error: (await callerRefusal(userId, ctx)) ?? found.error };
