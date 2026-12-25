@@ -104,7 +104,8 @@ const AGENT_START = {
 	name: "agent_start",
 	arguments: JSON.stringify({
 		prompt: "x",
-		deviceId: "ffffffffffffffffffffffff",
+		// Paired but never online: the card opens, and the call is refused after the click.
+		deviceId: "a-paired-box",
 		workspaceId: "w",
 	}),
 };
