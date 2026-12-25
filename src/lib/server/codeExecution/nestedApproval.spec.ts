@@ -123,6 +123,28 @@ describe("a code run's call that needs approval (ADR 0141, option b)", () => {
 		).toContain("hf:do_thing");
 	});
 
+	it("never grants a schedule for the conversation, whatever scope the click carried", async () => {
+		const { conversationId, ctx, target, idOf } = setup();
+		await collections.conversations.insertOne({ _id: conversationId, approvedTools: [] } as never);
+		const pending = askNestedApproval({
+			ctx,
+			executionId: "e",
+			target: { toolUuid: target.toolUuid, tool: "schedule", args: {} },
+			signal: new AbortController().signal,
+			pollMs: 10,
+		});
+		await submitElicitationAnswer({
+			elicitationId: await idOf(),
+			conversationId,
+			action: "accept",
+			content: { scope: "conversation" },
+		});
+		expect(await pending).toEqual({ allow: true });
+		expect(
+			(await collections.conversations.findOne({ _id: conversationId }))?.approvedTools
+		).toEqual([]);
+	});
+
 	it("ends at the wait limit: declined, the prompt closed, a late click cannot run anything", async () => {
 		const { conversationId, updates, ctx, target, idOf } = setup();
 		const result = await askNestedApproval({

@@ -142,12 +142,15 @@ caller's own, paired. Things that bite:
 - **A run that returns `sent` early** carries `outcome.settled`; the core rewrites the run
   to `failed` and counts it when the late result fails. At most `chatRunConfig.maxConcurrent`
   scheduled turns run in a process; more are skipped.
-- **The `schedule` tool** (`builtinTools/scheduleTool.ts`) never creates anything itself.
-  `toolInvocation` gates it on the approval card whatever the policy and whatever was
-  granted (`alwaysConfirm`; a proposal `parseScheduleToolArgs` refuses never opens a card),
-  and only the click runs `createScheduleFromApproval` from `mcp/resumeElicitation.ts`,
-  with the approving request's token. `ToolApprovalCard` draws it from the args; no
-  "for the conversation" button.
+- **The `schedule` tool** (`builtinTools/scheduleTool.ts`) is gated by `toolInvocation` like any
+  acting tool: Ask a card, Allow runs, Auto the reviewer. A grant never covers it
+  (`noStandingGrant`), a turn nobody started (`startedByNobody`, from `locals.forSchedule`) always
+  asks (`alwaysConfirm`), and a proposal `parseScheduleToolArgs` refuses opens no card. The mode in
+  the args is clamped to the gate's policy, and that clamped copy is what is made. A card's click
+  runs `createScheduleFromChat` from `mcp/resumeElicitation.ts`; a call the gate let run, or one
+  confirmed on a code run's card, runs it from `execute`, which creates nothing without
+  `ctx.cleared`. Creations are serialised per user in the process, so parallel calls keep to the
+  limits. `ToolApprovalCard` draws the card from the args; no "for the conversation" button.
 - **Access**: `requireSchedulesAccess` (`schedules/api.ts`) lets every signed-in user in;
   agent schedules also need the /code panel for them (`agents`), and the routes answer 404
   for the other kind. The page is `/tools/schedules` (Tools, section Schedules; `/schedules` and `/code?view=schedules` redirect to it), the same `SchedulesPanel`;

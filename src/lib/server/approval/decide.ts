@@ -8,6 +8,8 @@
  * for real effects), 0141 (code mode), 0143 (background tasks) and 0147 (read-only always runs, Ask,
  * Allow or Auto, scheduled runs never ask), and changes none of them. Where a place decided something
  * these ADRs do not say, the place keeps saying it, and the function takes it as a fact.
+ * One such: creating a schedule follows the policy and the reviewer, but no grant for the
+ * conversation covers it (`noStandingGrant`), and in a turn nobody started its card always confirms.
  *
  * | run kind    | a call that needs approval, after the reviewer (if any) sent it on          |
  * |-------------|------------------------------------------------------------------------------|
@@ -72,8 +74,13 @@ export interface ToolFacts {
 	pageOnly?: boolean;
 	/** The connector marks it read-only and not destructive (ADR 0147): it always runs. */
 	readOnly?: boolean;
-	/** Its card always confirms: no policy, grant or reviewer skips it (a schedule, an image the admin asked about). */
+	/**
+	 * Its card always confirms: no policy, grant or reviewer skips it (a schedule proposed in a turn
+	 * nobody started, an image the admin asked about).
+	 */
 	alwaysConfirm?: boolean;
+	/** A grant for the conversation never covers it: under Ask each call gets its own card (a schedule). */
+	noStandingGrant?: true;
 	/** The managed browser's own action: decided by class, site lists and ceiling, not by the policy. */
 	browser?: BrowserFacts;
 }
@@ -158,7 +165,8 @@ export function decide(
 	let reviewable = false;
 	if (!tool.alwaysConfirm) {
 		// Allow is allow (0123); a granted tool is granted; a read-only tool always runs (0147).
-		if (settings.policy === "always-allow" || grants.approved || tool.readOnly) return RUN;
+		const granted = grants.approved && !tool.noStandingGrant;
+		if (settings.policy === "always-allow" || granted || tool.readOnly) return RUN;
 		reviewable = settings.reviewer === true;
 	}
 	const otherwise = unanswered(runKind, tool.tool, settings);

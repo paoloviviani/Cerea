@@ -14,7 +14,8 @@ export type ToolKind =
 	| "readOnly" // a connector tool marked read-only (and not destructive)
 	| "readOnlyDestructive" // marked both: counts as a write
 	| "ownGate" // the managed browser, which keeps its own gate (ADR 0144)
-	| "schedule" // a card that always confirms, whatever the policy and grants
+	| "schedule" // creating a schedule: follows the policy and reviewer, never a grant
+	| "scheduleNobody" // the same in a turn nobody started: a card that always confirms
 	| "imageAsk"; // "Ask before generating images": always confirms unless granted for the conversation
 export type Policy = "manual" | "always-allow";
 export type ReviewerKind = "none" | "allow" | "escalate" | "throws";
@@ -45,6 +46,7 @@ const TOOLS_MAIN: ToolKind[] = [
 	"readOnlyDestructive",
 	"ownGate",
 	"schedule",
+	"scheduleNobody",
 	"imageAsk",
 ];
 // A sub-agent only ever runs connector calls through this gate (builtins have their own checks).
@@ -71,7 +73,7 @@ export const agentRows: Row[] = product(AGENT_KINDS, TOOLS_AGENT);
 
 /** Whether the row's call is one a card always confirms. */
 export function alwaysConfirms(row: Pick<Row, "tool" | "granted">): boolean {
-	return row.tool === "schedule" || (row.tool === "imageAsk" && !row.granted);
+	return row.tool === "scheduleNobody" || (row.tool === "imageAsk" && !row.granted);
 }
 
 export function expectedOutcome(row: Row): Expected {
@@ -83,7 +85,9 @@ export function expectedOutcome(row: Row): Expected {
 		needsApproval = true;
 		reviewable = false;
 	} else {
-		needsApproval = row.policy === "manual" && !row.granted && row.tool !== "readOnly";
+		// A grant for the conversation never covers a schedule: under Ask each one is confirmed.
+		const granted = row.granted && row.tool !== "schedule";
+		needsApproval = row.policy === "manual" && !granted && row.tool !== "readOnly";
 		reviewable = needsApproval && row.reviewer !== "none";
 	}
 	if (!needsApproval) return { outcome: "run", reviewed: false };

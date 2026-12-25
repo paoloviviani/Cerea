@@ -239,8 +239,9 @@ a connector tool that writes or acts.
 
 **Change it for one chat** with the shield in the message box: **Ask**, or one more choice.
 
-- **Allow** runs calls without asking. A few still ask: creating a schedule, actions such as paying or
-  sending in [browser use](browser-use.md), and images if your administrator requires it.
+- **Allow** runs calls without asking, creating a [schedule](schedules.md) included. A few still ask:
+  actions such as paying or sending in [browser use](browser-use.md), and images if your administrator
+  requires it.
 - **Auto** is offered instead where your administrator chose it. A reviewing model checks each call
   that would change something, lets it run, or asks you when it is not sure. It never refuses on its
   own.
