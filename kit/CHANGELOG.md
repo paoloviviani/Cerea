@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Cancelling or editing a waiting message is safe on a poor connection.** If the answer is lost, the page asks again and the text comes back to the box. Apps get the same by giving `DELETE` on `/api/v3/.../waiting-messages/{messageId}` a `take`, and a message an app cancels while it is still on its way is not sent. No action needed on update.
+
 ## v0.100.0 — 2026-12-25
 
 Pins: Cerea `0.100.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.49.0`, other images unchanged.

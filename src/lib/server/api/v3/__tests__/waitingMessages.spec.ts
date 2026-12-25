@@ -42,6 +42,7 @@ const { deleteConversation, deleteChatMessage } =
 const { USER_KEYED_COLLECTIONS } = await import("#lib/server/identity/userKeyedCollections.ts");
 const { deliver, sweepWaitingMessages, waitingHooks, reserveForReply } =
 	await import("#lib/server/generation/waitingMessages.ts");
+const channels = await import("#lib/server/bus/channels.ts");
 const { APP_SESSION_PREFIX } = await import("#lib/server/appSignIn/sessionId.ts");
 const { sendHooks } = await import("#lib/server/api/v3/send.ts");
 const { removeUpload, endUploadsOfSignIn } = await import("#lib/server/uploads/endUploads.ts");
@@ -171,8 +172,11 @@ const list = async (id: string, as: Caller = owner) =>
 		waitsFor: string;
 	}[];
 
-const withdraw = (id: string, messageId: string, as: Caller = owner) =>
-	call(waitingOne.DELETE as RequestHandler, as, { params: { id, messageId } });
+const withdraw = (id: string, messageId: string, as: Caller = owner, take?: string) =>
+	call(waitingOne.DELETE as RequestHandler, as, {
+		params: { id, messageId },
+		...(take === undefined ? {} : { query: `take=${take}` }),
+	});
 
 const conversation = async (id: string) =>
 	(await collections.conversations.findOne({ _id: new ObjectId(id) }))?.messages ?? [];
@@ -951,5 +955,214 @@ describe("an upload a message waits with", () => {
 		await endUploadsOfSignIn(signInId);
 
 		expect(await collections.transferTickets.countDocuments(where)).toBe(0);
+	});
+});
+
+/** A finished upload of the owner's. */
+async function textUpload() {
+	const bytes = Buffer.from("the file");
+	const made = await createUpload(owner.user._id, {
+		name: "a.txt",
+		type: "text/plain",
+		size: bytes.length,
+		metadata: "",
+	});
+	await appendToUpload(owner.user._id, made.id, 0, new Blob([bytes]).stream(), bytes.length);
+	return made.id;
+}
+
+const ticket = (id: string) => collections.transferTickets.findOne({ _id: new ObjectId(id) });
+const stored = (messageId: string) => collections.waitingMessages.findOne({ id: messageId });
+
+describe("a withdrawal that is repeated", () => {
+	it("answers the same content to the same take, releases only what the first left, and rings nobody", async () => {
+		const uploadId = await textUpload();
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId, { uploads: [uploadId], dictated: true });
+		const take = uuid();
+		const kept = (await ticket(uploadId))?.userUpload?.keptFor;
+		expect(kept).toBeDefined();
+
+		const first = await withdraw(id, body.id, owner, take);
+		expect(first.status, JSON.stringify(first.body)).toBe(200);
+		// As a crash between the withdrawal and the release would leave it.
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(uploadId) },
+			{
+				$set: {
+					"userUpload.keptFor": kept,
+					expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+				},
+			}
+		);
+		const ring = vi.spyOn(channels, "ringLive");
+
+		const again = await withdraw(id, body.id, owner, take);
+
+		expect(again.status).toBe(200);
+		expect(again.body).toEqual(first.body);
+		expect(again.body).toMatchObject({ text: "Then this", dictated: true });
+		expect(again.body.uploads).toHaveLength(1);
+		const released = await ticket(uploadId);
+		expect(released?.userUpload?.keptFor).toBeUndefined();
+		expect(released?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect((await withdraw(id, body.id, owner, take)).status).toBe(200);
+		expect((await ticket(uploadId))?.expiresAt).toEqual(released?.expiresAt);
+		expect(ring).not.toHaveBeenCalled();
+		ring.mockRestore();
+		expect(await list(id)).toEqual([]);
+	});
+
+	it("gives nothing to another take, or to none", async () => {
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId);
+		await withdraw(id, body.id, owner, uuid());
+
+		expect((await withdraw(id, body.id, owner, uuid())).body.code).toBe("not_found");
+		expect((await withdraw(id, body.id)).body.code).toBe("not_found");
+	});
+
+	it("cannot be repeated without a take, and keeps no content then", async () => {
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId);
+
+		expect((await withdraw(id, body.id)).status).toBe(200);
+
+		expect((await withdraw(id, body.id, owner, uuid())).status).toBe(404);
+		const kept = await stored(body.id);
+		expect(kept?.text).toBeUndefined();
+		expect(kept?.keptUntil).toBeUndefined();
+	});
+
+	it.each(["x", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"])("refuses the take %s", async (take) => {
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId);
+
+		expect((await withdraw(id, body.id, owner, take)).body.code).toBe("invalid_request");
+		expect(await list(id)).toHaveLength(1);
+	});
+
+	it("ends after ten minutes, and the sweep removes the content", async () => {
+		const uploadId = await textUpload();
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId, {
+			uploads: [uploadId],
+			dictated: true,
+			location: { latitude: 1, longitude: 2 },
+		});
+		const take = uuid();
+		const before = Date.now();
+		await withdraw(id, body.id, owner, take);
+		const kept = await stored(body.id);
+		expect(kept).toMatchObject({ text: "Then this", take, dictated: true });
+		expect(kept?.location).toBeUndefined();
+		expect(kept?.keptUntil?.getTime()).toBeGreaterThanOrEqual(before + 600_000);
+		expect(kept?.keptUntil?.getTime()).toBeLessThanOrEqual(Date.now() + 600_000);
+
+		await sweepWaitingMessages();
+		expect((await stored(body.id))?.text).toBe("Then this");
+
+		await collections.waitingMessages.updateOne(
+			{ id: body.id },
+			{ $set: { keptUntil: new Date(Date.now() - 1) } }
+		);
+		// Not swept yet, and expired all the same.
+		expect((await withdraw(id, body.id, owner, take)).body.code).toBe("not_found");
+
+		await sweepWaitingMessages();
+		const swept = await stored(body.id);
+		expect(swept?.state).toBe("withdrawn");
+		expect(swept?.doneAt).toBeInstanceOf(Date);
+		for (const field of ["text", "files", "uploads", "dictated", "take", "keptUntil"]) {
+			expect(swept).not.toHaveProperty(field);
+		}
+		expect((await withdraw(id, body.id, owner, take)).status).toBe(404);
+	});
+
+	it("has one winner among callers with their own takes", async () => {
+		const { id, replyId } = await running();
+		const { body } = await add(id, replyId);
+		const takes = [uuid(), uuid()];
+
+		const both = await Promise.all(takes.map((take) => withdraw(id, body.id, owner, take)));
+
+		expect(both.map((res) => res.status).sort()).toEqual([200, 404]);
+		const winner = both.findIndex((res) => res.status === 200);
+		expect((await withdraw(id, body.id, owner, takes[winner])).body.text).toBe("Then this");
+		expect((await withdraw(id, body.id, owner, takes[1 - winner])).status).toBe(404);
+	});
+});
+
+describe("a withdrawal that arrives before its message", () => {
+	it.each([true, false])("stops the add that follows it (take: %s)", async (withTake) => {
+		const { id, replyId, release } = await running();
+		const messageId = uuid();
+
+		const res = await withdraw(id, messageId, owner, withTake ? uuid() : undefined);
+		expect(res.body.code).toBe("not_found");
+
+		expect(await stored(messageId)).toMatchObject({
+			state: "withdrawn",
+			userId: owner.user._id,
+			sessionId: owner.locals.sessionId,
+		});
+		expect((await stored(messageId))?.doneAt).toBeInstanceOf(Date);
+		expect((await stored(messageId))?.text).toBeUndefined();
+		expect((await add(id, replyId, { messageId })).body.code).toBe("gone");
+		expect((await add(id, replyId, { messageId, text: "Other" })).body.code).toBe("gone");
+		expect(await list(id)).toEqual([]);
+		release();
+		await over(replyId);
+		await sweepWaitingMessages();
+		expect(await userTexts(id)).toEqual(["First"]);
+	});
+
+	it("stops an add already on its way, and releases what it had kept", async () => {
+		const uploadId = await textUpload();
+		const { id, replyId } = await running();
+		const messageId = uuid();
+		const insert = collections.waitingMessages.insertOne.bind(collections.waitingMessages);
+		const spy = vi.spyOn(collections.waitingMessages, "insertOne");
+		spy.mockImplementationOnce(async (doc) => {
+			expect((await ticket(uploadId))?.userUpload?.keptFor).toBeDefined();
+			expect((await withdraw(id, messageId)).status).toBe(404);
+			return insert(doc);
+		});
+
+		const res = await add(id, replyId, { messageId, uploads: [uploadId] });
+		spy.mockRestore();
+
+		expect(res.body.code).toBe("gone");
+		expect((await ticket(uploadId))?.userUpload?.keptFor).toBeUndefined();
+		expect(await list(id)).toEqual([]);
+	});
+
+	it("takes the message that landed while it was looking", async () => {
+		const { id, replyId } = await running();
+		const messageId = uuid();
+		const insert = collections.waitingMessages.insertOne.bind(collections.waitingMessages);
+		const spy = vi.spyOn(collections.waitingMessages, "insertOne");
+		spy.mockImplementationOnce(async (marker) => {
+			expect((await add(id, replyId, { messageId })).status).toBe(201);
+			return insert(marker);
+		});
+
+		const res = await withdraw(id, messageId, owner, uuid());
+		spy.mockRestore();
+
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(res.body.text).toBe("Then this");
+		expect(await list(id)).toEqual([]);
+	});
+
+	it("leaves no marker for an id that is not a version 4 UUID, or in another's chat", async () => {
+		const stranger = await createTestUser();
+		const { id } = await chat();
+
+		expect((await withdraw(id, "nothing")).body.code).toBe("not_found");
+		expect((await withdraw(id, uuid(), stranger)).body.code).toBe("not_found");
+
+		expect(await collections.waitingMessages.countDocuments()).toBe(0);
 	});
 });

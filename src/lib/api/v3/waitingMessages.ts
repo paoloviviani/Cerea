@@ -118,8 +118,16 @@ export const withdrawWaitingMessageEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"Take a waiting message back, to edit or drop it. Answers what it held, once. `conflict`: it is already being sent.",
+		"Take a waiting message back, to edit or drop it. Answers what it held to one caller: once, or with `take` again to that `take`. `conflict`: it is already being sent. `not_found`: nothing waits under this id for you, and in a chat of yours a version 4 UUID can then no longer be added (`POST` answers `gone`), so a `DELETE` that overtakes its `POST` still cancels it.",
 	errors: ["not_found", "conflict"],
 	params: z.object({ id: z.string(), messageId: z.string() }),
+	query: z.object({
+		take: z
+			.uuidv4()
+			.optional()
+			.describe(
+				"A version 4 UUID you choose for this withdrawal. Repeat a `DELETE` that got no answer with the same one: for 10 minutes it is answered the same content."
+			),
+	}),
 	response: z.object(content).meta({ id: "WithdrawnMessage" }),
 });
