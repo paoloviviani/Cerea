@@ -46,7 +46,8 @@ describe("UsageBar", () => {
 		// existence of the limit, never its figures, so there is nothing to
 		// key a bar off. Rendered as a statement, never "NaN".
 		const entry: UsageEntry = {
-			label: "Team requests · per day · shared by your group",
+			label: "Your group together",
+			period: "per day",
 			unit: "requests",
 			scope: "group",
 			noFigures: true,
@@ -54,7 +55,7 @@ describe("UsageBar", () => {
 		const { container } = await renderWithApp(UsageBar, { entry });
 
 		expect(container.querySelector('[role="progressbar"]')).toBeNull();
-		expect(container.textContent).toContain("Team requests");
+		expect(container.textContent).toContain("Your group together");
 		expect(container.textContent).toContain("per day");
 		expect(container.textContent).toContain("figures not shown");
 		expect(container.textContent).not.toContain("NaN");
@@ -75,5 +76,22 @@ describe("UsageBar", () => {
 		expect(container.textContent).toContain("You — spend");
 		expect(container.textContent).toContain("$3.50");
 		expect(container.textContent).toContain("per day");
+	});
+
+	it("keeps a long label and its figures inside a narrow popup", async () => {
+		const { container } = await renderWithApp(UsageBar, {
+			compact: true,
+			entry: {
+				label: "Your group · a-rather-long-model-name-with-a-version",
+				used: 14.03,
+				limit: 20,
+				unit: "EUR",
+				period: "per month",
+			},
+		});
+		container.style.width = "200px";
+
+		expect(container.scrollWidth).toBeLessThanOrEqual(200);
+		expect(container.textContent).toContain("€14.03 / €20.00");
 	});
 });

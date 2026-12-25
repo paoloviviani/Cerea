@@ -65,6 +65,11 @@ interface MyLimitResponse {
 	 * is the caller's own total, not the deployment's.
 	 */
 	applies_to?: "aggregate" | "each_member" | "each_user" | null;
+	/** Set by the user on themselves. Absent on an older gateway, like the two below. */
+	self_imposed?: boolean;
+	/** Set when the rule limits one provider or one model only. */
+	provider_name?: string | null;
+	model_name?: string | null;
 }
 
 interface UsageSummaryResponse {
@@ -99,19 +104,45 @@ function isSharedRule(limit: MyLimitResponse): boolean {
 	return limit.scope === "group" && limit.applies_to !== "each_member";
 }
 
+/** Whose limit this is, in as few words as say it: the rule's own name is an
+ * administrator's note, and too long for the agent popup on a phone. A rule
+ * on one model or provider says which one. */
+function limitLabel(limit: MyLimitResponse): string {
+	const whose = () => {
+		if (limit.scope === "user") {
+			return limit.self_imposed ? m["usage.limit.set_by_you"]() : m["usage.limit.you"]();
+		}
+		if (limit.scope === "group") {
+			return isSharedRule(limit) ? m["usage.limit.group_shared"]() : m["usage.limit.group"]();
+		}
+		return isSharedRule(limit) ? m["usage.limit.everyone_shared"]() : m["usage.limit.everyone"]();
+	};
+	return [whose(), limit.model_name || limit.provider_name].filter(Boolean).join(" · ");
+}
+
+/** Every rule as an entry, in the gateway's order. Two that would read the
+ * same (two groups' monthly budgets, say) also carry their rules' names. */
+function limitEntries(limits: MyLimitResponse[], currency?: string): UsageEntry[] {
+	const entries = limits.map((limit) => limitEntry(limit, currency));
+	const key = (entry: UsageEntry) =>
+		JSON.stringify([entry.label, entry.period, entry.noFigures ? null : entry.unit]);
+	const seen = new Map<string, number>();
+	for (const entry of entries) seen.set(key(entry), (seen.get(key(entry)) ?? 0) + 1);
+	return entries.map((entry, i) =>
+		(seen.get(key(entry)) ?? 0) > 1 && limits[i].name
+			? { ...entry, label: `${entry.label} · ${limits[i].name}` }
+			: entry
+	);
+}
+
 /** The shared-budget entry: it says the limit exists and its period, and
  * carries no number — not the used amount (the group's or deployment's
  * total), not the limit, not a percentage, not a remainder. */
 function sharedLimitEntry(limit: MyLimitResponse): UsageEntry {
 	return {
-		label: [
-			limit.name,
-			limit.window_label,
-			limit.scope === "group" ? "shared by your group" : "shared by everyone",
-		]
-			.filter(Boolean)
-			.join(" · "),
+		label: limitLabel(limit),
 		unit: limit.metric,
+		period: periodOf(limit.window_label),
 		scope: limit.scope,
 		noFigures: true,
 	};
@@ -129,16 +160,7 @@ function limitEntry(limit: MyLimitResponse, currency?: string): UsageEntry {
 
 	const unknown = limit.current_value === null;
 	const entry: UsageEntry = {
-		label: [
-			limit.name,
-			// Say which kind of budget this bar is: a per-member rule sits
-			// beside the group's aggregate rule with the same name and window,
-			// and without the marker one of the two numbers reads as a bug.
-			limit.applies_to === "each_member" ? "per member" : null,
-			limit.applies_to === "each_user" ? "per person" : null,
-		]
-			.filter(Boolean)
-			.join(" · "),
+		label: limitLabel(limit),
 		// A number is still required when unknown; the UI must key off
 		// `unknown`, not read this as a real 0%.
 		used: unknown ? 0 : Number(limit.current_value),
@@ -205,7 +227,7 @@ export const pystinoUsageProvider: UsageProvider = {
 
 			const quotas: UsageSection = {
 				title: "Quotas",
-				entries: (bundle.limits ?? []).map((l) => limitEntry(l, bundle.usage?.currency)),
+				entries: limitEntries(bundle.limits ?? [], bundle.usage?.currency),
 			};
 
 			const spend: UsageSection = {

@@ -198,7 +198,7 @@
 						</p>
 					{:else}
 						<div class="divide-y divide-line">
-							{#each section.entries as entry (entry.label)}
+							{#each section.entries as entry, i (`${i}:${entry.label}`)}
 								<UsageBar {entry} />
 							{/each}
 						</div>

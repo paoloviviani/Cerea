@@ -8,16 +8,17 @@
 	a statement of the rule and its period, with no amount and no bar.
 -->
 <script lang="ts">
-	import * as s from "#lib/components/overlay/styles.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatCurrency, formatNumber } from "#lib/i18n/format.ts";
 	import type { UsageEntry } from "#lib/types/UsageReport.ts";
 
 	interface Props {
 		entry: UsageEntry;
+		/** Smaller, for a popup. */
+		compact?: boolean;
 	}
 
-	let { entry }: Props = $props();
+	let { entry, compact = false }: Props = $props();
 
 	// A currency code (e.g. "USD", "EUR") reads better formatted than a bare
 	// number-and-unit pair; a metric name like "tokens" or "requests" does not.
@@ -52,15 +53,15 @@
 	const nearLimit = $derived(percent >= 90);
 </script>
 
-<div class="py-2">
-	<div class="flex items-baseline justify-between gap-2 text-sm">
-		<span class="font-medium text-ink">
+<!-- The figures move to a line of their own when the label leaves no room: they never overflow. -->
+<div class={compact ? "py-1" : "py-2"}>
+	<div
+		class="flex flex-wrap items-baseline justify-between gap-x-2 {compact ? 'text-xs' : 'text-sm'}"
+	>
+		<span class="min-w-0 break-words {compact ? 'text-ink-faint' : 'font-medium text-ink'}">
 			{entry.label}
-			{#if entry.scope}
-				<span class="ml-1.5 {s.PILL} {s.PILL_TONES.neutral}">{entry.scope}</span>
-			{/if}
 		</span>
-		<span class="shrink-0 text-xs text-ink-faint">
+		<span class="ml-auto text-right text-xs text-ink-faint">
 			{#if entry.limit !== undefined}
 				{#if entry.unknown}
 					{m["settings.usage_bar.unknown"]()}
@@ -91,7 +92,7 @@
 						limit: format(entry.limit),
 						unit: entry.unit,
 					})}
-			class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sunken"
+			class="w-full overflow-hidden rounded-full bg-sunken {compact ? 'mt-1 h-1.5' : 'mt-1.5 h-2'}"
 		>
 			{#if !entry.unknown}
 				<div

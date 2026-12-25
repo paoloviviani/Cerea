@@ -264,7 +264,7 @@
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Portal>
 			<DropdownMenu.Content
-				class="{menuContentClass} w-64"
+				class="{menuContentClass} w-72"
 				side="top"
 				align="end"
 				sideOffset={8}
@@ -358,9 +358,9 @@
 							{:else if quotaDisplay.kind === "empty"}
 								<p class="text-ink-faint">{m["code.context.no_quotas"]()}</p>
 							{:else}
-								<div class="-mx-3 divide-y divide-line px-3">
+								<div class="mb-1">
 									{#each quotaDisplay.quotas as quota, i (`${i}:${quota.label}`)}
-										<UsageBar entry={quota} />
+										<UsageBar entry={quota} compact />
 									{/each}
 								</div>
 								<a

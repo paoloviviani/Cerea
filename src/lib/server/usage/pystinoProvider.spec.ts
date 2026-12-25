@@ -44,6 +44,9 @@ type LimitFixture = {
 	current_value: string | null;
 	notification_thresholds: number[];
 	applies_to?: "aggregate" | "each_member" | "each_user" | null;
+	self_imposed?: boolean;
+	provider_name?: string | null;
+	model_name?: string | null;
 };
 
 /** A rule on this person's own allowance: figures are yours to see. */
@@ -255,8 +258,9 @@ describe("pystinoUsageProvider.getReport", () => {
 		// and for how long — the amounts are the group's, so it still shows
 		// nothing numeric. Exact shape on purpose: no figure field survives.
 		expect(entry).toEqual({
-			label: "Team requests · per day · shared by your group",
+			label: "Your group together",
 			unit: "requests",
+			period: "per day",
 			scope: "group",
 			noFigures: true,
 		});
@@ -276,8 +280,9 @@ describe("pystinoUsageProvider.getReport", () => {
 		const quotas = report.sections.find((s) => s.title === "Quotas");
 		const entry = quotas?.entries[0];
 		expect(entry).toEqual({
-			label: "Deployment spend · per day · shared by everyone",
+			label: "Everyone together",
 			unit: "requests",
+			period: "per day",
 			scope: "global",
 			noFigures: true,
 		});
@@ -296,7 +301,7 @@ describe("pystinoUsageProvider.getReport", () => {
 
 		const quotas = report.sections.find((s) => s.title === "Quotas");
 		expect(quotas?.entries[0]).toEqual({
-			label: "Everyone's ceiling · per person",
+			label: "Everyone",
 			used: 7.5,
 			limit: 20,
 			unit: "spend",
@@ -317,7 +322,7 @@ describe("pystinoUsageProvider.getReport", () => {
 		const quotas = report.sections.find((s) => s.title === "Quotas");
 		expect(quotas?.entries).toEqual([
 			{
-				label: "Monthly tokens",
+				label: "You",
 				used: 250,
 				limit: 1000,
 				unit: "tokens",
@@ -325,7 +330,7 @@ describe("pystinoUsageProvider.getReport", () => {
 				scope: "user",
 			},
 			{
-				label: "Team spend · per member",
+				label: "Your group",
 				used: 5,
 				limit: 50,
 				unit: "spend",
@@ -358,11 +363,41 @@ describe("pystinoUsageProvider.getReport", () => {
 		});
 		const quotas = report.sections.find((s) => s.title === "Quotas");
 		expect(quotas?.entries.map((e) => e.label)).toEqual([
-			"Monthly tokens",
-			"Team spend · per member",
-			"Team requests · per day · shared by your group",
-			"Deployment spend · per day · shared by everyone",
+			"You",
+			"Your group",
+			"Your group together",
+			"Everyone together",
 		]);
+	});
+
+	const labelsOf = async (limits: LimitFixture[]) => {
+		mockUsage({ limits, usage: usageSummary, groups: null });
+		const report = await pystinoUsageProvider.getReport({
+			locals: { token: "bearer-token" } as App.Locals,
+		});
+		return report.sections.find((s) => s.title === "Quotas")?.entries.map((e) => e.label);
+	};
+
+	it("says which model or provider a quota is for, and which quotas the user set", async () => {
+		expect(
+			await labelsOf([
+				eachUserLimit,
+				{ ...eachUserLimit, model_name: "small-model" },
+				{ ...eachUserLimit, model_name: null, provider_name: "Acme" },
+				{ ...userLimit, self_imposed: true },
+			])
+		).toEqual(["Everyone", "Everyone · small-model", "Everyone · Acme", "Set by you"]);
+	});
+
+	it("adds the rule's name only where two quotas would read the same", async () => {
+		expect(
+			await labelsOf([
+				memberLimit,
+				{ ...memberLimit, name: "Lab spend" },
+				{ ...memberLimit, name: "Daily spend", window_label: "per day" },
+				eachUserLimit,
+			])
+		).toEqual(["Your group · Team spend", "Your group · Lab spend", "Your group", "Everyone"]);
 	});
 
 	it("carries a null applies_to (a gateway Optional) as a shared rule, not the caller's own", async () => {
