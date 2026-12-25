@@ -507,3 +507,82 @@ describe("a hand edit on an answer that two branches share", () => {
 		expect(saved.edit.branchId).toBeUndefined();
 	});
 });
+
+/** The versions of "memo" on the branch ending at `leaf`, as the page reads them. */
+const contentsOn = async (id: ObjectId, leaf: string) => {
+	const conv = await collections.conversations.findOne({ _id: id });
+	const messages = await withArtifactEdits(id, conv?.messages ?? []);
+	return (
+		collectArtifacts(pathTo(messages, leaf) ?? [])
+			.artifacts.get("memo")
+			?.versions.map((v) => v.content) ?? []
+	);
+};
+
+const addMessage = (id: ObjectId, message: ReturnType<typeof node>) =>
+	collections.conversations.updateOne({ _id: id }, { $push: { messages: message as never } });
+
+const sessionWrite = (
+	id: ObjectId,
+	session: string,
+	leafId: string,
+	content: string,
+	baseVersion = 1
+) =>
+	store.saveUserVersion(id, {
+		identifier: "memo",
+		messageId: "h",
+		leafId,
+		baseVersion,
+		content,
+		session,
+	});
+
+describe("hand edits after an earlier one on the same branch", () => {
+	it("are all kept by a retry of the message the first one counts from", async () => {
+		const s = await setup([
+			node("q", [], "Write a memo"),
+			node("h", ["q"], create("base")),
+			node("q2", ["q", "h"], "Change it"),
+			node("a", ["q", "h", "q2"], update("base", "base A")),
+			node("q3", ["q", "h"], "Thanks"),
+			node("b", ["q", "h", "q3"], "You are welcome."),
+		]);
+		await sessionWrite(s.id, crypto.randomUUID(), "b", "first");
+		await sessionWrite(s.id, crypto.randomUUID(), "b", "second", 2);
+		await addMessage(s.id, node("c", ["q", "h", "q3"], "Any time."));
+		expect(await contentsOn(s.id, "c")).toEqual(["base", "first", "second"]);
+		expect(await contentsOn(s.id, "a")).toEqual(["base", "base A"]);
+	});
+});
+
+describe("a session that saves again after another branch wrote the document", () => {
+	it("leaves that branch as it was, and goes on with a new edit", async () => {
+		const s = await setup([
+			node("q", [], "Write a memo"),
+			node("h", ["q"], create("base")),
+			node("q2", ["q", "h"], "Go on"),
+			node("b", ["q", "h", "q2"], "Nothing to change."),
+		]);
+		const session = crypto.randomUUID();
+		const first = await sessionWrite(s.id, session, "b", "one");
+		expect(first.edit.branchId).toBeUndefined();
+		await addMessage(s.id, node("c", ["q", "h", "q2"], update("one", "one C")));
+		const onC = await contentsOn(s.id, "c");
+
+		const second = await sessionWrite(s.id, session, "b", "two");
+		expect(second).toMatchObject({ version: 3, edit: { branchId: "b" } });
+		expect(second.edit.id).not.toBe(first.edit.id);
+		expect(await contentsOn(s.id, "c")).toEqual(onC);
+		expect(await contentsOn(s.id, "b")).toEqual(["base", "one", "two"]);
+
+		const third = await sessionWrite(s.id, session, "b", "three");
+		expect(third).toMatchObject({ version: 3, edit: { id: second.edit.id } });
+		expect(await sessionWrite(s.id, session, "b", "three")).toMatchObject({
+			version: 3,
+			unchanged: true,
+		});
+		expect(await contentsOn(s.id, "b")).toEqual(["base", "one", "three"]);
+		expect(await contentsOn(s.id, "c")).toEqual(onC);
+	});
+});

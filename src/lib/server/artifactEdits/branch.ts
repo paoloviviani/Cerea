@@ -72,10 +72,34 @@ function editsByPlace(messages: ArtifactNode[]): Map<string, Edits> {
 }
 
 /**
+ * Whether a message wrote the artifact: in the assistant's own tags, or by a hand edit counting
+ * from it. A branch is collected once for all its messages when they are asked from the end.
+ */
+function writersOf<M extends ArtifactNode>(messages: M[], identifier: string) {
+	const places = editsByPlace(messages);
+	const told = new Map<string, boolean>();
+	return {
+		byHand: (message: M) =>
+			places.get(message.id)?.some((edit) => edit.identifier === identifier) ?? false,
+		byAssistant: (message: M) => {
+			if (message.from !== "assistant" || !message.content.includes("<artifact")) return false;
+			if (!told.has(message.id)) {
+				const path = pathTo(messages, message.id) ?? [];
+				const versions = collectArtifacts(path).artifacts.get(identifier)?.versions ?? [];
+				const made = new Set(versions.flatMap((v) => (v.author === "user" ? [] : [v.messageId])));
+				for (const each of path) told.set(each.id, made.has(each.id));
+			}
+			return told.get(message.id) === true;
+		},
+	};
+}
+
+/**
  * The message a new hand edit, stored on `host`, counts from (`ArtifactEdit.branchId`). `shown` is
  * the branch being edited, carried to its newest end. Undefined while no branch below the host
  * writes the artifact, so that later branches keep the edit; else the first message of `shown`
- * below the host under which no branch writes it, or the end of `shown`.
+ * below the host under which no branch writes it, or the end of `shown`. An earlier edit counting
+ * from a message leaves it free for the next one: a retry there keeps both.
  */
 export function editBranchId<M extends ArtifactNode>(
 	messages: M[],
@@ -83,23 +107,41 @@ export function editBranchId<M extends ArtifactNode>(
 	host: M,
 	identifier: string
 ): string | undefined {
-	const places = editsByPlace(messages);
-	const writes = (message: M) =>
-		places.get(message.id)?.some((edit) => edit.identifier === identifier) ||
-		(message.from === "assistant" &&
-			message.content.includes("<artifact") &&
-			collectArtifacts(pathTo(messages, message.id) ?? [])
-				.artifacts.get(identifier)
-				?.versions.some((v) => v.messageId === message.id && v.author !== "user"));
-	/** The messages with a write at or below them. */
+	const writes = writersOf(messages, identifier);
+	/** The messages with a write below them, or an answer's own. */
 	const written = new Set<string>();
-	for (const message of messages) {
-		if (!message.ancestors?.includes(host.id) || !writes(message)) continue;
-		for (const id of [...message.ancestors, message.id]) written.add(id);
+	for (const message of messages.toReversed()) {
+		if (!message.ancestors?.includes(host.id)) continue;
+		const own = writes.byAssistant(message);
+		if (!own && !writes.byHand(message)) continue;
+		for (const id of message.ancestors) written.add(id);
+		if (own) written.add(message.id);
 	}
 	if (written.size === 0) return undefined;
 	const below = shown.slice(shown.findIndex((m) => m.id === host.id) + 1);
 	return (below.find((m) => !written.has(m.id)) ?? below.at(-1))?.id;
+}
+
+/**
+ * Whether a branch other than `shown` wrote the artifact below `place`: changing an edit that
+ * counts from there would change that branch under what it wrote.
+ */
+export function writtenElsewhere<M extends ArtifactNode>(
+	messages: M[],
+	shown: M[],
+	place: string,
+	identifier: string
+): boolean {
+	const writes = writersOf(messages, identifier);
+	const onShown = new Set(shown.map((m) => m.id));
+	return messages
+		.toReversed()
+		.some(
+			(m) =>
+				!onShown.has(m.id) &&
+				m.ancestors?.includes(place) &&
+				(writes.byHand(m) || writes.byAssistant(m))
+		);
 }
 
 /**

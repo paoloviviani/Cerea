@@ -4,7 +4,7 @@ import { collections } from "#lib/server/database.ts";
 import type { ArtifactEditorRecord } from "#lib/types/ArtifactEditor.ts";
 import type { ArtifactEdit, Message } from "#lib/types/Message.ts";
 import { collectArtifacts } from "#lib/utils/artifacts.ts";
-import { editBranchId, extendNewest, pathTo } from "./branch";
+import { editBranchId, extendNewest, pathTo, writtenElsewhere } from "./branch";
 import { withArtifactEdits } from "./rows";
 
 type StoredMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "ancestors">;
@@ -116,7 +116,7 @@ export interface SaveRequest {
 
 /**
  * A hand edit as a `user` version (`utils/turnVersions.ts`): the first save of an editing session
- * makes it, later saves of the same session update it. The edit is recorded on the answer the
+ * makes it, later saves of the same session update it (or add one, `writtenElsewhere`). The edit is recorded on the answer the
  * edited version belongs to, so it sits between that answer's version and the next answer's.
  */
 export async function saveUserVersion(
@@ -154,21 +154,25 @@ export async function saveUserVersion(
 		throw new ArtifactEditError(400, "Only a text document can be edited here.");
 	}
 	// An earlier save of this session that counts on another branch is left as it is there.
-	const own = host.artifactEdits?.find(
-		(e) =>
-			e.identifier === request.identifier &&
-			e.session === request.session &&
-			(!e.branchId || branch.some((m) => m.id === e.branchId))
-	);
-	// The version the session built on: its own earlier save is the latest while it keeps editing.
-	const expected = own ? request.baseVersion + 1 : request.baseVersion;
+	const saves =
+		host.artifactEdits?.filter(
+			(e) =>
+				e.identifier === request.identifier &&
+				e.session === request.session &&
+				(!e.branchId || branch.some((m) => m.id === e.branchId))
+		) ?? [];
+	const own = saves.at(-1);
+	// The version the session built on: its own saves are the latest while it keeps editing.
+	const expected = request.baseVersion + saves.length;
 	if (latest.version !== expected && latest.version !== request.baseVersion) {
 		throw new ArtifactEditError(409, "This document changed while you were editing.");
 	}
-	if (own) {
-		if (own.content === request.content) {
-			return { version: latest.version, edit: own, unchanged: true };
-		}
+	if (own?.content === request.content) {
+		return { version: latest.version, edit: own, unchanged: true };
+	}
+	// Changed in place unless another branch has since written below it: then this branch gets
+	// an edit of its own.
+	if (own && !writtenElsewhere(messages, branch, own.branchId ?? host.id, request.identifier)) {
 		const at = new Date();
 		await collections.artifactEdits.updateOne(
 			{ conversationId, id: own.id },

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as artifacts from "#lib/utils/artifacts.ts";
-import { extendNewest, newestArtifacts } from "./branch";
+import { editBranchId, extendNewest, newestArtifacts } from "./branch";
 
 vi.mock("#lib/utils/artifacts.ts", async (original) => {
 	const real = await original<typeof artifacts>();
@@ -45,6 +45,44 @@ describe("newestArtifacts", () => {
 			answer("n", [], create("memo", "new")),
 		];
 		expect(summary(messages)).toEqual({ memo: ["new"], other: ["text", "text, changed"] });
+	});
+});
+
+describe("editBranchId", () => {
+	beforeEach(() => {
+		vi.mocked(artifacts.collectArtifacts).mockClear();
+	});
+
+	it("collects a branch once, however many of its messages write", () => {
+		const host = answer("h", [], create("memo", "one"));
+		const chain = [host];
+		for (const id of ["a", "b", "c", "d"]) {
+			chain.push(
+				answer(
+					id,
+					chain.map((m) => m.id),
+					create("memo", id)
+				)
+			);
+		}
+		const other = answer("o", ["h"], "Nothing.");
+		const messages = [...chain, other];
+		expect(editBranchId(messages, [host, other], host, "memo")).toBe("o");
+		expect(artifacts.collectArtifacts).toHaveBeenCalledTimes(1);
+	});
+
+	it("takes a drifted identifier as the collection does, on each branch", () => {
+		const host = answer("h", [], create("memo", "one"));
+		const messages = [
+			host,
+			answer("u", ["h"], update("Memo ", "one", "two")),
+			answer("v", ["h", "u"], create("other", "text")),
+			// The newest artifact here is "other": the update is its.
+			answer("w", ["h", "u", "v"], update("gone", "text", "changed")),
+			answer("o", ["h"], "Nothing."),
+		];
+		expect(editBranchId(messages, [host, messages[4]], host, "memo")).toBe("o");
+		expect(editBranchId(messages, [host, messages[4]], host, "other")).toBe("o");
 	});
 });
 

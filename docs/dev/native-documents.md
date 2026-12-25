@@ -58,7 +58,8 @@ wholesale and would overwrite an edit pushed while it runs. Every loader that bu
 artifacts adds them back as `Message.artifactEdits` (`server/artifactEdits/rows.ts`,
 `withArtifactEdits`) and `collectArtifacts` folds them into the registry, so cards, the version list, share links, the version prune
 and the model's `read` all see it. One editing session is one version: later saves of the
-session change it (`ArtifactEdit.session`). A save built on a version that is no longer
+session change it (`ArtifactEdit.session`), unless another branch has since written below the
+message it counts from: then this branch gets an edit of its own (`writtenElsewhere`). A save built on a version that is no longer
 the latest is refused (409).
 
 Version numbers are counted on a branch of the chat, as the page counts them
@@ -67,9 +68,10 @@ message named, the path to the newest message that writes the artifact.
 
 Two branches can share the answer an edit is stored on. When a branch below that answer writes
 the artifact, the edit carries `branchId`, a message of the branch it was made on, and counts only
-on paths that contain it (`editBranchId`). So `collectArtifacts` and `userEditPlacements` take the
+on paths that contain it (`editBranchId`). An earlier hand edit does not count as a write of its
+own message, so a retry there keeps the later edits too. So `collectArtifacts` and `userEditPlacements` take the
 whole path, questions included, and a version is named by `branchId ?? messageId` when it is shared
-or exported. An editor saves with the message, leaf and base version it opened on.
+or exported ("Delete older versions" names the current one the same way). An editor saves with the message, leaf and base version it opened on.
 
 ## The turn lock
 
