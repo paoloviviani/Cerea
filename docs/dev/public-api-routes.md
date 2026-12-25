@@ -74,7 +74,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/auth/token`                                                     | POST                  | exchange a code, refresh                    | 0     |
 | `/api/v3/auth/revoke`                                                    | POST                  | an app ends its sign-in                     | 0     |
 | `/app-sign-in`                                                           | load actions          | the page where a user allows an app         | 0     |
-| `/api/v3/me`                                                             | GET                   | user, version, limits, features             | 0     |
+| `/api/v3/me`                                                             | GET                   | user, version, limits, features, web pages  | 0     |
 | `/api/v3/openapi.json`                                                   | GET                   | the contract                                | 0     |
 | `/api/v3/[...path]`                                                      | any                   | unknown v3 paths                            | 0     |
 | `/api/v3/artifacts`                                                      | GET                   | artifacts of chats and agents               | 0     |

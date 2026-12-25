@@ -25479,6 +25479,30 @@
 												"type": "boolean"
 											},
 											"description": "What is on for this user, by name. A client hides what is missing or false, and never guesses from the version."
+										},
+										"webPages": {
+											"type": "object",
+											"properties": {
+												"administration": {
+													"description": "Cerea's administration pages, as a full address. Null unless the gateway lists the user as an administrator, and when it cannot be asked.",
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"console": {
+													"description": "The gateway's console, as a full address. Null where the server has none, or the gateway says the user may not use it.",
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"administration",
+												"console"
+											],
+											"description": "Pages to open in the user's browser. For links only: it grants nothing (an app is never an administrator), and the pages check again who is asking."
 										}
 									},
 									"required": [
@@ -25488,7 +25512,8 @@
 										"client",
 										"limits",
 										"caveat",
-										"features"
+										"features",
+										"webPages"
 									]
 								}
 							}

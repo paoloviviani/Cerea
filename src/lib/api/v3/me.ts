@@ -61,5 +61,23 @@ export const meEndpoint = defineEndpoint({
 			.describe(
 				"What is on for this user, by name. A client hides what is missing or false, and never guesses from the version."
 			),
+		webPages: z
+			.object({
+				administration: z
+					.string()
+					.nullable()
+					.describe(
+						"Cerea's administration pages, as a full address. Null unless the gateway lists the user as an administrator, and when it cannot be asked."
+					),
+				console: z
+					.string()
+					.nullable()
+					.describe(
+						"The gateway's console, as a full address. Null where the server has none, or the gateway says the user may not use it."
+					),
+			})
+			.describe(
+				"Pages to open in the user's browser. For links only: it grants nothing (an app is never an administrator), and the pages check again who is asking."
+			),
 	}),
 });

@@ -84,7 +84,11 @@ it: an app has none, even when its user is an administrator.
   `features.agents` it is what the web reads to draw the Agents panel or ask for a new sign-in
   (`loadCodeStatus`, `code/agents.ts`).
 - **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
-  model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
+  model, the PyPI switch, the console link, and the settings for pairing a computer (step 2). The
+  console link and the administration link are in `me.webPages`, as addresses to open in the
+  browser. They grant nothing: `webPages.administration` says the gateway lists the user as an
+  administrator also to an app, whose token still has no administrator rights (ADR 0169), and the
+  pages check again. `administration` is null when the gateway cannot be asked.
 - **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
 
 ## Connector settings and the choice of browser

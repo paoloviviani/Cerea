@@ -27,6 +27,22 @@ import { chosenTitleModel } from "#lib/server/titleModel.ts";
 export type FlagRead = <T>(name: string, read: () => Promise<T>, otherwise: T) => Promise<T>;
 
 /**
+ * Whether this user gets a link to the gateway's console. A deployment fact and a per-user one:
+ * the gateway profiles serve /console on this origin; the standalone profiles do not (satellite's
+ * console is central's, generic has none). A user whose groups withhold the console (Pystino's
+ * `console` capability) gets no link to it, anywhere. Admins always have it.
+ */
+export async function consoleEnabledFor(
+	locals: App.Locals,
+	guard: FlagRead = (_name, read) => read()
+): Promise<boolean> {
+	return (
+		appConfig.CHAT_CONSOLE_ENABLED &&
+		(await guard("console", () => consoleAllowedFor(locals), false))
+	);
+}
+
+/**
  * What is on for this caller: the answer of `/api/v2/feature-flags`, also read by `/api/v3/me`.
  * Without `guard`, a failed read fails the whole answer.
  */
@@ -96,15 +112,7 @@ export async function featureFlagsFor(
 		memoryEnabled: memoryEnabled(),
 		delegationEnabled: delegationEnabled(),
 		artifactSharingEnabled: await guard("artifact_sharing", sharingEnabled, false),
-		// A deployment fact, not a product toggle: the gateway profiles
-		// serve /console on this origin and the admin panel may link to it;
-		// the standalone profiles do not (satellite's console is central's,
-		// generic has none).
-		// And per person (Pystino's `console` capability): a user whose groups
-		// withhold the console gets no link to it, anywhere. Admins always have it.
-		consoleEnabled:
-			appConfig.CHAT_CONSOLE_ENABLED &&
-			(await guard("console", () => consoleAllowedFor(locals), false)),
+		consoleEnabled: await consoleEnabledFor(locals, guard),
 		// Per person (ADR 0096), not a deployment fact: the client's only
 		// source for the sidebar's agent parts (the universal layout load
 		// spreads feature-flags over the layout data), so the deployment-wide
