@@ -7,6 +7,7 @@ import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { inUserLocale } from "#lib/server/api/v3/locale.ts";
 import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
+import { logger } from "#lib/server/logger.ts";
 import { conversationFileRefs } from "#lib/server/api/v3/serialize/files.ts";
 import { textsOnDeleted } from "#lib/server/api/v3/serialize/keptVersions.ts";
 import { publishMessage } from "#lib/server/api/v3/serialize/message.ts";
@@ -107,14 +108,21 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 	const web = isWebSession(locals);
 	let texts: ReadonlyMap<string, string> | undefined;
 	if (!web && pruned.size > 0) {
-		const edited = await withArtifactEdits(
-			conversationId,
-			nodes.map((node) => node.message)
-		);
-		texts = textsOnDeleted(
-			nodes.map(({ parentId }, i) => ({ message: edited[i], parentId })),
-			pruned
-		);
+		// As the page has them: a reply can have ended since the chat was read.
+		const newer = new Map(read.map((message) => [message.id, message]));
+		try {
+			const edited = await withArtifactEdits(
+				conversationId,
+				nodes.map(({ message }) => newer.get(message.id) ?? usableMessage(message))
+			);
+			texts = textsOnDeleted(
+				nodes.map(({ parentId }, i) => ({ message: edited[i], parentId })),
+				pruned
+			);
+		} catch (err) {
+			// Costs these texts, not the page.
+			logger.warn({ err }, "api: versions on deleted ones cannot be made");
+		}
 	}
 	const items = [];
 	for (const [i, node] of page.entries()) {

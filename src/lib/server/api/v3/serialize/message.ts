@@ -26,7 +26,9 @@ function withoutDeleted(
 	message: Message,
 	pruned: ReadonlySet<string>,
 	taken: Record<string, Pick<Part, "text" | "edits">>,
-	texts: ReadonlyMap<string, string>
+	texts: ReadonlyMap<string, string>,
+	/** The reply is over: an update cut short stays as it is. */
+	over: boolean
 ): Part[] {
 	if (pruned.size === 0) return parts;
 	const gone = new Set<string>();
@@ -37,7 +39,7 @@ function withoutDeleted(
 		const deleted =
 			pruned.has(key) || (message.oneVersionPerTurn === true && gone.has(part.identifier ?? ""));
 		if (!deleted) {
-			const whole = part.complete ? texts.get(key) : undefined;
+			const whole = part.complete || over ? texts.get(key) : undefined;
 			return whole === undefined ? part : { ...part, whole };
 		}
 		gone.add(part.identifier ?? "");
@@ -104,7 +106,14 @@ export async function publishMessage({
 			const built = await replyUpdates(message, files, false, web);
 			if (eventNumber === undefined)
 				built.reply.finish(status === "stopped" || status === "failed");
-			parts = withoutDeleted(built.reply.parts, message, pruned, deleted, textsOnDeleted);
+			parts = withoutDeleted(
+				built.reply.parts,
+				message,
+				pruned,
+				deleted,
+				textsOnDeleted,
+				eventNumber === undefined
+			);
 			updates = built.updates;
 		} catch (err) {
 			logger.warn({ err }, "api: a stored reply cannot be read");

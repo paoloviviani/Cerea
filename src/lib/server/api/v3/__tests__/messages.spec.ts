@@ -457,6 +457,13 @@ describe("GET messages", () => {
 						answer("b", update("one", "1"), ["s", "u", "a"]),
 						answer("c", update("two", "2"), ["s", "u", "a", "b"]),
 						answer("d", update("three", "3"), ["s", "u", "a", "b", "c"]),
+						// Stopped after its first replacement.
+						answer("f", update("two", "2").replace("</artifact>", "<old_str>thr"), [
+							"s",
+							"u",
+							"a",
+							"b",
+						]),
 						// Another branch, on the first version.
 						answer("e", update("one", "uno"), ["s", "u", "a"]),
 					],
@@ -477,6 +484,7 @@ describe("GET messages", () => {
 		expect(app.d.whole).toBeUndefined();
 		expect(app.d.edits).toEqual([{ old: "three", new: "3" }]);
 		expect(app.e.whole).toBe("uno two three");
+		expect(app.f).toMatchObject({ complete: false, whole: "1 2 three" });
 		// In pages too, with the versions before on another page.
 		const paged = await parts((await asApp(c)).headers, "?leaf=d&limit=2");
 		expect(Object.keys(paged).sort()).toEqual(["c", "d"]);
@@ -1036,10 +1044,17 @@ describe("stored data that is not what its type says", () => {
 		);
 		await collections.conversations.updateOne(
 			{ _id: c.conv._id },
-			{ $set: { "messages.0.children": ["u", null] } as never }
+			{
+				$set: {
+					"messages.0.children": ["u", null],
+					"messages.0.content": null,
+					prunedArtifactVersions: ["a:0"],
+				} as never,
+			}
 		);
 		const body = await listed(c);
 		expect(body.items.map((m: Json) => m.id)).toEqual(["a", "u", "s"]);
+		expect((await listed(await asApp(c))).items).toHaveLength(3);
 		const [reply, , root] = body.items;
 		expect(reply.parts.length).toBeGreaterThan(0);
 		expect(reply.stats).toEqual({ inputTokens: 3 });
