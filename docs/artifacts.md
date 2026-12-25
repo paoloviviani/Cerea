@@ -115,7 +115,7 @@ To edit a PDF yourself, see [Editing a PDF yourself](office.md#editing-a-pdf-you
 
 ### Images
 
-A PNG, JPEG, GIF or WebP from a run is shown **inline** under its card. Charts arrive this way (see
+A PNG, JPEG, GIF or WebP from a run is shown **inline** under its card; click it to see it full screen. Charts arrive this way (see
 [Charts](pyodide.md#charts)). **SVG is never shown inline**, because it can carry script: click to
 preview or download.
 

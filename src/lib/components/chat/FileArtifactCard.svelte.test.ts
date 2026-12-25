@@ -85,6 +85,10 @@ describe("FileArtifactCard", () => {
 		await expect
 			.element(screen.getByRole("button", { name: "Open report.docx in panel" }))
 			.toBeVisible();
+		// Its kind, size and version are read out too.
+		await expect
+			.element(screen.getByRole("button", { name: "Open report.docx in panel" }))
+			.toHaveAccessibleDescription("Word · 12 B · v2");
 		// Download is in the panel the card opens.
 		expect(screen.baseElement.querySelector('button[aria-label^="Download"]')).toBeNull();
 	});
@@ -115,6 +119,57 @@ describe("FileArtifactCard", () => {
 		prompt.click();
 		expect(open).toHaveBeenCalledTimes(3);
 		window.getSelection()?.removeAllRanges();
+	});
+
+	it("leaves a click on the picture to the message, which shows it full screen", async () => {
+		const open = vi.spyOn(sidePane, "openArtifact");
+		const registry: FileArtifactRegistry = {
+			artifacts: new Map([
+				[
+					"fig.png",
+					{
+						name: "fig.png",
+						versions: [{ name: "fig.png", size: 4, sha256: SHA_V1, version: 1, messageId: "m" }],
+					},
+				],
+			]),
+		};
+		cacheFileBytes(SHA_V1, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+		const reached = vi.fn();
+		window.addEventListener("click", reached);
+		try {
+			const screen = await mountCard(
+				{ file: { path: "fig.png", size: 4 }, sha256: SHA_V1, autoExpand: true },
+				registry
+			);
+			const image = screen.getByRole("img", { name: "Preview of fig.png" });
+			await expect.element(image).toBeInTheDocument();
+			(image.element() as HTMLElement).click();
+			expect(open).not.toHaveBeenCalled();
+			await screen.getByText("fig.png").click();
+			expect(open).toHaveBeenCalledTimes(1);
+			// Menus close on a click that reaches the window: both did.
+			expect(reached).toHaveBeenCalledTimes(2);
+		} finally {
+			window.removeEventListener("click", reached);
+			clearFileByteCache();
+		}
+	});
+
+	it("offers Download, not Open, when a text artifact has the file's name", async () => {
+		const ctx = context(fileRegistry);
+		(ctx.get(ARTIFACTS_CONTEXT_KEY) as ArtifactsContext).registry.artifacts.set(
+			"report.docx",
+			{} as never
+		);
+		const screen = await render(FileArtifactCard, {
+			props: { file: { path: "report.docx", size: 12 }, sha256: SHA_V2 },
+			context: ctx,
+		} as never);
+		await expect
+			.element(screen.getByRole("button", { name: "Download report.docx" }))
+			.toBeVisible();
+		expect(screen.baseElement.querySelector("[data-card-open]")).toBeNull();
 	});
 
 	it("offers Download itself when the caller's open did not open anything", async () => {

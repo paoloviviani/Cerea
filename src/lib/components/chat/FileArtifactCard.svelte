@@ -96,6 +96,7 @@
 	}: Props = $props();
 
 	const ctx = getArtifactsContext();
+	const metaId = $props.id();
 
 	/** Full name: relative path under the working directory. */
 	let fullName = $derived(runFileName(file.path));
@@ -160,7 +161,12 @@
 		return displayed === resolved.version;
 	});
 
-	const canOpen = $derived((!!resolved || !!onopen) && !inPanel && !gone && !deleted);
+	// The panel looks a name up among the text artifacts first: a file of the same name would show
+	// that artifact instead, so its card offers Download and does not open.
+	const shadowed = $derived(!!resolved && !onopen && !!ctx?.registry.artifacts.has(resolved.name));
+	const canOpen = $derived(
+		((!!resolved && !shadowed) || !!onopen) && !inPanel && !gone && !deleted
+	);
 	let openFailed = $state(false);
 	const showsDownload = $derived(!gone && !deleted && (!canOpen || notSaved || openFailed));
 
@@ -190,13 +196,16 @@
 	/**
 	 * A click anywhere on the card opens the file. The name is a real button, for the keyboard and
 	 * screen readers, and its click arrives here too. The card's other controls keep their own
-	 * action, and selecting text (a generated image's prompt) is not a click on the card.
+	 * action, a chat's picture opens full screen (the message's own handler), and selecting text (a
+	 * generated image's prompt) is not a click on the card. The click still reaches the window, where
+	 * open menus close on it.
 	 */
 	function onCardClick(event: MouseEvent): void {
 		if (!canOpen) return;
 		const target = event.target instanceof Element ? event.target : null;
 		const control = target?.closest("button, a");
 		if (control && !control.hasAttribute("data-card-open")) return;
+		if (target instanceof HTMLImageElement && !onopen) return;
 		const selection = window.getSelection();
 		if (
 			!control &&
@@ -205,7 +214,6 @@
 			event.currentTarget.contains(selection.anchorNode)
 		)
 			return;
-		event.stopPropagation();
 		void openInPanel();
 	}
 
@@ -261,7 +269,7 @@
 			? 'group-hover/card:underline'
 			: ''}"
 	/>
-	<span class="block truncate text-xs text-ink-faint">
+	<span id={metaId} class="block truncate text-xs text-ink-faint">
 		{meta}
 	</span>
 {/snippet}
@@ -288,6 +296,7 @@
 				class="min-w-[8ch] flex-1 cursor-pointer text-left"
 				data-card-open
 				aria-busy={opening}
+				aria-describedby={metaId}
 				aria-label={m["chat.file_card.open_label"]({ name: baseName })}
 			>
 				{@render nameAndMeta()}

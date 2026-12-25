@@ -47,9 +47,8 @@ test("a code fence that imports a vendored package with no install still works",
 	await expect(assistantMessage).not.toContainText("ModuleNotFoundError");
 	// The file card's name span holds exactly the bare filename (see
 	// FileCard.svelte); the code fence's own syntax-highlighted string literal
-	// reads the same name but quoted, and the download button's title reads
-	// "Download hello_world.docx" — an exact match on the bare name is unique
-	// to the card.
+	// reads the same name but quoted: an exact match on the bare name is
+	// unique to the card.
 	await expect(assistantMessage.getByText("hello_world.docx", { exact: true })).toBeVisible({
 		timeout: 10_000,
 	});
