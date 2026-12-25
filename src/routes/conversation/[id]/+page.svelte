@@ -1586,7 +1586,9 @@
 
 	let title = $derived.by(() => {
 		const rawTitle =
-			convsStore.list.find((conv) => conv.id === page.params.id)?.title ?? data.title;
+			convsStore.list.find((conv) => conv.id === page.params.id)?.title ??
+			convsStore.titles[page.params.id ?? ""] ??
+			data.title;
 		return rawTitle ? rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1) : rawTitle;
 	});
 </script>
