@@ -31,12 +31,13 @@ towards **Stop after**).
 
 ## Checking again, and stopping
 
-A run can change when its own schedule runs, without asking you, in every permission mode:
+A run can change when its own schedule runs, without asking you, in every permission
+mode (a computer set up to ask about or refuse agent actions still does):
 
 - **Check again**: if what it was asked to watch is not finished, it plans one extra run, 15 minutes
   to 30 days ahead, and can leave a note for it. The Schedules page shows **Checks again** with the
   time and the note. Planning again replaces the earlier plan.
-- **Stop**: when its job is done for good, it switches the schedule off and says why.
+- **Stop**: when its job is done for good, it switches the schedule off. A chat also says why on the Schedules page.
 
 It cannot change the prompt, the timetable, where it runs or the permission mode. An extra run does
 not count towards **Stop after**; a schedule that had switched off at that number comes back on for
