@@ -191,6 +191,14 @@ const schedule = z
 			.optional()
 			.describe("Why an enabled schedule cannot run now, in words to show."),
 		nextRunAt: z.string().nullable().describe("Null when it is off."),
+		again: z
+			.object({
+				at: z.string(),
+				note: z.string().optional().describe("What the run that planned it left for it."),
+			})
+			.meta({ id: "SchedulePlannedRun" })
+			.optional()
+			.describe("One extra run that a run planned."),
 		lastRunAt: z.string().optional(),
 		lastStatus: runStatus.optional(),
 		maxOccurrences: z.number().int().optional().describe("It switches off after this many runs."),
@@ -208,7 +216,7 @@ const run = z
 		scheduledFor: z.string().describe("When it was due."),
 		firedAt: z.string(),
 		status: runStatus,
-		trigger: openEnum(["schedule", "manual"]),
+		trigger: openEnum(["schedule", "manual", "again"]),
 		detail: z.string().optional().describe("What happened, in words to show."),
 		result: z
 			.object({

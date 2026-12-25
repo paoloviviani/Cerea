@@ -194,6 +194,8 @@ func (at *agentTools) dispatch(ctx context.Context, call backend.ToolCall) (stri
 		out, to, err = at.scheduleUpdate(ctx, tc, call)
 	case "schedule_delete":
 		out, to, err = at.scheduleDelete(ctx, tc, call)
+	case "schedule_again":
+		out, to, err = at.scheduleAgain(ctx, tc, call)
 	default:
 		err = refuse("unknown tool %q", call.Tool)
 	}

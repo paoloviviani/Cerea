@@ -31,7 +31,7 @@ import {
 	type NormalizedEvent,
 	type Transcript,
 } from "#lib/types/machineProtocol.ts";
-import { createArgs, updateArgs } from "#lib/server/code/machineCalls.ts";
+import { againArgs, createArgs, updateArgs } from "#lib/server/code/machineCalls.ts";
 import { COORD_ARG_SCHEMAS } from "#lib/server/code/machineCoord.ts";
 import {
 	eventToUpdates,
@@ -224,12 +224,24 @@ describe("protocol fixtures: coord call args parse with Cerea's own schemas", ()
 describe("protocol fixtures: schedule call args parse with Cerea's own schemas", () => {
 	for (const f of ofType("call")) {
 		const op = f.frame.op as string;
-		if (op !== "schedule.create" && op !== "schedule.update") continue;
+		const schemas = {
+			"schedule.create": createArgs,
+			"schedule.update": updateArgs,
+			"schedule.again": againArgs,
+		};
+		if (!(op in schemas)) continue;
 		it(f.file, () => {
-			const schema = op === "schedule.create" ? createArgs : updateArgs;
+			const schema = schemas[op as keyof typeof schemas];
 			expect(schema.safeParse(f.frame.args).success).toBe(true);
 		});
 	}
+	it("schedule.again has a call fixture, and its answer carries the planned check", () => {
+		expect(ofType("call").some((f) => f.frame.op === "schedule.again")).toBe(true);
+		const answer = ofType("callres").find((f) => f.meta.op === "schedule.again");
+		const result = answer?.frame.result as { schedule: { again?: { at: string } } } | undefined;
+		expect(result?.schedule.again?.at).toBeTruthy();
+	});
+
 	it("a maxOccurrences variant exists for create, update and update-clear", () => {
 		const args = ofType("call").map((f) => f.frame.args as Record<string, unknown>);
 		expect(args.some((a) => a.name !== undefined && typeof a.maxOccurrences === "number")).toBe(

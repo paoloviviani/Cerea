@@ -110,12 +110,12 @@ function publicTarget(
 
 function publicCreator(creator: Schedule["createdBy"]): ScheduleItem["createdBy"] {
 	if (creator?.kind === "chat") {
-		const { kind, ...chat } = creator;
-		return { kind, chat };
+		const { kind, conversationId, title } = creator;
+		return { kind, chat: { conversationId, title } };
 	}
 	if (creator?.kind === "agent") {
-		const { kind, deviceId, sessionId, ...rest } = creator;
-		return { kind, agent: { ...rest, computerId: deviceId, agentId: sessionId } };
+		const { kind, deviceId, sessionId, workspaceId, title } = creator;
+		return { kind, agent: { workspaceId, title, computerId: deviceId, agentId: sessionId } };
 	}
 	return undefined;
 }

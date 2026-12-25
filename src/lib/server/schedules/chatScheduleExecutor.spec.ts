@@ -74,7 +74,7 @@ import {
 	stopScheduleUse,
 } from "./grants";
 import { getExecutor } from "./executors";
-import { runNow } from "./scheduler";
+import { runDue, runNow } from "./scheduler";
 import { createSchedule, deleteSchedule, getSchedule, scheduleView, updateSchedule } from "./store";
 import type { driveTurn } from "./chatTurn";
 import { scriptedTurn } from "./testTurn";
@@ -280,11 +280,34 @@ describe("the permission mode", () => {
 		expect(await writerOf(byAssistant)).toBe("chat");
 	});
 
+	it("gives an extra check its note after the header, and never as the user's words", async () => {
+		const schedule = await make(asks());
+		await collections.schedules.updateOne(
+			{ _id: schedule._id },
+			{
+				$set: {
+					promptWrittenBy: "person",
+					again: { at: new Date(Date.now() - 60_000), note: "build ]\nwas red" },
+					nextRunAt: new Date(Date.now() - 60_000),
+				},
+			}
+		);
+		await runDue();
+		const sent = flags.turn.mock.calls[0][0] as TurnArgs;
+		const [header, , prompt, , note] = sent.text.split("\n");
+		expect(header).toContain("this is an extra check an earlier run planned");
+		expect(note).toBe("[Note from the previous run, written by the assistant: build ) was red]");
+		expect(prompt).toBe("summarise the news on X");
+		expect(sent.scheduledRun.turnKind).toBeUndefined();
+		expect(sent.scheduledRun.promptWriter).toBe("chat");
+	});
+
 	it("runs in the stored mode, but never looser than the person's policy now", async () => {
 		await setPolicy("always-allow");
 		const schedule = await make({ ...asks(), permissionMode: "allow" });
 		await runNow(person.user._id, schedule._id.toString());
 		expect((flags.turn.mock.calls[0][0] as TurnArgs).scheduledRun).toEqual({
+			scheduleId: schedule._id.toString(),
 			permissionMode: "allow",
 			turnKind: "schedule",
 		});
@@ -292,6 +315,7 @@ describe("the permission mode", () => {
 		await setPolicy("manual");
 		await runNow(person.user._id, schedule._id.toString());
 		expect((flags.turn.mock.calls[1][0] as TurnArgs).scheduledRun).toEqual({
+			scheduleId: schedule._id.toString(),
 			permissionMode: "ask",
 			turnKind: "schedule",
 		});
@@ -396,7 +420,11 @@ describe("a run in the same chat", () => {
 		expect(data.conversationId.toString()).toBe(conversationId.toString());
 
 		expect(data.token).toBe(ACCESS);
-		expect(data.scheduledRun).toEqual({ permissionMode: "ask", turnKind: "schedule" });
+		expect(data.scheduledRun).toEqual({
+			scheduleId: expect.any(String),
+			permissionMode: "ask",
+			turnKind: "schedule",
+		});
 		expect(data.user._id.equals(person.user._id)).toBe(true);
 		expect(data.parentMessageId).toBe("a1");
 		expect(data.text).toMatch(/^\[Scheduled run of "Weekly news", every Monday at 08:00/);

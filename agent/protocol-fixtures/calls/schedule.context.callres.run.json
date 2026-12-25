@@ -11,7 +11,8 @@
 		"ok": true,
 		"result": {
 			"scheduledRunOf": "sch_01",
-			"enabled": true
+			"enabled": true,
+			"byRun": false
 		}
 	}
 }

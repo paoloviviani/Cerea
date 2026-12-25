@@ -50916,6 +50916,10 @@
 							"null"
 						]
 					},
+					"again": {
+						"description": "One extra run that a run planned.",
+						"$ref": "#/components/schemas/SchedulePlannedRun"
+					},
 					"lastRunAt": {
 						"type": "string"
 					},
@@ -51138,6 +51142,21 @@
 					"title"
 				]
 			},
+			"SchedulePlannedRun": {
+				"type": "object",
+				"properties": {
+					"at": {
+						"type": "string"
+					},
+					"note": {
+						"description": "What the run that planned it left for it.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"at"
+				]
+			},
 			"ScheduleRecurrence": {
 				"type": "object",
 				"properties": {
@@ -51259,9 +51278,10 @@
 						"type": "string",
 						"x-extensible-enum": [
 							"schedule",
-							"manual"
+							"manual",
+							"again"
 						],
-						"description": "Known values: schedule, manual. More may be added."
+						"description": "Known values: schedule, manual, again. More may be added."
 					},
 					"detail": {
 						"description": "What happened, in words to show.",

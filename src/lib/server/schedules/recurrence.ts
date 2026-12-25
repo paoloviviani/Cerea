@@ -156,6 +156,13 @@ export function nextOccurrence(
 	return cronOf(expr, timezone).nextRun(after);
 }
 
+/** The earlier of two instants, either of which may be absent. */
+export function earliest(a: Date | null | undefined, b: Date | null | undefined): Date | null {
+	if (!a) return b ?? null;
+	if (!b) return a;
+	return a.getTime() <= b.getTime() ? a : b;
+}
+
 export function nextOccurrences(
 	recurrence: Recurrence,
 	timezone: string,

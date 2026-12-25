@@ -27,6 +27,7 @@ export type EngineCapabilitiesAreMapped = AssertNever<
 		| "agentTools"
 		| "coordinationGrant"
 		| "scheduleTools"
+		| "scheduleAgain"
 		| "gatewayTools"
 		| "historyPaging"
 	>

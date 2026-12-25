@@ -35,6 +35,7 @@ import {
 	listRuns,
 	updateSchedule,
 } from "./store";
+import { planAgain, resolveAgainAt, stopByRun } from "./again";
 import type { Schedule } from "#lib/types/Schedule.ts";
 
 const MIN = 60_000;
@@ -797,5 +798,355 @@ describe("validation and ownership", () => {
 		expect(
 			(await createSchedule(user, { ...base, maxOccurrences: null })).maxOccurrences
 		).toBeUndefined();
+	});
+});
+
+describe("planned checks (`again`)", () => {
+	const DAY = 24 * HOUR;
+	const row = (s: Schedule) => collections.schedules.findOne({ _id: s._id }) as Promise<Schedule>;
+	const id = (s: Schedule) => s._id.toString();
+	const ahead = (ms: number) => new Date(Date.now() + ms);
+
+	/** A schedule whose planned check is due now; its timetable is not. */
+	async function checkDue(overrides: Partial<Schedule> = {}, lateMs = MIN) {
+		const at = new Date(Date.now() - lateMs);
+		const s = await createSchedule(user, base);
+		await collections.schedules.updateOne(
+			{ _id: s._id },
+			{ $set: { again: { at, note: "look again" }, nextRunAt: at, ...overrides } }
+		);
+		return row(s);
+	}
+
+	it("plans a check: nextRunAt is the earlier of it and the timetable", async () => {
+		const s = await createSchedule(user, { ...base, maxOccurrences: 5 });
+		const at = ahead(HOUR);
+		const planned = await planAgain(user, id(s), { at, note: "n" });
+		expect(planned.nextRunAt?.getTime()).toBe(at.getTime());
+		expect(planned.again).toEqual({ at, note: "n" });
+		// With a cap, a time after the next timetable run is allowed, and replaces the earlier plan.
+		const later = await planAgain(user, id(s), { at: ahead(2 * DAY) });
+		expect(later.again?.note).toBeUndefined();
+		expect(later.nextRunAt?.getTime()).toBe(s.nextRunAt?.getTime());
+	});
+
+	it("refuses a check at or after the next timetable run of a schedule with no cap", async () => {
+		const s = await createSchedule(user, base);
+		await expect(planAgain(user, id(s), { at: ahead(5 * HOUR) })).rejects.toThrow(
+			/already runs every 4 hours/i
+		);
+		expect((await row(s)).again).toBeUndefined();
+	});
+
+	it("keeps to 15 minutes, 30 days, the note length and 20 in a row", async () => {
+		const s = await createSchedule(user, { ...base, maxOccurrences: 3 });
+		await expect(planAgain(user, id(s), { at: ahead(14 * MIN) })).rejects.toThrow(/15 minutes/);
+		await expect(planAgain(user, id(s), { at: ahead(31 * DAY) })).rejects.toThrow(/30 days/);
+		await expect(
+			planAgain(user, id(s), { at: ahead(HOUR), note: "x".repeat(1001) })
+		).rejects.toThrow(/1000/);
+		await collections.schedules.updateOne({ _id: s._id }, { $set: { extraRuns: 20 } });
+		await expect(planAgain(user, id(s), { at: ahead(HOUR) })).rejects.toThrow(/Tell the user/);
+	});
+
+	it("reads a time with no offset in the schedule's timezone", () => {
+		const at = (text: string) => resolveAgainAt({ at: text }, "Asia/Tokyo").toISOString();
+		expect(at("2031-03-01T14:30")).toBe("2031-03-01T05:30:00.000Z");
+		expect(at("2031-03-01T14:30:00+01:00")).toBe("2031-03-01T13:30:00.000Z");
+		expect(() => resolveAgainAt({ at: "tomorrow" }, "UTC")).toThrow(/not valid/);
+		expect(() => resolveAgainAt({}, "UTC")).toThrow(/when/);
+		expect(() => resolveAgainAt({ at: "x", inMinutes: 20 }, "UTC")).toThrow(/when/);
+	});
+
+	it("is refused on a schedule the user switched off, and one that lost the race to them", async () => {
+		const s = await createSchedule(user, { ...base, maxOccurrences: 1 });
+		await updateSchedule(user, id(s), { enabled: false });
+		await expect(planAgain(user, id(s), { at: ahead(HOUR) })).rejects.toThrow(/switched off/);
+
+		for (let round = 0; round < 8; round++) {
+			const t = await createSchedule(user, { ...base, maxOccurrences: 1 });
+			await Promise.allSettled([
+				planAgain(user, id(t), { at: ahead(HOUR) }),
+				updateSchedule(user, id(t), { enabled: false }),
+			]);
+			const after = await row(t);
+			expect(after.enabled).toBe(false);
+			expect(after.nextRunAt).toBeNull();
+			expect(after.again).toBeUndefined();
+		}
+	});
+
+	it("the user switching off a schedule its cap had switched off stands", async () => {
+		const s = await due({ maxOccurrences: 1 });
+		await runDue();
+		await updateSchedule(user, id(s), { enabled: false });
+		await expect(planAgain(user, id(s), { at: ahead(HOUR) })).rejects.toThrow(/switched off/);
+	});
+
+	it("planned by the last run before it is recorded, survives the cap", async () => {
+		const at = ahead(HOUR);
+		answer = async (context) => {
+			await planAgain(user, id(context.schedule), { at });
+			return { status: "sent" };
+		};
+		const s = await due({ maxOccurrences: 1 });
+		await runDue();
+		const after = await row(s);
+		expect(after).toMatchObject({ enabled: true, firedCount: 1 });
+		expect(after.nextRunAt?.getTime()).toBe(at.getTime());
+		expect(after.disabledReason).toBeUndefined();
+	});
+
+	it("planned after the last run was recorded, brings a capped schedule back on", async () => {
+		const s = await due({ maxOccurrences: 1 });
+		await runDue();
+		expect((await row(s)).enabled).toBe(false);
+		const at = ahead(HOUR);
+		const planned = await planAgain(user, id(s), { at });
+		expect(planned).toMatchObject({ enabled: true });
+		expect(planned.disabledReason).toBeUndefined();
+		expect(planned.nextRunAt?.getTime()).toBe(at.getTime());
+	});
+
+	it("is run at the cap, does not count, and switches off again when it plans nothing", async () => {
+		const s = await checkDue({ maxOccurrences: 1, firedCount: 1 });
+		await runDue();
+		expect(calls[0]).toMatchObject({ trigger: "again", note: "look again" });
+		const after = await row(s);
+		expect(after).toMatchObject({ enabled: false, firedCount: 1, extraRuns: 1, nextRunAt: null });
+		expect(after.again).toBeUndefined();
+		expect(after.disabledReason).toMatch(/Ran its 1/);
+		expect((await listRuns(user, id(s)))[0].trigger).toBe("again");
+	});
+
+	it("is tried again 15 minutes later when it could not look, at most 20 in a row", async () => {
+		for (const status of [
+			"skipped-still-running",
+			"missed-offline",
+			"skipped-no-access",
+		] as const) {
+			answer = () => ({ status });
+			const s = await checkDue({ maxOccurrences: 1, firedCount: 1 });
+			await runDue();
+			const after = await row(s);
+			expect(after).toMatchObject({ enabled: true, extraRuns: 1, again: { note: "look again" } });
+			expect(after.nextRunAt?.getTime()).toBe(after.again?.at.getTime());
+			expect((after.again?.at.getTime() ?? 0) - Date.now()).toBeGreaterThan(14 * MIN);
+		}
+		const last = await checkDue({ maxOccurrences: 1, firedCount: 1, extraRuns: 19 });
+		await runDue();
+		expect(await row(last)).toMatchObject({ enabled: false, extraRuns: 20, nextRunAt: null });
+
+		// A timetable that runs sooner than that takes the check along.
+		const soon = await checkDue();
+		await collections.schedules.updateOne(
+			{ _id: soon._id },
+			{ $set: { recurrence: { type: "cron", expr: "* * * * *" } } }
+		);
+		await runDue();
+		const joined = await row(soon);
+		expect(joined.again?.note).toBe("look again");
+		expect(joined.nextRunAt?.getTime()).toBe(joined.again?.at.getTime());
+		expect((joined.nextRunAt?.getTime() ?? 0) - Date.now()).toBeLessThanOrEqual(MIN);
+	});
+
+	it("is tried again when it was taken along by a timetable run that could not look", async () => {
+		answer = () => ({ status: "missed-offline" });
+		// Four hours' timetable, due at the same time as the check.
+		const make = async (extraRuns: number) => {
+			const s = await checkDue({ extraRuns });
+			await collections.schedules.updateOne(
+				{ _id: s._id },
+				{ $set: { again: { at: new Date(Date.now() - 1000), note: "look again" } } }
+			);
+			await runDue();
+			return row(s);
+		};
+		expect(await make(3)).toMatchObject({ extraRuns: 4, again: { note: "look again" } });
+		// The timetable run does not restart the count of a check it could not do.
+		expect((await make(19)).again).toBeUndefined();
+	});
+
+	it("is not planned again when the user changed the timetable meanwhile", async () => {
+		const s = await checkDue();
+		answer = async () => {
+			await updateSchedule(user, id(s), { recurrence: { type: "daily", at: "03:00" } });
+			return { status: "missed-offline" };
+		};
+		await runDue();
+		expect((await row(s)).again).toBeUndefined();
+	});
+
+	it("keeps the timetable when the user lifts the cap during the last run", async () => {
+		const s = await createSchedule(user, { ...base, maxOccurrences: 1 });
+		await collections.schedules.updateOne(
+			{ _id: s._id },
+			{ $set: { nextRunAt: new Date(Date.now() - MIN) } }
+		);
+		answer = async () => {
+			await planAgain(user, id(s), { at: ahead(20 * DAY) });
+			await updateSchedule(user, id(s), { maxOccurrences: null });
+			return { status: "sent" };
+		};
+		await runDue();
+		const after = await row(s);
+		expect(after.enabled).toBe(true);
+		expect(after.nextRunAt?.getTime()).toBeLessThan(ahead(5 * HOUR).getTime());
+	});
+
+	it("is one run when the timetable is due too, the timetable's, with the note", async () => {
+		const at = new Date(Date.now() - MIN);
+		const s = await due({
+			scheduledFor: at,
+			again: { at, note: "both" },
+			// `at` is the first occurrence after this anchor.
+			anchorAt: new Date(at.getTime() - 4 * HOUR),
+			extraRuns: 3,
+			maxOccurrences: 5,
+		});
+		await runDue();
+		expect(calls).toHaveLength(1);
+		expect(calls[0]).toMatchObject({ trigger: "schedule", note: "both" });
+		expect(await row(s)).toMatchObject({ firedCount: 1, extraRuns: 0 });
+		expect((await row(s)).again).toBeUndefined();
+		expect(await runDue()).toBe(0);
+	});
+
+	it("waits its turn while only the timetable is due", async () => {
+		const at = ahead(HOUR);
+		const s = await due({ again: { at } });
+		await runDue();
+		expect(calls[0]).toMatchObject({ trigger: "schedule" });
+		expect(calls[0].note).toBeUndefined();
+		const after = await row(s);
+		expect(after.again?.at.getTime()).toBe(at.getTime());
+		expect(after.nextRunAt?.getTime()).toBe(at.getTime());
+	});
+
+	it("is made up to an hour late, whatever the timetable's interval", async () => {
+		const s = await createSchedule(user, {
+			...base,
+			recurrence: { type: "cron", expr: "0 0 1 1 *" },
+		});
+		const now = new Date();
+		const late = new Date(now.getTime() - 50 * MIN);
+		expect(decideLateness(s, late, now, "again").fire).toBe(true);
+		const tooLate = new Date(now.getTime() - CATCH_UP_CAP_MS - MIN);
+		expect(decideLateness(s, tooLate, now, "again").fire).toBe(false);
+	});
+
+	it("missed at the cap is recorded and leaves the schedule off", async () => {
+		const s = await checkDue({ maxOccurrences: 1, firedCount: 1 }, 2 * HOUR);
+		await runDue();
+		expect(calls).toHaveLength(0);
+		expect((await listRuns(user, id(s)))[0]).toMatchObject({
+			status: "missed-downtime",
+			trigger: "again",
+		});
+		expect((await row(s)).enabled).toBe(false);
+	});
+
+	it("is dropped by a fault: an executor's disable, three failures, a late one", async () => {
+		const plan = async (context: ExecutorRunContext) => {
+			await planAgain(user, id(context.schedule), { at: ahead(HOUR) });
+		};
+		answer = async (context) => {
+			await plan(context);
+			return { status: "failed", disable: "gone" };
+		};
+		const a = await due({ maxOccurrences: 1 });
+		await runDue();
+		expect(await row(a)).toMatchObject({ enabled: false, disabledReason: "gone" });
+		expect((await row(a)).again).toBeUndefined();
+
+		answer = async (context) => {
+			await plan(context);
+			return { status: "failed", detail: "no" };
+		};
+		const b = await due({ maxOccurrences: 1, consecutiveFailures: 2 });
+		await runDue();
+		expect((await row(b)).enabled).toBe(false);
+		expect((await row(b)).again).toBeUndefined();
+		await expect(planAgain(user, id(b), { at: ahead(HOUR) })).rejects.toThrow(/switched off/);
+
+		let settle: (late: { status: "failed"; disable: string }) => void = () => {};
+		answer = async (context) => {
+			await plan(context);
+			return { status: "sent", settled: new Promise((resolve) => (settle = resolve)) };
+		};
+		const c = await due({ maxOccurrences: 5 });
+		await runDue();
+		expect((await row(c)).again).toBeDefined();
+		settle({ status: "failed", disable: "late fault" });
+		await vi.waitFor(async () => expect((await row(c)).enabled).toBe(false));
+		expect((await row(c)).again).toBeUndefined();
+	});
+
+	it("a user's edit resets the count; other edits keep the check, a new timetable drops it", async () => {
+		const s = await createSchedule(user, { ...base, maxOccurrences: 1 });
+		await collections.schedules.updateOne({ _id: s._id }, { $set: { firedCount: 1 } });
+		const at = ahead(HOUR);
+		await planAgain(user, id(s), { at });
+		await collections.schedules.updateOne({ _id: s._id }, { $set: { extraRuns: 4 } });
+
+		const agent = await updateSchedule(user, id(s), { name: "a" }, { keepExtraRuns: true });
+		expect(agent.extraRuns).toBe(4);
+		// The form sends every field, the timetable unchanged.
+		const renamed = await updateSchedule(user, id(s), {
+			name: "Renamed",
+			recurrence: base.recurrence,
+			timezone: "UTC",
+			enabled: true,
+		});
+		expect(renamed).toMatchObject({ enabled: true, extraRuns: 0 });
+		expect(renamed.again?.at.getTime()).toBe(at.getTime());
+		expect(renamed.nextRunAt?.getTime()).toBe(at.getTime());
+
+		const lifted = await updateSchedule(user, id(s), { maxOccurrences: null });
+		expect(lifted.nextRunAt?.getTime()).toBe(at.getTime());
+
+		const retimed = await updateSchedule(user, id(s), {
+			recurrence: { type: "hours", every: 6 },
+		});
+		expect(retimed.again).toBeUndefined();
+		expect(retimed.nextRunAt?.getTime()).toBeGreaterThan(at.getTime());
+	});
+
+	it("Run now leaves a planned check alone", async () => {
+		const s = await createSchedule(user, base);
+		const at = ahead(HOUR);
+		await planAgain(user, id(s), { at, note: "n" });
+		await runNow(user, id(s));
+		expect(calls[0].note).toBeUndefined();
+		expect((await row(s)).again?.at.getTime()).toBe(at.getTime());
+	});
+
+	it("a run stops its schedule for good, and never overrides the user's switch-off", async () => {
+		const s = await createSchedule(user, base);
+		await planAgain(user, id(s), { at: ahead(HOUR) });
+		const stopped = await stopByRun(user, id(s), "  all\ndone ");
+		expect(stopped).toMatchObject({
+			enabled: false,
+			nextRunAt: null,
+			disabledReason: "Stopped by its own run: all done",
+		});
+		expect(stopped.again).toBeUndefined();
+		await expect(planAgain(user, id(s), { at: ahead(HOUR) })).rejects.toThrow(/switched off/);
+
+		const off = await createSchedule(user, base);
+		await updateSchedule(user, id(off), { enabled: false });
+		expect((await stopByRun(user, id(off), "x")).disabledReason).toBeUndefined();
+		await expect(stopByRun(new ObjectId(), id(off), "x")).rejects.toThrow(/No such/);
+	});
+
+	it("a cap switch-off after a run does not rewrite the user's own switch-off", async () => {
+		answer = async (context) => {
+			await updateSchedule(user, id(context.schedule), { enabled: false });
+			return { status: "sent" };
+		};
+		const s = await due({ maxOccurrences: 1 });
+		await runDue();
+		expect((await row(s)).disabledReason).toBeUndefined();
+		await expect(planAgain(user, id(s), { at: ahead(HOUR) })).rejects.toThrow(/switched off/);
 	});
 });

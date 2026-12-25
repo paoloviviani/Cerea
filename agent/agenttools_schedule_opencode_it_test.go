@@ -80,6 +80,8 @@ func (f *fakeScheduleCerea) answer(call map[string]any) map[string]any {
 		return ok(map[string]any{"schedule": map[string]any{"id": args["id"]}})
 	case "schedule.delete":
 		return ok(map[string]any{})
+	case "schedule.again":
+		return ok(map[string]any{"schedule": map[string]any{"id": "sched-self"}})
 	}
 	return map[string]any{"type": "callres", "id": call["id"], "ok": false, "error": map[string]any{"code": "unsupported", "message": "unknown op"}}
 }
@@ -327,7 +329,7 @@ func TestScheduleToolsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("tools plugin: %v", err)
 		}
-		for _, name := range []string{"schedule_list", "schedule_create", "schedule_update", "schedule_delete"} {
+		for _, name := range []string{"schedule_list", "schedule_create", "schedule_update", "schedule_delete", "schedule_again"} {
 			if !strings.Contains(string(plugin), `name: "`+name+`"`) {
 				t.Errorf("tool %s is not registered by the plugin", name)
 			}
@@ -435,6 +437,28 @@ func TestScheduleToolsIntegration(t *testing.T) {
 		}
 		if args := cerea.last("schedule.update")["args"].(map[string]any); args["id"] != "sched-self" || args["paused"] != true || len(args) != 2 {
 			t.Fatalf("update args = %v", args)
+		}
+	})
+
+	t.Run("a run plans another check with no card, even under the session's Deny", func(t *testing.T) {
+		hub.setApprove(rejectAll)
+		s := newSession("it-sched-again", permrules.Deny)
+		cerea.mu.Lock()
+		cerea.runOf[s.ID] = "sched-self"
+		cerea.mu.Unlock()
+		route("trigger-sched-again", "schedule_again", map[string]any{"in_minutes": 30, "at": "", "note": "is it done?"})
+		part, mark, cmark := run(s, "trigger-sched-again", "schedule_again")
+		if part.ToolStatus != backend.ToolCompleted || !strings.Contains(part.Output, `"autoApproved":true`) {
+			t.Fatalf("schedule_again = %s / %q / %q", part.ToolStatus, part.Output, part.ToolError)
+		}
+		if n := len(hub.asks(mark, s.ID)); n != 0 {
+			t.Fatalf("check again raised %d cards", n)
+		}
+		if ops := cerea.opsFrom(cmark, s.ID); strings.Join(ops, ",") != "schedule.context,schedule.again" {
+			t.Fatalf("ops = %v", ops)
+		}
+		if args := cerea.last("schedule.again")["args"].(map[string]any); args["inMinutes"] != float64(30) || args["note"] != "is it done?" || len(args) != 2 {
+			t.Fatalf("again args = %v", args)
 		}
 	})
 

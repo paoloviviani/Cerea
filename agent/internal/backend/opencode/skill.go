@@ -83,6 +83,7 @@ If a ` + "`task`" + ` subagent reports its tools were refused on its first turn 
 You are on a schedule when your prompt begins with a ` + "`[Scheduled run …]`" + ` line. Nobody is watching live: the person reads the result later.
 
 - The schedule may have granted you ` + "`session_list`, `session_read`, `session_send` and `session_spawn`" + ` (the header lists them); those calls go through with no card, within the machine's limits. Anything else waits in the person's Needs-you inbox: say what is pending and finish, do not wait.
+- What you check is not finished yet: plan another check with ` + "`schedule_again {in_minutes, at, note}`" + ` (give one of ` + "`in_minutes`" + ` and ` + "`at`" + `); no card. Choose the longest wait that makes sense (15 minutes to 30 days, 20 in a row), say in ` + "`note`" + ` what to look at, and do not create a new schedule for it. Job done: pause or delete your own schedule.
 - Look before you act: ` + "`session_list`" + `, then ` + "`session_read`" + ` the sessions you mean to steer. Do not repeat a message your earlier run already sent. Before ` + "`session_spawn`" + `, check for a session with the same job and message it instead; title a spawned session after the schedule.
 - End with a short summary of what this run checked, sent and started, and what waits on the person.
 
@@ -94,7 +95,7 @@ Schedule only what must happen later or again and that the person asked for or w
 - For a follow-up on this work use ` + "`session: \"this\"`" + `; use ` + "`\"new\"`" + ` for an independent recurring job. A run cannot see this conversation unless it runs here, so the prompt must say what to check, where and what to report.
 - ` + "`agentMode`" + ` is ` + "`\"build\"`" + ` (the default) or ` + "`\"plan\"`" + ` (read-only). The mode can be no looser than yours.
 - ` + "`maxOccurrences`" + ` (1 to 100000) stops a schedule after that many runs: use it for "check this 5 times" or "for the next week"; without it a schedule repeats for ever. ` + "`schedule_list`" + ` shows ` + "`maxOccurrences`" + ` and ` + "`firedCount`" + ` for a limited one; in ` + "`schedule_update`" + ` pass ` + "`null`" + ` to remove the limit.
-- Creating follows this session's Deny / Ask / Allow; when you are yourself a scheduled run, every create asks the person.
+- Creating follows this session's Deny / Ask / Allow; a run of a schedule that was itself made by a run asks the person.
 - **Schedules outlive you.** Name each so the person knows what it does and why. When a run's job is done, pause or delete the schedule you are a run of (` + "`self: true`" + `): ` + "`schedule_update {id, changes: {paused: true}}`" + ` or ` + "`schedule_delete {id}`" + ` go through without a card, whatever the mode (Deny included). Anything else about another schedule asks.
 - If Cerea refuses (a limit, the 15-minute floor, a mode too loose), say so; do not retry around it.
 

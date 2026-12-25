@@ -44,6 +44,7 @@ import {
 	MAX_ASSISTANT_SCHEDULES_PER_HOUR,
 	SCHEDULE_TOOL_NAME,
 } from "./scheduleTool";
+import { createThisScheduleTool } from "./thisScheduleTool";
 import { saveGrant } from "#lib/server/schedules/grants.ts";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
@@ -507,6 +508,129 @@ describe("confirming the card", () => {
 		it("keeps to the limit when several calls run at once", async () => {
 			await run({ policy: "always-allow" }, { calls: 5 });
 			expect(await schedules()).toHaveLength(MAX_ACTIVE_PER_CONVERSATION);
+		});
+	});
+
+	describe("from a scheduled run (`executeToolCalls`)", () => {
+		/** The run's own schedule, and the tools a run of it is offered. */
+		async function ownSchedule(over: Record<string, unknown> = {}) {
+			const made = await createScheduleFromChat({
+				args: proposal,
+				conversationId,
+				userId: person.user._id,
+				token: "t",
+				confirmed: true,
+			});
+			if ("error" in made) throw new Error(made.error);
+			const row = await collections.schedules.findOne({});
+			if (!row) throw new Error("no schedule");
+			await collections.schedules.updateOne({ _id: row._id }, { $set: over });
+			return row._id.toString();
+		}
+
+		async function call(
+			runOf: string,
+			name: string,
+			args: unknown,
+			approval: Partial<NonNullable<ExecuteToolCallsParams["toolApproval"]>> = {}
+		) {
+			let summary;
+			for await (const event of executeToolCalls({
+				calls: [{ id: "c", name, arguments: JSON.stringify(args) }],
+				mapping: {},
+				servers: [],
+				parseArgs: parseToolArguments,
+				toPrimitive: (v: unknown) => (typeof v === "string" ? v : undefined),
+				processToolOutput: (text: string) => ({ annotated: text, sources: [] }),
+				builtinTools: [
+					createScheduleTool({ token: "turn-token", runOf }),
+					createThisScheduleTool({ scheduleId: runOf }),
+				],
+				// A run's session is no web session: the user's newest sign-in is judged.
+				owner: { userId: person.user._id, sessionId: `schedule:${runOf}` },
+				elicitation: { conversationId, generationId: "g", messageId: "m1" },
+				toolApproval: {
+					policy: "manual",
+					approvedTools: new Set<string>(),
+					webFetchAllowedUrls: new Set<string>(),
+					unattended: true,
+					...approval,
+				},
+			})) {
+				if (event.type === "complete") summary = event.summary;
+			}
+			expect(summary?.awaitingInput).toBeUndefined();
+			return JSON.stringify(summary?.toolMessages);
+		}
+
+		const made = () => collections.schedules.find({ "createdBy.byRunOf": { $exists: true } });
+
+		it("Allow makes a schedule stamped with the run's, Ask is refused, Auto asks the reviewer", async () => {
+			const runOf = await ownSchedule();
+			await call(runOf, "schedule", proposal);
+			expect(await made().toArray()).toEqual([]);
+			await call(runOf, "schedule", proposal, {
+				reviewer: { review: async () => ({ allow: false, reason: "no" }) },
+			});
+			expect(await made().toArray()).toEqual([]);
+			await call(runOf, "schedule", proposal, { policy: "always-allow" });
+			expect((await made().toArray()).map((s) => s.createdBy)).toMatchObject([
+				{ kind: "chat", byRunOf: runOf },
+			]);
+		});
+
+		it("holds the run to the 7-day sign-in rule", async () => {
+			const runOf = await ownSchedule();
+			await collections.sessions.updateOne(
+				{ sessionId: person.session.sessionId },
+				{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3600_000) } }
+			);
+			expect(await call(runOf, "schedule", proposal, { policy: "always-allow" })).toContain(
+				"older than 7 days"
+			);
+			expect(await made().toArray()).toEqual([]);
+		});
+
+		it("keeps the runs of one schedule to three running, and a made one to none", async () => {
+			const runOf = await ownSchedule();
+			for (let i = 0; i < 3; i++) {
+				// Another conversation each time, as a "new chat" run has.
+				await collections.conversations.updateOne(
+					{ _id: conversationId },
+					{ $set: { title: `run ${i}` } }
+				);
+				await call(runOf, "schedule", proposal, { policy: "always-allow" });
+				await collections.schedules.updateMany(
+					{ "createdBy.byRunOf": runOf },
+					{ $set: { "createdBy.conversationId": "elsewhere" } }
+				);
+			}
+			expect(await call(runOf, "schedule", proposal, { policy: "always-allow" })).toContain(
+				"already have 3"
+			);
+			const [child] = await made().toArray();
+			expect(
+				await call(child._id.toString(), "schedule", proposal, { policy: "always-allow" })
+			).toContain("cannot make further");
+		});
+
+		it("this_schedule runs with no gate in an Ask run, on its own schedule only", async () => {
+			const runOf = await ownSchedule();
+			expect(
+				await call(runOf, "this_schedule", { action: "check_again", in_minutes: 30, note: "n" })
+			).toContain("Planned an extra check");
+			const row = () => collections.schedules.findOne({ _id: new ObjectId(runOf) });
+			expect((await row())?.again?.note).toBe("n");
+			expect(await call(runOf, "this_schedule", { action: "check_again" })).toContain("when");
+			await call(runOf, "this_schedule", { action: "stop", reason: "done" });
+			expect(await row()).toMatchObject({
+				enabled: false,
+				disabledReason: "Stopped by its own run: done",
+			});
+			// Switched off: its run makes nothing more.
+			expect(await call(runOf, "schedule", proposal, { policy: "always-allow" })).toContain(
+				"switched off"
+			);
 		});
 	});
 

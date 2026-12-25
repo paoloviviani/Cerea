@@ -14,7 +14,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { getExecutor } from "./executors";
 import { maxSchedulesPerUser } from "./limits";
-import { isValidTimezone, nextOccurrence, validateRecurrence } from "./recurrence";
+import { earliest, isValidTimezone, nextOccurrence, validateRecurrence } from "./recurrence";
 import {
 	MAX_NAME_LENGTH,
 	MAX_OCCURRENCES,
@@ -30,6 +30,10 @@ import {
 import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 export { MAX_NAME_LENGTH, MAX_OCCURRENCES, MAX_PROMPT_LENGTH };
+/** This many `failed` runs in a row switch a schedule off (`scheduler.ts`). */
+export const MAX_CONSECUTIVE_FAILURES = 3;
+/** Extra checks runs may plan before the timetable fires or a person steps in (`again.ts`). */
+export const MAX_EXTRA_RUNS_IN_A_ROW = 20;
 
 export class ScheduleError extends Error {
 	constructor(
@@ -226,8 +230,30 @@ export async function updateSchedule(
 	userId: ObjectId,
 	id: string,
 	body: unknown,
-	options: { token?: string; promptWrittenBy?: PromptAuthor } = {}
+	options: UpdateOptions = {}
 ): Promise<Schedule> {
+	// A planned check can be written while this reads and writes: then it starts again.
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const updated = await updateOnce(userId, id, body, options);
+		if (updated) return updated;
+	}
+	throw new ScheduleError(409, "The schedule was being changed. Try again.");
+}
+
+interface UpdateOptions {
+	token?: string;
+	promptWrittenBy?: PromptAuthor;
+	/** An agent's change, not the user's: the count of extra checks in a row stands. */
+	keepExtraRuns?: boolean;
+}
+
+/** One attempt: null when the row moved between the read and the write. */
+async function updateOnce(
+	userId: ObjectId,
+	id: string,
+	body: unknown,
+	options: UpdateOptions
+): Promise<Schedule | null> {
 	const parsed = updateSchema.safeParse(body);
 	if (!parsed.success) throw new ScheduleError(400, "The change is not valid.");
 	const patch = parsed.data;
@@ -276,7 +302,26 @@ export async function updateSchedule(
 		patch.maxOccurrences === undefined
 			? existing.maxOccurrences
 			: (patch.maxOccurrences ?? undefined);
-	const capReached = enabled && cap !== undefined && (existing.firedCount ?? 0) >= cap;
+	const atCap = cap !== undefined && (existing.firedCount ?? 0) >= cap;
+	// A planned check outlives an edit unless the edit switches off or changes the timetable.
+	const retimed =
+		(patch.timezone !== undefined && patch.timezone !== existing.timezone) ||
+		(set.recurrence !== undefined &&
+			JSON.stringify(set.recurrence) !== JSON.stringify(existing.recurrence));
+	const kept = enabled && existing.enabled && !retimed ? existing.again : undefined;
+	if (existing.again && !kept) unset.again = "";
+	const capReached = enabled && atCap && !kept;
+	if (existing.extraRuns && !options.keepExtraRuns) set.extraRuns = 0;
+	// Switching off a schedule that switched itself off at its cap makes it the user's switch-off.
+	if (
+		patch.enabled === false &&
+		!existing.enabled &&
+		Object.keys(patch).length === 1 &&
+		existing.maxOccurrences !== undefined &&
+		existing.disabledReason === capReachedReason(existing.maxOccurrences)
+	) {
+		unset.disabledReason = "";
+	}
 	if (patch.enabled !== undefined) set.enabled = patch.enabled;
 	if (revived || patch.target !== undefined) {
 		// Switching it back on, or pointing it somewhere new, is a fresh start.
@@ -285,9 +330,15 @@ export async function updateSchedule(
 	}
 	if (timetableChanged) set.anchorAt = now;
 	if (!enabled) set.nextRunAt = null;
-	else if (timetableChanged || revived || existing.nextRunAt === null) {
+	else if (
+		timetableChanged ||
+		revived ||
+		existing.nextRunAt === null ||
+		(kept && patch.maxOccurrences !== undefined)
+	) {
 		const recurrence = set.recurrence ?? existing.recurrence;
-		set.nextRunAt = nextOccurrence(recurrence, timezone, now, set.anchorAt ?? existing.anchorAt);
+		const next = nextOccurrence(recurrence, timezone, now, set.anchorAt ?? existing.anchorAt);
+		set.nextRunAt = !kept ? next : atCap ? kept.at : earliest(next, kept.at);
 	}
 	if (capReached) {
 		// Already at its stopping criterion: switch it off here with the same
@@ -303,11 +354,16 @@ export async function updateSchedule(
 	}
 
 	const updated = await collections.schedules.findOneAndUpdate(
-		{ _id: existing._id, userId: await ownerFilterValue(userId) },
+		{
+			_id: existing._id,
+			userId: await ownerFilterValue(userId),
+			updatedAt: existing.updatedAt,
+			nextRunAt: existing.nextRunAt,
+			"again.at": existing.again?.at ?? null,
+		},
 		{ $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
 		{ returnDocument: "after" }
 	);
-	if (!updated) throw new ScheduleError(404, "No such schedule.");
 	return updated;
 }
 
@@ -391,6 +447,7 @@ export async function scheduleView(schedule: Schedule): Promise<ScheduleView> {
 		...(schedule.disabledReason ? { disabledReason: schedule.disabledReason } : {}),
 		...(accessIssue ? { accessIssue } : {}),
 		nextRunAt: schedule.nextRunAt,
+		...(schedule.enabled && schedule.again ? { again: schedule.again } : {}),
 		...(schedule.maxOccurrences !== undefined ? { maxOccurrences: schedule.maxOccurrences } : {}),
 		firedCount: schedule.firedCount ?? 0,
 		...(schedule.lastRunAt ? { lastRunAt: schedule.lastRunAt } : {}),

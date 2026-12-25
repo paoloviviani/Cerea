@@ -29,6 +29,32 @@ after that many runs, so 1 makes a one-time reminder.
 You can switch a schedule off and on, edit it, delete it, or press **Run now** (which does not count
 towards **Stop after**).
 
+## Checking again, and stopping
+
+A run can change when its own schedule runs, without asking you, in every permission
+mode (a computer set up to ask about or refuse agent actions still does):
+
+- **Check again**: if what it was asked to watch is not finished, it plans one extra run, 15 minutes
+  to 30 days ahead, and can leave a note for it. The Schedules page shows **Checks again** with the
+  time and the note. Planning again replaces the earlier plan.
+- **Stop**: when its job is done for good, it switches the schedule off. A chat also says why on the Schedules page.
+
+It cannot change the prompt, the timetable, where it runs or the permission mode. An extra run does
+not count towards **Stop after**; a schedule that had switched off at that number comes back on for
+the one extra run. After **20** extra checks in a row no more can be planned until the timetable runs
+again, or you edit the schedule or switch it on. Switching a schedule off, or changing its timetable,
+cancels a planned check. A schedule you switched off stays off. The History marks these runs **Extra
+check**.
+
+An extra check that finds the chat or session still working, the computer offline, or your access
+expired, is tried again 15 minutes later, or with the schedule's next run if that is sooner. Each try
+counts as one of the 20, so after about 5 hours it gives up: the History shows each try. An agent that
+you moved to stricter permissions than its schedule has can still plan a check, but not leave a note.
+
+A chat run can also make another schedule, under the same rules as any tool that needs approval:
+allowed on **Allow**, left to the reviewer on Auto, refused on **Ask**. A schedule made by a run
+cannot make more, and the runs of one schedule may keep at most **3** running.
+
 ## Chat schedules
 
 **Where it runs** (the **Chat** list; from a chat's menu, that chat is already chosen):
@@ -120,7 +146,8 @@ secret can too, depending on your rows. See [Permissions](agent-permissions.md).
 ### Schedules made by agents
 
 A coding agent can list, create, change, pause and delete schedules on its own computer. The list
-marks them **Created by an agent in ‹session›**.
+marks them **Created by an agent in ‹session›**. In a scheduled run it can also check again, as
+above; pausing or deleting the schedule that started it is how it stops.
 
 **What asks you** (the card shows the whole schedule, or what changes):
 
@@ -128,7 +155,9 @@ marks them **Created by an agent in ‹session›**.
 | -------------------------------------------- | ------- | ---- | ------------------------------------------------ | ----- |
 | List schedules                               | runs    | runs | runs                                             | runs  |
 | Create one                                   | refused | asks | as you set for **Agents**, in Resources → Agents | runs  |
-| Create one from a session a schedule started | refused | asks | asks                                             | runs  |
+| Create one from a session a schedule started | refused | asks | as for **Create one**                            | runs  |
+| Create one, in a run of a run's schedule     | refused | asks | asks                                             | runs  |
+| Plan another check of its own schedule       | runs    | runs | runs                                             | runs  |
 | Pause or delete the schedule that started it | runs    | runs | runs                                             | runs  |
 | Change, pause or delete any other            | refused | asks | asks                                             | runs  |
 
@@ -138,7 +167,8 @@ up to refuse agent actions refuses all changes.
 **Limits:**
 
 - **5** running schedules made by agents per computer.
-- **10** changes an hour per computer. Past that, only pausing and deleting still work.
+- **10** changes an hour per computer. Past that, only pausing, deleting and planning another check
+  still work.
 - **5** changes in ten minutes per session, pausing and deleting included.
 - A schedule is never looser than the session that makes or changes it, and only runs on that computer.
 - They count towards your own limit below.

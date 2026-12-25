@@ -369,6 +369,19 @@
 										{/if}
 									</dl>
 
+									{#if schedule.again && schedule.enabled}
+										<div class="mt-2 text-xs text-ink-muted" data-testid="planned-check">
+											<p>
+												{m["code.schedules.checks_again"]({
+													when: formatWhen(schedule.again.at, schedule.timezone),
+												})}
+											</p>
+											{#if schedule.again.note}
+												<p class="break-words">{schedule.again.note}</p>
+											{/if}
+										</div>
+									{/if}
+
 									{#if schedule.disabledReason && !schedule.enabled}
 										<p
 											class="mt-2 flex items-start gap-1.5 rounded-lg bg-danger-subtle px-2.5 py-1.5 text-xs text-danger"

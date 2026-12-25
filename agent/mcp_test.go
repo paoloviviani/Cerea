@@ -102,7 +102,7 @@ func TestMCPListsTheCoordinationTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		got[tl.Name] = true
 	}
-	for _, want := range []string{"session_list", "session_read", "session_spawn", "session_send", "schedule_list", "schedule_create", "schedule_update", "schedule_delete"} {
+	for _, want := range []string{"session_list", "session_read", "session_spawn", "session_send", "schedule_list", "schedule_create", "schedule_update", "schedule_delete", "schedule_again"} {
 		if !got[want] {
 			t.Errorf("tool %s not offered (got %v)", want, got)
 		}

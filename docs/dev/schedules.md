@@ -18,6 +18,23 @@ is kind-agnostic** (`src/lib/server/schedules/`); two kinds exist, `"agent"` and
   past 2 minutes is downtime: one catch-up if under half the interval late (cap
   1h), else a `missed-downtime` row. Three consecutive `failed` runs disable the
   schedule (the core counts, executors do not). `runNow` takes the same lease.
+- `again.ts`: what a run may do to its own schedule, `planAgain` and `stopByRun`, and their limits.
+  Every write is filtered on the row as read, so a user's switch-off is never undone.
+- **Planned checks.** `again: { at, note }` is one extra run; `nextRunAt` stays the one instant the
+  scheduler claims: the earlier of the next timetable occurrence (ignored at `maxOccurrences`) and
+  `again.at`. `claimDue` says which is due (both: one timetable run, with the note), takes `again` off
+  in the same update, and counts `extraRuns` (back to 0 when the timetable fires or the user edits). A check whose run was
+  skipped or found the computer offline is planned again (`tryCheckLater`).
+  An `again` run does not count towards `maxOccurrences`, is made up if under an hour late, and at the
+  cap leaves the schedule off unless it planned another. The cap switch-off is filtered on the row, so
+  a check planned during the run survives it; every fault switch-off drops `again`. A schedule off
+  only by its cap (`offByCapOnly`) is the one kind a run can switch back on.
+- **A run's note** is the previous run's model's text: it goes after the prompt (`noteLine`), and
+  such a run's prompt is never counted as the user's words (ADR 0156).
+- **Creating from a run**: `createdBy.byRunOf` names the schedule whose run made one. Its runs, and
+  every run on Ask, are not offered the chat's `schedule` tool, and the runs of one schedule keep at most 3 running. The chat
+  run's tools are `this_schedule` (no gate) and `schedule` (the usual gate); a machine uses the
+  `schedule.again` call.
 - `store.ts`: owner-scoped CRUD. Another person's id is a 404, never a 403. The
   per-user cap (`CHAT_SCHEDULES_MAX_PER_USER`, 20) is settled after the insert, so
   racing creates cannot exceed it. `limits.ts` holds the kill switch
@@ -80,7 +97,7 @@ caller's own, paired. Things that bite:
   absent or a person (an agent can rewrite any `agent` schedule's prompt on its machine), so old `agent`
   rows are never trusted;
 - **agents make schedules too**: `server/code/machineCalls.ts` answers the
-  machine's `call` frames (`schedule.context|list|create|update|delete`) as the
+  machine's `call` frames (`schedule.context|list|create|update|delete|again`) as the
   device's owner, through `createSchedule`/`updateSchedule` and this executor's
   `validateTarget`, with the agent's own refusals on top (mode no looser than the caller's, 5 running agent-made schedules per
   machine, 10 changes per machine per hour with pause/delete exempt, this
@@ -91,8 +108,9 @@ caller's own, paired. Things that bite:
   sends a `call` from tests;
 - **every scheduled prompt starts with one header line**
   (`schedules/runHeader.ts`): `[Scheduled run of "<name>", <timetable>
-(<timezone>); previous run <ago | none>; coordination: <keys | none>]`, a
-  blank line, then the prompt as written. It is not stored on the schedule.
+(<timezone>); previous run <ago | none>; [an extra check ...;] you can check again later or stop
+this schedule]`, a blank line (then the previous run's note and another, if the run left one), then
+  the prompt as written. None of it is stored on the schedule.
   galopin's `delegation` skill (`agent/internal/backend/opencode/skill.go`) has
   a "When you run on a schedule" and a "Scheduling work" section that read it;
   change the header and the skill together;
@@ -106,7 +124,8 @@ caller's own, paired. Things that bite:
   `locals` whose `token` is the user's own and `scheduledRun` set; do not write a second
   pipeline. A new chat is made with `conversation/create.ts`. `locals.scheduledRun` is what the pipeline reads: the
   prompt says Python cannot run (`preprompt.executionAvailable`), `getEnabledBuiltinTools`
-  drops every `mayPark` tool (the sandbox, questions) and the `schedule` tool, and
+  drops every `mayPark` tool (the sandbox, questions), offers `this_schedule` and, unless a run made
+  the schedule, `schedule`, and
   `executeToolCalls({ toolApproval.unattended })` refuses what would open an approval card
   in the sub-agent's words. Anything new that parks the turn must set `mayPark`.
 - **The run returns once the turn ends or after `chatRunConfig.earlyWindowMs` (25 s)**,

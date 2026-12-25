@@ -111,6 +111,8 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	expect(toolNames).not.toContain("execute_code");
 	expect(toolNames).not.toContain("ask_user_question");
 	expect(toolNames).not.toContain("schedule");
+	// It may plan another check of its own schedule, or stop it.
+	expect(toolNames).toContain("this_schedule");
 
 	// The chat reads unread in the sidebar until it is opened.
 	await page.goto(`${E2E_APP_BASE}/tools/schedules`);

@@ -493,6 +493,7 @@ describe("schedule.create", () => {
 		expect(ok(await machine.call("schedule.context"))).toEqual({
 			scheduledRunOf: null,
 			enabled: false,
+			byRun: false,
 		});
 		expect(await collections.schedules.countDocuments({})).toBe(0);
 	});
@@ -635,12 +636,14 @@ describe("schedule.context and self", () => {
 		expect(ok(await machine.call("schedule.context"))).toEqual({
 			scheduledRunOf: null,
 			enabled: true,
+			byRun: false,
 		});
 		const theirs = await personSchedule(deviceId);
 		await recordRun(theirs._id, session.id);
 		expect(ok(await machine.call("schedule.context"))).toEqual({
 			scheduledRunOf: theirs._id.toString(),
 			enabled: true,
+			byRun: false,
 		});
 		// A subagent of that run: found through its root.
 		const child = addSession(machine, { parentId: session.id });
@@ -677,5 +680,95 @@ describe("schedule.context and self", () => {
 			await machine.call("schedule.update", { id: mine._id.toString(), paused: true })
 		);
 		expect(res.schedule).toMatchObject({ self: true, paused: true });
+	});
+});
+
+describe("schedule.again", () => {
+	async function recordRun(
+		scheduleId: ObjectId,
+		sessionId: string,
+		status: "sent" | "skipped-still-running" = "sent"
+	) {
+		await collections.scheduleRuns.insertOne({
+			_id: new ObjectId(),
+			scheduleId,
+			userId: person.user._id,
+			kind: "agent",
+			scheduledFor: new Date(),
+			firedAt: new Date(),
+			status,
+			trigger: "schedule",
+			scheduleName: "x",
+			result: { type: "agent-session", ids: { deviceId, workspaceId: "ws1", sessionId } },
+		});
+	}
+
+	it("plans a check of the schedule the session is a run of, outside the hourly limit", async () => {
+		const own = await personSchedule(deviceId, { maxOccurrences: 3 });
+		await recordRun(own._id, session.id);
+		for (let i = 0; i < MAX_CALLS_PER_HOUR + 1; i++) {
+			ok(await machine.call("schedule.again", { inMinutes: 30, note: "look" }));
+		}
+		const result = ok(await machine.call("schedule.again", { inMinutes: 45, note: "look" }));
+		expect(result.schedule).toMatchObject({
+			id: own._id.toString(),
+			self: true,
+			again: { note: "look", at: expect.stringMatching(/Z$/) },
+		});
+		expect(
+			await collections.codeAudit.countDocuments({ action: "schedule.again", outcome: "ok" })
+		).toBe(MAX_CALLS_PER_HOUR + 2);
+		// And it has not used up the budget of the other changes.
+		ok(await machine.call("schedule.create", createArgs()));
+	});
+
+	it("is refused outside a scheduled run, with bad arguments and at the limit", async () => {
+		refused(await machine.call("schedule.again", { inMinutes: 30 }), "invalid", /not a scheduled/);
+		const own = await personSchedule(deviceId, { maxOccurrences: 3 });
+		await recordRun(own._id, session.id);
+		refused(await machine.call("schedule.again", {}), "invalid", /inMinutes or at/);
+		refused(await machine.call("schedule.again", { at: "2031-01-01T10:00" }), "invalid");
+		refused(await machine.call("schedule.again", { inMinutes: 5 }), "invalid", /15 minutes/);
+		await collections.schedules.updateOne({ _id: own._id }, { $set: { extraRuns: 20 } });
+		refused(await machine.call("schedule.again", { inMinutes: 30 }), "limit", /Tell the user/);
+	});
+
+	it("is about the schedule that runs here, not one skipped because this session was busy", async () => {
+		const own = await personSchedule(deviceId, { maxOccurrences: 3 });
+		const other = await personSchedule(deviceId, { maxOccurrences: 3 });
+		await recordRun(own._id, session.id);
+		await recordRun(other._id, session.id, "skipped-still-running");
+		const result = ok(await machine.call("schedule.again", { inMinutes: 30 }));
+		expect(result.schedule).toMatchObject({ id: own._id.toString() });
+		expect((await getSchedule(person.user._id, other._id.toString())).again).toBeUndefined();
+	});
+
+	it("takes no note for a run with looser permissions than the session's", async () => {
+		const own = await personSchedule(deviceId, { maxOccurrences: 3 });
+		await collections.schedules.updateOne(
+			{ _id: own._id },
+			{ $set: { "target.permissionMode": "allow" } }
+		);
+		await recordRun(own._id, session.id);
+		const ask = { caller: { permissionMode: "ask" as const } };
+		refused(
+			await machine.call("schedule.again", { inMinutes: 30, note: "do it" }, ask),
+			"forbidden",
+			/without one/
+		);
+		ok(await machine.call("schedule.again", { inMinutes: 30 }, ask));
+	});
+
+	it("stamps what a scheduled run creates, and says so to that schedule's runs", async () => {
+		const own = await personSchedule(deviceId);
+		await recordRun(own._id, session.id);
+		const made = await createViaCall();
+		const row = await getSchedule(person.user._id, made.id);
+		expect(row.createdBy).toMatchObject({ kind: "agent", byRunOf: own._id.toString() });
+		const child = addSession(machine);
+		await recordRun(row._id, child.id);
+		expect(ok(await machine.call("schedule.context", {}, { sessionId: child.id }))).toMatchObject({
+			byRun: true,
+		});
 	});
 });

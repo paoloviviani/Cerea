@@ -40,6 +40,11 @@ declare global {
 			 * nobody is watching, so no browser sandbox, no approval cards, no questions.
 			 */
 			scheduledRun?: {
+				/**
+				 * The schedule this turn is a run of: what `this_schedule` acts on. Absent on a woken
+				 * turn, which is no schedule's run.
+				 */
+				scheduleId?: string;
 				permissionMode: "ask" | "allow";
 				/**
 				 * A chat picking up after a coding-agent session it started ended (ADR 0106): a tool that needs

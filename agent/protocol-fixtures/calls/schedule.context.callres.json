@@ -11,7 +11,8 @@
 		"ok": true,
 		"result": {
 			"scheduledRunOf": null,
-			"enabled": true
+			"enabled": true,
+			"byRun": false
 		}
 	}
 }
