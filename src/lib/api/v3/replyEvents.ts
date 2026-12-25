@@ -51,6 +51,12 @@ export const partSchema = z
 				"For an artifact update, the replacements to make: while the block is still arriving, those completed so far."
 			),
 		deleted: z.boolean().optional().describe("The user deleted this version: no content."),
+		whole: z
+			.string()
+			.optional()
+			.describe(
+				"For an artifact update of a deleted version: the whole text after it, since `edits` have nothing to be made in. Only in the list of messages."
+			),
 		separate,
 	})
 	.meta({ id: "Part" });

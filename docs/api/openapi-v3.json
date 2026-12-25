@@ -50002,6 +50002,10 @@
 						"description": "The user deleted this version: no content.",
 						"type": "boolean"
 					},
+					"whole": {
+						"description": "For an artifact update of a deleted version: the whole text after it, since `edits` have nothing to be made in. Only in the list of messages.",
+						"type": "string"
+					},
 					"separate": {
 						"description": "Of reasoning: the model sent it beside its text, not inside it.",
 						"type": "boolean"

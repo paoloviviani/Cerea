@@ -436,6 +436,53 @@ describe("GET messages", () => {
 		expect(reply.parts).toMatchObject([{ type: "artifact", text: "", deleted: true }]);
 	});
 
+	it("gives an app the whole text of a version made on a deleted one", async () => {
+		const update = (from: string, to: string) =>
+			`<artifact identifier="x" type="update"><old_str>${from}</old_str><new_str>${to}</new_str></artifact>`;
+		const c = await finished([
+			token('<artifact identifier="x" type="code">one two three</artifact>'),
+		]);
+		const answer = (id: string, content: string, ancestors: string[]) => ({
+			id,
+			from: "assistant",
+			content,
+			ancestors,
+			children: [],
+		});
+		await collections.conversations.updateOne({ _id: c.conv._id }, {
+			$set: { prunedArtifactVersions: ["a:0", "b:0"] },
+			$push: {
+				messages: {
+					$each: [
+						answer("b", update("one", "1"), ["s", "u", "a"]),
+						answer("c", update("two", "2"), ["s", "u", "a", "b"]),
+						answer("d", update("three", "3"), ["s", "u", "a", "b", "c"]),
+						// Another branch, on the first version.
+						answer("e", update("one", "uno"), ["s", "u", "a"]),
+					],
+				},
+			},
+		} as never);
+		const parts = async (headers: { cookie: string }, query = "") =>
+			Object.fromEntries(
+				(await listed({ ...c, headers }, query)).items.map((m: Json) => [
+					m.id,
+					(m.parts as Json[])[0],
+				])
+			);
+		const app = await parts((await asApp(c)).headers);
+		expect(app.b).toMatchObject({ text: "", deleted: true });
+		expect(app.b.whole).toBeUndefined();
+		expect(app.c).toMatchObject({ operation: "update", whole: "1 2 three" });
+		expect(app.d.whole).toBeUndefined();
+		expect(app.d.edits).toEqual([{ old: "three", new: "3" }]);
+		expect(app.e.whole).toBe("uno two three");
+		// In pages too, with the versions before on another page.
+		const paged = await parts((await asApp(c)).headers, "?leaf=d&limit=2");
+		expect(Object.keys(paged).sort()).toEqual(["c", "d"]);
+		expect(paged.c.whole).toBe("1 2 three");
+	});
+
 	it("names files by their stable ids, with no hash and no bytes", async () => {
 		const c = await chat();
 		const { conversationFileId } = await import("#lib/server/files/fileIds.ts");

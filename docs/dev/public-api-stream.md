@@ -28,6 +28,11 @@ event up to that number.
 part with `operation: "update"` has no text; `edits` are its replacements, those completed so far
 while the block is still arriving.
 
+A version the user deleted, or that the limit on kept versions removed, has `deleted: true` and no
+content. An update made on it could not be applied, so the list of messages gives the whole text
+after it as `whole`. Use it where the version before is a deleted one, and `edits` everywhere else:
+on another branch the same update can follow a version that is there.
+
 **Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each is one object:
 `type`, `subtype` for `tool`, `elicitation`, `codeExecution` and `reasoning`, `id` (what it is
 about), `afterPart` (how many parts come before it), and the rest under the field named as its
