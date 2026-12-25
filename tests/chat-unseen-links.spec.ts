@@ -23,9 +23,9 @@ test("@smoke an invented link is marked, the user's is not", async ({ page, mock
 		await expect(
 			answer.locator('a[href="https://site.org/invented"] + [data-link-mark]')
 		).toHaveCount(1);
-		await expect(marks).toHaveAccessibleName("Not found or opened in this chat");
+		await expect(marks).toHaveAccessibleName("Not seen in this chat");
 		await expect(answer.locator("[data-link-note]")).toHaveText(
-			"The assistant did not find or open this page in this chat. Check the link before you rely on it."
+			"Links with this mark did not appear in anything this chat read or was given. Check them before you rely on them."
 		);
 		await expect(answer.locator("[data-link-note]")).toBeVisible();
 	};

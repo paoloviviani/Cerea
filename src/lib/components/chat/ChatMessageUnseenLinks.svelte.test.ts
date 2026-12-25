@@ -20,7 +20,7 @@ const message = (extra: object = {}) => ({
 const props = (extra: object = {}, loading = false) =>
 	({ message: message(extra), loading, isLast: true, readOnly: false }) as never;
 
-const MARK = "Not found or opened in this chat";
+const MARK = "Not seen in this chat";
 const marks = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>("[data-link-mark]")];
 const note = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-link-note]");
 const rendered = (el: HTMLElement) =>
@@ -41,15 +41,18 @@ describe("links the chat never saw", () => {
 		await vi.waitFor(() =>
 			expect(getComputedStyle(note(container) as Element).display).toBe("flex")
 		);
-		expect(note(container)?.textContent).toContain("did not find or open these pages");
+		expect(note(container)?.textContent).toContain("Links with this mark did not appear");
 		expect(note(container)?.closest("[data-exclude-from-copy]")).not.toBeNull();
 		expect(marks(container)[0].hasAttribute("data-exclude-from-copy")).toBe(true);
 	});
 
-	it("speaks of one page as one", async () => {
-		const { container } = await render(ChatMessage, props({ unseenLinks: ["https://site.org/b"] }));
+	it("gives a chip the address without its line numbers", async () => {
+		const { container } = await render(MarkdownRenderer, {
+			content: "x 【4†https://site.org/d†L1-L3】",
+			marks: { keys: unseenLinks, label: MARK },
+		});
 		await vi.waitFor(() => expect(marks(container)).toHaveLength(1));
-		expect(note(container)?.textContent).toContain("did not find or open this page");
+		expect(container.querySelector("a")?.getAttribute("href")).toBe("https://site.org/d");
 	});
 
 	it("shows no line when no marked link is drawn", async () => {

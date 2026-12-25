@@ -66,7 +66,7 @@ export const messageSchema = z
 			.array(z.string())
 			.optional()
 			.describe(
-				"On a reply: web links in it that the chat never found, opened or was given. Compare a link with these as `https://host/path?query`: host without `www.`, no fragment, trailing slash or tracking parameters. A link left out is not verified."
+				"On a reply: web links in it that did not appear in anything the chat read or was given. Compare a link with these as `https://host/path?query`: host without `www.`, no fragment, trailing slash or tracking parameters. A link left out is not verified."
 			),
 		score: z.number().int().optional(),
 		route: z

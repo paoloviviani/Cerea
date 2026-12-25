@@ -48,6 +48,7 @@ import { findSettings } from "#lib/server/settingsStore.ts";
 import type { PreparedTurn } from "#lib/server/generation/startTurn.ts";
 import { deliver } from "#lib/server/generation/waitingMessages.ts";
 import { checkAnswerLinks } from "#lib/server/linkCheck/index.ts";
+import type { GivenText } from "#lib/server/textGeneration/types.ts";
 
 /** A preview of a call still being written: never logged. */
 export type DraftUpdate = MessageArtifactDraftUpdate | MessageToolDraftUpdate;
@@ -128,7 +129,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 	let disarmTurnCap: () => void = () => {};
 	let abortMarkerWatcher: ReturnType<typeof setInterval> | undefined;
 
-	const givenTexts: string[] = [];
+	const givenTexts: GivenText[] = [];
 	let finalAnswerReceived = false;
 	// A turn can end having produced no text and still have done something —
 	// a tool call that parked the turn is the case that matters. Without this
@@ -587,6 +588,9 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		// turn state contradicted, and every client re-attached to it forever.
 		let saveFailed = false;
 		try {
+			// Before asking whether the run was overtaken: it takes time, and the save must follow
+			// that question closely.
+			await checkAnswerLinks(conv, messageToWriteTo, givenTexts);
 			const overtaken = (await writer.isSuperseded()) || (await turnHeldByAnother(turnKey));
 			if (overtaken) {
 				logger.warn(
@@ -594,7 +598,6 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 					"[generation] run overtaken by a newer producer; not persisting its snapshot"
 				);
 			} else {
-				await checkAnswerLinks(conv, messageToWriteTo, givenTexts);
 				// Content first: whoever sees the turn end must find the answer already saved.
 				try {
 					// Nobody typed a scheduled or woken turn: its answer is unread until the chat is

@@ -32,7 +32,7 @@ import plaintext from "highlight.js/lib/languages/plaintext";
 import { parseIncompleteMarkdown } from "./parseIncompleteMarkdown";
 import { parseMarkdownIntoBlocks } from "./parseBlocks";
 import { parseFileBlockInfo } from "./fileBlock";
-import { linkKey } from "./linkKey";
+import { chipUrl, linkKey } from "./linkKey";
 import {
 	escapeHTML,
 	linkMarksKey,
@@ -461,7 +461,7 @@ function markerFor(marks: LinkMarks | undefined): Marker {
 }
 
 function chipFor(inner: string, sources: SimpleSource[], marker: Marker): string {
-	const url = /https?:\/\/[^\s】]+/i.exec(inner)?.[0];
+	const url = chipUrl(inner);
 	let href: string | undefined;
 	let label = "";
 	if (url) {

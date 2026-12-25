@@ -1282,9 +1282,7 @@
 						class="mt-2 hidden items-start gap-2 text-xs text-ink-muted select-none group-has-[[data-link-mark]]/answer:flex"
 					>
 						<IconUnseenLink class="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden="true" />
-						{linkMarks.keys.length === 1
-							? m["chat.link_check.note_one"]()
-							: m["chat.link_check.note_many"]()}
+						{m["chat.link_check.note"]()}
 					</p>
 				{/if}
 				<!-- The ridge trails the last block while the turn runs, unless an empty text block

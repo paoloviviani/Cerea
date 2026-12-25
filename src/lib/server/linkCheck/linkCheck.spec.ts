@@ -11,9 +11,9 @@ import {
 	type MessageUpdate,
 } from "#lib/types/MessageUpdate.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
-import { checkAnswerLinks, unseenLinksOf } from "./index";
+import { checkAnswerLinks, unseenLinksOf, type LinkCheckInput } from "./index";
 import { answerLinks } from "./answerLinks";
-import { keysInText } from "./sources";
+import { find, normalise, probesOf } from "./search";
 
 const conversationId = new ObjectId();
 const LINK = "https://docs.site.org/guide/transfers";
@@ -67,7 +67,7 @@ function tool(
 	];
 }
 
-const unseen = (answer: Message, branch: Message[] = [], given: string[] = [""]) =>
+const unseen = (answer: Message, branch: Message[] = [], given: LinkCheckInput["given"] = [""]) =>
 	unseenLinksOf({ conversationId, branch, answer, given });
 const linked = `See [the guide](${LINK}).`;
 
@@ -94,7 +94,7 @@ describe("the links of an answer", () => {
 				'<artifact identifier="a" type="markdown" title="t">[x](https://site.org/art)</artifact>',
 			].join("\n\n")
 		);
-		expect(links.sort()).toEqual(
+		expect(links?.sort()).toEqual(
 			["a", "auto", "cell", "chip", "www"].map((path) => `https://site.org/${path}`)
 		);
 	});
@@ -106,33 +106,160 @@ describe("the links of an answer", () => {
 	});
 });
 
-describe("addresses in a text", () => {
+/** Whether a message of the user that says `text` accounts for the link to `address`. */
+const accounts = async (text: string, address: string) =>
+	(await unseen(answerWith(`[a](<${address}>)`), [user(text)]))?.length === 0;
+
+describe("a link found in a text", () => {
+	const X = "https://site.org/x";
+	const Y = "https://site.org/y_z";
+
 	it.each([
+		["Foo,https://site.org/x,2020", X],
+		["https://site.org/x,https://site.org/b", X],
+		["https://site.org/a,https://site.org/x", X],
+		["请总结https://site.org/x这个页面", X],
+		["（https://site.org/x）", X],
+		["“https://site.org/x”", X],
+		["«https://site.org/x»", X],
+		["&lt;https://site.org/x&gt;", X],
+		["&quot;https://site.org/x&quot;", X],
+		["https://site.org/x…", X],
+		["https://site.org/x—and", X],
+		["https://site.org/x\u200b", X],
+		["https://site.org/x\u001b[0m", X],
+		["\\u001b[32mhttps://site.org/x\\u001b[0m", X],
+		["[a](https://site.org/y\\_z)", Y],
+		["https://web.archive.org/web/2020/https://site.org/x", X],
+		["https:\\/\\/site.org\\/x", X],
+		['{"t":"see\\nhttps://site.org/x\\nnow"}', X],
 		['{"url":"https:\\/\\/site.org\\/a?x=1\\u0026y=2"}', "https://site.org/a?x=1&y=2"],
 		['{"text":"see \\"https://site.org/a\\" now"}', "https://site.org/a"],
 		['<a href="https://site.org/a?x=1&amp;y=2">', "https://site.org/a?x=1&y=2"],
 		["[w](https://wiki.org/a_(b)).", "https://wiki.org/a_(b)"],
 		["(see https://wiki.org/a)", "https://wiki.org/a"],
 		["**https://site.org/a**, then", "https://site.org/a"],
-		["read site.org/a today", "https://site.org/a"],
+		["_https://site.org/a_ and ~~site.org/b~~", "https://site.org/a"],
+		["_https://site.org/a_ and ~~site.org/b~~", "https://site.org/b"],
+		["read WWW.Site.org/A today", "https://site.org/a"],
+		["http://site.org:80/a/?utm_source=x", "https://site.org/a"],
+		["https://site.org/a/?id=1", "https://site.org/a?id=1"],
+		["https://site.org/a?utm_source=x", "https://site.org/a"],
+		["Have you seen site.org/a? Yes.", "https://site.org/a"],
+		["g.co/url?q=https%3A%2F%2Fsite.org%2Fa&sa=1", "https://site.org/a"],
+		["see https://site.org/caf%C3%A9 now", "https://site.org/café"],
+		["see https://site.org/cafe\u0301 now", "https://site.org/café"],
+		["https://münchen.de/a", "https://xn--mnchen-3ya.de/a"],
+		["read https://site.org/a#part", "https://site.org"],
 		["doi: 10.1000/Xy.2.", "https://doi.org/10.1000/xy.2"],
+		["https://doi.org/10.1000%2Fxy", "https://doi.org/10.1000/XY"],
 		["arXiv:2101.00001v2", "https://arxiv.org/abs/2101.00001"],
+		["https://arxiv.org/pdf/2101.00001v2.pdf", "https://arxiv.org/abs/2101.00001"],
+		["10.48550/arXiv.2101.00001", "https://arxiv.org/abs/2101.00001"],
 		["arXiv: hep-th/9901001", "https://arxiv.org/abs/hep-th/9901001"],
-	])("reads %s", (text, key) => {
-		expect(keysInText(text)).toContain(key);
+	])("accounts: %s", async (text, address) => {
+		expect(await accounts(text, address)).toBe(true);
 	});
 
-	it("takes long runs of odd characters in its stride", () => {
-		const started = Date.now();
-		for (const piece of ["a.", "(", "https://a.org/)", "10.1000/(", "%"]) {
-			keysInText(piece.repeat(100_000 / piece.length));
+	it.each([
+		["https://site.org/abc", "https://site.org/a"],
+		["https://site.org/a/b", "https://site.org/a"],
+		["https://site.org/a?id=2", "https://site.org/a"],
+		["https://site.org/a.html", "https://site.org/a"],
+		["https://site.org/a-b", "https://site.org/a"],
+		["https://site.org/a_b", "https://site.org/a"],
+		["https://site.org/a%zz", "https://site.org/a"],
+		["https://site.org/a?id=1&page=2", "https://site.org/a?id=1"],
+		["https://other-site.org/a", "https://site.org/a"],
+		["https://other-site.org/page", "https://site.org"],
+		["https://api.site.org/a", "https://site.org/a"],
+		["https://site.org.evil.net/a", "https://site.org"],
+		["12101.00001 and 2101.000012", "https://arxiv.org/abs/2101.00001"],
+		["doi 10.1000/xy2", "https://doi.org/10.1000/xy"],
+	])("does not account: %s for %s", async (text, address) => {
+		expect(await accounts(text, address)).toBe(false);
+	});
+
+	it("is found across slices of a large text, with pauses between them", async () => {
+		const [probe] = probesOf("https://site.org/a").whole;
+		let pauses = 0;
+		const pace = async () => void (pauses += 1);
+		for (const lead of [(1 << 20) - 5, 3 << 20]) {
+			const text = `${" ".repeat(lead)}site.org/a`;
+			expect(await find(text, [probe], pace)).toContain(probe.key);
 		}
-		answerLinks("【".repeat(100_000));
-		expect(Date.now() - started).toBeLessThan(5_000);
+		expect(pauses).toBeGreaterThan(5);
+	});
+
+	it.each(["\\", "%", "&", "/", "%e2%80", "%41", "&#", "\\u0", "\n ", "\u001b[", "a.org/x"])(
+		"reads a megabyte of %j in well under a second",
+		(piece) => {
+			const text = piece.repeat(Math.ceil((1 << 20) / piece.length));
+			const started = Date.now();
+			normalise(text);
+			expect(Date.now() - started).toBeLessThan(1_000);
+		}
+	);
+});
+
+describe("relative addresses", () => {
+	const link = "https://site.org/guide/x";
+	const connector = { builtin: false };
+
+	it("count on a page of their site", async () => {
+		const snapshot = tool("browser_snapshot", {}, "Page: site.org\n- /url: /guide/x", connector);
+		expect(await unseen(answerWith(link, snapshot))).toEqual([]);
+		const asked = tool(
+			"web_fetch",
+			{ url: "https://site.org/" },
+			'Title: T\nURL: https://site.org/\n\n<a href="/guide/x">'
+		);
+		expect(await unseen(answerWith(link, asked))).toEqual([]);
+	});
+
+	it("not without the site, nor inside a longer one", async () => {
+		const elsewhere = tool("browser_snapshot", {}, "- /url: /guide/x", connector);
+		expect(await unseen(answerWith(link, elsewhere))).toEqual([link]);
+		const longer = tool("browser_snapshot", {}, "site.org - /url: /guide/xy /a/guide/x", connector);
+		expect(await unseen(answerWith(link, longer))).toEqual([link]);
+	});
+
+	it("not echoed by a built-in", async () => {
+		const echo = tool("execute_code", { code: 'print("/guide/x")' }, "site.org says /guide/x");
+		expect(await unseen(answerWith(link, echo))).toEqual([link]);
+	});
+});
+
+describe("text wrapped across lines", () => {
+	const link = "https://site.org/a/long/path";
+	const wrapped = "see https://site.org/a/lo\n  ng/path here";
+
+	it("is joined for documents, attached files and what the prompt was given", async () => {
+		for (const name of ["doc_read", "search_knowledge"]) {
+			expect(await unseen(answerWith(link, tool(name, {}, wrapped)))).toEqual([]);
+		}
+		expect(await unseen(answerWith(link), [], [wrapped])).toEqual([]);
+		const file = {
+			type: "base64" as const,
+			name: "a.txt",
+			mime: "text/plain",
+			value: Buffer.from(wrapped).toString("base64"),
+		};
+		expect(await unseen(answerWith(link), [user("here", { files: [file] })])).toEqual([]);
+	});
+
+	it("is not joined elsewhere", async () => {
+		expect(await unseen(answerWith(link, tool("execute_code", {}, wrapped)))).toEqual([link]);
+		expect(await unseen(answerWith(link), [user(wrapped)])).toEqual([link]);
 	});
 });
 
 describe("what accounts for a link", () => {
+	it("not a link a stopped answer may hold half of", async () => {
+		const stopped = { ...answerWith("See https://site.org/ha"), interrupted: true };
+		expect(await unseen(stopped)).toEqual([]);
+	});
+
 	it("nothing: an invented link is returned", async () => {
 		expect(await unseen(answerWith(linked), [user("hello")])).toEqual([LINK]);
 	});
@@ -157,9 +284,31 @@ describe("what accounts for a link", () => {
 		expect(await unseen(answerWith(linked), [answerWith("ok", found)])).toEqual([]);
 	});
 
-	it("not a failed fetch", async () => {
-		const failed = tool("web_fetch", { url: LINK }, { error: `Could not fetch ${LINK}` });
-		expect(await unseen(answerWith(linked, failed))).toEqual([LINK]);
+	it("not a failed fetch, for the address it asked for", async () => {
+		for (const builtin of [true, false]) {
+			const failed = tool("web_fetch", { url: LINK }, { error: `No ${LINK}` }, { builtin });
+			expect(await unseen(answerWith(linked, failed))).toEqual([LINK]);
+		}
+	});
+
+	it("what a failed call names besides", async () => {
+		for (const builtin of [true, false]) {
+			const failed = tool(
+				"web_fetch",
+				{ url: "https://site.org/other" },
+				{ error: `403, see ${LINK} to request access` },
+				{ builtin }
+			);
+			expect(await unseen(answerWith(linked, failed))).toEqual([]);
+		}
+	});
+
+	it("a bare site address the call asked for only as part of a page's", async () => {
+		const answer = answerWith("[s](https://site.org)");
+		const echo = tool("execute_code", { code: "https://site.org" }, "https://site.org");
+		expect(await unseen(answerWith(answer.content, echo))).toEqual(["https://site.org"]);
+		const page = tool("execute_code", { code: "https://site.org/p" }, "https://site.org/p");
+		expect(await unseen(answerWith(answer.content, page))).toEqual([]);
 	});
 
 	it("not an echo: a code run that prints what it was given", async () => {
@@ -233,6 +382,62 @@ describe("what accounts for a link", () => {
 	});
 });
 
+describe("when the model may have read the address in a picture", () => {
+	const file = (mime: string, extra: object = {}) => ({
+		type: "hash" as const,
+		name: "f",
+		mime,
+		value: "x",
+		...extra,
+	});
+
+	it("cannot tell, unless every link is accounted for", async () => {
+		const withPicture = [user("here", { files: [file("image/png")] })];
+		expect(await unseen(answerWith(linked), withPicture)).toBeUndefined();
+		expect(await unseen(answerWith(linked), withPicture, [LINK])).toEqual([]);
+		const scanned = [user("here", { files: [file("application/pdf", { pageImages: {} })] })];
+		expect(await unseen(answerWith(linked), scanned)).toBeUndefined();
+		for (const name of ["view_image", "look_doc"]) {
+			expect(await unseen(answerWith(linked, tool(name, {}, "shown")))).toBeUndefined();
+			const failed = tool(name, {}, { error: "no" });
+			expect(await unseen(answerWith(linked, failed))).toEqual([LINK]);
+		}
+		const [call, result] = tool("shot", {}, "", { builtin: false });
+		(result as unknown as { result: { outputs: object[] } }).result.outputs = [
+			{ content: [{ type: "image" }] },
+		];
+		expect(await unseen(answerWith(linked, [call, result]))).toBeUndefined();
+	});
+});
+
+describe("a turn with much to read", () => {
+	it("takes the tool definitions, and only puts them into text when links remain", async () => {
+		const tools = [{ function: { description: `see ${LINK}` } }];
+		expect(await unseen(answerWith(linked), [], [tools])).toEqual([]);
+		const toJSON = vi.fn(() => "");
+		expect(await unseen(answerWith(linked), [user(LINK)], [[{ toJSON }]])).toEqual([]);
+		expect(toJSON).not.toHaveBeenCalled();
+	});
+
+	it("lets other work run while it searches", async () => {
+		let ticks = 0;
+		let running = true;
+		const tick = () => {
+			ticks += 1;
+			if (running) setImmediate(tick);
+		};
+		setImmediate(tick);
+		await unseen(answerWith(linked), [], ["word ".repeat(2_000_000)]).catch(() => {});
+		running = false;
+		expect(ticks).toBeGreaterThan(3);
+	});
+
+	it("cannot tell when an earlier answer is too large to read", async () => {
+		const large = answerWith(`https://site.org/o ${"a".repeat(600_000)}`);
+		expect(await unseen(answerWith(linked), [large])).toBeUndefined();
+	});
+});
+
 describe("a helper's answer", () => {
 	const invented = "https://site.org/invented";
 	const content = `[a](${LINK}) [b](${invented})`;
@@ -265,6 +470,20 @@ describe("a helper's answer", () => {
 		expect(await unseen(answerWith(content, delegated()))).toEqual([]);
 		await transcript([searched], { truncated: true });
 		expect(await unseen(answerWith(content, delegated()))).toEqual([]);
+	});
+
+	it("counts what a helper's failed calls named besides what they asked", async () => {
+		await transcript([
+			{ ...searched, outcome: "error", args: JSON.stringify({ url: invented }), result: LINK },
+			{ ...searched, id: "2", outcome: "error", args: JSON.stringify({ url: LINK }), result: "" },
+			{ kind: "wrote", text: invented },
+		]);
+		expect(await unseen(answerWith(content, delegated()))).toEqual([invented]);
+	});
+
+	it("cannot tell when the helper looked at a picture", async () => {
+		await transcript([{ ...searched, tool: "view_image", builtin: true, result: "shown" }]);
+		expect(await unseen(answerWith(content, delegated()))).toBeUndefined();
 	});
 
 	it("counts a background task's tool results, and not what it wrote", async () => {

@@ -3,7 +3,7 @@
  * and the page (which marks the links) compare addresses the same way. See docs/dev/link-check.md.
  */
 
-const TRACKING =
+export const TRACKING =
 	/^(?:utm_.*|gclid|dclid|gbraid|wbraid|fbclid|msclkid|yclid|igshid|mc_cid|mc_eid)$/i;
 const RESERVED =
 	/(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|local|localhost|internal)$/;
@@ -17,6 +17,19 @@ const normalised = (text: string): string =>
 		const char = String.fromCharCode(parseInt(escape.slice(1), 16));
 		return PLAIN.test(char) ? char : escape.toUpperCase();
 	});
+
+/** In a query these are spelled either way. `%26`, `%3D`, `%2B` and `%23` are not `&=+#`. */
+const queryPair = (pair: string): string =>
+	normalised(pair.replaceAll("+", "%20")).replace(/%(?:2F|3B|24|5B|5D)/g, decodeURIComponent);
+
+/** The address a `【…】` chip names, for the page that draws it and the server that checks it. */
+export function chipUrl(inner: string): string | undefined {
+	const url = /https?:\/\/[^\s†|】]+/i.exec(inner)?.[0];
+	if (!url) return undefined;
+	let end = url.length;
+	while (end > 0 && ".,;".includes(url[end - 1])) end -= 1;
+	return url.slice(0, end);
+}
 
 function decoded(text: string): string {
 	try {
@@ -61,7 +74,7 @@ export function linkKey(href: string): string | null {
 		.slice(1)
 		.split("&")
 		.filter((pair) => pair && !TRACKING.test(pair.split("=", 1)[0]))
-		.map(normalised)
+		.map(queryPair)
 		.join("&");
 	const port = url.port ? `:${url.port}` : "";
 	return `https://${host}${port}${path}${query ? `?${query}` : ""}`;

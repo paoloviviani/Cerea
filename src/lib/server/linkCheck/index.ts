@@ -8,6 +8,7 @@ import { appConfig } from "#lib/server/appConfig.ts";
 import { collections } from "#lib/server/database.ts";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import { logger } from "#lib/server/logger.ts";
+import type { GivenText } from "#lib/server/textGeneration/types.ts";
 import { buildEntries } from "#lib/server/subAgentTranscripts/entries.ts";
 import {
 	COMPACTED_NOTE,
@@ -25,10 +26,12 @@ import { linkKey } from "#lib/utils/linkKey.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { requestedAddress } from "#lib/utils/webAddress.ts";
 import { answerLinks } from "./answerLinks.ts";
-import { keysInText, stringsIn } from "./sources.ts";
+import { find, probesOf, stringsIn } from "./search.ts";
 
 const TIME_LIMIT_MS = 2_000;
-const MAX_UNSEEN = 200;
+const PAUSE_AFTER_MS = 10;
+/** Links of one answer that are judged; the rest are not marked. */
+const MAX_LINKS = 200;
 
 /** Their results are a model's words: what the helper's own tools returned counts instead. */
 const HELPER_TOOLS = new Set([
@@ -42,6 +45,16 @@ const HELPER_TOOLS = new Set([
 	"helpers",
 ]);
 const PAGE_TOOLS = new Set(["web_fetch", "web_fetch_structured"]);
+/** Their text may wrap an address across lines. */
+const DOCUMENT_TOOLS = new Set([
+	"doc_read",
+	"doc_outline",
+	"doc_extract",
+	"search_knowledge",
+	"search_past_chats",
+]);
+/** They show the model a picture, which may hold an address. */
+const PICTURE_TOOLS = new Set(["view_image", "look_doc"]);
 /** How a page that was really read begins (a note may come before it). */
 const PAGE_HEADER = /^(?:[^\n]*\n)?Title: [^\n]*\nURL: /;
 
@@ -49,8 +62,9 @@ interface ToolRun {
 	tool: string;
 	builtin: boolean;
 	args: unknown;
-	/** The strings of a successful result. */
+	/** The strings of the result, or the error. */
 	result: string[];
+	failed?: boolean;
 }
 
 interface HelperCall extends ToolRun {
@@ -62,8 +76,11 @@ export interface LinkCheckInput {
 	/** The messages above the answer. */
 	branch: Message[];
 	answer: Message;
-	/** What the turn's prompt held beyond the messages: instructions, notes, retrieved passages. */
-	given: string[];
+	/**
+	 * What the turn's prompt held beyond the messages: instructions, notes, retrieved passages. A
+	 * list is the tool definitions, held by reference and put into text only if links remain.
+	 */
+	given: GivenText[];
 }
 
 function parsedArgs(raw: string | undefined): unknown {
@@ -76,53 +93,84 @@ function parsedArgs(raw: string | undefined): unknown {
 
 /** What is left to account for. A page of a site also accounts for the bare address of the site. */
 class Remaining {
-	readonly keys: Set<string>;
-	constructor(links: string[]) {
-		this.keys = new Set(links);
+	readonly links: Map<string, ReturnType<typeof probesOf>>;
+	/** Something the model read cannot be searched: a picture, an answer too large to read. */
+	unsure = false;
+	constructor(
+		links: string[],
+		readonly pace: () => Promise<void>
+	) {
+		this.links = new Map(links.map((key) => [key, probesOf(key)]));
 	}
 	get none() {
-		return this.keys.size === 0;
+		return this.links.size === 0;
 	}
 	accept(key: string) {
-		this.keys.delete(key);
-		this.keys.delete(`https://${new URL(key).host}`);
+		this.links.delete(key);
+		this.links.delete(`https://${new URL(key).host}`);
 	}
-	text(text: string) {
-		if (!this.none) for (const key of keysInText(text)) this.accept(key);
+	private probes(part: "whole" | "hosts" | "paths") {
+		return [...this.links.values()].flatMap((probes) => probes[part]);
 	}
-}
+	async text(text: string, options?: { wrapped?: boolean }) {
+		if (this.none) return;
+		for (const key of await find(text, this.probes("whole"), this.pace, options)) this.accept(key);
+	}
 
-/**
- * A built-in's result accounts for the addresses in it, except those the call itself named: a code
- * run that prints an invented address has not found it. A connector call is excepted, as opening the
- * address is its point, and so is a page that was really read.
- */
-function acceptRun(remaining: Remaining, run: ToolRun) {
-	const found = new Set<string>();
-	for (const text of run.result) for (const key of keysInText(text)) found.add(key);
-	// Cerea cannot see what a coding agent or the old browser opened.
-	const trusted = run.builtin && (run.tool.startsWith("agent_") || run.tool === "browse");
-	if (run.builtin && !trusted) {
-		for (const text of stringsIn(run.args)) {
-			for (const key of keysInText(text)) found.delete(key);
+	/**
+	 * What a tool call accounts for. A built-in's result does not count for an address the call
+	 * itself named: a code run that prints an invented address has not found it. Nor does the error
+	 * of a failed call. A connector call that worked is excepted, as opening the address is its point,
+	 * and so is a page that was really read.
+	 */
+	async run(run: ToolRun) {
+		if (this.none) return;
+		await this.pace();
+		const result = run.result.join("\n");
+		const args = stringsIn(run.args).join("\n");
+		const options = { wrapped: run.builtin && DOCUMENT_TOOLS.has(run.tool) };
+		const found = await find(result, this.probes("whole"), this.pace, options);
+		// A relative address, on a page of the same site.
+		const paths = await find(result, this.probes("paths"), this.pace);
+		if (paths.size) {
+			const hosts = this.probes("hosts").filter((probe) => paths.has(probe.key));
+			for (const key of await find(`${result}\n${args}`, hosts, this.pace)) found.add(key);
+		}
+		// Cerea cannot see what a coding agent or the old browser opened.
+		const trusted = run.builtin && (run.tool.startsWith("agent_") || run.tool === "browse");
+		if (run.failed || (run.builtin && !trusted)) {
+			// The very address, not another page of the site.
+			const asked = [
+				...this.probes("whole").map((probe) => ({ ...probe, anyPage: false })),
+				...this.probes("paths"),
+			];
+			for (const key of await find(args, asked, this.pace)) found.delete(key);
+		}
+		for (const key of found) this.accept(key);
+		if (run.failed) return;
+		// What was opened counts, whether or not the result repeats it.
+		const opened = !run.builtin
+			? stringsIn(run.args)
+			: PAGE_TOOLS.has(run.tool) && run.result.some((text) => PAGE_HEADER.test(text))
+				? stringsIn((run.args as { url?: unknown } | undefined)?.url)
+				: [];
+		for (const value of opened) {
+			const address = /\s/.test(value.trim()) ? null : requestedAddress(value);
+			const key = address && linkKey(address);
+			if (key) this.accept(key);
 		}
 	}
-	// What was opened counts, whether or not the result repeats it.
-	const opened = !run.builtin
-		? stringsIn(run.args)
-		: PAGE_TOOLS.has(run.tool) && run.result.some((text) => PAGE_HEADER.test(text))
-			? stringsIn((run.args as { url?: unknown } | undefined)?.url)
-			: [];
-	for (const value of opened) {
-		const address = /\s/.test(value.trim()) ? null : requestedAddress(value);
-		const key = address && linkKey(address);
-		if (key) found.add(key);
-	}
-	for (const key of found) remaining.accept(key);
 }
 
+const holdsPicture = (outputs: Record<string, unknown>[]) =>
+	outputs.some(
+		(output) =>
+			Array.isArray(output.content) &&
+			output.content.some((block) => (block as { type?: unknown } | null)?.type === "image")
+	);
+
 /** The tool results stored on a message; helpers' calls are set aside. */
-function acceptMessageResults(remaining: Remaining, message: Message, helpers: HelperCall[]) {
+async function acceptMessageResults(remaining: Remaining, message: Message, helpers: HelperCall[]) {
 	const calls = new Map<string, { tool: string; builtin: boolean; args: unknown }>();
 	for (const update of message.updates ?? []) {
 		if (update.type !== MessageUpdateType.Tool) continue;
@@ -132,17 +180,32 @@ function acceptMessageResults(remaining: Remaining, message: Message, helpers: H
 				builtin: update.builtin === true,
 				args: parsedArgs(update.argumentsRaw) ?? update.call.parameters,
 			});
-		} else if (
-			update.subtype === MessageToolUpdateType.Result &&
-			update.result.status === ToolResultStatus.Success
-		) {
-			const result = stringsIn(update.result.outputs);
-			const call = calls.get(update.uuid);
-			// The call was dropped from a very long record: what it was asked is unknown.
-			if (!call) result.forEach((text) => remaining.text(text));
-			else if (call.builtin && HELPER_TOOLS.has(call.tool)) {
-				helpers.push({ ...call, uuid: update.uuid, result });
-			} else if (!remaining.none) acceptRun(remaining, { ...call, result });
+			continue;
+		}
+		const call = calls.get(update.uuid);
+		let result: string[];
+		let failed = false;
+		if (update.subtype === MessageToolUpdateType.Error) {
+			result = [update.message];
+			failed = true;
+		} else if (update.subtype !== MessageToolUpdateType.Result) {
+			continue;
+		} else if (update.result.status === ToolResultStatus.Success) {
+			result = stringsIn(update.result.outputs);
+			if ((call && PICTURE_TOOLS.has(call.tool)) || holdsPicture(update.result.outputs)) {
+				remaining.unsure = true;
+			}
+		} else {
+			result = [update.result.message];
+			failed = true;
+		}
+		// The call was dropped from a very long record: what it was asked is unknown.
+		if (!call) {
+			if (!failed) await remaining.text(result.join("\n"));
+		} else if (!failed && call.builtin && HELPER_TOOLS.has(call.tool)) {
+			helpers.push({ ...call, uuid: update.uuid, result });
+		} else {
+			await remaining.run({ ...call, result, failed });
 		}
 	}
 }
@@ -150,7 +213,7 @@ function acceptMessageResults(remaining: Remaining, message: Message, helpers: H
 const COMPACTED = COMPACTED_NOTE.slice(1, -1);
 
 /** A helper's own tool results. False when some of the record is missing. */
-function acceptEntries(remaining: Remaining, entries: TranscriptEntry[]): boolean {
+async function acceptEntries(remaining: Remaining, entries: TranscriptEntry[]): Promise<boolean> {
 	let whole = true;
 	for (const entry of entries) {
 		if (entry.dropped) whole = false;
@@ -160,12 +223,14 @@ function acceptEntries(remaining: Remaining, entries: TranscriptEntry[]): boolea
 		}
 		const result = entry.result ?? "";
 		if (result.includes(TRUNCATED_MARK) || COMPACTED_RESULT_END.test(result)) whole = false;
-		if (entry.outcome !== "ok") continue;
-		acceptRun(remaining, {
+		if (entry.outcome === "pending") continue;
+		if (entry.outcome === "ok" && PICTURE_TOOLS.has(entry.tool)) remaining.unsure = true;
+		await remaining.run({
 			tool: entry.tool,
 			builtin: entry.builtin === true,
 			args: parsedArgs(entry.args),
 			result: [result],
+			failed: entry.outcome !== "ok",
 		});
 	}
 	return whole;
@@ -198,16 +263,16 @@ async function acceptHelpers(
 	const note = (id: string, complete: boolean) =>
 		whole.set(id, complete && whole.get(id) !== false);
 	for (const transcript of transcripts) {
-		const complete = acceptEntries(remaining, transcript.entries);
+		const complete = await acceptEntries(remaining, transcript.entries);
 		note(transcript.uuid, complete && !transcript.truncated);
 	}
 	for (const task of tasks) {
 		const entries = buildEntries(task.thread, new Set(task.builtins ?? BUILTIN_TOOL_NAMES));
-		const complete = acceptEntries(remaining, entries);
+		const complete = await acceptEntries(remaining, entries);
 		note(task._id.toString(), complete);
 		if (task.movedFrom) note(task.movedFrom, complete);
 		// The turn its end started reads the result without a call for it.
-		if (!complete && task.result) remaining.text(task.result);
+		if (!complete && task.result) await remaining.text(task.result);
 	}
 	for (const call of calls) {
 		const args = (call.args ?? {}) as { background?: unknown; task_id?: unknown };
@@ -219,9 +284,7 @@ async function acceptHelpers(
 				: call.tool === "task_read"
 					? String(args.task_id)
 					: undefined;
-		if (record !== undefined && !whole.get(record)) {
-			for (const text of call.result) remaining.text(text);
-		}
+		if (record !== undefined && !whole.get(record)) await remaining.text(call.result.join("\n"));
 	}
 }
 
@@ -229,23 +292,32 @@ async function acceptHelpers(
 async function acceptAttachments(
 	remaining: Remaining,
 	conversationId: ObjectId,
-	messages: Message[],
-	inTime: () => void
+	messages: Message[]
 ) {
 	for (const message of messages) {
 		if (message.from !== "user") continue;
 		for (const file of message.files ?? []) {
 			const stored = file.extracted?.value ?? (isTextFile(file) ? file.value : undefined);
 			if (remaining.none || file.withheld || stored === undefined) continue;
-			inTime();
+			await remaining.pace();
 			const base64 =
 				!file.extracted && file.type === "base64"
 					? stored
 					: (await downloadFile(stored, conversationId)).value;
-			remaining.text(Buffer.from(base64, "base64").toString("utf-8"));
+			await remaining.text(Buffer.from(base64, "base64").toString("utf-8"), { wrapped: true });
 		}
 	}
 }
+
+/** A picture the user attached, or the page images of a scanned PDF. */
+const attachedPicture = (messages: Message[]) =>
+	messages.some(
+		(message) =>
+			message.from === "user" &&
+			message.files?.some(
+				(file) => !file.withheld && (file.mime.startsWith("image/") || file.pageImages)
+			)
+	);
 
 function ownHost(): string | undefined {
 	const key = appConfig.PUBLIC_ORIGIN ? linkKey(appConfig.PUBLIC_ORIGIN) : null;
@@ -254,18 +326,23 @@ function ownHost(): string | undefined {
 
 async function check(
 	{ conversationId, branch, answer, given }: LinkCheckInput,
-	inTime: () => void
-): Promise<string[]> {
+	pace: () => Promise<void>
+): Promise<string[] | undefined> {
+	const links = answerLinks(answer.content, answer.interrupted);
+	if (!links) return undefined;
 	const own = ownHost();
 	const remaining = new Remaining(
-		answerLinks(answer.content).filter((key) => new URL(key).host !== own)
+		links.filter((key) => new URL(key).host !== own).slice(0, MAX_LINKS),
+		pace
 	);
 	if (remaining.none) return [];
 
 	// `wake` messages are written by the server from what models wrote.
 	for (const message of branch) {
-		if (message.from === "user" && message.origin !== "wake") remaining.text(message.content);
-		if (message.from === "system") remaining.text(message.content);
+		if (message.from === "user" && message.origin !== "wake") {
+			await remaining.text(message.content);
+		}
+		if (message.from === "system") await remaining.text(message.content);
 	}
 
 	if (!remaining.none) {
@@ -274,42 +351,58 @@ async function check(
 			{ _id: conversationId },
 			{ projection: { readableAddresses: 1 }, maxTimeMS: TIME_LIMIT_MS }
 		);
-		for (const address of row?.readableAddresses ?? []) remaining.text(address);
+		await remaining.text((row?.readableAddresses ?? []).join("\n"));
 	}
 
 	const helpers: HelperCall[] = [];
 	for (const message of [...branch, answer]) {
-		inTime();
-		if (!remaining.none) acceptMessageResults(remaining, message, helpers);
+		if (!remaining.none) await acceptMessageResults(remaining, message, helpers);
 	}
 	if (!remaining.none) await acceptHelpers(remaining, conversationId, helpers);
 
 	for (const message of branch) {
 		if (remaining.none || message.from !== "assistant") continue;
-		inTime();
+		await remaining.pace();
+		const earlier = answerLinks(message.content, message.interrupted);
+		if (!earlier) remaining.unsure = true;
 		const unseen = new Set(message.unseenLinks);
-		for (const key of answerLinks(message.content)) if (!unseen.has(key)) remaining.accept(key);
+		for (const key of earlier ?? []) if (!unseen.has(key)) remaining.accept(key);
 	}
 
 	for (const text of given) {
-		inTime();
-		remaining.text(text);
+		if (remaining.none) break;
+		await remaining.text(typeof text === "string" ? text : JSON.stringify(text), {
+			wrapped: typeof text === "string",
+		});
 	}
-	await acceptAttachments(remaining, conversationId, branch, inTime);
+	await acceptAttachments(remaining, conversationId, branch);
 
-	return [...remaining.keys].slice(0, MAX_UNSEEN);
+	if (!remaining.none && (remaining.unsure || attachedPicture(branch))) return undefined;
+	return [...remaining.links.keys()];
 }
 
-/** The `linkKey`s in the answer that nothing accounts for. Throws when it cannot finish. */
-export async function unseenLinksOf(input: LinkCheckInput): Promise<string[]> {
+/**
+ * The `linkKey`s in the answer that nothing accounts for, or `undefined` when that cannot be told.
+ * Throws when it cannot finish.
+ */
+export async function unseenLinksOf(input: LinkCheckInput): Promise<string[] | undefined> {
 	const deadline = Date.now() + TIME_LIMIT_MS;
 	const inTime = () => {
 		if (Date.now() > deadline) throw new Error("link check took too long");
 	};
+	// Long searches let other requests run.
+	let paused = Date.now();
+	const pace = async () => {
+		inTime();
+		if (Date.now() - paused < PAUSE_AFTER_MS) return;
+		await new Promise((resolve) => setImmediate(resolve));
+		paused = Date.now();
+		inTime();
+	};
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
-			check(input, inTime),
+			check(input, pace),
 			new Promise<never>((_resolve, reject) => {
 				timer = setTimeout(() => reject(new Error("link check took too long")), TIME_LIMIT_MS);
 			}),
@@ -326,7 +419,7 @@ export async function unseenLinksOf(input: LinkCheckInput): Promise<string[]> {
 export async function checkAnswerLinks(
 	conv: Conversation,
 	answer: Message,
-	given: string[]
+	given: GivenText[]
 ): Promise<void> {
 	// Held as `undefined` when unknown: the save then removes what an earlier run stored.
 	answer.unseenLinks = undefined;

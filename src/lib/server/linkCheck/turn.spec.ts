@@ -22,6 +22,26 @@ vi.mock("openai", async (importOriginal) => ({
 	},
 }));
 
+// A connector the assistant could load: its line is in the system prompt, nothing else holds it.
+vi.mock("#lib/server/mcp/selection.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/server/mcp/selection.ts")>()),
+	mcpLocalsFor: async () => ({
+		servers: [],
+		connectors: [
+			{
+				key: "base:docs",
+				name: "docs",
+				summary: "The catalogue is at https://site.org/catalogue.",
+				toolNames: [],
+				alwaysLoaded: false,
+			},
+		],
+		blocked: [],
+		loadedKeys: [],
+		unavailable: [],
+	}),
+}));
+
 const { POST } = await import("../../../routes/conversation/[id]/+server");
 
 beforeAll(async () => {
@@ -54,7 +74,8 @@ describe("the links of a turn's answer", () => {
 		mocks.create.mockImplementation(async () =>
 			streamFor({
 				content:
-					"[u](https://site.org/given) [m](https://site.org/manual) [i](https://site.org/invented)",
+					"[u](https://site.org/given) [m](https://site.org/manual) [c](https://site.org/catalogue) " +
+					"[i](https://site.org/invented)",
 			})
 		);
 

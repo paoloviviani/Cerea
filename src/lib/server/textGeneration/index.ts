@@ -359,6 +359,7 @@ async function* textGenerationWithoutTitle(
 			artifactsOverride: ctx.artifactsOverride,
 			locals: ctx.locals,
 			clientAbilities: ctx.clientAbilities,
+			givenTexts: ctx.givenTexts,
 			preprompt,
 			turnContext,
 			pdfEditsNote,

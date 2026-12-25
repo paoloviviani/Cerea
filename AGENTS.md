@@ -739,7 +739,8 @@ Full reference: [docs/dev/chat-compaction.md](docs/dev/chat-compaction.md).
 
 When a turn ends, links of the answer whose address nothing in the chat accounts for are stored on the
 message (`unseenLinks`) and marked on the page. A new way for text to reach the model (or a new tool
-whose results are a model's words) must be taken into account in `server/linkCheck/`.
+whose results are a model's words, or that show the model a picture) must be taken into account in
+`server/linkCheck/`.
 
 Full reference: [docs/dev/link-check.md](docs/dev/link-check.md).
 

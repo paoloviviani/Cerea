@@ -29,16 +29,17 @@ Word, Excel, PowerPoint or PDF file. It gets the main pictures of a page it read
 asking you again. It also does not ask for an address you wrote, a result of a search in the same chat,
 or a page it already read there. SVG drawings are not saved as pictures.
 
-### Links the assistant did not find { #unseen-links }
+### Links not seen in the chat { #unseen-links }
 
-When a reply ends, a small mark can appear after a link: **Not found or opened in this chat**. The
-address did not appear in anything the chat was given or found: your messages and files, instructions
-and project knowledge, searches, pages, connector results and earlier replies. The assistant may have
-made it up or remembered it wrongly. Check the link before you rely on it.
+When a reply ends, a small mark can appear after a link: **Not seen in this chat**. The address did
+not appear in anything the chat read or was given: your messages and files, instructions and project
+knowledge, searches, pages, connector results and earlier replies. The assistant may have made it up
+or remembered it wrongly. Check the link before you rely on it.
 
 A link without the mark is not verified. It only means that the address appeared somewhere in the
-chat, not that the page exists or says what the reply says. Where Cerea cannot tell, it does not mark,
-and replies written before this check have no marks.
+chat, not that the page exists or says what the reply says. Where Cerea cannot tell, it does not mark:
+for example when the assistant was shown a picture, such as one you attached or a page of a scanned
+PDF. Replies written before this check have no marks.
 
 ## Location
 

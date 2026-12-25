@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkKey } from "./linkKey";
+import { chipUrl, linkKey } from "./linkKey";
 
 const same = (...spellings: string[]) => {
 	const keys = new Set(spellings.map(linkKey));
@@ -30,6 +30,32 @@ describe("linkKey", () => {
 			expect(linkKey(a)).not.toBe(linkKey(b));
 		}
 		expect(linkKey("https://site.org/a?id=1&utm_medium=x")).toBe("https://site.org/a?id=1");
+	});
+
+	it("reads the spellings of a query as one", () => {
+		same("https://site.org/a?q=x+y", "https://site.org/a?q=x%20y");
+		same("https://site.org/a?p=%2Fb&k%5B0%5D=1%3B%24", "https://site.org/a?p=/b&k[0]=1;$");
+		for (const [a, b] of [
+			["%26", "&"],
+			["%3D", "="],
+			["%2B", "+"],
+			["%23", "#"],
+		]) {
+			expect(linkKey(`https://site.org/a?q=1${a}2`)).not.toBe(
+				linkKey(`https://site.org/a?q=1${b}2`)
+			);
+		}
+	});
+
+	it("reads a chip's address up to its line numbers", () => {
+		for (const inner of [
+			"4†https://site.org/a†L1-L3",
+			"https://site.org/a.",
+			"https://site.org/a |x",
+		]) {
+			expect(chipUrl(inner)).toBe("https://site.org/a");
+		}
+		expect(chipUrl("4†source")).toBeUndefined();
 	});
 
 	it("survives a malformed escape", () => {
