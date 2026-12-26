@@ -275,9 +275,13 @@ func TestVibeWebSearchIsDisabledUnlessEngineProvidersAreKept(t *testing.T) {
 }
 
 func TestVibeErrorHintPointsToVibesOwnSignIn(t *testing.T) {
-	for _, msg := range []string{"Missing API key for mistral provider.", "acp: session/set_model failed: rpc error -32000: Missing API key for mistral provider."} {
+	expired := "Your Mistral sign-in has expired. Run `vibe --setup` to sign in again, then retry (or export MISTRAL_API_KEY in the environment for unattended runs)."
+	for _, msg := range []string{"Missing API key for mistral provider.", "Sign in to Mistral to continue.", "acp: session/set_model failed: rpc error -32000: Missing API key for mistral provider.",
+		expired, "Your Mistral sign-in cannot be used."} {
 		if h := vibeErrorHint(msg); !strings.Contains(h, "vibe --setup") || strings.Contains(h, "galopin vibe") {
 			t.Errorf("%q -> %q", msg, h)
+		} else if strings.Contains(h, vibeMistralKeyVar) {
+			t.Errorf("%q advises the environment: %q", msg, h)
 		}
 	}
 	for _, msg := range []string{"Session not found: x", "Missing API key for galopin provider.", ""} {

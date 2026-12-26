@@ -6,7 +6,7 @@
  * script (`galopinDist.ts`) bakes in, kept equal by `vibeVersion.spec.ts`. Change
  * all three with `agent/packaging/bump-vibe.sh <version>`.
  */
-export const VIBE_VERSION = "3.1.3";
+export const VIBE_VERSION = "3.2.9";
 
 /** sha256 (hex) of `vibe-requirements.txt`, which galopin's dist serves. */
-export const VIBE_LOCK_SHA256 = "80081705d903c399b40c2186ac9814e65a345e3f1019b0140f629c1696e65c36";
+export const VIBE_LOCK_SHA256 = "f5e730c11c4152fda39bf1c8d008727b7d15ff2c0ee7ad7eb6e2d0e389c837e1";

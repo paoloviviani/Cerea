@@ -66,7 +66,14 @@ func TestVibeDenyContinuesTheTurn(t *testing.T) {
 	if len(entries) < 2 {
 		t.Fatalf("the model was asked %d time(s): the turn stopped on the refusal", len(entries))
 	}
-	if got := entries[len(entries)-1].Headers["x-body-last-tool-result"]; !strings.Contains(got, "tool_denied") {
+	// the last entry may be Vibe's background title request, which carries no tool result
+	got := ""
+	for _, e := range entries {
+		if v := e.Headers["x-body-last-tool-result"]; v != "" {
+			got = v
+		}
+	}
+	if !strings.Contains(got, "tool_denied") {
 		t.Errorf("the model's tool result = %q, want Vibe's tool_denied", got)
 	}
 	if !strings.Contains(reply, "after-the-refusal") {

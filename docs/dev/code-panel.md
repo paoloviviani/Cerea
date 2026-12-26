@@ -498,22 +498,32 @@ page). A view that draws its own header on wide screens passes `mobileTitle` and
 - **GitLab** tokens are opaque: the chat and the gateway check them at `/oauth/token/info`, which must
   name the computer application.
 
-## Vibe's ACP surface (pinned 3.1.3)
+## Vibe's ACP surface (pinned 3.2.9)
 
 Checked against the source and a live `vibe-acp`; re-check on a bump.
 
-- Config options: `mode`, `model`, `thinking` (off to max), `max_turns`, `max_tokens`; a set persists
-  in `config.toml`, so galopin resets the effort on a new or reopened session.
+- Config options: `mode`, `model`, `thinking` (off to max), `max_turns`, `max_tokens`; a set is
+  the session's only (3.1.3 saved it for the model), and galopin sets the effort again on a new or
+  reopened session.
 - One process serves many sessions, so there is no per-session key; the session id arrives as
   `x-affinity` on each model call, which attributes cost.
 - Subagents are a tool call of kind `think` with `_meta.effect_kind: "subagent"`; a child session
   cannot be loaded.
 - Vibe's `ask_user_question` needs `elicitation.form`; galopin offers its own `ask_user` over MCP
   (shared with goose), which waits 270 s, under Vibe's 300 s tool timeout.
-- `rewind` and `rewind/preview` extension methods exist; `session/fork` takes a `messageId`.
-- Not advertised: `mcpCapabilities` (HTTP MCP works anyway), `sessionCapabilities.resume`/`delete`,
-  `session/set_model`. It deletes through the extension method `_session/delete` `{sessionId}`, which
-  closes a live session itself, so galopin sends no `session/close` first; an id it does not have is
+- `rewind` and `rewind/preview` extension methods exist; `session/fork` takes a `messageId`. The ids
+  are Vibe's own. It no longer echoes a prompt with its id (only to its VS Code extension), so when a
+  rollback or fork needs one, galopin sends `session/load` for the open session, which replays the
+  history with the ids, and pairs the messages by order and text (`learnEntryIDs`). A message it
+  cannot pair for certain is refused.
+- Background commands (`tools.process.start`) ask like any command, but nothing over ACP says that one
+  is running or has ended: the session shows finished when its turn ends.
+- `web_fetch` (since 3.2.3) asks for each site and reads from the computer (`source = "local"`).
+- Approvals: `default_approval_policy` in `config.toml` (its own default accepts edits, so galopin
+  sets `ask`).
+- Advertised since 3.2: HTTP MCP servers, `sessionCapabilities.resume` and `delete`. Not advertised:
+  `session/set_model`. `session/delete` closes a live session itself, so galopin sends no
+  `session/close` first (the extension method `_session/delete` is the fallback); an id it does not have is
   answered -32603 with `data.details` "Session not found: <id>". Per-session instructions have no field: galopin writes a workspace's
   `AGENTS.md`/`CLAUDE.md` into Vibe's home just before a session opens, then removes it.
 

@@ -116,7 +116,7 @@ no `galopin vibe setup` (pointing the user's own Vibe at the proxy): it would me
 writing a provider into the user's `~/.vibe/config.toml`, and is not built.
 
 `enroll --allow-opencode-provider` ("Keep the engine's own providers") also applies to Vibe,
-as it does to opencode: it adds Vibe 3.1.3's built-in Mistral provider and its two default
+as it does to opencode: it adds Vibe's built-in Mistral provider and two of its
 models (`vibeMistralModels` in `vibe_engine.go`, under Vibe's own display names) to the
 generated `config.toml` (`engines/vibe/config.toml.tmpl`). Vibe's llamacpp built-in has no
 default model and is not added. It is recorded as policy `allowEngineProviders` (never sent to
@@ -128,17 +128,20 @@ names (Vibe matches the name, not the alias).
 
 galopin has no login: the user signs in with Vibe itself (`vibe --setup`). Credentials come
 only from the OS keyring (service `ai.mistral.vibe`, `vibe/utils/keyring.py`), which Vibe reads
-without putting the key in `os.environ` (checked in 3.1.3: `resolve_api_key` reads the keyring
-on demand; only the `.env` loader and `vibe --setup` write `os.environ`). galopin passes on
+without putting the key in `os.environ` (checked in 3.2.9: `resolve_api_key` reads the keyring
+on demand; only the `.env` loader writes `os.environ`). Since 3.2 `vibe --setup` signs in
+with the Mistral account instead of an API key: that sign-in is one entry of the same keyring
+(service `ai.mistral.vibe.oidc`), which the supervised Vibe finds too (an API key saved earlier
+is still found). galopin passes on
 neither `MISTRAL_API_KEY` nor the user's `~/.vibe/.env`: `MISTRAL_` is stripped from the child's
 environment always (`engines/vibe.json`). So the key is never in the environment of the commands
 the agent runs and is not exposed passively; a command can still ask an unlocked keyring for it
 (Bash asks by default). A computer with no OS keyring (some headless Linux) cannot use this: Vibe then
 stores the key in `~/.vibe/.env`, which galopin deliberately does not pass on. Re-check this on
-every Vibe bump. A missing key answers `Missing API key for mistral provider.` (JSON-RPC
--32000), which `vibeErrorHint` (set only with the flag on) turns into a pointer to `vibe --setup` followed by a restart of `galopin run`: Vibe caches a keyring
+every Vibe bump. A missing sign-in answers `Sign in to Mistral to continue.` or `Your Mistral sign-in has
+expired` (JSON-RPC -32000), which `vibeErrorHint` (set only with the flag on) turns into a pointer to `vibe --setup` followed by a restart of `galopin run`: Vibe caches a keyring
 miss for the life of its process (`get_api_key_from_keyring`), so a running vibe-acp keeps
-answering "Missing API key" after the sign-in, and keeps using a rotated or signed-out key until
+answering that after the sign-in, and keeps using a rotated or signed-out key until
 restarted.
 
 Vibe's `web_search` tool becomes available whenever a Mistral key resolves and calls Mistral's

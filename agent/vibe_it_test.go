@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -644,10 +645,11 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal("the efforts capability is off for Vibe")
 	}
 	setter := r.b.(backend.EffortSetter)
-	effortOfLast := func() string {
+	// a prompt that is the probe itself: Vibe's background title request only quotes it
+	effortOf := func(probe string) string {
 		log := r.requestLog()
 		for i := len(log) - 1; i >= 0; i-- {
-			if len(log[i].Prompts) > 0 && strings.Contains(strings.Join(log[i].Prompts, " "), "effort-probe") {
+			if slices.Contains(log[i].Prompts, probe) {
 				return log[i].Headers["x-body-reasoning-effort"]
 			}
 		}
@@ -673,7 +675,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatalf("Cerea is offered %v", offered)
 	}
 	r.turn(sess.ID, "effort-probe default", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe default"); got != "" {
 		t.Fatalf("the default sent reasoning_effort %q", got)
 	}
 	got, err := setter.SetEffort(ctx, r.work, sess.ID, "high")
@@ -681,7 +683,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatalf("SetEffort: %v %+v", err, got)
 	}
 	r.turn(sess.ID, "effort-probe high", backend.DecisionOnce)
-	if got := effortOfLast(); got != "high" {
+	if got := effortOf("effort-probe high"); got != "high" {
 		t.Fatalf("reasoning_effort = %q, want high", got)
 	}
 	// Vibe keeps "high" for this model now: a new session still starts on the default
@@ -690,7 +692,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.turn(other.ID, "effort-probe fresh", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe fresh"); got != "" {
 		t.Fatalf("a new session inherited reasoning_effort %q from another", got)
 	}
 	// back to the model's default on the first session
@@ -698,7 +700,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.turn(sess.ID, "effort-probe cleared", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe cleared"); got != "" {
 		t.Fatalf("cleared effort sent %q", got)
 	}
 	if _, err := setter.SetEffort(ctx, r.work, sess.ID, "extreme"); err == nil {
@@ -709,7 +711,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 // galopin's ask_user tool reaches a Vibe session over MCP: the model calls it, the person
 // gets a question card (question.asked), their answer comes back to the model as the
 // tool's result, and Vibe did not ask permission for the call first.
-// askUserProgram is how Vibe 3.1.3's model calls an MCP tool: a run_typescript program
+// askUserProgram is how Vibe 3.2.9's model calls an MCP tool: a run_typescript program
 // (MCP tools are "programmatic" there, found with search_tool_functions).
 var askUserProgram = func() string {
 	b, _ := json.Marshal(map[string]string{"code": "async function main() {\n  const r = await tools.mcp_galopin.ask_user({ questions: [{ question: 'Which database?', header: 'DB', options: [{ label: 'sqlite', description: 'simple' }, { label: 'postgres' }] }] });\n  return r;\n}"})
@@ -922,7 +924,8 @@ func TestVibeEngineEffortDoesNotLeakBetweenLiveSessions(t *testing.T) {
 		r.turn(c.id, c.probe, backend.DecisionOnce)
 		got := "?"
 		for _, q := range r.requestLog() {
-			if strings.Contains(strings.Join(q.Prompts, " "), c.probe) {
+			// not the title request, which quotes the probe and may come after the answer
+			if slices.Contains(q.Prompts, c.probe) {
 				got = q.Headers["x-body-reasoning-effort"]
 			}
 		}
@@ -1311,6 +1314,9 @@ func TestVibeEngineOwnProviderModelsAndMissingSignIn(t *testing.T) {
 	}
 	if !strings.Contains(msg, "vibe --setup") {
 		t.Errorf("error = %q, want the pointer to Vibe's own sign-in", msg)
+	}
+	if strings.Contains(msg, "export MISTRAL_API_KEY") {
+		t.Errorf("error = %q advises a variable galopin strips", msg)
 	}
 	t.Logf("no sign-in: %s", msg)
 }

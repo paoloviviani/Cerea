@@ -123,6 +123,16 @@ func (b *Backend) handleNotify(method string, params json.RawMessage) {
 		st = b.reg.getOrCreate(p.SessionID, "")
 	}
 
+	st.mu.Lock()
+	if st.naming != nil { // a replay asked for its message ids only (rewind.go learnEntryIDs)
+		if kind == "user_message_chunk" {
+			*st.naming = addReplayedUser(*st.naming, upd)
+		}
+		st.mu.Unlock()
+		return
+	}
+	st.mu.Unlock()
+
 	switch kind {
 	case "agent_message_chunk":
 		b.handleTextChunk(st, "assistant", upd, false)
@@ -230,7 +240,8 @@ func (b *Backend) handleTextChunk(st *sessionState, role string, upd map[string]
 	st.mu.Lock()
 	replaying := st.replaying
 	if role == "user" && !replaying && st.busy && st.userMsgID != "" && !reasoning && !st.echoSeen && echoMatches(text, st.userText) {
-		// An agent that echoes the person's prompt while the turn runs (Vibe): the message is
+		// An agent that echoes the person's prompt while the turn runs (Vibe 3.1.3; 3.2.9 does not
+		// for galopin, see rewind.go learnEntryIDs): the message is
 		// already in the transcript, galopin wrote it; only the agent's own id for the first
 		// echo of the turn, and only when its text is the prompt's, is kept (rewind and fork
 		// name it). Any other user chunk is shown as the message it is.

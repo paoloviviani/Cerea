@@ -66,6 +66,10 @@ type sessionState struct {
 	userText  string
 	echoSeen  bool
 	entryIDs  map[string]string
+	// naming is non-nil while a session/load runs only to learn those ids (rewind.go
+	// learnEntryIDs): its replayed user messages are collected here and every other update is
+	// dropped, so nothing held or streamed changes.
+	naming *[]replayedUser
 	// deleted is set when the session is deleted through galopin: its id may be given out
 	// again (goose numbers a new session after the newest one left), so nothing that
 	// still holds this state may speak for that id (registry.delete).

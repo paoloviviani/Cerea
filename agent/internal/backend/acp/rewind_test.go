@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -500,5 +502,234 @@ func TestForkReloadFailureKeepsTheCopiedHistory(t *testing.T) {
 	}
 	if got := userIDs(t, b, child.ID); len(got) != 1 {
 		t.Fatalf("the fork lost its history when the reload failed: %v", got)
+	}
+}
+
+func TestPairUserMessages(t *testing.T) {
+	mine := func(texts ...string) []namedUser {
+		var out []namedUser
+		for _, s := range texts {
+			out = append(out, namedUser{text: s})
+		}
+		return out
+	}
+	theirs := func(texts ...string) []replayedUser {
+		var out []replayedUser
+		for i, s := range texts {
+			out = append(out, replayedUser{id: fmt.Sprintf("e%d", i+1), text: s})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		mine   []namedUser
+		theirs []replayedUser
+		want   []string
+	}{
+		"plain":                             {mine("one", "two"), theirs("one", "two"), []string{"e1", "e2"}},
+		"added text around":                 {mine(" one "), theirs("<ctx>\none"), []string{"e1"}},
+		"identical prompts":                 {mine("continue", "continue", "continue"), theirs("continue", "continue", "continue"), []string{"e1", "e2", "e3"}},
+		"an extra agent message":            {mine("one", "two"), theirs("one", "scheduled", "two"), []string{"e1", "e3"}},
+		"an extra identical one":            {mine("continue", "continue"), theirs("continue", "continue", "continue"), []string{"", ""}},
+		"missing at the agent":              {mine("go", "/help", "stop"), theirs("go", "stop"), []string{"e1", "", "e2"}},
+		"one of identical texts is missing": {mine("go", "continue", "continue", "continue"), theirs("go", "continue", "continue"), []string{"e1", "", "", ""}},
+		"attachments only":                  {mine("", "look"), theirs("", "look"), []string{"e1", "e2"}},
+		"no text never matches text":        {mine(""), theirs("look"), []string{""}},
+		"nothing replayed":                  {mine("one"), nil, []string{""}},
+		"an anchor settles identical prompts": {
+			[]namedUser{{text: "continue"}, {text: "continue", id: "e2"}, {text: "continue"}},
+			theirs("continue", "continue", "continue"), []string{"e1", "e2", "e3"},
+		},
+		"nothing pairs across an anchor": {
+			[]namedUser{{text: "a"}, {text: "b", id: "e1"}},
+			theirs("b", "a"), []string{"", "e1"},
+		},
+		"an anchor the agent does not list": {
+			[]namedUser{{text: "a", id: "gone"}, {text: "b"}},
+			theirs("a", "b"), []string{"", "e2"},
+		},
+	} {
+		if got := pairUserMessages(c.mine, c.theirs); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// silentTurn is a turn of an agent that does not echo the prompt (Vibe 3.2.9).
+func silentTurn(t *testing.T, b *Backend, fa *fakeAgent, events <-chan backend.BackendEvent, sid, text string) {
+	t.Helper()
+	if err := b.Prompt(context.Background(), "/work", sid, backend.Prompt{Text: text}); err != nil {
+		t.Fatal(err)
+	}
+	pr := <-fa.promptReqs
+	<-fa.promptParams
+	fa.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": "a-" + text, "content": map[string]any{"type": "text", "text": "re: " + text}})
+	fa.respond(pr.id, map[string]any{"stopReason": "end_turn"})
+	drainEvents(t, events, sid, 5*time.Second, isIdle)
+}
+
+// silentSession is a session with two turns whose agent names the user messages only when
+// session/load replays them, along with everything else a replay carries.
+func silentSession(t *testing.T, cfg func(*Config), hook func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool) (*Backend, *fakeAgent, <-chan backend.BackendEvent, string) {
+	t.Helper()
+	b, fa := newTestBackendCfg(t, false, cfg)
+	fa.hook = hook
+	chunk := func(kind, id, text string) map[string]any {
+		return map[string]any{"sessionUpdate": kind, "messageId": id, "content": map[string]any{"type": "text", "text": text}}
+	}
+	fa.replay = []map[string]any{
+		chunk("user_message_chunk", "e1", "on"),
+		chunk("user_message_chunk", "e1", "e"),
+		chunk("agent_message_chunk", "r1", "re: one"),
+		{"sessionUpdate": "tool_call", "toolCallId": "old", "title": "x", "kind": "read", "status": "completed"},
+		{"sessionUpdate": "session_info_update", "title": "Replayed title"},
+		{"sessionUpdate": "usage_update", "used": 5, "size": 10},
+		chunk("user_message_chunk", "e2", "two"),
+		chunk("agent_message_chunk", "r2", "re: two"),
+	}
+	ctx := context.Background()
+	sess, err := b.CreateSession(ctx, "/work", backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, _ := b.Subscribe(ctx)
+	silentTurn(t, b, fa, events, sess.ID, "one")
+	silentTurn(t, b, fa, events, sess.ID, "two")
+	return b, fa, events, sess.ID
+}
+
+func transcriptJSON(t *testing.T, b *Backend, sid string) string {
+	t.Helper()
+	tr, err := b.Transcript(context.Background(), "/work", sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func noEvent(t *testing.T, events <-chan backend.BackendEvent) {
+	t.Helper()
+	select {
+	case e := <-events:
+		t.Fatalf("an event went out: %+v", e.Event)
+	default:
+	}
+}
+
+func TestRevertAsksTheAgentForTheIDOfAMessageItDidNotEcho(t *testing.T) {
+	var rewound []string
+	b, fa, events, sid := silentSession(t, func(c *Config) { c.Rewind = true },
+		func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
+			if method == "_rewind/to" {
+				rewound = append(rewound, getStr(p, "messageId"))
+			}
+			return false
+		})
+	ctx := context.Background()
+	users := userIDs(t, b, sid)
+	if err := b.Revert(ctx, t.TempDir(), sid, users[1]); err != nil {
+		t.Fatal(err)
+	}
+	loads := fa.called("session/load")
+	if len(loads) != 1 || len(getSlice(loads[0], "mcpServers")) != 0 || !slices.Equal(rewound, []string{"e2"}) {
+		t.Fatalf("loads %v, rewound %v", loads, rewound)
+	}
+	if got := userIDs(t, b, sid); len(got) != 1 || got[0] != users[0] {
+		t.Fatalf("after the rollback: %v", got)
+	}
+	// the other message was named by the same replay: no second load
+	for len(events) > 0 {
+		<-events
+	}
+	if err := b.Revert(ctx, t.TempDir(), sid, users[0]); err != nil {
+		t.Fatal(err)
+	}
+	if len(fa.called("session/load")) != 1 || !slices.Equal(rewound, []string{"e2", "e1"}) {
+		t.Fatalf("loads %d, rewound %v", len(fa.called("session/load")), rewound)
+	}
+}
+
+func TestNamingTheMessagesChangesNothingAndEmitsNothing(t *testing.T) {
+	b, _, events, sid := silentSession(t, func(c *Config) { c.Rewind = true }, nil)
+	before := transcriptJSON(t, b, sid)
+	st, _ := b.reg.get(sid)
+	st.mu.Lock()
+	title, user := st.title, st.messages[0].Message.ID
+	st.mu.Unlock()
+	for len(events) > 0 {
+		<-events
+	}
+	if err := b.learnEntryIDs(context.Background(), "/work", st, user); err != nil {
+		t.Fatal(err)
+	}
+	noEvent(t, events)
+	if after := transcriptJSON(t, b, sid); after != before {
+		t.Fatalf("the replay changed the transcript:\n%s\n%s", before, after)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.title != title || st.usage != nil || st.naming != nil || st.entryIDs[user] != "e1" {
+		t.Fatalf("title %q usage %v naming %v ids %v", st.title, st.usage, st.naming, st.entryIDs)
+	}
+}
+
+func TestForkAsksTheAgentForTheIDOfAMessageItDidNotEcho(t *testing.T) {
+	var forkParams map[string]any
+	b, _, _, sid := silentSession(t, func(c *Config) { c.Fork = true },
+		func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
+			if method == "session/fork" {
+				forkParams = p
+				fa.respond(id, map[string]any{"sessionId": "forked-1", "configOptions": []any{}})
+				return true
+			}
+			return false
+		})
+	if _, err := b.Fork(context.Background(), "/work", sid, userIDs(t, b, sid)[1], "Fork"); err != nil {
+		t.Fatal(err)
+	}
+	if getMap(forkParams, "_meta")["messageId"] != "e2" {
+		t.Fatalf("fork params = %v", forkParams)
+	}
+}
+
+func TestAFailedNamingLoadLeavesTheTranscriptAndSaysSo(t *testing.T) {
+	rewinds := 0
+	b, _, _, sid := silentSession(t, func(c *Config) { c.Rewind = true },
+		func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
+			switch method {
+			case "session/load":
+				fa.update(getStr(p, "sessionId"), map[string]any{"sessionUpdate": "user_message_chunk", "messageId": "e1", "content": map[string]any{"type": "text", "text": "one"}})
+				_ = fa.conn.respond(id, nil, &rpcError{Code: -32603, Message: "boom"})
+				return true
+			case "_rewind/to":
+				rewinds++
+			}
+			return false
+		})
+	before := transcriptJSON(t, b, sid)
+	err := b.Revert(context.Background(), t.TempDir(), sid, userIDs(t, b, sid)[0])
+	if err == nil || !strings.Contains(err.Error(), "boom") || rewinds != 0 {
+		t.Fatalf("revert = %v, %d rewinds", err, rewinds)
+	}
+	if after := transcriptJSON(t, b, sid); after != before {
+		t.Fatalf("the transcript changed:\n%s\n%s", before, after)
+	}
+	st, _ := b.reg.get(sid)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.naming != nil || st.rewinding {
+		t.Fatal("the session was left held")
+	}
+}
+
+func TestRevertSaysWhenTheAgentDoesNotListTheMessage(t *testing.T) {
+	b, fa, _, sid := silentSession(t, func(c *Config) { c.Rewind = true }, nil)
+	fa.replay = nil
+	err := b.Revert(context.Background(), t.TempDir(), sid, userIDs(t, b, sid)[0])
+	if err == nil || !strings.Contains(err.Error(), "does not list it") || len(fa.called("_rewind/to")) != 0 {
+		t.Fatalf("revert = %v", err)
 	}
 }

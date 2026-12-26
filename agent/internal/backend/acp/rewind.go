@@ -1,21 +1,25 @@
 package acp
 
 // Revert, fork and subagents for an agent that has them over ACP extensions (Mistral Vibe
-// 3.1.3), checked against the live agent:
+// 3.2.9), checked against the live agent:
 //
 //   - _rewind/to {sessionId, messageId, restoreFiles} rolls the session back in place to just
 //     before a user message (it and everything after leave the history; the files the later
 //     turns changed are restored). It answers {messageContent, restoredPaths, restoreErrors}.
 //     There is no undo: Revert is offered without Unrevert. _rewind/preview {sessionId,
 //     messageId} answers the paths a rewind would restore.
-//   - session/fork {sessionId, cwd, message_id} copies the history before a user message into
-//     a new session (no message_id: all of it). The id must be a user message's.
+//   - session/fork {sessionId, cwd, _meta.messageId} copies the history up to and including the
+//     turn that a user message starts into a new session (no messageId: all of it).
 //   - a subagent is a tool call of kind "think" whose _meta has effect_kind "subagent", agent,
 //     task and, once it exists, child_session_id; the child cannot be loaded on its own, so it
 //     is a session of galopin's own with the task and, when the agent reports it, the answer.
 //
-// The ids Cerea names are galopin's; the agent's own entry id for a user message arrives in the
-// echo of the prompt (live) or is the message id itself (a replayed history).
+// The ids Cerea names are galopin's. The agent's own entry id for a user message is the
+// message id itself in a replayed history. For a live one it arrives in the echo of the
+// prompt, from an agent that echoes (Vibe 3.1.3 did; 3.2.9 echoes only to its own VS Code
+// extension). Otherwise galopin asks for it when a rewind or fork needs it: session/load on a
+// session the agent already holds replays the history, with the ids, without opening it a
+// second time (learnEntryIDs).
 
 import (
 	"context"
@@ -23,12 +27,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"galopin/internal/backend"
 	"galopin/internal/permrules"
 )
+
+// galopinUserID matches the ids Prompt gives a user message (a fork whose reload failed holds
+// its parent's).
+var galopinUserID = regexp.MustCompile(`:t[0-9]+:user$`)
 
 // entryIDLocked is the agent's id for one of the session's user messages (st.mu held).
 func (st *sessionState) entryIDLocked(msgID string) (string, error) {
@@ -38,10 +48,25 @@ func (st *sessionState) entryIDLocked(msgID string) (string, error) {
 	if _, ok := st.msgIndex[msgID]; !ok {
 		return "", fmt.Errorf("acp: no such message %q in this session", msgID)
 	}
-	if strings.HasPrefix(msgID, st.id+":t") {
-		return "", fmt.Errorf("acp: the agent has not named that message yet")
+	if galopinUserID.MatchString(msgID) {
+		return "", fmt.Errorf("acp: this message cannot be rolled back or forked from because the agent does not list it")
 	}
 	return msgID, nil // a replayed message carries the agent's own id
+}
+
+// turnUserLocked is the user message that starts msgID's turn, the one at or before it (st.mu
+// held); "" when there is none.
+func (st *sessionState) turnUserLocked(msgID string) string {
+	start, ok := st.msgIndex[msgID]
+	if !ok {
+		return ""
+	}
+	for i := start; i >= 0; i-- {
+		if st.messages[i].Message.Role == "user" {
+			return st.messages[i].Message.ID
+		}
+	}
+	return ""
 }
 
 // ensureActive reopens a session the agent no longer holds (it restarted since): rewind and
@@ -55,6 +80,174 @@ func (b *Backend) ensureActive(ctx context.Context, workspaceDir string, st *ses
 		return nil
 	}
 	return b.openSession(ctx, workspaceDir, st, false)
+}
+
+// replayedUser is one user message of the history the agent replays: its id and its text.
+type replayedUser struct{ id, text string }
+
+// addReplayedUser folds one user_message_chunk into list, one entry per message id, in order.
+// A chunk that is not text still names its message.
+func addReplayedUser(list []replayedUser, upd map[string]any) []replayedUser {
+	id := getStr(upd, "messageId", "messageID")
+	if id == "" {
+		return list
+	}
+	i := slices.IndexFunc(list, func(r replayedUser) bool { return r.id == id })
+	if i < 0 {
+		i, list = len(list), append(list, replayedUser{id: id})
+	}
+	if content := getMap(upd, "content"); getStr(content, "type") == "text" {
+		list[i].text += getStr(content, "text")
+	}
+	return list
+}
+
+// namedUser is one of galopin's user messages being paired: its text, and the agent's id for
+// it when that is already known.
+type namedUser struct{ text, id string }
+
+// pairUserMessages gives, for each of galopin's user messages (in order), the agent's id from
+// the replayed ones, or "" when it cannot be told. A wrong id would roll back the wrong turn
+// and delete files, so it is strict: one greedy in-order pairing from the start and one from
+// the end (a message that matches nothing is skipped), and an id counts only when both give
+// it. A message whose id is already known pairs with that one only, and no other pairs across
+// it.
+func pairUserMessages(mine []namedUser, theirs []replayedUser) []string {
+	at := make([]int, len(mine)) // where each known id is in theirs, -1 otherwise
+	for i, m := range mine {
+		at[i] = -1
+		if m.id != "" {
+			at[i] = slices.IndexFunc(theirs, func(r replayedUser) bool { return r.id == m.id })
+		}
+	}
+	matches := func(i, k int) bool {
+		if mine[i].id != "" {
+			return theirs[k].id == mine[i].id
+		}
+		if slices.Contains(at, k) {
+			return false
+		}
+		if strings.TrimSpace(mine[i].text) == "" {
+			return strings.TrimSpace(theirs[k].text) == ""
+		}
+		return echoMatches(theirs[k].text, mine[i].text)
+	}
+	forward := make([]int, len(mine))
+	next := 0
+	for i := range mine {
+		forward[i] = -1
+		end := len(theirs) // no further than the next known message
+		for j := i + 1; j < len(mine); j++ {
+			if at[j] >= 0 {
+				end = at[j]
+				break
+			}
+		}
+		if at[i] >= 0 {
+			end = len(theirs)
+		}
+		for k := next; k < end; k++ {
+			if matches(i, k) {
+				forward[i], next = k, k+1
+				break
+			}
+		}
+	}
+	ids := make([]string, len(mine))
+	prev := len(theirs) - 1
+	for i := len(mine) - 1; i >= 0; i-- {
+		first := 0 // no further back than the previous known message
+		for j := i - 1; j >= 0; j-- {
+			if at[j] >= 0 {
+				first = at[j] + 1
+				break
+			}
+		}
+		if at[i] >= 0 {
+			first = 0
+		}
+		for k := prev; k >= first; k-- {
+			if matches(i, k) {
+				prev = k - 1
+				if forward[i] == k {
+					ids[i] = theirs[k].id
+				}
+				break
+			}
+		}
+	}
+	return ids
+}
+
+// learnEntryIDs asks the agent for the ids of the session's user messages when msgID, about to
+// be rolled back to or forked from, has none: an agent that does not echo the prompt names a
+// message only in a replay. session/load on a session the agent holds live replays it without
+// opening it again, so this runs after ensureActive, with the session reserved (no turn). The
+// replay only names messages: handleNotify keeps it out of the transcript and the stream.
+func (b *Backend) learnEntryIDs(ctx context.Context, workspaceDir string, st *sessionState, msgID string) error {
+	b.infoMu.Lock()
+	canLoad := b.agentCaps.loadSession
+	b.infoMu.Unlock()
+	b.loadMu.Lock() // no other load, and so no trimReplays, while this one runs
+	defer b.loadMu.Unlock()
+	var theirs []replayedUser
+	st.mu.Lock()
+	idx, known := st.msgIndex[msgID]
+	// A session the agent does not hold would be opened by this load, without galopin's tools.
+	need := canLoad && st.active && known && st.messages[idx].Message.Role == "user" &&
+		galopinUserID.MatchString(msgID) && st.entryIDs[msgID] == ""
+	if need {
+		st.naming = &theirs
+	}
+	st.mu.Unlock()
+	if !need {
+		return nil
+	}
+	defer func() {
+		st.mu.Lock()
+		st.naming = nil
+		st.mu.Unlock()
+	}()
+	conn, err := b.currentConn()
+	if err != nil {
+		return err
+	}
+	// No MCP endpoint: the agent ignores the servers of a session it holds. Not cancelled with
+	// the caller: a replay still arriving after this returns would be taken for new messages.
+	params := map[string]any{"sessionId": st.id, "cwd": workspaceDir, "mcpServers": []any{}}
+	if len(b.cfg.SessionMeta) > 0 {
+		params["_meta"] = b.cfg.SessionMeta
+	}
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcCallTimeout)
+	defer cancel()
+	if _, err := conn.call(callCtx, "session/load", params); err != nil {
+		return fmt.Errorf("acp: the agent could not list the session's messages: %w", err)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var mine []namedUser
+	var ids []string // galopin's ids, as mine
+	for _, e := range st.messages {
+		if e.Message.Role != "user" {
+			continue
+		}
+		m := namedUser{id: st.entryIDs[e.Message.ID]}
+		if m.id == "" && !galopinUserID.MatchString(e.Message.ID) {
+			m.id = e.Message.ID // a replayed message carries the agent's own id
+		}
+		for _, p := range e.Parts {
+			if p.Type == backend.PartText {
+				m.text += p.Text
+			}
+		}
+		mine, ids = append(mine, m), append(ids, e.Message.ID)
+	}
+	for i, entry := range pairUserMessages(mine, theirs) {
+		if entry != "" && mine[i].id == "" {
+			st.entryIDs[ids[i]] = entry
+		}
+	}
+	return nil
 }
 
 // reserve takes the session for a rewind or fork: no prompt (queued instead), command or
@@ -156,6 +349,9 @@ func (b *Backend) Revert(ctx context.Context, workspaceDir, sessionID, messageID
 	st.mu.Unlock()
 	defer b.release(workspaceDir, st)
 	if err := b.ensureActive(ctx, workspaceDir, st); err != nil {
+		return err
+	}
+	if err := b.learnEntryIDs(ctx, workspaceDir, st, messageID); err != nil {
 		return err
 	}
 	st.mu.Lock()
@@ -263,6 +459,14 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	if err := b.ensureActive(ctx, workspaceDir, st); err != nil {
 		return backend.Session{}, err
 	}
+	if messageID != "" {
+		st.mu.Lock()
+		named := st.turnUserLocked(messageID)
+		st.mu.Unlock()
+		if err := b.learnEntryIDs(ctx, workspaceDir, st, named); err != nil {
+			return backend.Session{}, err
+		}
+	}
 	params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir}
 	var copied []backend.TranscriptEntry
 	copiedIDs := map[string]string{}
@@ -275,19 +479,16 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 			return backend.Session{}, fmt.Errorf("acp: no such message %q in this session", messageID)
 		}
 		// The agent's fork keeps the history up to and including the turn that the named user
-		// message starts (checked against 3.1.3): the turn the chosen message belongs to, so the
+		// message starts (checked against 3.2.9): the turn the chosen message belongs to, so the
 		// user message at or before it is the one to name. A later turn is left out.
-		for i := start; i >= 0; i-- {
-			if st.messages[i].Message.Role != "user" {
-				continue
-			}
-			entry, err := st.entryIDLocked(st.messages[i].Message.ID)
+		if named := st.turnUserLocked(messageID); named != "" {
+			entry, err := st.entryIDLocked(named)
 			if err != nil {
 				st.mu.Unlock()
 				return backend.Session{}, err
 			}
-			// the agent reads the message from the request's _meta (checked against 3.1.3:
-			// a bare messageId or message_id field is ignored and the whole history is copied)
+			// the agent reads the message from the request's _meta (checked against 3.2.9; 3.1.3
+			// ignored a bare messageId or message_id field and copied the whole history)
 			params["_meta"] = map[string]any{"messageId": entry}
 			cut = len(st.messages)
 			for j := start + 1; j < len(st.messages); j++ {
@@ -296,7 +497,6 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 					break
 				}
 			}
-			break
 		}
 	}
 	// The agent holds the fork open already (it cannot be loaded again to replay its history),

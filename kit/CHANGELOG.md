@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Coding sessions in Mistral Vibe run Vibe 3.2.9** (was 3.1.3). Vibe can now read a web page itself: it asks you for each site, and the page is read from the computer. A level of reasoning you choose stays with its session. If a model call breaks off for a moment, Vibe tries again instead of failing the turn. For users who added their own Mistral plan: Vibe now also looks for the account sign-in that current versions of Vibe save, not only an API key. Mistral no longer includes Medium 3.5 in its Free and Pro plans, so choose Large 4 on those. On a computer that runs Vibe, update galopin: the update brings the new Vibe. A command Vibe leaves running in the background still does not keep the session **Working**.
+
 ## v0.101.0 — 2026-12-26
 
 Pins: Cerea `0.101.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.50.0`, other images unchanged.

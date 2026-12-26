@@ -48,12 +48,13 @@ func TestVibeConfigPointsAtTheShimOnlyAndSaysTheFloor(t *testing.T) {
 		`enable_auto_update = false`,
 		`enable_auto_approve = false`,
 		`enable_connectors = false`,
-		`experimental_enable_model_catalog = false`,
+		`enable_model_catalog = false`,
 		`outside_workdir = "ask"`,
-		`default_agent = "ask"`,
+		`default_approval_policy = "ask"`,
 		`applied_migrations = ["bash_read_only_defaults_v1"]`,
 		"[tools.bash]\npermission = \"ask\"\nallowlist = []",
 		"[tools.read_file]\npermission = \"ask\"",
+		"[tools.web_fetch]\npermission = \"ask\"\nsource = \"local\"",
 		`api_base = "http://127.0.0.1:41871/v1"`,
 		`api_style = "openai"`,
 		`extra_headers = { Authorization = "Bearer s3cret\"x" }`,
@@ -74,7 +75,7 @@ func TestVibeConfigPointsAtTheShimOnlyAndSaysTheFloor(t *testing.T) {
 	// every top-level key comes before the first table: a TOML key after a table
 	// header belongs to the table
 	first := strings.Index(cfg, "\n[")
-	for _, key := range []string{"active_model", "allowed_models", "enable_auto_approve", "outside_workdir", "default_agent", "applied_migrations"} {
+	for _, key := range []string{"active_model", "allowed_models", "enable_auto_approve", "outside_workdir", "default_approval_policy", "applied_migrations"} {
 		if i := strings.Index(cfg, "\n"+key+" ="); i < 0 || i > first {
 			t.Errorf("%s is not before the first table", key)
 		}
