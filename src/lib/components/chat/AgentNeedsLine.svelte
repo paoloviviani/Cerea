@@ -77,6 +77,12 @@
 
 	onMount(() => useCodeAsks());
 
+	/** The chat only sent it a message: the mark on the chat's row is never for it. */
+	const isMessaged = (ref: AgentSessionPaneRef) =>
+		sessions.some(
+			(s) => !s.started && s.deviceId === ref.deviceId && s.sessionId === ref.sessionId
+		);
+
 	// The chat was opened from a sidebar row marked "Needs you": open what "Answer" opens, once,
 	// as soon as the ask is here. A timer's turn later, after what the change of chat resets.
 	$effect(() => {
@@ -85,6 +91,7 @@
 		// the panel later must not open it again.
 		const inPanel = candidates.some(
 			(s) =>
+				!isMessaged(s) &&
 				sidePane.showsAgentSession(s.deviceId, s.sessionId) &&
 				codeAsks.items.some((a) => isAskOf(a, s.deviceId, s.sessionId))
 		);
@@ -92,12 +99,7 @@
 			untrack(() => cancelReveal());
 			return;
 		}
-		// The row's mark is for what the chat started, and what that spawned: those come first.
-		const messaged = sessions.filter((s) => !s.started);
-		const first =
-			waiting.find(
-				(w) => !messaged.some((s) => s.deviceId === w.deviceId && s.sessionId === w.sessionId)
-			) ?? waiting[0];
+		const first = waiting.find((w) => !isMessaged(w));
 		if (!first) return;
 		const timer = setTimeout(() => {
 			if (revealAsk.conversationId !== page.params.id) return;
