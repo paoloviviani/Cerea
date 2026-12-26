@@ -239,7 +239,8 @@ An image pinned by digest or a moving tag has no version label, so nothing is fl
 ## Using them
 
 Where cloud environments are on for a user, **Cloud** appears beside **Pair** under **Computers** in the
-sidebar (**Create cloud environment** while they have no computer). At the limit, pressing it says so.
+sidebar, and **New cloud environment** on the Computers page (**Create cloud environment** while they
+have no computer). At the limit, pressing it says so.
 
 - While it is being created (creating, starting, pairing, ready), **Stop** and **Delete** are unavailable. If
   it never comes up they work again after ten to fifteen minutes, and a failed one can always be deleted.

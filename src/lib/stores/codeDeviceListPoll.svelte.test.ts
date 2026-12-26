@@ -20,7 +20,7 @@ beforeEach(() => {
 	Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 	codeDeviceList.devices = [];
 	vi.mocked(listDevices).mockReset();
-	vi.mocked(listDevices).mockResolvedValue({ devices: [] });
+	vi.mocked(listDevices).mockResolvedValue({ devices: [], connectorsOnly: [] });
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -56,7 +56,7 @@ describe("the shared machine-list poll", () => {
 
 	it("keeps the full rate once a machine is listed", async () => {
 		const box = { id: "d1", name: "box", status: "paired" } as never;
-		vi.mocked(listDevices).mockResolvedValue({ devices: [box] });
+		vi.mocked(listDevices).mockResolvedValue({ devices: [box], connectorsOnly: [] });
 		codeDeviceList.devices = [box];
 		const stop = useCodeDevicePoll();
 		await vi.advanceTimersByTimeAsync(0);

@@ -339,7 +339,8 @@ test("a session's row has its menu, on a phone and with a mouse", async ({
 			return own && chat ? [own.x - chat.x, own.width - chat.width] : null;
 		})
 		.toEqual([0, 0]);
-	expect((await menu.boundingBox())?.width).toBeGreaterThanOrEqual(24);
+	// The layout width: a box read while the drawer still slides is off by a rounding error.
+	expect(await menu.evaluate((el: HTMLElement) => el.offsetWidth)).toBeGreaterThanOrEqual(24);
 	expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 	await menu.tap();
 	await phone.getByRole("menuitem", { name: "Delete" }).tap();

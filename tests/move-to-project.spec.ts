@@ -132,7 +132,7 @@ for (const scheme of ["light", "dark"] as const) {
 		await expect(inside).toBeVisible();
 		await inside.hover();
 		await page.mouse.down();
-		const chats = await boxOf(page.getByTestId("all-chats").first());
+		const chats = await boxOf(page.getByTestId("sidebar-list").locator("h4").first());
 		await page.mouse.move(chats.x + 30, chats.y + chats.height / 2, { steps: 8 });
 		await page.mouse.up();
 		await expect.poll(() => projectOf(db, second)).toBeUndefined();

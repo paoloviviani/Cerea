@@ -17,7 +17,10 @@ test.beforeEach(async () => {
 	await control("reset");
 });
 
-const vis = (page: Page, id: string) => page.getByTestId(id).locator("visible=true").first();
+/** In the sidebar: the Computers page beside it shows the same states and menu. */
+const sidebar = (page: Page) => page.locator("nav.app-sidebar");
+const vis = (page: Page, id: string) =>
+	sidebar(page).getByTestId(id).locator("visible=true").first();
 
 /** A finger that stays down for a moment, as a real tap does. */
 async function tapHeld(page: Page, loc: Locator, holdMs = 120) {
@@ -56,7 +59,7 @@ test("a slow delete on a phone with taps leaves the page answering", async ({
 
 		await tapHeld(
 			page,
-			page.getByRole("button", { name: "Computer settings" }).locator("visible=true")
+			sidebar(page).getByRole("button", { name: "Computer settings" }).locator("visible=true")
 		);
 		await tapHeld(page, page.getByRole("menuitem", { name: "Delete cloud environment" }));
 		await tapHeld(

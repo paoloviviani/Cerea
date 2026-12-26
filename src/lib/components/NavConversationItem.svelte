@@ -160,7 +160,7 @@
 		event.dataTransfer.effectAllowed = "move";
 	}}
 	ondragend={() => (chatDrag.current = null)}
-	class="group flex h-9 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm
+	class="group flex h-9 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm desk:h-8
 		{conv.id === page.params.id
 		? 'bg-selected font-medium text-ink'
 		: 'text-ink-muted hover:bg-hover hover:text-ink'}"

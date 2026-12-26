@@ -30,6 +30,7 @@
 	label={m["app.nav.computers"]()}
 	href="{base}/code"
 	prominent
+	active={page.url.pathname === `${base}/code` && !page.url.searchParams.get("agent")}
 	open={computersBranch.open}
 	onactivate={() => setComputersOpen(!computersBranch.open)}
 >
@@ -41,11 +42,11 @@
 			{#if codeReauth.required}
 				<a
 					href="{base}/code"
-					class="shrink-0 pr-1.5 text-xs text-ink-faint hover:underline"
+					class="shrink-0 text-xs font-normal text-ink-faint hover:underline"
 					data-testid="computers-sign-in">{m["app.nav.computers_sign_in"]()}</a
 				>
 			{:else if codeReauth.checked && paired.length > 0}
-				<span class="shrink-0 pr-1.5 text-xs text-ink-faint" data-testid="computers-online"
+				<span class="shrink-0 text-xs font-normal text-ink-faint" data-testid="computers-online"
 					>{m["app.nav.computers_online"]({ count: online })}</span
 				>
 			{/if}

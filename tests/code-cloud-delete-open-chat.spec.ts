@@ -10,6 +10,9 @@ import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, seedGrant } from "./cloudHarness";
 
+/** In the sidebar: the Computers page beside it shows the same states and menu. */
+const sidebar = (page: Page) => page.locator("nav.app-sidebar");
+
 test.beforeEach(async () => {
 	await control("reset");
 });
@@ -42,18 +45,24 @@ test("Stop then Delete with the environment's chat open leaves the page usable a
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
 		await page.getByTestId("cloud-create").first().click();
-		await expect(page.getByTestId("cloud-card")).toBeVisible();
+		await expect(sidebar(page).getByTestId("cloud-card")).toBeVisible();
 		await expect
 			.poll(async () => await db.collection("cloudEnvironments").countDocuments({ userId }))
 			.toBe(1);
-		await expect(page.getByTestId("cloud-progress")).toHaveAttribute("data-step", "starting", {
-			timeout: 15_000,
-		});
+		await expect(sidebar(page).getByTestId("cloud-progress")).toHaveAttribute(
+			"data-step",
+			"starting",
+			{
+				timeout: 15_000,
+			}
+		);
 		const env = await db.collection("cloudEnvironments").findOne({ userId });
 		if (!env) throw new Error("no environment row");
 		fakes.push(await connectEnvironment(db, userId, env._id.toHexString()));
 		await control("settle", { owner: userId.toHexString(), id: env._id.toHexString() });
-		await expect(page.getByTestId("cloud-state")).toHaveText("Running", { timeout: 20_000 });
+		await expect(sidebar(page).getByTestId("cloud-state")).toHaveText("Running", {
+			timeout: 20_000,
+		});
 		const device = await db
 			.collection("codeDevices")
 			.findOne({ userId, cloudEnvironmentId: env._id });
@@ -66,12 +75,14 @@ test("Stop then Delete with the environment's chat open leaves the page usable a
 		await openComputers(page);
 		await expect(page.getByTestId("device-row")).toBeVisible({ timeout: 15_000 });
 
-		await page.getByRole("button", { name: "Computer settings" }).click();
+		await sidebar(page).getByRole("button", { name: "Computer settings" }).click();
 		await page.getByRole("menuitem", { name: "Stop" }).click();
-		await expect(page.getByTestId("cloud-state")).toHaveText("Stopped", { timeout: 15_000 });
+		await expect(sidebar(page).getByTestId("cloud-state")).toHaveText("Stopped", {
+			timeout: 15_000,
+		});
 		await pageIsLive(page);
 
-		await page.getByRole("button", { name: "Computer settings" }).click();
+		await sidebar(page).getByRole("button", { name: "Computer settings" }).click();
 		await page.getByRole("menuitem", { name: "Delete cloud environment" }).click();
 		await page
 			.getByTestId("cloud-delete-confirm")
@@ -85,7 +96,7 @@ test("Stop then Delete with the environment's chat open leaves the page usable a
 		// ... and other controls answer
 		await expect(page.getByTestId("cloud-create").first()).toBeEnabled({ timeout: 15_000 });
 		await page.getByTestId("cloud-create").first().click();
-		await expect(page.getByTestId("cloud-card")).toBeVisible({ timeout: 15_000 });
+		await expect(sidebar(page).getByTestId("cloud-card")).toBeVisible({ timeout: 15_000 });
 		expect(errors).toEqual([]);
 	} finally {
 		for (const f of fakes) f.close();

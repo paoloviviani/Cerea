@@ -4,10 +4,14 @@
  * page error, no pointer or scroll lock, no overlay left, and the page answers.
  */
 import superjson from "superjson";
+import type { Page } from "playwright/test";
 import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, seedGrant } from "./cloudHarness";
+
+/** In the sidebar: the Computers page beside it shows the same states and menu. */
+const sidebar = (page: Page) => page.locator("nav.app-sidebar");
 
 test.beforeEach(async () => {
 	await control("reset");
@@ -36,14 +40,20 @@ test("a slow removal with sessions and the chat open leaves the page live", asyn
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
 		await page.getByTestId("cloud-create").first().click();
-		await expect(page.getByTestId("cloud-progress")).toHaveAttribute("data-step", "starting", {
-			timeout: 15_000,
-		});
+		await expect(sidebar(page).getByTestId("cloud-progress")).toHaveAttribute(
+			"data-step",
+			"starting",
+			{
+				timeout: 15_000,
+			}
+		);
 		const env = await db.collection("cloudEnvironments").findOne({ userId });
 		if (!env) throw new Error("no environment row");
 		fakes.push(await connectEnvironment(db, userId, env._id.toHexString()));
 		await control("settle", { owner: userId.toHexString(), id: env._id.toHexString() });
-		await expect(page.getByTestId("cloud-state")).toHaveText("Running", { timeout: 20_000 });
+		await expect(sidebar(page).getByTestId("cloud-state")).toHaveText("Running", {
+			timeout: 20_000,
+		});
 		const device = await db
 			.collection("codeDevices")
 			.findOne({ userId, cloudEnvironmentId: env._id });
@@ -71,7 +81,7 @@ test("a slow removal with sessions and the chat open leaves the page live", asyn
 		await control("delay", { deleteMs: 7_000 });
 		// a pointer, not a script: hover the row, press the ⋯, then the item, then Delete
 		await page.getByTestId("device-row").hover();
-		await page.getByRole("button", { name: "Computer settings" }).click();
+		await sidebar(page).getByRole("button", { name: "Computer settings" }).click();
 		await page.getByRole("menuitem", { name: "Delete cloud environment" }).click();
 		await page
 			.getByTestId("cloud-delete-confirm")
@@ -95,7 +105,7 @@ test("a slow removal with sessions and the chat open leaves the page live", asyn
 		}
 		await expect(page.getByTestId("device-row")).toHaveCount(0);
 		await page.getByTestId("cloud-create").first().click();
-		await expect(page.getByTestId("cloud-card")).toBeVisible({ timeout: 15_000 });
+		await expect(sidebar(page).getByTestId("cloud-card")).toBeVisible({ timeout: 15_000 });
 		expect(problems).toEqual([]);
 	} finally {
 		for (const f of fakes) f.close();

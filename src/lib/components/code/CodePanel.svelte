@@ -153,7 +153,7 @@
 				<!-- A workspace with no session open: New session, its sessions, and
 				     its Terminal and Files (no session needed). -->
 				<WorkspaceScreen deviceId={selectedDeviceId} workspaceId={selectedWorkspaceId} />
-			{:else if codeDeviceList.devices.length > 0}
+			{:else if codeDeviceList.devices.length > 0 || codeDeviceList.connectorsOnly.length > 0}
 				<AgentsStart onopenpanel={openAgentsPanel} />
 			{:else}
 				<div class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto">

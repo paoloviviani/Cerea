@@ -56,10 +56,11 @@ test("removing a paired device sends a real DELETE and the row goes away", async
 
 	await page.goto(`${E2E_APP_BASE}/code`);
 	await openComputers(page);
-	await expect(page.getByText("real e2e box")).toBeVisible();
+	// The sidebar's row and its menu: the Computers page beside it shows the same.
+	await expect(sidebarComputer(page, "real e2e box")).toBeVisible();
 
 	// The machine's ⋯ menu holds the removal (no trash on the row any more).
-	await page.getByRole("button", { name: "Computer settings" }).click();
+	await page.locator("nav.app-sidebar").getByRole("button", { name: "Computer settings" }).click();
 	await page.getByRole("menuitem", { name: "Remove computer" }).click();
 	// Revoking is confirmed first: the dialog names the machine and says what ends.
 	await page.getByRole("dialog").getByRole("button", { name: "Remove computer" }).click();

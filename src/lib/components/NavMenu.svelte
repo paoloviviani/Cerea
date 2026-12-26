@@ -17,18 +17,19 @@
 </script>
 
 <!--
-	The left panel, top to bottom: the logo and the app's name, "New chat", the two branches
-	(Projects and Computers), one list by date, then the foot (Tools, Resources, the user row with
-	its menu).
+	The left panel, top to bottom: the logo and the app's name, "New chat", the rows (All chats,
+	Tools, Resources), the two branches (Projects and Computers), one list by date, then the user
+	row with its menu.
 
 	**One list** (`nav/SidebarList.svelte`): chats, project chats included, and the agent sessions
 	no chat started. A chat that started sessions does not list them; its row carries a mark while
 	one of them waits for the user or works. There is no switch between chats and agents.
 
-	**Projects and Computers are trees**, because they have contents worth expanding. **Tools and
-	Resources are rows**, because each is one address and has no hierarchy. Settings and Admin are
-	not rows: they, with the quota summary, the Console link, the theme switch, Reload and Sign
-	out, live in the user menu (`nav/NavFooter.svelte`).
+	**Projects and Computers are trees**, because they have contents worth expanding; each is a
+	page too. **All chats, Tools and Resources are rows**, because each is one address and has no
+	hierarchy. The row or branch of the open page is highlighted. Settings and Admin are not rows:
+	they, with the quota summary, the Console link, the theme switch, Reload and Sign out, live in
+	the user menu (`nav/NavFooter.svelte`).
 
 	**A tree's contents are fetched when it is opened**, never on load: the panel is drawn on every
 	page, and a dozen projects would otherwise be a dozen requests to draw a sidebar nobody
@@ -36,8 +37,7 @@
 	standalone rows are made of (`stores/codeComputers.svelte.ts`).
 
 	**Managing a project happens on its own row**, through the `⋯`: Project settings goes to that
-	project's page (`/projects/<id>`), Delete removes it. The `+` on the Projects header goes to
-	`/projects/new`.
+	project's page (`/projects/<id>`), Delete removes it.
 -->
 <script lang="ts">
 	import { listProjects } from "#lib/utils/projectsApi.ts";
@@ -53,6 +53,7 @@
 	import NewMenu from "./nav/NewMenu.svelte";
 	import LucideWrench from "~icons/lucide/wrench";
 	import LucideLayers from "~icons/lucide/layers";
+	import LucideMessagesSquare from "~icons/lucide/messages-square";
 	import {
 		scheduleAttention,
 		watchScheduleAttention,
@@ -75,11 +76,11 @@
 	import { bindCodeCacheOwner } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { loadCodeStatus } from "#lib/codeApi.ts";
 
-	/** The bottom block's rows, which are all the same shape. */
+	/** The sidebar's rows, which are all the same shape. */
 	const ROW =
-		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10 desk:h-8";
 	const ROW_ACTIVE =
-		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10 desk:h-8";
 
 	const publicConfig = usePublicConfig();
 
@@ -195,6 +196,8 @@
 		}
 	});
 
+	const chatsActive = $derived(page.url.pathname === `${base}/chats`);
+	const resourcesActive = $derived(page.url.pathname === `${base}/resources`);
 	const toolsActive = $derived(
 		page.url.pathname === `${base}/tools` || page.url.pathname.startsWith(`${base}/tools/`)
 	);
@@ -238,6 +241,52 @@
 <div
 	class="scrollbar-custom flex touch-pan-y flex-col gap-0.5 overflow-y-auto px-2.5 pt-1 pb-3 text-sm"
 >
+	<!-- Rows, not branches: each is one address and contains nothing to expand. Tools holds
+	     Schedules (one page for chats and agents) beside Document extraction and Transcription;
+	     Resources is the tabbed page that hosts the managers (models, MCP servers, knowledge
+	     bases). -->
+	<div class="flex flex-col gap-0.5 text-smd sm:text-sm">
+		<a
+			href="{base}/chats"
+			class="{chatsActive ? ROW_ACTIVE : ROW} no-underline"
+			aria-current={chatsActive ? "page" : undefined}
+			data-testid="all-chats"
+		>
+			<LucideMessagesSquare class="size-4 shrink-0" />
+			<span class="min-w-0 flex-1 truncate">{m["app.nav.all_chats"]()}</span>
+		</a>
+		{#if signedIn}
+			<a
+				href={toolsHref}
+				class="{toolsActive ? ROW_ACTIVE : ROW} no-underline"
+				aria-current={toolsActive ? "page" : undefined}
+				data-testid="tools-link"
+				aria-label={scheduleAttention.count > 0
+					? m["app.nav.schedules_attention"]({ count: scheduleAttention.count })
+					: undefined}
+			>
+				<LucideWrench class="size-4 shrink-0" />
+				<span class="min-w-0 flex-1 truncate">{m["app.nav.tools"]()}</span>
+				{#if scheduleAttention.count > 0}
+					<span
+						data-testid="schedules-attention"
+						aria-hidden="true"
+						class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
+						>{scheduleAttention.count}</span
+					>
+				{/if}
+			</a>
+		{/if}
+		<a
+			href="{base}/resources"
+			class="{resourcesActive ? ROW_ACTIVE : ROW} no-underline"
+			aria-current={resourcesActive ? "page" : undefined}
+			data-testid="workspace-link"
+		>
+			<LucideLayers class="size-4 shrink-0" />
+			<span class="min-w-0 flex-1 truncate">{m["app.nav.workspace"]()}</span>
+		</a>
+	</div>
 	{#if signedIn}
 		<ProjectsBranch />
 	{/if}
@@ -258,40 +307,6 @@
 </div>
 
 <div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
-	<!-- Rows, not branches: each is one address and contains nothing to expand.
-	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
-	     Transcription; Resources is the tabbed page
-	     that hosts the managers (models, MCP servers, knowledge bases). -->
-	{#if signedIn}
-		<a
-			href={toolsHref}
-			class="{toolsActive ? ROW_ACTIVE : ROW} no-underline"
-			data-testid="tools-link"
-			aria-label={scheduleAttention.count > 0
-				? m["app.nav.schedules_attention"]({ count: scheduleAttention.count })
-				: undefined}
-		>
-			<LucideWrench class="size-4 shrink-0" />
-			<span class="min-w-0 flex-1 truncate">{m["app.nav.tools"]()}</span>
-			{#if scheduleAttention.count > 0}
-				<span
-					data-testid="schedules-attention"
-					aria-hidden="true"
-					class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
-					>{scheduleAttention.count}</span
-				>
-			{/if}
-		</a>
-	{/if}
-	<a
-		href="{base}/resources"
-		class="{page.url.pathname === `${base}/resources` ? ROW_ACTIVE : ROW} no-underline"
-		data-testid="workspace-link"
-	>
-		<LucideLayers class="size-4 shrink-0" />
-		{m["app.nav.workspace"]()}
-	</a>
-
 	{#if signedIn}
 		<div class="mt-1 pt-1">
 			<NavFooter {user} {gatewayIsAdmin} />

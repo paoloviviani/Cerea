@@ -44,8 +44,8 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	const { conversationId, rootMessageId } = await api.createConversation();
 	await api.sendMessage({ conversationId, parentId: rootMessageId, content: "hello there" });
 
-	// The Tools row is in the foot group now: below the Projects and Chats trees,
-	// above Resources, and the same row in both modes.
+	// Tools is one of the rows at the top of the sidebar: above Resources, and
+	// both above the Projects list.
 	await page.goto(`${E2E_APP_BASE}/`);
 	const nav = page.getByRole("navigation").first();
 	const link = nav.getByTestId("tools-link");
@@ -54,8 +54,9 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 		.locator("a")
 		.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
 	const at = (suffix: string) => order.findIndex((h) => h.includes(suffix));
-	expect(at("/tools/schedules")).toBeGreaterThan(at("/projects"));
+	expect(at("/tools/schedules")).toBeGreaterThanOrEqual(0);
 	expect(at("/tools/schedules")).toBeLessThan(at("/resources"));
+	expect(at("/resources")).toBeLessThan(at("/projects"));
 
 	// The sidebar row's menu offers "Schedule…" and opens the editor on this chat.
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
