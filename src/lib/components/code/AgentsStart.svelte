@@ -323,7 +323,8 @@
 							agentVersion={device.agentVersion}
 							indent="mt-1.5"
 						/>
-					{:else}
+					{:else if !device.cloudEnvironmentId}
+						<!-- A cloud environment not read yet never gets the install-it-yourself card. -->
 						<DeviceUpgrade {device} origin={publicConfig.origin} indent="mt-1.5" />
 					{/if}
 				{/if}

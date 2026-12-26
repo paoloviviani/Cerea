@@ -409,6 +409,19 @@ describe("the Computers page", () => {
 		expect(block.element().querySelector(".opacity-60")).toBeNull();
 	});
 
+	it("tells nobody to install galopin in a cloud environment that could not be read", async () => {
+		// The cloud read fails (the default here), beside a computer that does get the card.
+		codeDeviceList.devices = [
+			{ ...device(true), cloudEnvironmentId: "env1", agentVersion: "0.1.0" } as CodeDeviceView,
+			{ ...device(true), id: "d2", name: "Desktop", agentVersion: "0.1.0" } as CodeDeviceView,
+		];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("device-upgrade")).toBeVisible();
+		const [cloudBlock, desktop] = screen.getByTestId("computer-block").elements();
+		expect(cloudBlock.querySelector('[data-testid="device-upgrade"]')).toBeNull();
+		expect(desktop.querySelector('[data-testid="device-upgrade"]')).not.toBeNull();
+	});
+
 	it("offers a cloud environment its restart, never the install-it-yourself card", async () => {
 		codeDeviceList.devices = [
 			{ ...device(true), cloudEnvironmentId: "env1", agentVersion: "0.1.0" } as CodeDeviceView,

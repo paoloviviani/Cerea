@@ -189,7 +189,9 @@ describe("CodeNavTree keeps its list between visits", () => {
 		apiMock.listAgents.mockRejectedValue(new Error("boom"));
 
 		const second = await renderWithApp(CodeNavTree);
-		await expect.element(second.getByText("Offline.")).toBeVisible();
+		await expect
+			.element(second.getByText("Could not read your sessions. Trying again."))
+			.toBeVisible();
 		await expect.element(second.getByText("Agent a1")).toBeVisible();
 		await expect.element(second.getByText("Agent a2")).toBeVisible();
 		expect(codeTreeCache.trees.d1.agents).toHaveLength(2);
