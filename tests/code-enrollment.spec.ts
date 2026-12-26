@@ -190,12 +190,13 @@ test.describe("live lists", () => {
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openAgentsPanel(page);
-		await expect(page.getByText("e2e box")).toBeVisible();
+		const sidebar = page.locator("nav.app-sidebar");
+		await expect(sidebar.getByText("e2e box")).toBeVisible();
 		await expect(page.getByText("second box")).toHaveCount(0);
 
 		paired = true;
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-		await expect(page.getByText("second box")).toBeVisible({ timeout: 10_000 });
+		await expect(sidebar.getByText("second box")).toBeVisible({ timeout: 10_000 });
 	});
 });

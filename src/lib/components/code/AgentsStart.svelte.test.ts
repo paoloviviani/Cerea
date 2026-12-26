@@ -43,8 +43,12 @@ beforeEach(async () => {
 	codeTreeCache.trees = {};
 	codeTreeCache.fetchedAt = {};
 	codeDeviceList.devices = [device(true)];
+	codeDeviceList.connectorsOnly = [];
 	// What a re-read answers: the list as it stands, unless a test says otherwise.
-	api.devices.mockImplementation(async () => ({ devices: [...codeDeviceList.devices] }));
+	api.devices.mockImplementation(async () => ({
+		devices: [...codeDeviceList.devices],
+		connectorsOnly: [...codeDeviceList.connectorsOnly],
+	}));
 	api.workspaces.mockResolvedValue({
 		workspaces: [{ id: "w1", name: "site", path: "/w/site", isGitRepo: false }],
 	});
@@ -60,10 +64,11 @@ beforeEach(async () => {
 afterEach(async () => {
 	await unmountRendered();
 	codeDeviceList.devices = [];
+	codeDeviceList.connectorsOnly = [];
 	codeTreeCache.trees = {};
 });
 
-describe("the Agents start page", () => {
+describe("the Computers page", () => {
 	it("shows a computer that waits for the user's Confirm, which confirms it", async () => {
 		const waiting = { ...device(true), id: "d2", name: "New Mac", status: "pending" as const };
 		codeDeviceList.devices = [waiting];
@@ -143,36 +148,141 @@ describe("the Agents start page", () => {
 		api.agents.mockResolvedValue({ agents: [twice, { ...twice, workspaceId: "w2" }] });
 		const screen = await mount();
 		await expect.element(screen.getByText("Listed twice")).toBeVisible();
-		expect(screen.getByTestId("agents-start-row").elements()).toHaveLength(1);
+		expect(screen.getByTestId("computer-session").elements()).toHaveLength(1);
 	});
 
-	it("lists the sessions by what they need, each linking to its session", async () => {
+	it("lists what waits first, then each computer's sessions by workspace", async () => {
 		const screen = await mount();
+		await expect.element(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Computers");
 		await expect.element(screen.getByTestId("agents-start-waiting")).toMatchTextContent("Ask me");
-		await expect.element(screen.getByTestId("agents-start-working")).toMatchTextContent("Busy one");
-		await expect.element(screen.getByTestId("agents-start-recent")).toMatchTextContent("Older one");
 		await expect
-			.element(screen.getByRole("link", { name: /Ask me/ }))
+			.element(screen.getByTestId("agents-start-waiting"))
+			.toMatchTextContent(/Laptop · site/);
+		const block = screen.getByTestId("computer-block");
+		await expect.element(block).toMatchTextContent("Laptop");
+		await expect.element(screen.getByTestId("computer-state")).toMatchTextContent("Online");
+		await expect
+			.element(block.getByRole("link", { name: "site" }))
+			.toHaveAttribute("href", "/code?device=d1&ws=w1");
+		const rows = screen.getByTestId("computer-session");
+		await expect.element(rows.nth(0)).toBeVisible();
+		await expect
+			.element(block.getByRole("link", { name: /Ask me/ }))
 			.toHaveAttribute("href", "/code?device=d1&ws=w1&agent=a1");
 		await expect
-			.element(screen.getByRole("link", { name: /Ask me/ }))
-			.toMatchTextContent(/Laptop · site/);
-		await expect.element(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+			.element(block.getByRole("link", { name: /Ask me/ }))
+			.toMatchTextContent("Needs you");
+		await expect
+			.element(block.getByRole("link", { name: /Busy one/ }))
+			.toMatchTextContent("Working");
+		await expect
+			.element(screen.getByRole("button", { name: "New session", exact: true }))
+			.toBeEnabled();
+		await expect.element(screen.getByRole("button", { name: "New session in site" })).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Pair a computer" })).toBeVisible();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
-	it("says when there is no session", async () => {
+	it("shows a workspace's three latest sessions and a way to the rest", async () => {
+		api.agents.mockResolvedValue({
+			agents: [1, 2, 3, 4, 5].map((n) => ({
+				...agent(`a${n}`, `Session ${n}`, "idle"),
+				updatedAt: new Date(Date.now() - n * 3_600_000).toISOString(),
+			})),
+		});
+		const screen = await mount();
+		await expect.element(screen.getByText("Session 1")).toBeVisible();
+		expect(
+			screen
+				.getByTestId("computer-session")
+				.elements()
+				.map((row) => row.querySelector("span")?.textContent)
+		).toEqual(["Session 1", "Session 2", "Session 3"]);
+		await expect
+			.element(screen.getByRole("link", { name: "All 5 sessions" }))
+			.toHaveAttribute("href", "/code?device=d1&ws=w1");
+	});
+
+	it("puts online computers first, those for connectors in one line, offline ones last and dimmed", async () => {
+		const laptop = {
+			...device(false),
+			id: "d0",
+			name: "Old laptop",
+			lastSeenAt: new Date(Date.now() - 2 * 86_400_000),
+		};
+		codeDeviceList.devices = [laptop, device(true)];
+		codeDeviceList.connectorsOnly = [{ ...device(true), id: "c1", name: "Office desktop" }];
+		codeTreeCache.trees = {
+			d0: {
+				workspaces: [{ id: "w1", name: "old", path: "/old", isGitRepo: false }],
+				agents: [agent("z1", "Last known", "waiting-permission")],
+			},
+		} as never;
+		const screen = await mount();
+		await expect.element(screen.getByText("Older one")).toBeVisible();
+		const blocks = screen.getByTestId("computer-block").elements();
+		expect(blocks.map((b) => b.querySelector("h2")?.textContent)).toEqual([
+			"Laptop",
+			"Office desktop",
+			"Old laptop",
+		]);
+		const [, office, old] = blocks;
+		expect(office.textContent).toContain("Online, connectors only");
+		expect(office.querySelector('[data-testid="computer-workspace"]')).toBeNull();
+		expect(office.querySelector("a")).toBeNull();
+		expect(old.textContent).toContain("Offline, last seen 2d ago");
+		expect(old.textContent).toContain("Last known");
+		expect(old.className).toContain("opacity-60");
+		expect(old.querySelector('[aria-label="New session in old"]')).toBeNull();
+		// An offline computer's states are old news.
+		expect(screen.getByTestId("agents-start-waiting").element().textContent).not.toContain(
+			"Last known"
+		);
+		expect(api.agents).not.toHaveBeenCalledWith("c1");
+	});
+
+	it("offers each computer the same menu as the Computers tree", async () => {
+		codeDeviceList.connectorsOnly = [{ ...device(true), id: "c1", name: "Office desktop" }];
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Computer settings" }).first().click();
+		await expect.element(page.getByRole("menuitem", { name: "Add workspace" })).toBeVisible();
+		await expect.element(page.getByTestId("never-review")).toBeVisible();
+		await page.getByRole("menuitem", { name: "Remove computer" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect.element(dialog).toMatchTextContent("Remove this computer");
+		await dialog.getByRole("button", { name: "Remove computer" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(api.revoke).toHaveBeenCalledWith("d1", undefined);
+
+		// A computer used only for connectors can only be removed.
+		await screen.getByRole("button", { name: "Computer settings" }).last().click();
+		await expect.element(page.getByRole("menuitem", { name: "Remove computer" })).toBeVisible();
+		expect(page.getByRole("menuitem").elements()).toHaveLength(1);
+	});
+
+	it("offers to add a workspace to a computer with none", async () => {
+		api.workspaces.mockResolvedValue({ workspaces: [] });
 		api.agents.mockResolvedValue({ agents: [] });
 		const screen = await mount();
-		await expect.element(screen.getByTestId("agents-start-empty")).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Add workspace" })).toBeVisible();
 	});
 
 	it("says when every computer is offline, and offers no new session", async () => {
 		codeDeviceList.devices = [device(false)];
 		const screen = await mount();
 		await expect.element(screen.getByTestId("agents-start-offline")).toBeVisible();
-		await expect.element(screen.getByRole("button", { name: "New session" })).toBeDisabled();
+		await expect
+			.element(screen.getByRole("button", { name: "New session", exact: true }))
+			.toBeDisabled();
+		await expect.element(screen.getByTestId("computer-state")).toMatchTextContent("Offline");
 		expect(api.agents).not.toHaveBeenCalledWith("d1");
+	});
+
+	it("says when no computer could be read", async () => {
+		api.agents.mockRejectedValue(new Error("down"));
+		api.workspaces.mockRejectedValue(new Error("down"));
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-unreachable")).toBeVisible();
 	});
 
 	it("lists a session under Waiting for you when its subagent asks", async () => {
@@ -183,12 +293,13 @@ describe("the Agents start page", () => {
 			.toMatchTextContent("Older one");
 		clearPending();
 	});
+
 	it("lists a session that carries no time, without one", async () => {
 		api.agents.mockResolvedValue({
 			agents: [{ ...agent("a1", "Untimed", "idle"), updatedAt: undefined }],
 		});
 		const screen = await mount();
-		await expect.element(screen.getByTestId("agents-start-recent")).toMatchTextContent("Untimed");
+		await expect.element(screen.getByTestId("computer-session")).toMatchTextContent("Untimed");
 		expect(document.querySelector("time")).toBeNull();
 	});
 
@@ -197,6 +308,7 @@ describe("the Agents start page", () => {
 		api.workspaces.mockReturnValue(new Promise(() => {}));
 		const screen = await mount();
 		await expect.element(screen.getByTestId("agents-start")).toBeVisible();
-		expect(screen.getByTestId("agents-start-empty").elements()).toHaveLength(0);
+		await expect.element(screen.getByTestId("computer-block")).toBeVisible();
+		expect(screen.getByTestId("computer-workspace").elements()).toHaveLength(0);
 	});
 });

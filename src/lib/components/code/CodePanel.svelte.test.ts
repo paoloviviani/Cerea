@@ -176,14 +176,16 @@ describe("CodePanel with a fresh sign-in", () => {
 
 	it("draws the panel, and drops everything the moment any call says it went stale", async () => {
 		const screen = await mount();
-		await expect.element(screen.getByText("Agent sessions")).toBeVisible();
+		await expect
+			.element(screen.getByRole("heading", { level: 1, name: "Computers" }))
+			.toBeVisible();
 		expect(screen.getByTestId("code-reauth-card").elements()).toHaveLength(0);
 		expect(codeDeviceList.devices.length).toBeGreaterThan(0);
 
 		flagCodeReauth();
 		await expect.element(screen.getByTestId("code-reauth-card")).toBeVisible();
 		expect(codeDeviceList.devices).toEqual([]);
-		expect(screen.getByText("Agent sessions").elements()).toHaveLength(0);
+		expect(screen.getByRole("heading", { level: 1, name: "Computers" }).elements()).toHaveLength(0);
 	});
 
 	it("flips to the card when freshUntil passes, with no request needed", async () => {
@@ -192,7 +194,9 @@ describe("CodePanel with a fresh sign-in", () => {
 			freshUntil: new Date(Date.now() + 400).toISOString(),
 		};
 		const screen = await mount();
-		await expect.element(screen.getByText("Agent sessions")).toBeVisible();
+		await expect
+			.element(screen.getByRole("heading", { level: 1, name: "Computers" }))
+			.toBeVisible();
 		const before = calls.listDevices.mock.calls.length;
 		await expect.element(screen.getByTestId("code-reauth-card")).toBeVisible();
 		// Nothing was asked of the server to find out.
