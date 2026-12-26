@@ -76,7 +76,9 @@ beforeEach(async () => {
 	});
 	calls.listPendingApprovals.mockResolvedValue({ permissions: [], questions: [] });
 	codeDeviceList.devices = [];
+	codeDeviceList.connectorsOnly = [];
 	codeDeviceList.loading = true;
+	codeDeviceList.fetchedAt = 0;
 	statusBody = {
 		enabled: true,
 		fresh: false,
@@ -186,6 +188,18 @@ describe("CodePanel with a fresh sign-in", () => {
 		await expect.element(screen.getByTestId("code-reauth-card")).toBeVisible();
 		expect(codeDeviceList.devices).toEqual([]);
 		expect(screen.getByRole("heading", { level: 1, name: "Computers" }).elements()).toHaveLength(0);
+	});
+
+	it("lists computers used only for connectors when no computer runs agents", async () => {
+		calls.listDevices.mockResolvedValue({
+			devices: [],
+			connectorsOnly: [{ id: "c1", name: "Office desktop", status: "paired", online: true }],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByTestId("computer-block")).toMatchTextContent("Office desktop");
+		await expect
+			.element(screen.getByRole("button", { name: "New session", exact: true }))
+			.toBeDisabled();
 	});
 
 	it("flips to the card when freshUntil passes, with no request needed", async () => {

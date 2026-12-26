@@ -4,6 +4,8 @@ import { page } from "vitest/browser";
 import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
 import { codeDeviceList, type CodeDeviceView } from "#lib/stores/codeDeviceList.svelte.ts";
 import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
+import { clearCloud } from "#lib/stores/cloudEnvironments.svelte.ts";
+import type { EnvironmentView } from "#lib/types/CloudEnvironment.ts";
 import AgentsStart from "./AgentsStart.svelte";
 
 const api = vi.hoisted(() => ({
@@ -12,6 +14,12 @@ const api = vi.hoisted(() => ({
 	confirm: vi.fn(async () => ({ confirmed: true })),
 	revoke: vi.fn(async () => {}),
 	devices: vi.fn(),
+	cloud: vi.fn(),
+}));
+
+vi.mock("#lib/cloudApi.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/cloudApi.ts")>()),
+	loadCloud: api.cloud,
 }));
 
 vi.mock("$env/dynamic/public", () => ({
@@ -44,6 +52,8 @@ beforeEach(async () => {
 	codeTreeCache.fetchedAt = {};
 	codeDeviceList.devices = [device(true)];
 	codeDeviceList.connectorsOnly = [];
+	clearCloud();
+	api.cloud.mockRejectedValue(new Error("no cloud here"));
 	// What a re-read answers: the list as it stands, unless a test says otherwise.
 	api.devices.mockImplementation(async () => ({
 		devices: [...codeDeviceList.devices],
@@ -283,6 +293,81 @@ describe("the Computers page", () => {
 		api.workspaces.mockRejectedValue(new Error("down"));
 		const screen = await mount();
 		await expect.element(screen.getByTestId("agents-start-unreachable")).toBeVisible();
+	});
+
+	it("says so on a computer whose last read failed, and offers no new session there", async () => {
+		const desktop = { ...device(true), id: "d2", name: "Desktop" };
+		const studio = { ...device(true), id: "d3", name: "Studio" };
+		codeDeviceList.devices = [device(true), desktop, studio];
+		// The desktop has rows from an earlier read; the studio was never read.
+		codeTreeCache.trees = {
+			d2: {
+				workspaces: [{ id: "w2", name: "docs", path: "/w/docs", isGitRepo: false }],
+				agents: [],
+				off: true,
+			},
+		} as never;
+		const answered = {
+			workspaces: [{ id: "w1", name: "site", path: "/w/site", isGitRepo: false }],
+		};
+		api.workspaces.mockImplementation(async (id: string) => {
+			if (id !== "d1") throw new Error("down");
+			return answered;
+		});
+		api.agents.mockImplementation(async (id: string) => {
+			if (id !== "d1") throw new Error("down");
+			return { agents: [] };
+		});
+		const screen = await mount();
+		await expect.element(screen.getByRole("button", { name: "New session in site" })).toBeVisible();
+		await expect.element(screen.getByTestId("computer-read-failed").nth(1)).toBeVisible();
+		const [laptop, cached, unread] = screen.getByTestId("computer-block").elements();
+		expect(laptop.textContent).not.toContain("Offline.");
+		expect(cached.textContent).toContain("Offline.");
+		expect(cached.textContent).toContain("docs");
+		expect(cached.querySelector('[aria-label="New session in docs"]')).toBeNull();
+		expect(unread.textContent).toContain("Offline.");
+		expect(screen.getByTestId("agents-start-unreachable").elements()).toHaveLength(0);
+	});
+
+	it("leaves it to the page's line when no computer could be read", async () => {
+		api.agents.mockRejectedValue(new Error("down"));
+		api.workspaces.mockRejectedValue(new Error("down"));
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-unreachable")).toBeVisible();
+		expect(screen.getByTestId("computer-read-failed").elements()).toHaveLength(0);
+	});
+
+	it("does not dim a cloud environment, and says when its sign-in expired", async () => {
+		codeDeviceList.devices = [
+			{ ...device(true), cloudEnvironmentId: "env1", credentialState: "expired" },
+		];
+		const environment = {
+			id: "env1",
+			name: "Laptop",
+			state: "stopped",
+			stopped: "user",
+			deviceId: "d1",
+			createdAt: new Date().toISOString(),
+			error: null,
+		} as EnvironmentView;
+		api.cloud.mockResolvedValue({
+			enabled: true,
+			reason: null,
+			manager: { reachable: true, runscRegistered: true, ready: true },
+			gatewayAccess: { available: true, reason: null },
+			limit: 3,
+			used: 1,
+			environments: [environment],
+		});
+		const screen = await mount();
+		const block = screen.getByTestId("computer-block");
+		// The environment has been read once the dot shows its state.
+		await expect
+			.element(screen.getByTestId("computer-dot"))
+			.toHaveAttribute("data-status", "offline");
+		await expect.element(block).toMatchTextContent("credential expired");
+		expect(block.element().className).not.toContain("opacity-60");
 	});
 
 	it("lists a session under Waiting for you when its subagent asks", async () => {

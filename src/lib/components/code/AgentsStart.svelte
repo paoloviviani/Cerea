@@ -68,6 +68,8 @@
 		codeDeviceList.devices.filter((d) => d.status === "paired" && d.reenroll !== "revoked")
 	);
 	const online = $derived(paired.filter((d) => d.online !== false));
+	// Computers used only for connectors run no session: they do not count here.
+	const noneOnline = $derived(online.length === 0);
 	const allOffline = $derived(paired.length > 0 && online.length === 0);
 
 	$effect(() => {
@@ -196,7 +198,7 @@
 				<button
 					type="button"
 					class={s.PRIMARY}
-					disabled={allOffline}
+					disabled={noneOnline}
 					onclick={() => (newOpen = true)}
 				>
 					<LucidePlus class="size-4" />
@@ -247,8 +249,10 @@
 
 		{#each computers as computer (computer.device.id)}
 			{@const device = computer.device}
+			{@const readFailed = computer.reachable && !!computer.tree?.off}
+			<!-- As in the tree, a cloud environment is never dimmed: its own state words say it. -->
 			<section
-				class="min-w-0 {computer.reachable ? '' : 'opacity-60'}"
+				class="min-w-0 {computer.reachable || computer.cloudEnv ? '' : 'opacity-60'}"
 				data-testid="computer-block"
 			>
 				<div class="flex min-w-0 items-center gap-2">
@@ -269,8 +273,10 @@
 							{m["code.start.connectors_only"]({
 								status: statusOf(device, computer.reachable),
 							})}
-						{:else if !computer.cloudEnv}
-							{statusOf(device, computer.reachable)}
+						{:else}
+							{#if !computer.cloudEnv}
+								{statusOf(device, computer.reachable)}
+							{/if}
 							{#if device.credentialState === "expired"}
 								<span class="{s.PILL} {s.PILL_TONES.bad}" title={m["code.nav.credential_title"]()}>
 									{m["code.nav.credential_expired"]()}
@@ -306,6 +312,12 @@
 						/>
 					{/if}
 				{/if}
+				{#if readFailed && !unreachable}
+					<!-- The last read failed: any rows below are the last good ones. -->
+					<p class="mt-1 text-xs text-ink-faint" data-testid="computer-read-failed">
+						{m["code.nav.offline_dot"]()}
+					</p>
+				{/if}
 				{#if computer.connectorsOnly || computer.revoked}
 					<!-- One line: it has no workspaces or sessions to show. -->
 				{:else if computer.workspaces.length > 0}
@@ -327,7 +339,7 @@
 										</span>
 									{/if}
 									<span class="flex-1"></span>
-									{#if computer.reachable}
+									{#if computer.reachable && !readFailed}
 										<button
 											type="button"
 											class={ICON}
@@ -372,7 +384,7 @@
 					<SkeletonBusy label={m["code.panel.loading"]()} class="mt-1.5">
 						<SkeletonRows count={2} rowHeight="2rem" />
 					</SkeletonBusy>
-				{:else if computer.reachable && computer.tree && !computer.tree.off}
+				{:else if computer.reachable && computer.tree && !readFailed}
 					<button
 						type="button"
 						class="mt-1 flex min-h-8 items-center gap-1.5 text-xs text-ink-faint hover:text-ink max-sm:min-h-11"

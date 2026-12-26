@@ -18,7 +18,7 @@ anyway was worse. The row or branch of the open page is highlighted and has `ari
 are 14px with 12px small text, and rows are 32px; phones, the drawer and touch tablets keep the
 larger sizes. `styles/main.css` has the one override: it sets the `--text-*` tokens on
 `nav.app-sidebar` and `.app-menu` (every menu carries that class, since menus are drawn on
-`<body>`), and defines the `desk:` variant the rows use (`desk:h-8`).
+`<body>`; the context meter's popup is a panel, not a menu, and keeps the page's sizes), and defines the `desk:` variant the rows use (`desk:h-8`).
 
 **New chat** is a link, one click to the start page. Where coding agents are on, an arrow at its end
 opens a menu with **New chat** and **New session** (`NewAgentSession`); without agents there is no

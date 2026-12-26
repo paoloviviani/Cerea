@@ -6,6 +6,7 @@
 	import { DropdownMenu } from "bits-ui";
 	import IconArrowUp from "~icons/lucide/arrow-up";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
+	import { MENU_CONTENT } from "#lib/components/overlay/styles.ts";
 
 	interface Props {
 		disabled: boolean;
@@ -65,7 +66,7 @@
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Portal>
 				<DropdownMenu.Content
-					class="z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md"
+					class={MENU_CONTENT}
 					side="top"
 					align="end"
 					sideOffset={8}

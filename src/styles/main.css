@@ -91,6 +91,7 @@ select {
  * The sidebar's and the menus' text on the desktop: 14px, small text 12px (rows are 32px there,
  * `desk:h-8`). Overridden here and not in `tokens.css`, which is a vendored copy. Every menu
  * carries `app-menu` (`MENU_CONTENT`), as menus are drawn on <body>, outside the sidebar.
+ * The context meter's popup is a panel, not a menu: it has no mark and keeps the page's sizes.
  */
 nav.app-sidebar,
 .app-menu {
