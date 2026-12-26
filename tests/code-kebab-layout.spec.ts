@@ -195,8 +195,10 @@ test("the + next to Pair opens the workspace dialog, even when the device alread
 	page,
 }) => {
 	await openAgentsPanel(page);
-	await expect(page.getByText(WS1_NAME, { exact: true })).toBeVisible();
-	await expect(page.getByText(WS2_NAME, { exact: true })).toBeVisible();
+	// In the sidebar: the Computers page beside it lists the workspaces too.
+	const sidebar = page.locator("nav.app-sidebar");
+	await expect(sidebar.getByText(WS1_NAME, { exact: true })).toBeVisible();
+	await expect(sidebar.getByText(WS2_NAME, { exact: true })).toBeVisible();
 
 	await page.locator('button[title="Add a workspace to this computer"]').click();
 

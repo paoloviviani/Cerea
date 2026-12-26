@@ -24,12 +24,12 @@ The sidebar has one list of your chats and agent sessions, newest first.
 - A chat that started sessions shows **Needs you** or **Working** on its row.
 - A session you started yourself has its own row, with its computer's name, for 30 days after it was
   last active. While it needs you or works, its row says so instead.
-- **All chats** lists your chats without the sessions.
+- **All chats**, at the top of the sidebar, lists your chats without the sessions.
 
 ## Computers, workspaces and sessions
 
 **Computers** in the sidebar is closed at first and shows how many are online. Open it with the arrow
-beside it; the sidebar remembers your choice. It lists your computers, each with its workspaces
+at the end of its row; the sidebar remembers your choice. It lists your computers, each with its workspaces
 (folders on that computer), each with its sessions. An offline computer shows **offline** and does
 not hold up the others.
 
@@ -54,8 +54,14 @@ You can also create a computer in the cloud from the sidebar where your deployme
 
 ## Sessions
 
-With no session open, the page lists your sessions: **Waiting for you**, **Working** and the latest
-others under **Recent**, each with its computer and workspace, and a **New session** button.
+Click **Computers** in the sidebar for the Computers page. It has **Pair a computer**, **New cloud
+environment** (where your deployment offers it) and **New session**, then:
+
+- **Waiting for you**: the sessions that wait for an answer.
+- One block per computer, with its state and its **⋯** menu (the same as in the sidebar). Under it,
+  each workspace with a **+** for a new session and its three latest sessions; **All sessions** opens
+  the workspace. A computer used only for [connectors](local-connectors.md) has one line.
+- Offline computers come last, dimmed.
 
 Start a session from a workspace, or with **New session**. The dialog asks for a **Mode** (the
 permission step, preset from your defaults), a model and an optional title. Set your defaults under
@@ -109,7 +115,7 @@ above the box as **Waiting for the agent to finish**, and you can cancel it unti
 
 A chat that started or prompted a session shows a card for it. **Follow here** opens the session beside
 the chat (over it on a phone): its transcript, what it asks, **Stop**, and a message box that writes to the
-agent. The chat stays where it was; **Close panel** on the card closes it again. Files, changes and the terminal are on the Agents page, with
+agent. The chat stays where it was; **Close panel** on the card closes it again. Files, changes and the terminal are on the session's own page, with
 **Open session**. An approval or question is answered on the newest card of the session, or in the side
 panel while it is open.
 
@@ -118,7 +124,7 @@ panel while it is open.
 Approvals and questions from all your sessions appear in one **Needs you** list, answerable where it
 is. Answering anywhere clears it everywhere.
 
-- At the top of the Agents page.
+- At the top of the Computers page.
 - As a bar at the top of every other page, collapsed ("2 waiting for you"), only while something waits.
 - In a chat that started or prompted those sessions, on the session's card, with one line above the
   message box while something waits.

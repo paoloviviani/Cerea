@@ -82,6 +82,28 @@ select {
 }
 
 /*
+ * The desktop: from `md` up with a pointer that hovers. Phones, the drawer and touch tablets
+ * are not it and keep the larger sizes.
+ */
+@custom-variant desk (@media (min-width: 48rem) and (hover: hover));
+
+/*
+ * The sidebar's and the menus' text on the desktop: 14px, small text 12px (rows are 32px there,
+ * `desk:h-8`). Overridden here and not in `tokens.css`, which is a vendored copy. Every menu
+ * carries `app-menu` (`MENU_CONTENT`), as menus are drawn on <body>, outside the sidebar.
+ * The context meter's popup is a panel, not a menu: it has no mark and keeps the page's sizes.
+ */
+nav.app-sidebar,
+.app-menu {
+	@variant desk {
+		--text-xs: 0.75rem;
+		--text-sm: 0.875rem;
+		--text-smd: 0.875rem;
+		--text-base: 0.9375rem;
+	}
+}
+
+/*
  * The chat's consumption of the vendored tokens: `@theme inline` generates
  * utilities (`bg-surface`, `text-ink-muted`, `rounded-md`, …) that reference
  * the custom properties instead of copying their values — which is why the

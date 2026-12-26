@@ -130,13 +130,13 @@ and delete one it started.
   again when galopin restarts.
 - Ask it to stop and it stops a session this chat started or prompted, with its subagents and the commands
   they left running in the background (not those meant to stay running, such as a server), and declines what
-  they are waiting for you to answer. It asks no approval. It cannot stop other sessions: use the Agents page.
+  they are waiting for you to answer. It asks no approval. It cannot stop other sessions: use the session's menu under **Computers**.
   Sessions that session started on its own keep running. It says stopped only once nothing is seen at work,
   which takes a few seconds; when it cannot check, it says it does not know.
 - Ask it to delete or clean up sessions and it deletes the ones this chat started, **without asking you to
   approve**: the session and its transcript are gone for good, files on the computer stay. A session still
   working is stopped first and is deleted only once stopped. It refuses sessions this chat only prompted or did
-  not start, and ones another chat has prompted since: delete those on the Agents page. It says deleted only
+  not start, and ones another chat has prompted since: delete those under **Computers**. It says deleted only
   when the computer confirms it: if the engine cannot delete sessions, or refuses, it says the session was not
   deleted, and if the computer does not answer it says it does not know. An older galopin on an engine other
   than opencode cannot confirm a delete; updating it fixes that. Sessions a deleted one had started on its own

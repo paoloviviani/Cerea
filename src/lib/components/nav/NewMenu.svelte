@@ -43,7 +43,7 @@
 	<a
 		href={`${base}/`}
 		onclick={newChat}
-		class="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11"
+		class="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11 desk:h-8"
 		data-testid="new-chat"
 		title={m["app.nav.new_chat_shortcut"]()}
 	>
@@ -53,7 +53,7 @@
 	{#if agents}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				class="flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-hover max-sm:h-11 max-sm:w-11"
+				class="flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-hover max-sm:h-11 max-sm:w-11 desk:size-8"
 				aria-label={m["app.nav.new_menu"]()}
 				title={m["app.nav.new_menu"]()}
 				data-testid="new-menu"

@@ -1,6 +1,6 @@
 <!--
 	The computers that wait for the user's Confirm, each with Confirm and Reject:
-	in the pairing dialog, and on the Agents start page, where an app sends the
+	in the pairing dialog, and on the Computers page, where an app sends the
 	user to confirm the computer it runs on.
 -->
 <script lang="ts">

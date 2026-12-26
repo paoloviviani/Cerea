@@ -1,16 +1,24 @@
 # The sidebar, and signing out at both ends
 
-**One sidebar, one list.** From the top: the logo and product name, **New chat**, **Projects**,
-**Computers**, then one list of chats and agent sessions by date, then **Tools**, **Resources** and
-the user's foot. There is no switch between chats and agents. `components/nav/` holds the pieces:
+**One sidebar, one list.** From the top: the logo and product name, **New chat**, the rows **All
+chats**, **Tools** and **Resources**, the branches **Projects** and **Computers**, then one list of
+chats and agent sessions by date, then the user's foot. There is no switch between chats and agents. `components/nav/` holds the pieces:
 `NewMenu`, `ProjectsBranch`, `ComputersBranch`, `SidebarList`, `SessionMark`, `TreeBranch`,
 `TreeLeaf`, `RowMenu` and `NavFooter`.
 
-The rows at the foot are single addresses: **Resources** (the tabbed page hosting models, Custom
-models, memory, knowledge bases and skills), **Settings**, and **Admin** for administrators (gated
-on `gatewayIsAdmin`, the gateway's answer, not the chat's own flag). Only what has contents worth
+The rows on top are single addresses: **All chats** (`/chats`), **Tools**, and **Resources** (the
+tabbed page hosting models, Custom models, memory, knowledge bases and skills). **Settings** and
+**Admin** for administrators (gated on `gatewayIsAdmin`, the gateway's answer, not the chat's own
+flag) are in the user menu; signed out, Settings is a row at the foot. Only what has contents worth
 expanding is a branch: a disclosure triangle revealing a list you then clicked to open a dialog
-anyway was worse.
+anyway was worse. The row or branch of the open page is highlighted and has `aria-current="page"`
+(Computers on `/code` with no `agent`).
+
+**Text size.** On the desktop (from `md` up with a pointer that hovers) the sidebar and the menus
+are 14px with 12px small text, and rows are 32px; phones, the drawer and touch tablets keep the
+larger sizes. `styles/main.css` has the one override: it sets the `--text-*` tokens on
+`nav.app-sidebar` and `.app-menu` (every menu carries that class, since menus are drawn on
+`<body>`; the context meter's popup is a panel, not a menu, and keeps the page's sizes), and defines the `desk:` variant the rows use (`desk:h-8`).
 
 **New chat** is a link, one click to the start page. Where coding agents are on, an arrow at its end
 opens a menu with **New chat** and **New session** (`NewAgentSession`); without agents there is no
@@ -20,8 +28,9 @@ page load instead of a client-side navigation. A dialog with a link to another p
 when the link is followed (`PermissionsDialog`), since the sidebar it was opened from stays.
 
 **Projects is a page as well as a folder.** The **label is a link** (to `/projects`) and **only the
-chevron expands or collapses** the branch. They are two controls and two tab stops, never one button:
-the chevron is its own button named "Expand Projects" / "Collapse Projects" with `aria-expanded`.
+chevron expands or collapses** the branch. The chevron is at the row's right end, and the icon and
+label line up with the rows above. They are two controls and two tab stops, never one button: the
+chevron is its own button named "Expand Projects" / "Collapse Projects" with `aria-expanded`.
 `TreeBranch` does this when given an `href`; the folders inside a branch keep the single button.
 **Computers** follows the same rule, its label linking to `/code`. Do not make the label toggle
 "because every tree does": the chevron is the toggle, and the label is where you go.
@@ -30,6 +39,10 @@ the chevron is its own button named "Expand Projects" / "Collapse Projects" with
 first and the choice is remembered in the browser (`utils/computersOpen.ts`); the two mounted
 sidebars (desktop and drawer) share it. Navigation never opens it. Closed, it says how many computers
 are online, or "Sign in again" when the sign-in has gone stale. Without agents it is not drawn.
+Its label's page is the **Computers page** (`code/AgentsStart.svelte`): the sessions that wait, then
+a block per computer. It takes the computers used only for connectors from the same read of
+`/api/v3/computers` (`codeDeviceList.connectorsOnly`). A computer's `⋯` menu there and in the tree
+is one: `code/DeviceMenuItems.svelte`, with `code/DeviceDialogs.svelte` for what it opens.
 A cloud create in progress on the first-run screen opens it once, without remembering that.
 
 **The width is one variable.** The desktop sidebar is `--nav-width` (340px, in
@@ -53,8 +66,8 @@ Four rules:
   settings** navigates to the project's page (`/projects/<id>`), Delete removes
   it after a confirmation that says what is _kept_ (the chats return to the
   ordinary list; the knowledge bases are gateway resources with their own
-  owner). The `+` on the Projects header goes to `/projects/new` and is the only
-  control there that is not about an existing project. There is no overlay and
+  owner). The Projects header has no `+`: a new project is made on `/projects`,
+  which always offers it. There is no overlay and
   no nested Edit: the page tells the tree to reload through `projectsRevision`;
 - **the list of all projects is a page, and the label opens it.** `/projects`
   (`ProjectsManager`, just that list, each card a link to the project's page)
@@ -73,7 +86,7 @@ included, and the agent sessions no chat started, newest first, under the date h
 `groupConversations`. A session row has the code icon and the computer's name; it links to
 `/code?device=&ws=&agent=`. Sessions are listed for `SESSION_LIST_WINDOW_MS` (30 days) after their
 last activity, and while more chat pages exist, sessions older than the oldest loaded chat are held
-back, so order never needs correcting (one that needs the user is listed all the same). "All chats" on the first heading leads to `/chats`, and the
+back, so order never needs correcting (one that needs the user is listed all the same). The
 list is the drop target that takes a chat out of its project.
 
 A session row has the same ⋯ menu as under Computers. The items are `code/SessionMenuItems.svelte`

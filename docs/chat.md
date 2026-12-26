@@ -17,9 +17,10 @@ a chat title, reading a document, a search) is charged to you and your billing g
 
 The sidebar has the logo at the top (it goes home) and a **New chat** button. Where
 [coding agents](agent-machines.md) are on, the arrow beside it also offers **New session**. Below
-are **Projects** and **Computers** (with agents): click a name for the full page, and the arrow
-beside it to open or close the list. Then comes one list of your chats and agent sessions, newest
-first, under date headings. At the foot are **Tools**, **Resources** and your name.
+are **All chats**, **Tools** and **Resources**, then **Projects** and **Computers** (with agents):
+click a name for the full page, and the arrow at the end of its row to open or close the list. Then
+comes one list of your chats and agent sessions, newest first, under date headings. Your name is at
+the foot.
 
 - A chat in a project shows the project's name, and is in the project too.
 - A chat that started agent sessions shows **Needs you** or **Working**. Opening a chat marked

@@ -463,7 +463,7 @@ export async function openComputers(page: Page): Promise<void> {
 }
 
 /**
- * A computer's name in the sidebar's tree. Scoped there because the Agents start page names a
+ * A computer's name in the sidebar's tree. Scoped there because the Computers page names a
  * computer too while it waits for Confirm; only what is on screen counts, as a phone may hold a
  * second, hidden copy of the sidebar.
  */

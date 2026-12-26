@@ -533,15 +533,6 @@ describe("ProjectsBranch: a refused chat delete", () => {
 });
 
 describe("ProjectsBranch: managing a project is a page, not an overlay", () => {
-	it("the header + goes to /projects/new", async () => {
-		stubFetch(undefined, undefined);
-		const { container } = await renderBranch("model-a");
-		await openBranch(container);
-
-		find(container, 'button[title="New project"]').click();
-		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalledWith("/projects/new"));
-	});
-
 	it("the row's menu has one entry, Settings, which goes to the project's page, beside Delete", async () => {
 		stubFetch(undefined, undefined);
 		const { container } = await renderBranch("model-a");
@@ -660,12 +651,13 @@ describe("ProjectsBranch: the header opens the list, the chevron opens the branc
 		);
 	});
 
-	it("the + still goes to a new project", async () => {
+	it("has no + on the header: a new project is made on the list's page", async () => {
 		stubFetch(undefined, undefined);
 		const { container } = await renderBranch("model-a");
+		await openBranch(container);
 
-		find(container, 'button[title="New project"]').click();
-		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalledWith("/projects/new"));
+		expect(container.querySelector('button[title="New project"]')).toBeNull();
+		expect(container.querySelector('a[href="/projects"]')).not.toBeNull();
 	});
 });
 

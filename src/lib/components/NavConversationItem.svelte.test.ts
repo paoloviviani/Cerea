@@ -120,10 +120,16 @@ describe("NavConversationItem sizes", () => {
 		expect(row.getBoundingClientRect().height).toBe(40);
 	});
 
-	it("leaves the desktop size and row height alone", async () => {
+	it("is smaller still on the desktop: 14px in a 32px row", async () => {
 		const row = await rowAt(1200);
 		expect(getComputedStyle(row).fontSize).toBe("15px");
-		expect(row.getBoundingClientRect().height).toBe(36);
+		expect(row.getBoundingClientRect().height).toBe(32);
+		// The 14px is the sidebar's: its tokens are set on `nav.app-sidebar`.
+		const nav = document.createElement("nav");
+		nav.className = "app-sidebar";
+		row.replaceWith(nav);
+		nav.append(row);
+		expect(getComputedStyle(row).fontSize).toBe("14px");
 	});
 });
 

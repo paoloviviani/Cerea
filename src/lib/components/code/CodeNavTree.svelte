@@ -31,7 +31,7 @@
 	import { base } from "#lib/utils/base.ts";
 	import { goto } from "$app/navigation";
 	import { DropdownMenu } from "bits-ui";
-	import RowMenu, { MENU_ITEM, MENU_ITEM_DANGER } from "./RowMenu.svelte";
+	import RowMenu, { MENU_ITEM } from "./RowMenu.svelte";
 	import { longPress } from "#lib/utils/longPress.ts";
 	import { formatCompactAge } from "#lib/utils/relativeTime.ts";
 	import LucidePlus from "~icons/lucide/plus";
@@ -40,34 +40,23 @@
 	import LucideGitBranch from "~icons/lucide/git-branch";
 	import LucideGitFork from "~icons/lucide/git-fork";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
-	import LucideUnplug from "~icons/lucide/unplug";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucidePencil from "~icons/lucide/pencil";
-	import LucideUsers from "~icons/lucide/users";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideCheck from "~icons/lucide/check";
 	import LucideCircleHelp from "~icons/lucide/circle-help";
 	import LucideX from "~icons/lucide/x";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideClock from "~icons/lucide/clock";
-	import LucideShield from "~icons/lucide/shield";
 	import {
 		bindCodeCacheOwner,
 		codeTreeCache,
-		dropCachedTree,
 		isCodeTreeFresh,
 		loadDeviceTree,
 		useCodeTreePoll,
 		type DeviceSubtree,
 	} from "#lib/stores/codeTreeCache.svelte.ts";
-	import {
-		confirmDevice,
-		revokeDevice,
-		setAgentUse,
-		setNeverReview,
-		archiveWorkspace,
-		type CodeDeviceView,
-	} from "#lib/codeApi.ts";
+	import { confirmDevice, archiveWorkspace, type CodeDeviceView } from "#lib/codeApi.ts";
 	import {
 		isScheduledTitle,
 		type CodeAgentSession,
@@ -76,7 +65,6 @@
 	import {
 		codeDeviceList,
 		refreshCodeDevices,
-		dropCodeDevice,
 		useCodeDevicePoll,
 	} from "#lib/stores/codeDeviceList.svelte.ts";
 	import CopyToClipBoardBtn from "#lib/components/CopyToClipBoardBtn.svelte";
@@ -84,28 +72,16 @@
 	import { buildEnrollCommand } from "#lib/codeEnrollCommand.ts";
 	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import DeviceRunMode from "./DeviceRunMode.svelte";
-	import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
-	import { displayRunMode } from "#lib/galopinRunMode.ts";
-	import LucideInfo from "~icons/lucide/info";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
-	import CloudNotices from "./CloudNotices.svelte";
-	import CloudEnvironmentCard from "./CloudEnvironmentCard.svelte";
+	import CloudCards from "./CloudCards.svelte";
+	import DeviceMenuItems from "./DeviceMenuItems.svelte";
+	import DeviceDialogs, { type DeviceRequest } from "./DeviceDialogs.svelte";
+	import { DEVICE_DOT, deviceState } from "#lib/utils/deviceState.ts";
 	import CloudEnvironmentUpdate from "./CloudEnvironmentUpdate.svelte";
 	import CloudEnvironmentStatus from "./CloudEnvironmentStatus.svelte";
 	import CloudEnvironmentPanels from "./CloudEnvironmentPanels.svelte";
-	import {
-		cloud,
-		cloudFor,
-		startCloud,
-		stopCloud,
-		useCloudPoll,
-	} from "#lib/stores/cloudEnvironments.svelte.ts";
-	import LucidePlay from "~icons/lucide/play";
-	import LucideSquare from "~icons/lucide/square";
-	import MachineProfilesDialog from "./MachineProfilesDialog.svelte";
-	import { error as errorToast } from "#lib/stores/errors.ts";
-	import WorkspaceDialog from "./WorkspaceDialog.svelte";
+	import { cloudFor, useCloudPoll } from "#lib/stores/cloudEnvironments.svelte.ts";
 	import WorkspaceRenameDialog from "./WorkspaceRenameDialog.svelte";
 	import WorktreeDialog from "./WorktreeDialog.svelte";
 	import SessionMenuItems from "./SessionMenuItems.svelte";
@@ -147,25 +123,17 @@
 	const sk = delayedLoading(() => codeDeviceList.loading);
 	const noDevices = $derived(!codeDeviceList.loading && codeDeviceList.devices.length === 0);
 	let pairingOpen = $state(false);
-	let workspaceDialogFor = $state<string | null>(null);
 	let agentDialogFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The workspace whose rename dialog is open, with its device. */
 	let renameFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The repo workspace a "New worktree…" dialog is open for, with its device. */
 	let worktreeFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
-	/** The machine whose delegate-profiles dialog is open. */
-	let profilesFor = $state<CodeDeviceView | null>(null);
-	/** The machine whose "How it runs" dialog is open (the old run-mode disclosure). */
-	let runModeFor = $state<CodeDeviceView | null>(null);
+	/** What a computer's menu asked for, for the one `DeviceDialogs`. */
+	let deviceRequest = $state<DeviceRequest | null>(null);
 	/** What a session's menu asked for, for the one `SessionDialogs`. */
 	let sessionRequest = $state<SessionRequest | null>(null);
-	/** A removal waiting for its confirmation: which row, on which device. */
-	let confirmRequest = $state<
-		| { kind: "workspace"; device: CodeDeviceView; workspace: CodeWorkspace }
-		| { kind: "device"; device: CodeDeviceView }
-		| { kind: "agents-off"; device: CodeDeviceView }
-		| null
-	>(null);
+	/** A workspace's removal, waiting for its confirmation. */
+	let confirmRequest = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 
 	// Only on /code do `device`/`ws`/`agent` name a selection: on the Schedules
 	// page they prefill the editor, and the tree must not highlight them.
@@ -429,20 +397,6 @@
 
 	let actionFailure = $state<string | null>(null);
 
-	// Cloud environments (ADR 0130). An environment with a machine row is that row (state and actions
-	// under it); one without — being made, never paired, failed — is a card above the list.
-	const cloudRowIds = $derived(
-		new Set(
-			codeDeviceList.devices.flatMap((d) => (d.cloudEnvironmentId ? [d.cloudEnvironmentId] : []))
-		)
-	);
-	const cloudCards = $derived(cloud.environments.filter((e) => !cloudRowIds.has(e.id)));
-	/** A create still waiting on the server shows its own card until the server's row stands in for it. */
-	const pendingCard = $derived(
-		cloud.pending.length > 0 && !cloudCards.some((e) => e.state === "starting")
-			? cloud.pending[0]
-			: null
-	);
 	/** The cloud environment whose rename or delete form is open under its row. */
 	let cloudPanel = $state<{ id: string; kind: "rename" | "delete" } | null>(null);
 
@@ -452,45 +406,6 @@
 			await refreshCodeDevices();
 		} catch (err) {
 			actionFailure = err instanceof Error ? err.message : m["code.nav.could_not_confirm"]();
-		}
-	}
-
-	async function toggleNeverReview(id: string, value: boolean) {
-		try {
-			await setNeverReview(id, value);
-			await refreshCodeDevices();
-		} catch (err) {
-			errorToast.set(err instanceof Error ? err.message : m["code.auto.device.failed"]());
-		}
-	}
-
-	/** Only where the computer would still be good for something: its connectors. */
-	const canStopAgents = $derived(
-		page.data.localConnectorsEnabled === true && !page.data.localConnectorsDenied
-	);
-
-	async function handleRevoke({ id, cloudEnvironmentId }: CodeDeviceView) {
-		// A failure propagates to the confirm dialog, which stays open with the
-		// reason under it (and a retry) rather than closing on a silent banner.
-		await revokeDevice(id, cloudEnvironmentId);
-		leaveDevice(id);
-	}
-
-	async function handleStopAgents(id: string) {
-		await setAgentUse(id, false);
-		leaveDevice(id);
-	}
-
-	/** A computer that is no longer in the Agents panel. */
-	function leaveDevice(id: string) {
-		// The server said yes: the card goes now. The list is re-read in the
-		// background, never awaited: a slow or failing re-read must not hold
-		// the dialog busy (or report a revoke that happened as a failure).
-		dropCodeDevice(id);
-		void refreshCodeDevices();
-		dropCachedTree(id);
-		if (selectedDeviceId === id) {
-			void goto(`${base}/code`, { reset: false });
 		}
 	}
 
@@ -533,8 +448,8 @@
 		// `device`: a machine row, a touch taller and always bold — it is the
 		// group's heading now that the gutter under it is gone.
 		const emphasis = device
-			? "h-9 text-sm font-medium max-sm:h-11"
-			: `h-9 text-sm max-sm:h-11${holdsSelection ? " font-medium" : ""}`;
+			? "h-9 text-sm font-medium max-sm:h-11 desk:h-8"
+			: `h-9 text-sm max-sm:h-11 desk:h-8${holdsSelection ? " font-medium" : ""}`;
 		const wash = active
 			? "bg-selected font-medium text-ink"
 			: holdsSelection
@@ -565,13 +480,7 @@
 
 <div class="flex flex-col gap-px">
 	{#if !inSidebar || noDevices}{@render tools()}{/if}
-	<CloudNotices />
-	{#each cloudCards as env (env.id)}
-		<CloudEnvironmentCard {env} />
-	{/each}
-	{#if pendingCard}
-		<CloudEnvironmentCard env={null} pendingName={pendingCard.name} />
-	{/if}
+	<CloudCards />
 
 	{#if actionFailure}
 		<div class="mx-2 mb-1 rounded-lg bg-danger-subtle p-2 text-xs text-danger">
@@ -633,19 +542,7 @@
 			<!-- A cloud environment's dot is its own state (the machine link can outlive a stopped
 			     container for a moment, and says nothing of one that is coming up): ready green,
 			     starting amber and pulsing, stopped grey, failed red. -->
-			{@const dotState = cloudEnv
-				? cloudEnv.state === "ready"
-					? "online"
-					: cloudEnv.state === "starting"
-						? "starting"
-						: cloudEnv.state === "failed"
-							? "failed"
-							: "offline"
-				: expired
-					? "expired"
-					: online
-						? "online"
-						: "offline"}
+			{@const dotState = deviceState(device, cloudEnv)}
 			{@const dotLabel =
 				dotState === "starting"
 					? m["code.cloud.state_starting"]()
@@ -659,7 +556,6 @@
 									? m["code.nav.connected"]()
 									: m["code.nav.not_connected"]()}
 			{@const offlineAge = formatCompactAge(device.lastSeenAt)}
-			{@const cloudBusy = cloudEnv ? cloud.busy[cloudEnv.id] : undefined}
 			<div>
 				<!-- The machine group: the machine's header (row, status line, notices) is a heading
 				     row, and its workspaces and sessions are its contents. No band or ground of its
@@ -720,14 +616,7 @@
 									title={dotLabel}
 									data-testid="device-status"
 									data-status={dotState}
-									class="size-2 shrink-0 rounded-full {dotState === 'expired' ||
-									dotState === 'failed'
-										? 'bg-danger'
-										: dotState === 'starting'
-											? 'animate-pulse bg-warn'
-											: dotState === 'online'
-												? 'bg-ok'
-												: 'border border-line'}"
+									class="size-2 shrink-0 rounded-full {DEVICE_DOT[dotState]}"
 								></span>
 								<span class="min-w-0 flex-1 truncate">{device.name}</span>
 								{#if offline}
@@ -767,7 +656,7 @@
 								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-danger"
 								title={m["code.nav.reject_title"]()}
 								aria-label={m["code.nav.reject_title"]()}
-								onclick={() => (confirmRequest = { kind: "device", device })}
+								onclick={() => (deviceRequest = { kind: "remove", device })}
 							>
 								<LucideX class="size-3.5" />
 							</button>
@@ -784,13 +673,7 @@
 								onOpenChange={setMenuOpen(deviceMenu)}
 								label={m["code.nav.machine_settings"]()}
 							>
-								<DropdownMenu.Item
-									class={MENU_ITEM_DANGER}
-									onSelect={() => (confirmRequest = { kind: "device", device })}
-								>
-									<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-									{m["code.nav.remove"]()}
-								</DropdownMenu.Item>
+								<DeviceMenuItems {device} onrequest={(request) => (deviceRequest = request)} />
 							</RowMenu>
 						{:else}
 							{#if device.cloudEnvironmentId}
@@ -823,7 +706,7 @@
 								title={m["code.nav.add_workspace_title"]()}
 								aria-label={m["code.nav.add_workspace_title"]()}
 								disabled={!online}
-								onclick={() => (workspaceDialogFor = device.id)}
+								onclick={() => (deviceRequest = { kind: "workspace", device })}
 							>
 								<LucidePlus class="size-3.5" />
 							</button>
@@ -834,103 +717,11 @@
 								onOpenChange={setMenuOpen(deviceMenu)}
 								label={m["code.nav.machine_settings"]()}
 							>
-								<DropdownMenu.Item
-									class={MENU_ITEM}
-									disabled={!online}
-									onSelect={() => (workspaceDialogFor = device.id)}
-								>
-									<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
-									{m["code.nav.add_workspace"]()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (profilesFor = device)}>
-									<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
-									{m["code.nav.profiles"]()}
-								</DropdownMenu.Item>
-								{#if !cloudEnv && displayRunMode(device)}
-									<DropdownMenu.Item
-										class={MENU_ITEM}
-										data-testid="run-mode-details"
-										onSelect={() => (runModeFor = device)}
-									>
-										<LucideInfo class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.nav.run_mode_details"]()}
-									</DropdownMenu.Item>
-								{/if}
-								<!-- ADR 0107: this machine's asks never go to the decision-model reviewer. -->
-								<DropdownMenu.CheckboxItem
-									class={MENU_ITEM}
-									checked={device.neverReview === true}
-									title={m["code.auto.device.never_review_detail"]()}
-									data-testid="never-review"
-									onCheckedChange={(value) => void toggleNeverReview(device.id, value)}
-								>
-									<LucideShield class="size-4 opacity-90 dark:opacity-80" />
-									<span class="min-w-0 flex-1">{m["code.auto.device.never_review"]()}</span>
-									{#if device.neverReview}<LucideCheck class="size-4" />{/if}
-								</DropdownMenu.CheckboxItem>
-								<DropdownMenu.Separator class="my-1 h-px bg-sunken" />
-								{#if cloudEnv}
-									<!-- A cloud environment: its own lifecycle. Delete replaces Remove (it
-								     removes the machine and the environment together). -->
-									{#if cloudEnv.state === "stopped"}
-										<DropdownMenu.Item
-											class={MENU_ITEM}
-											disabled={!!cloudBusy || cloudEnv.note !== null}
-											data-testid="cloud-menu-start"
-											onSelect={() => void startCloud(cloudEnv.id)}
-										>
-											<LucidePlay class="size-4 fill-current opacity-90 dark:opacity-80" />
-											{m["code.cloud.start"]()}
-										</DropdownMenu.Item>
-									{:else}
-										<DropdownMenu.Item
-											class={MENU_ITEM}
-											disabled={!!cloudBusy || cloudEnv.creating}
-											title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
-											data-testid="cloud-menu-stop"
-											onSelect={() => void stopCloud(cloudEnv.id)}
-										>
-											<LucideSquare class="size-4 fill-current opacity-90 dark:opacity-80" />
-											{m["code.cloud.stop"]()}
-										</DropdownMenu.Item>
-									{/if}
-									<DropdownMenu.Item
-										class={MENU_ITEM}
-										data-testid="cloud-menu-rename"
-										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "rename" })}
-									>
-										<LucidePencil class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.cloud.rename"]()}
-									</DropdownMenu.Item>
-									<DropdownMenu.Item
-										class={MENU_ITEM_DANGER}
-										disabled={!!cloudBusy || cloudEnv.creating}
-										title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
-										data-testid="cloud-menu-delete"
-										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
-									>
-										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.cloud.delete"]()}
-									</DropdownMenu.Item>
-								{:else}
-									{#if canStopAgents && !device.cloudEnvironmentId}
-										<DropdownMenu.Item
-											class={MENU_ITEM}
-											data-testid="stop-agents"
-											onSelect={() => (confirmRequest = { kind: "agents-off", device })}
-										>
-											<LucideUnplug class="size-4 opacity-90 dark:opacity-80" />
-											{m["code.nav.stop_agents"]()}
-										</DropdownMenu.Item>
-									{/if}
-									<DropdownMenu.Item
-										class={MENU_ITEM_DANGER}
-										onSelect={() => (confirmRequest = { kind: "device", device })}
-									>
-										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.nav.remove_machine_button"]()}
-									</DropdownMenu.Item>
-								{/if}
+								<DeviceMenuItems
+									{device}
+									onrequest={(request) => (deviceRequest = request)}
+									oncloudpanel={(panel) => (cloudPanel = panel)}
+								/>
 							</RowMenu>
 						{/if}
 					</div>
@@ -989,7 +780,7 @@
 						{:else if tree && tree.workspaces.length === 0}
 							<button
 								class="flex items-center gap-1.5 py-0.5 pl-2 text-xs text-ink-faint hover:text-ink"
-								onclick={() => (workspaceDialogFor = device.id)}
+								onclick={() => (deviceRequest = { kind: "workspace", device })}
 							>
 								<LucidePlus class="size-3" />
 								{m["code.nav.add_workspace"]()}
@@ -1111,8 +902,7 @@
 											{/if}
 											<DropdownMenu.Item
 												class={MENU_ITEM}
-												onSelect={() =>
-													(confirmRequest = { kind: "workspace", device, workspace: ws })}
+												onSelect={() => (confirmRequest = { device, workspace: ws })}
 											>
 												<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.archive"]()}
@@ -1399,26 +1189,7 @@
 {/if}
 
 <SessionDialogs request={sessionRequest} onclose={() => (sessionRequest = null)} />
-
-{#if workspaceDialogFor}
-	<WorkspaceDialog
-		deviceId={workspaceDialogFor}
-		onclose={() => (workspaceDialogFor = null)}
-		oncreated={(workspace) => {
-			// The daemon owns the truth; reload the tree and drop the person
-			// on the workspace they just made — staying wherever they were
-			// would leave the fresh row unselected and the panel pointing at
-			// something they have already moved past. Navigation also closes
-			// the drawer.
-			const id = workspaceDialogFor;
-			workspaceDialogFor = null;
-			if (id) {
-				void reloadDevice(id);
-				void goto(`${base}/code?device=${id}&ws=${workspace.id}`, { reset: false });
-			}
-		}}
-	/>
-{/if}
+<DeviceDialogs request={deviceRequest} onclose={() => (deviceRequest = null)} />
 
 {#if agentDialogFor}
 	<!-- The computer whose row was pressed, which need not be the one that is open. -->
@@ -1446,57 +1217,17 @@
 
 {#if confirmRequest}
 	{@const request = confirmRequest}
-	{#if request.kind === "device"}
-		<CodeConfirmDialog
-			title={request.device.status === "pending"
-				? m["code.nav.reject_title"]()
-				: m["code.nav.remove_machine"]()}
-			target={request.device.name}
-			message={request.device.status === "pending"
-				? m["code.nav.reject_message"]()
-				: request.device.reenroll === "revoked"
-					? m["code.nav.remove_message"]()
-					: m["code.nav.revoke_message"]()}
-			confirmLabel={request.device.status === "pending"
-				? m["code.nav.reject_machine"]()
-				: m["code.nav.remove_machine_button"]()}
-			busyLabel={request.device.status === "pending"
-				? m["code.nav.revoking"]()
-				: m["code.nav.removing"]()}
-			onconfirm={() => handleRevoke(request.device)}
-			onclose={() => (confirmRequest = null)}
-		/>
-	{:else if request.kind === "agents-off"}
-		<CodeConfirmDialog
-			title={m["code.nav.stop_agents_title"]()}
-			target={request.device.name}
-			message={m["code.nav.stop_agents_message"]()}
-			confirmLabel={m["code.nav.stop_agents"]()}
-			busyLabel={m["code.nav.stopping"]()}
-			icon={LucideUnplug}
-			onconfirm={() => handleStopAgents(request.device.id)}
-			onclose={() => (confirmRequest = null)}
-		/>
-	{:else}
-		<CodeConfirmDialog
-			title={m["code.nav.archive_workspace"]()}
-			target={request.workspace.name}
-			message={m["code.nav.archive_workspace_message"]()}
-			confirmLabel={m["code.nav.archive_workspace"]()}
-			busyLabel={m["code.nav.archiving"]()}
-			checkboxLabel={request.workspace.worktreeOf ? m["code.nav.remove_worktree"]() : undefined}
-			onconfirm={(removeWorktree) =>
-				handleArchiveWorkspace(request.device, request.workspace, removeWorktree)}
-			onclose={() => (confirmRequest = null)}
-		/>
-	{/if}
-{/if}
-
-{#if runModeFor}
-	<DeviceRunModeDialog device={runModeFor} onclose={() => (runModeFor = null)} />
-{/if}
-{#if profilesFor}
-	<MachineProfilesDialog device={profilesFor} onclose={() => (profilesFor = null)} />
+	<CodeConfirmDialog
+		title={m["code.nav.archive_workspace"]()}
+		target={request.workspace.name}
+		message={m["code.nav.archive_workspace_message"]()}
+		confirmLabel={m["code.nav.archive_workspace"]()}
+		busyLabel={m["code.nav.archiving"]()}
+		checkboxLabel={request.workspace.worktreeOf ? m["code.nav.remove_worktree"]() : undefined}
+		onconfirm={(removeWorktree) =>
+			handleArchiveWorkspace(request.device, request.workspace, removeWorktree)}
+		onclose={() => (confirmRequest = null)}
+	/>
 {/if}
 
 {#if renameFor}

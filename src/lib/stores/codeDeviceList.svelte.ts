@@ -21,11 +21,14 @@ import {
  */
 export const codeDeviceList = $state<{
 	devices: CodeDeviceView[];
+	/** The computers used only for connectors, from the same read (the Computers page lists them). */
+	connectorsOnly: CodeDeviceView[];
 	loading: boolean;
 	/** When the list was last read successfully; 0 before the first read. */
 	fetchedAt: number;
 }>({
 	devices: [],
+	connectorsOnly: [],
 	loading: true,
 	fetchedAt: 0,
 });
@@ -53,6 +56,7 @@ let stopResume: (() => void) | null = null;
 // name and count the tree and the inbox would draw. The poll also stops asking.
 onCodeReauth(() => {
 	codeDeviceList.devices = [];
+	codeDeviceList.connectorsOnly = [];
 	listEpoch += 1;
 	codeDeviceList.loading = false;
 	codeDeviceList.fetchedAt = 0;
@@ -64,6 +68,7 @@ onCodeReauth(() => {
 export function clearCodeDeviceList(): void {
 	listEpoch += 1;
 	codeDeviceList.devices = [];
+	codeDeviceList.connectorsOnly = [];
 	// With the sign-in stale nothing will read the list again, so "loading"
 	// would never end.
 	codeDeviceList.loading = !codeReauth.required;
@@ -95,6 +100,7 @@ export function dropCodeDevice(id: string): void {
 	coveredAt = 0;
 	codeDeviceList.loading = false;
 	codeDeviceList.devices = codeDeviceList.devices.filter((d) => d.id !== id);
+	codeDeviceList.connectorsOnly = codeDeviceList.connectorsOnly.filter((d) => d.id !== id);
 }
 
 /** Re-read the list and fold it in place (unchanged machines keep their
@@ -107,10 +113,12 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 	const epoch = ++listEpoch;
 	const unheardBefore = unheard;
 	try {
-		const { devices } = await listDevices();
+		const { devices, connectorsOnly = [] } = await listDevices();
 		if (epoch === listEpoch) {
 			const next = reconcileById(codeDeviceList.devices, devices.filter(isAgentDevice));
 			if (next !== codeDeviceList.devices) codeDeviceList.devices = next;
+			const others = reconcileById(codeDeviceList.connectorsOnly, connectorsOnly);
+			if (others !== codeDeviceList.connectorsOnly) codeDeviceList.connectorsOnly = others;
 			codeDeviceList.fetchedAt = Date.now();
 			// With nobody subscribed there is no listener to take it back.
 			coveredAt = refCount > 0 && unheard === unheardBefore ? codeDeviceList.fetchedAt : 0;

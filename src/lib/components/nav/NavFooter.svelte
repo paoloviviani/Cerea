@@ -134,7 +134,7 @@
 	});
 
 	const ITEM =
-		"flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink no-underline hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden";
+		"flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm desk:h-8 text-ink no-underline hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden";
 </script>
 
 <div class="relative" bind:this={root}>

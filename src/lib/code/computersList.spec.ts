@@ -1,7 +1,12 @@
 /** The panel's list of computers, read from `/api/v3/computers`. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listDevices } from "#lib/codeApi.ts";
-import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import {
+	codeDeviceList,
+	dropCodeDevice,
+	refreshCodeDevices,
+} from "#lib/stores/codeDeviceList.svelte.ts";
+import { codeReauth, flagCodeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { ceilingOfPolicy } from "#lib/utils/permissionRules.ts";
 import { agentComputer } from "./__tests__/computers.ts";
 import { answers, problem, stubFetch } from "./__tests__/fetch.ts";
@@ -86,6 +91,47 @@ describe("listDevices", () => {
 		);
 		const [device] = (await listDevices()).devices;
 		expect([device.status, device.reenroll]).toEqual(["revoked", "revoked"]);
+	});
+
+	const connectorsComputer = (id: string, more: Record<string, unknown> = {}) => ({
+		...agentComputer(id),
+		agents: { used: false },
+		connectors: { offered: true },
+		...more,
+	});
+
+	it("lists the computers used only for connectors: offered, not a browser, pending or revoked", async () => {
+		stubFetch(
+			answers({
+				items: [
+					agentComputer("agents"),
+					connectorsComputer("offered"),
+					connectorsComputer("browser", { kind: "browser" }),
+					connectorsComputer("pending", { pending: true }),
+					connectorsComputer("revoked", { enrollAgain: "revoked" }),
+					connectorsComputer("not-offered", { connectors: { offered: false } }),
+				],
+				nextCursor: null,
+			})
+		);
+		const { devices, connectorsOnly } = await listDevices();
+		expect(devices.map((d) => d.id)).toEqual(["agents"]);
+		expect(connectorsOnly.map((d) => d.id)).toEqual(["offered"]);
+	});
+
+	it("forgets a removed computer used only for connectors, and all of them on a stale sign-in", async () => {
+		stubFetch(
+			answers({
+				items: [connectorsComputer("c1"), connectorsComputer("c2")],
+				nextCursor: null,
+			})
+		);
+		await refreshCodeDevices();
+		expect(codeDeviceList.connectorsOnly.map((d) => d.id)).toEqual(["c1", "c2"]);
+		dropCodeDevice("c1");
+		expect(codeDeviceList.connectorsOnly.map((d) => d.id)).toEqual(["c2"]);
+		flagCodeReauth();
+		expect(codeDeviceList.connectorsOnly).toEqual([]);
 	});
 
 	it("hides the panel when the sign-in is too old", async () => {

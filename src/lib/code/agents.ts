@@ -65,7 +65,7 @@ import type {
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
 import { CodeApiError, STALE_SIGN_IN, root, unwrap } from "#lib/code/client.ts";
 import { allPages } from "#lib/code/pages.ts";
-import { deviceRow, runsAgents } from "#lib/code/deviceRow.ts";
+import { deviceRow, runsAgents, connectorsRow, forConnectorsOnly } from "#lib/code/deviceRow.ts";
 import type { ComputerItem } from "#lib/api/v3/computers.ts";
 import type { meEndpoint } from "#lib/api/v3/me.ts";
 import type { z } from "zod";
@@ -121,7 +121,11 @@ type MeAnswer = z.output<typeof meEndpoint.response>;
  * error instead of leaving a button busy until the page is reloaded. */
 const DEVICE_TIMEOUT_MS = 20_000;
 
-export async function listDevices(): Promise<{ devices: CodeDeviceView[] }> {
+export async function listDevices(): Promise<{
+	devices: CodeDeviceView[];
+	/** The computers that run no agent, for the Computers page (the panel's tree has none). */
+	connectorsOnly: CodeDeviceView[];
+}> {
 	const signal = AbortSignal.timeout(DEVICE_TIMEOUT_MS);
 	const computers = await allPages<ComputerItem>(
 		"/computers",
@@ -132,7 +136,10 @@ export async function listDevices(): Promise<{ devices: CodeDeviceView[] }> {
 	const newest = [...computers]
 		.filter(runsAgents)
 		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-	return { devices: newest.map(deviceRow) };
+	return {
+		devices: newest.map(deviceRow),
+		connectorsOnly: computers.filter(forConnectorsOnly).map(connectorsRow),
+	};
 }
 
 /** A change to one computer, over `/api/v3/computers`. A refusal is thrown with the panel's

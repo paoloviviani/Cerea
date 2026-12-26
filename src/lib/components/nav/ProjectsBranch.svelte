@@ -9,9 +9,8 @@
 	be three steps to the same POST. There is no route from here to a list of
 	every project, deliberately: the row already points at the project.
 
-	The `+` on the header line is the one thing that is not about an existing
-	project, so it is the one thing on the header line, and it goes to
-	`/projects/new`. The page tells this tree when something changed
+	The header line is the way to the list of projects, which is also where a new
+	one is made. The page tells this tree when something changed
 	(`projectsRevision`), so a rename or a removed chat shows up here without a
 	reload.
 
@@ -78,6 +77,10 @@
 	// A chat named by its first generation gets the title here too, live.
 	const convsStore = useConversationsStore();
 	const moveConversation = useMoveConversation();
+
+	const onProjects = $derived(
+		page.url.pathname === `${base}/projects` || page.url.pathname.startsWith(`${base}/projects/`)
+	);
 
 	const openProject = (id?: string) => goto(`${base}/projects/${id ?? "new"}`);
 
@@ -445,8 +448,7 @@
 	badge={cache.loaded && !cache.failed ? cache.projects.length : undefined}
 	open={cache.open}
 	onactivate={toggleBranch}
-	onadd={() => openProject()}
-	addTitle={m["nav.projects.new_project"]()}
+	active={onProjects}
 >
 	{#snippet icon()}
 		<LucideFolder class="size-4 shrink-0" />

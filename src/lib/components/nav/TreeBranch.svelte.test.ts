@@ -109,6 +109,35 @@ describe("TreeBranch with an href: the label is a link, the triangle is the togg
 	});
 });
 
+describe("a top-level TreeBranch is a row like the ones above it", () => {
+	const branch = (active: boolean) =>
+		renderWithApp(TreeBranch, {
+			label: "Projects",
+			href: "/projects",
+			prominent: true,
+			active,
+			children: child,
+		});
+
+	it("puts the triangle at the right end, after the label", async () => {
+		const { container } = await branch(false);
+		const link = container.querySelector("a") as HTMLElement;
+		const chevron = container.querySelector("button") as HTMLElement;
+		expect(chevron.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+			link.getBoundingClientRect().right
+		);
+		expect(link.compareDocumentPosition(chevron)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(link.getAttribute("aria-current")).toBeNull();
+	});
+
+	it("is highlighted and the current page while its page is open", async () => {
+		const { container } = await branch(true);
+		const link = container.querySelector("a") as HTMLElement;
+		expect(link.getAttribute("aria-current")).toBe("page");
+		expect(link.parentElement?.className).toContain("bg-selected");
+	});
+});
+
 describe("TreeBranch without an href keeps its one-button row", () => {
 	it("clicking the label toggles, and there is no link", async () => {
 		const { container } = await renderWithApp(TreeBranch, {
