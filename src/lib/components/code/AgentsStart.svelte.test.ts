@@ -322,11 +322,11 @@ describe("the Computers page", () => {
 		await expect.element(screen.getByRole("button", { name: "New session in site" })).toBeVisible();
 		await expect.element(screen.getByTestId("computer-read-failed").nth(1)).toBeVisible();
 		const [laptop, cached, unread] = screen.getByTestId("computer-block").elements();
-		expect(laptop.textContent).not.toContain("Offline.");
-		expect(cached.textContent).toContain("Offline.");
+		expect(laptop.textContent).not.toContain("Could not read your sessions");
+		expect(cached.textContent).toContain("Could not read your sessions");
 		expect(cached.textContent).toContain("docs");
 		expect(cached.querySelector('[aria-label="New session in docs"]')).toBeNull();
-		expect(unread.textContent).toContain("Offline.");
+		expect(unread.textContent).toContain("Could not read your sessions");
 		expect(screen.getByTestId("agents-start-unreachable").elements()).toHaveLength(0);
 	});
 

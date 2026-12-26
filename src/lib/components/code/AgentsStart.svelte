@@ -315,7 +315,7 @@
 				{#if readFailed && !unreachable}
 					<!-- The last read failed: any rows below are the last good ones. -->
 					<p class="mt-1 text-xs text-ink-faint" data-testid="computer-read-failed">
-						{m["code.nav.offline_dot"]()}
+						{m["code.start.unreachable"]()}
 					</p>
 				{/if}
 				{#if computer.connectorsOnly || computer.revoked}
