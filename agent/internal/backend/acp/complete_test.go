@@ -147,8 +147,14 @@ func TestNeitherLoadNorResumeLeavesTheSessionAlone(t *testing.T) {
 	}
 }
 
-func TestPromptOnAListedSessionResumesItFirst(t *testing.T) {
-	b, fa := newBackend(t)
+// A prompt on a session galopin holds no transcript of opens it with its history: after a
+// resume, which replays nothing, the older messages would be missing for good.
+func TestPromptOnAListedSessionLoadsItsHistoryFirst(t *testing.T) {
+	b, fa := newBackend(t, func(fa *fakeAgent) {
+		fa.replay = []map[string]any{
+			{"sessionUpdate": "user_message_chunk", "messageId": "u1", "content": map[string]any{"type": "text", "text": "hi"}},
+		}
+	})
 	ctx := context.Background()
 	if err := b.Prompt(ctx, "/w", "ext-1", backend.Prompt{Text: "go on"}); err != nil {
 		t.Fatal(err)
@@ -158,12 +164,15 @@ func TestPromptOnAListedSessionResumesItFirst(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("no prompt")
 	}
-	calls := fa.called("session/resume")
+	calls := fa.called("session/load")
 	if len(calls) != 1 || getStr(calls[0], "sessionId") != "ext-1" || getStr(calls[0], "cwd") != "/w" {
-		t.Fatalf("resume calls = %v", calls)
+		t.Fatalf("load calls = %v", calls)
 	}
-	if len(fa.called("session/load")) != 0 {
-		t.Error("loaded though resume was advertised")
+	if len(fa.called("session/resume")) != 0 {
+		t.Error("resumed a session whose history is not held")
+	}
+	if got := userIDs(t, b, "ext-1"); len(got) != 2 || got[0] != "u1" {
+		t.Errorf("user messages = %v, want the older one and the new one", got)
 	}
 }
 

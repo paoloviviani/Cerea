@@ -88,7 +88,8 @@ type Config struct {
 	// Fork says the agent forks a session at a message (session/fork with message_id).
 	Fork bool
 	// DeleteExtension says the agent deletes a session with the _session/delete
-	// extension method when it does not advertise session/delete (Vibe 3.1.3). Its
+	// extension method when it does not advertise session/delete (Vibe 3.1.3; 3.2.1 and later
+	// advertise session/delete, which galopin then uses, and the extension is the fallback). Its
 	// delete closes a live session itself and removes what that session saved, so no
 	// session/close goes first.
 	DeleteExtension bool

@@ -111,7 +111,7 @@ func (s *shim) tagFor(h http.Header) string {
 	}
 	id := strings.TrimSpace(h.Get("x-session-id"))
 	if id == "" {
-		// Mistral Vibe (3.1.x) names its session in x-affinity, a cache-routing hint it sends
+		// Mistral Vibe names its session in x-affinity, a cache-routing hint it sends
 		// on every model call; it is the session's id (a forked one carries its root's).
 		id = strings.TrimSpace(h.Get("x-affinity"))
 	}

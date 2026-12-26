@@ -6,10 +6,10 @@ enable_update_checks = false
 enable_auto_update = false
 enable_auto_approve = false
 enable_connectors = false
-experimental_enable_model_catalog = false
+enable_model_catalog = false
 applied_migrations = ["bash_read_only_defaults_v1"]
 outside_workdir = "ask"
-default_agent = {{toml .SafeMode}}
+default_approval_policy = {{toml .SafeMode}}
 {{if not .WebSearch}}# web_search calls Mistral with whatever Mistral key Vibe finds (its keyring): spend outside the gateway.
 disabled_tools = ["web_search"]
 {{end}}
@@ -19,6 +19,11 @@ allowlist = []
 
 [tools.read_file]
 permission = "ask"
+
+# Vibe 3.2.3 has a web page reader: it asks for each site, and reads from this computer, never through a Mistral connector.
+[tools.web_fetch]
+permission = "ask"
+source = "local"
 
 [tools.{{.AskUserTool}}]
 permission = "always"

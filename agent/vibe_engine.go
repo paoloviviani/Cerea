@@ -49,7 +49,7 @@ var (
 	vibeEfforts        = []string{"low", "medium", "high"}
 )
 
-// vibeAskUserTool is the config key of galopin's ask_user MCP tool (Vibe 3.1.3 reads the
+// vibeAskUserTool is the config key of galopin's ask_user MCP tool (Vibe 3.2.9 reads the
 // tool's name under its server's, joined with an underscore).
 const vibeAskUserTool = "galopin_ask_user"
 
@@ -58,10 +58,12 @@ func vibeHomeFor(credsPath string) string { return vibeManifest.homeFor(credsPat
 
 // vibeMistralModel is one of Vibe's own built-in Mistral models, added to galopin's Vibe
 // config when the machine kept the engine's own providers (policy.AllowEngineProviders,
-// `enroll --allow-opencode-provider`). The fields, display names included, are Vibe
-// 3.1.3's own defaults for them (vibe/core/config/vibe_schema.py DEFAULT_MODELS). The
-// prices are not written here: Vibe merges its defaults into the config by alias, so it
-// still has them; galopin does not track the cost. Vibe's other built-in provider,
+// `enroll --allow-opencode-provider`). The fields, display names included, are Vibe's own
+// (vibe/core/config/vibe_schema.py). Its defaults (DEFAULT_MODELS) now hold only Mistral
+// Large 4: Medium 3.5 was dropped from them in 3.2, because Free and Pro plans no longer
+// include it, and galopin keeps listing it for plans that have it. Large 4's prices are not
+// written here: Vibe merges its defaults into the config by alias, so it still has them;
+// galopin does not track the cost. Vibe's other built-in provider,
 // llamacpp, has no default model and is not added. They sit under the provider
 // "mistral", not galopin's, so they are never stamped as gateway models: the deployment
 // neither bills nor tracks them (ADR 0089, 0125, 0158).
@@ -75,10 +77,11 @@ type vibeMistralModel struct {
 }
 
 // vibeMistralProvider is the provider the models above are reached through. The user signs
-// in with Vibe itself (`vibe --setup`): galopin has no login. Vibe 3.1.3 resolves the key
+// in with Vibe itself (`vibe --setup`): galopin has no login. Vibe 3.2.9 resolves the key
 // from the process environment, else the .env in its VIBE_HOME (loaded into os.environ),
 // else the OS keyring (service ai.mistral.vibe), which it reads without putting the key in
-// os.environ. Vibe's shell tool hands os.environ to every command, so galopin passes the
+// os.environ. Its newer account sign-in is one entry of the same keyring (service
+// ai.mistral.vibe.oidc), shared by every VIBE_HOME on macOS and Linux. Vibe's shell tool hands os.environ to every command, so galopin passes the
 // key on in no way: MISTRAL_ is always stripped from the child's environment, the
 // supervised Vibe's VIBE_HOME is galopin's (no user .env), and only the keyring remains.
 const vibeMistralProvider = "mistral"
@@ -135,7 +138,7 @@ type vibeModel struct {
 // vibeEfforts (above) are the levels a reasoning model offers Cerea, the same three
 // opencode's variants have. The models carry no thinking_levels in the config: a model
 // whose levels are listed and include off gets reasoning_effort "none" sent for off
-// (checked against Vibe 3.1.3), while one without the list sends nothing for off, which
+// (checked against Vibe 3.2.9), while one without the list sends nothing for off, which
 // is what no choice means here (as for opencode).
 
 // vibeEffortDefault is the Vibe thinking level that stands for "the model's default".
@@ -395,13 +398,18 @@ func vibeModelProvider(home string) func(modelID string) string {
 }
 
 // vibeErrorHint turns Vibe's "Missing API key for mistral provider" (JSON-RPC -32000, on
-// a turn or a model change to one of Vibe's own Mistral models with no sign-in found)
-// into what to do about it. Anything else is left as Vibe said it.
+// a turn or a model change to one of Vibe's own Mistral models with no sign-in found), and
+// its "Sign in to Mistral to continue." and "Your Mistral sign-in has expired" (3.2.9, whose advice to export a key does not work
+// under galopin, which strips it), into what to do about it. Anything else is left as Vibe
+// said it.
 func vibeErrorHint(message string) string {
 	l := strings.ToLower(message)
-	if strings.Contains(l, "missing") && strings.Contains(l, vibeMistralProvider) &&
-		(strings.Contains(l, "api key") || strings.Contains(l, strings.ToLower(vibeMistralKeyVar))) {
-		return "Vibe has no Mistral sign-in in this computer's system keyring. Sign in with Vibe itself ('vibe --setup'), then restart 'galopin run': Vibe remembers a missing key until it restarts, and keeps using a rotated or signed-out key until then too. A computer with no system keyring cannot use Vibe's own models here."
+	missing := strings.Contains(l, "missing") && strings.Contains(l, vibeMistralProvider) &&
+		(strings.Contains(l, "api key") || strings.Contains(l, strings.ToLower(vibeMistralKeyVar)))
+	expired := strings.Contains(l, "sign in to mistral to continue") || strings.Contains(l, "mistral sign-in") &&
+		(strings.Contains(l, "expired") || strings.Contains(l, "cannot be used"))
+	if missing || expired {
+		return "Vibe has no working Mistral sign-in in this computer's system keyring: it is missing or has expired. Sign in with Vibe itself ('vibe --setup'), then restart 'galopin run': Vibe remembers a missing key until it restarts, and keeps using an old or signed-out key until then too. A computer with no system keyring cannot use Vibe's own models here."
 	}
 	return ""
 }

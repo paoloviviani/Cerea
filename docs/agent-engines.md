@@ -162,6 +162,8 @@ to your gateway's models:
 
 What to know:
 
+- Mistral no longer includes Medium 3.5 in its Free and Pro plans. On those, choose
+  Mistral Large 4.
 - Usage is billed to your own Mistral account and not tracked by your deployment.
   It is for personal use under Mistral's terms: do not share the account.
 - The key is read only from the **system keyring**. `MISTRAL_API_KEY` and

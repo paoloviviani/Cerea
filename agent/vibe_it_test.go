@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -644,10 +645,11 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal("the efforts capability is off for Vibe")
 	}
 	setter := r.b.(backend.EffortSetter)
-	effortOfLast := func() string {
+	// a prompt that is the probe itself: Vibe's background title request only quotes it
+	effortOf := func(probe string) string {
 		log := r.requestLog()
 		for i := len(log) - 1; i >= 0; i-- {
-			if len(log[i].Prompts) > 0 && strings.Contains(strings.Join(log[i].Prompts, " "), "effort-probe") {
+			if slices.Contains(log[i].Prompts, probe) {
 				return log[i].Headers["x-body-reasoning-effort"]
 			}
 		}
@@ -673,7 +675,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatalf("Cerea is offered %v", offered)
 	}
 	r.turn(sess.ID, "effort-probe default", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe default"); got != "" {
 		t.Fatalf("the default sent reasoning_effort %q", got)
 	}
 	got, err := setter.SetEffort(ctx, r.work, sess.ID, "high")
@@ -681,7 +683,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatalf("SetEffort: %v %+v", err, got)
 	}
 	r.turn(sess.ID, "effort-probe high", backend.DecisionOnce)
-	if got := effortOfLast(); got != "high" {
+	if got := effortOf("effort-probe high"); got != "high" {
 		t.Fatalf("reasoning_effort = %q, want high", got)
 	}
 	// Vibe keeps "high" for this model now: a new session still starts on the default
@@ -690,7 +692,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.turn(other.ID, "effort-probe fresh", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe fresh"); got != "" {
 		t.Fatalf("a new session inherited reasoning_effort %q from another", got)
 	}
 	// back to the model's default on the first session
@@ -698,7 +700,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.turn(sess.ID, "effort-probe cleared", backend.DecisionOnce)
-	if got := effortOfLast(); got != "" {
+	if got := effortOf("effort-probe cleared"); got != "" {
 		t.Fatalf("cleared effort sent %q", got)
 	}
 	if _, err := setter.SetEffort(ctx, r.work, sess.ID, "extreme"); err == nil {
@@ -709,7 +711,7 @@ func TestVibeEngineEfforts(t *testing.T) {
 // galopin's ask_user tool reaches a Vibe session over MCP: the model calls it, the person
 // gets a question card (question.asked), their answer comes back to the model as the
 // tool's result, and Vibe did not ask permission for the call first.
-// askUserProgram is how Vibe 3.1.3's model calls an MCP tool: a run_typescript program
+// askUserProgram is how Vibe 3.2.9's model calls an MCP tool: a run_typescript program
 // (MCP tools are "programmatic" there, found with search_tool_functions).
 var askUserProgram = func() string {
 	b, _ := json.Marshal(map[string]string{"code": "async function main() {\n  const r = await tools.mcp_galopin.ask_user({ questions: [{ question: 'Which database?', header: 'DB', options: [{ label: 'sqlite', description: 'simple' }, { label: 'postgres' }] }] });\n  return r;\n}"})
@@ -922,7 +924,8 @@ func TestVibeEngineEffortDoesNotLeakBetweenLiveSessions(t *testing.T) {
 		r.turn(c.id, c.probe, backend.DecisionOnce)
 		got := "?"
 		for _, q := range r.requestLog() {
-			if strings.Contains(strings.Join(q.Prompts, " "), c.probe) {
+			// not the title request, which quotes the probe and may come after the answer
+			if slices.Contains(q.Prompts, c.probe) {
 				got = q.Headers["x-body-reasoning-effort"]
 			}
 		}
@@ -1312,6 +1315,9 @@ func TestVibeEngineOwnProviderModelsAndMissingSignIn(t *testing.T) {
 	if !strings.Contains(msg, "vibe --setup") {
 		t.Errorf("error = %q, want the pointer to Vibe's own sign-in", msg)
 	}
+	if strings.Contains(msg, "export MISTRAL_API_KEY") {
+		t.Errorf("error = %q advises a variable galopin strips", msg)
+	}
 	t.Logf("no sign-in: %s", msg)
 }
 
@@ -1436,5 +1442,57 @@ func TestVibeEngineDeletingALiveSessionStaysDeleted(t *testing.T) {
 	}
 	if len(list) != 0 {
 		t.Errorf("listed again after deleting everything: %+v", list)
+	}
+}
+
+// A session prompted before anyone read it (galopin restarted, or dropped its transcript)
+// keeps its older messages, and a rollback to a message Vibe never recorded (a command Vibe
+// answers itself) is refused instead of hitting an older turn and its files.
+func TestVibeEnginePromptBeforeReadingKeepsTheHistory(t *testing.T) {
+	r := newVibeRig(t)
+	ctx := context.Background()
+	sess, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{Title: "reopen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(r.work, "important.txt")
+	r.scenario(mockllm.Scenario{
+		ToolCalls:    []mockllm.ToolCall{{ID: "w1", Name: "write_file", Arguments: `{"path":"` + target + `","content":"keep me\n"}`}},
+		FinishReason: "tool_calls",
+		Routes:       []mockllm.Route{{Contains: "keep me", Scenario: mockllm.Scenario{Content: []string{"written"}, FinishReason: "stop"}}},
+	})
+	r.turn(sess.ID, "fix what /help says", backend.DecisionOnce)
+	r.scenario(mockllm.Scenario{Content: []string{"ok"}, FinishReason: "stop"})
+	r.turn(sess.ID, "beta", backend.DecisionOnce)
+
+	if err := r.b.Stop(); err != nil {
+		t.Logf("stop: %v", err)
+	}
+	r.start()
+	if _, err := r.b.ListSessions(ctx, r.work); err != nil {
+		t.Fatal(err)
+	}
+	r.turn(sess.ID, "/help", backend.DecisionOnce) // no one has read the transcript yet
+	users, _, _ := transcriptIDs(t, r, sess.ID)
+	if len(users) != 3 {
+		t.Fatalf("user messages after the reopen = %v, want the two older ones and the new one", users)
+	}
+	rv := r.b.(backend.Reverter)
+	if err := rv.Revert(ctx, r.work, sess.ID, users[2]); err == nil {
+		t.Error("a message Vibe does not list was rolled back")
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("the refused rollback touched an older turn's file: %v", err)
+	}
+	r.turn(sess.ID, "gamma", backend.DecisionOnce)
+	users, _, _ = transcriptIDs(t, r, sess.ID)
+	if err := rv.Revert(ctx, r.work, sess.ID, users[len(users)-1]); err != nil {
+		t.Errorf("rollback of the newest turn after a reopen: %v", err)
+	}
+	if left, _, _ := transcriptIDs(t, r, sess.ID); len(left) != 3 {
+		t.Errorf("user messages after the rollback = %v, want 3", left)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("rolling back the newest turn touched an older turn's file: %v", err)
 	}
 }
