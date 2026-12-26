@@ -653,7 +653,7 @@
 	"code.first_run.title": "Agents work on your computer",
 	"code.first_run.body": "An agent reads your files, makes changes and runs commands on a computer you connect, and asks you before anything that matters. Connect one to start your first session.",
 	"code.first_run.connect": "Pair a computer",
-	"code.panel.open_agents": "Open Computers",
+	"code.panel.open_agents": "Show computers in the menu",
 	"code.panel.pending": "This computer checked in and is waiting for you to confirm it under Computers.",
 	"code.permission_mode.allow": "Allow",
 	"code.permission_mode.ask": "Ask",

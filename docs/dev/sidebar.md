@@ -43,6 +43,8 @@ Its label's page is the **Computers page** (`code/AgentsStart.svelte`): the sess
 a block per computer. It takes the computers used only for connectors from the same read of
 `/api/v3/computers` (`codeDeviceList.connectorsOnly`). A computer's `⋯` menu there and in the tree
 is one: `code/DeviceMenuItems.svelte`, with `code/DeviceDialogs.svelte` for what it opens.
+So is the update of an older galopin: `code/DeviceUpgrade.svelte`, or
+`code/CloudEnvironmentUpdate.svelte` for a cloud environment.
 A cloud create in progress on the first-run screen opens it once, without remembering that.
 
 **The width is one variable.** The desktop sidebar is `--nav-width` (340px, in

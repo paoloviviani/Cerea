@@ -271,11 +271,11 @@ is already running with this pairing".
 
 ## Updating and upgrading
 
-A new galopin comes with your deployment. The panel flags a computer whose
+A new galopin comes with your deployment. Cerea flags a computer whose
 galopin is behind, and features that need a newer one say so. You never pair
 again to update: the computer keeps its pairing and policy.
 
-**From the panel.** If the computer is online and galopin runs as its systemd user
+**From the sidebar or the Computers page.** If the computer is online and galopin runs as its systemd user
 service, its card shows **Upgrade**. galopin restarts and is offline for about a
 minute. Only the owner sees the button. The button lets Cerea make the computer
 run the installer it serves, so it is off on a computer that denies both the

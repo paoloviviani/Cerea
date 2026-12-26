@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 	revoke: vi.fn(async () => {}),
 	devices: vi.fn(),
 	cloud: vi.fn(),
+	upgrade: vi.fn(async () => ({ started: true })),
 }));
 
 vi.mock("#lib/cloudApi.ts", async (importOriginal) => ({
@@ -33,6 +34,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	confirmDevice: api.confirm,
 	revokeDevice: api.revoke,
 	listDevices: api.devices,
+	startUpgrade: api.upgrade,
 }));
 
 const device = (online: boolean) =>
@@ -242,7 +244,7 @@ describe("the Computers page", () => {
 		expect(office.querySelector("a")).toBeNull();
 		expect(old.textContent).toContain("Offline, last seen 2d ago");
 		expect(old.textContent).toContain("Last known");
-		expect(old.className).toContain("opacity-60");
+		expect(old.querySelector('[data-testid="computer-head"]')?.className).toContain("opacity-60");
 		expect(old.querySelector('[aria-label="New session in old"]')).toBeNull();
 		// An offline computer's states are old news.
 		expect(screen.getByTestId("agents-start-waiting").element().textContent).not.toContain(
@@ -268,6 +270,43 @@ describe("the Computers page", () => {
 		await screen.getByRole("button", { name: "Computer settings" }).last().click();
 		await expect.element(page.getByRole("menuitem", { name: "Remove computer" })).toBeVisible();
 		expect(page.getByRole("menuitem").elements()).toHaveLength(1);
+	});
+
+	it("offers the update of an older galopin, which starts it on that computer", async () => {
+		codeDeviceList.devices = [
+			{
+				...device(true),
+				agentVersion: "0.1.0",
+				agentUpgrade: { inPlace: true, reason: "systemd" },
+			} as CodeDeviceView,
+		];
+		const screen = await mount();
+		await screen.getByTestId("device-upgrade-button").click();
+		await screen.getByTestId("device-upgrade-confirm-button").click();
+		await vi.waitFor(() => expect(api.upgrade).toHaveBeenCalledWith("d1"));
+	});
+
+	it("offers no update to a current, a connectors-only or a removed computer", async () => {
+		const old = { agentVersion: "0.1.0" };
+		codeDeviceList.devices = [
+			{ ...device(true), agentVersion: "999.0.0" } as CodeDeviceView,
+			{ ...device(false), ...old, id: "d2", name: "Gone", reenroll: "revoked" } as CodeDeviceView,
+		];
+		codeDeviceList.connectorsOnly = [
+			{ ...device(true), ...old, id: "d3", name: "Mail" } as CodeDeviceView,
+		];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("computer-block").nth(2)).toBeVisible();
+		expect(screen.getByTestId("device-upgrade").elements()).toHaveLength(0);
+	});
+
+	it("does not dim how to update an offline computer", async () => {
+		codeDeviceList.devices = [{ ...device(false), agentVersion: "0.1.0" } as CodeDeviceView];
+		const screen = await mount();
+		const card = screen.getByTestId("device-upgrade");
+		await expect.element(card).toBeVisible();
+		expect(card.element().closest(".opacity-60")).toBeNull();
+		expect(card.element().querySelector("pre")?.textContent).toContain("--upgrade");
 	});
 
 	it("offers to add a workspace to a computer with none", async () => {
@@ -367,7 +406,49 @@ describe("the Computers page", () => {
 			.element(screen.getByTestId("computer-dot"))
 			.toHaveAttribute("data-status", "offline");
 		await expect.element(block).toMatchTextContent("credential expired");
-		expect(block.element().className).not.toContain("opacity-60");
+		expect(block.element().querySelector(".opacity-60")).toBeNull();
+	});
+
+	it("tells nobody to install galopin in a cloud environment that could not be read", async () => {
+		// The cloud read fails (the default here), beside a computer that does get the card.
+		codeDeviceList.devices = [
+			{ ...device(true), cloudEnvironmentId: "env1", agentVersion: "0.1.0" } as CodeDeviceView,
+			{ ...device(true), id: "d2", name: "Desktop", agentVersion: "0.1.0" } as CodeDeviceView,
+		];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("device-upgrade")).toBeVisible();
+		const [cloudBlock, desktop] = screen.getByTestId("computer-block").elements();
+		expect(cloudBlock.querySelector('[data-testid="device-upgrade"]')).toBeNull();
+		expect(desktop.querySelector('[data-testid="device-upgrade"]')).not.toBeNull();
+	});
+
+	it("offers a cloud environment its restart, never the install-it-yourself card", async () => {
+		codeDeviceList.devices = [
+			{ ...device(true), cloudEnvironmentId: "env1", agentVersion: "0.1.0" } as CodeDeviceView,
+		];
+		api.cloud.mockResolvedValue({
+			enabled: true,
+			reason: null,
+			manager: { reachable: true, runscRegistered: true, ready: true },
+			gatewayAccess: { available: true, reason: null },
+			limit: 3,
+			used: 1,
+			environments: [
+				{
+					id: "env1",
+					name: "Laptop",
+					state: "ready",
+					deviceId: "d1",
+					createdAt: new Date().toISOString(),
+					error: null,
+					note: null,
+					machine: { restartImage: { galopinVersion: "999.0.0", differsFromRunning: true } },
+				} as unknown as EnvironmentView,
+			],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByTestId("cloud-update")).toBeVisible();
+		expect(screen.getByTestId("device-upgrade").elements()).toHaveLength(0);
 	});
 
 	it("lists a session under Waiting for you when its subagent asks", async () => {

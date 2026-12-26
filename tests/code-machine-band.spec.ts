@@ -116,7 +116,7 @@ async function open(page: Page) {
 	await page.goto(`${E2E_APP_BASE}/code?device=d-nas`);
 	// On a phone the panel is in the drawer; on a wider screen it is already beside the page.
 	if ((page.viewportSize()?.width ?? 0) < 768)
-		await page.getByRole("button", { name: "Open Computers" }).click();
+		await page.getByRole("button", { name: "Show computers in the menu" }).click();
 	await openComputers(page);
 	await expect(page.locator('[data-testid="device-band"]:visible')).toHaveCount(3 + 1);
 }

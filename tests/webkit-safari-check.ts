@@ -99,7 +99,7 @@ async function stubCodePanel(page: Page, opts: { createBehavior: "success" | "fa
 
 async function openAgentDialog(page: Page) {
 	await page.goto(`${APP_BASE_URL}/code?device=${DEVICE}`);
-	await page.getByRole("button", { name: "Open Computers" }).click();
+	await page.getByRole("button", { name: "Show computers in the menu" }).click();
 	await page.locator("button[title='Start a coding session in this folder']:visible").click();
 	const dialog = page.getByRole("dialog");
 	await dialog.waitFor({ state: "visible" });

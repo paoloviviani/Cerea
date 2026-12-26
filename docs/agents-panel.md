@@ -45,7 +45,7 @@ not hold up the others.
 
 A label next to a computer's name says how galopin runs there: **service**, **terminal**,
 **container**, **Desktop app**, or **retired app** (install the desktop app instead). A computer
-with an older galopin offers **Upgrade**; see [Installing and running galopin](galopin.md).
+with an older galopin offers **Upgrade**, here and on the Computers page; see [Installing and running galopin](galopin.md).
 
 You can also create a computer in the cloud from the sidebar where your deployment offers it; see
 [Cloud environments](cloud-environments.md).

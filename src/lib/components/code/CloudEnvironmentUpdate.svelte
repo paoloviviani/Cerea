@@ -19,8 +19,10 @@
 		env: EnvironmentView;
 		/** galopin's version as the environment last reported it. */
 		agentVersion: string | undefined;
+		/** The card's own margins; the default lines it up under a row of the Computers tree. */
+		indent?: string;
 	}
-	let { env, agentVersion }: Props = $props();
+	let { env, agentVersion, indent = "mb-1.5 ml-7" }: Props = $props();
 
 	const outdated = $derived(galopinNeedsUpgrade(agentVersion, GALOPIN_LAST_CHANGED));
 	const image = $derived(env.machine?.restartImage);
@@ -35,7 +37,7 @@
 
 {#if outdated && restartHelps && env.state === "ready" && env.note === null}
 	<div
-		class="mb-1.5 ml-7 rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted"
+		class="{indent} rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted"
 		data-testid="cloud-update"
 	>
 		<p class="font-medium">{m["code.cloud.update_available"]()}</p>
