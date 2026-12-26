@@ -883,8 +883,11 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 // openSession makes the agent hold a session this process did not create (one
 // session/list found, or one the agent forgot when it restarted). withHistory
 // asks for the transcript: session/load is then preferred, because only it
-// replays the conversation; without it session/resume is preferred (no replay
-// to rebuild or duplicate) and session/load is the fallback. An agent with
+// replays the conversation. So it is when galopin holds no transcript of the
+// session: a resume would leave it opened with its older messages missing, from the
+// view and from what a rollback pairs its messages with (rewind.go). With the
+// transcript held session/resume is preferred (no replay to rebuild or duplicate)
+// and session/load is the fallback. An agent with
 // neither is left alone, as before. One open at a time: a second caller finds
 // the first one's result.
 func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sessionState, withHistory bool) error {
@@ -892,6 +895,7 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	defer b.loadMu.Unlock()
 	st.mu.Lock()
 	done := st.active || (withHistory && st.loaded)
+	withHistory = withHistory || (!st.loaded && len(st.messages) == 0)
 	st.mu.Unlock()
 	if done {
 		return nil

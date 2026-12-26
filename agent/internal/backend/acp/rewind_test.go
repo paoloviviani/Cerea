@@ -525,16 +525,17 @@ func TestPairUserMessages(t *testing.T) {
 		theirs []replayedUser
 		want   []string
 	}{
-		"plain":                             {mine("one", "two"), theirs("one", "two"), []string{"e1", "e2"}},
-		"added text around":                 {mine(" one "), theirs("<ctx>\none"), []string{"e1"}},
-		"identical prompts":                 {mine("continue", "continue", "continue"), theirs("continue", "continue", "continue"), []string{"e1", "e2", "e3"}},
-		"an extra agent message":            {mine("one", "two"), theirs("one", "scheduled", "two"), []string{"e1", "e3"}},
-		"an extra identical one":            {mine("continue", "continue"), theirs("continue", "continue", "continue"), []string{"", ""}},
-		"missing at the agent":              {mine("go", "/help", "stop"), theirs("go", "stop"), []string{"e1", "", "e2"}},
-		"one of identical texts is missing": {mine("go", "continue", "continue", "continue"), theirs("go", "continue", "continue"), []string{"e1", "", "", ""}},
-		"attachments only":                  {mine("", "look"), theirs("", "look"), []string{"e1", "e2"}},
-		"no text never matches text":        {mine(""), theirs("look"), []string{""}},
-		"nothing replayed":                  {mine("one"), nil, []string{""}},
+		"plain":                              {mine("one", "two"), theirs("one", "two"), []string{"e1", "e2"}},
+		"added text around":                  {mine(" one "), theirs("<ctx>\n\none\n\n[attachment]"), []string{"e1"}},
+		"text that only contains the prompt": {mine("/help"), theirs("fix what /help says"), []string{""}},
+		"identical prompts":                  {mine("continue", "continue", "continue"), theirs("continue", "continue", "continue"), []string{"e1", "e2", "e3"}},
+		"an extra agent message":             {mine("one", "two"), theirs("one", "scheduled", "two"), []string{"e1", "e3"}},
+		"an extra identical one":             {mine("continue", "continue"), theirs("continue", "continue", "continue"), []string{"", ""}},
+		"missing at the agent":               {mine("go", "/help", "stop"), theirs("go", "stop"), []string{"e1", "", "e2"}},
+		"one of identical texts is missing":  {mine("go", "continue", "continue", "continue"), theirs("go", "continue", "continue"), []string{"e1", "", "", ""}},
+		"attachments only":                   {mine("", "look"), theirs("", "look"), []string{"e1", "e2"}},
+		"no text never matches text":         {mine(""), theirs("look"), []string{""}},
+		"nothing replayed":                   {mine("one"), nil, []string{""}},
 		"an anchor settles identical prompts": {
 			[]namedUser{{text: "continue"}, {text: "continue", id: "e2"}, {text: "continue"}},
 			theirs("continue", "continue", "continue"), []string{"e1", "e2", "e3"},

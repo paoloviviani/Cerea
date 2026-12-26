@@ -81,7 +81,7 @@ type vibeMistralModel struct {
 // from the process environment, else the .env in its VIBE_HOME (loaded into os.environ),
 // else the OS keyring (service ai.mistral.vibe), which it reads without putting the key in
 // os.environ. Its newer account sign-in is one entry of the same keyring (service
-// ai.mistral.vibe.oidc), shared by every VIBE_HOME. Vibe's shell tool hands os.environ to every command, so galopin passes the
+// ai.mistral.vibe.oidc), shared by every VIBE_HOME on macOS and Linux. Vibe's shell tool hands os.environ to every command, so galopin passes the
 // key on in no way: MISTRAL_ is always stripped from the child's environment, the
 // supervised Vibe's VIBE_HOME is galopin's (no user .env), and only the keyring remains.
 const vibeMistralProvider = "mistral"

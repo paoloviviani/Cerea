@@ -131,7 +131,7 @@ only from the OS keyring (service `ai.mistral.vibe`, `vibe/utils/keyring.py`), w
 without putting the key in `os.environ` (checked in 3.2.9: `resolve_api_key` reads the keyring
 on demand; only the `.env` loader writes `os.environ`). Since 3.2 `vibe --setup` signs in
 with the Mistral account instead of an API key: that sign-in is one entry of the same keyring
-(service `ai.mistral.vibe.oidc`), which the supervised Vibe finds too (an API key saved earlier
+(service `ai.mistral.vibe.oidc`), which on macOS and Linux the supervised Vibe finds too (an API key saved earlier
 is still found). galopin passes on
 neither `MISTRAL_API_KEY` nor the user's `~/.vibe/.env`: `MISTRAL_` is stripped from the child's
 environment always (`engines/vibe.json`). So the key is never in the environment of the commands

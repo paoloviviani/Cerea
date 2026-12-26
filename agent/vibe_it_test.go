@@ -1444,3 +1444,55 @@ func TestVibeEngineDeletingALiveSessionStaysDeleted(t *testing.T) {
 		t.Errorf("listed again after deleting everything: %+v", list)
 	}
 }
+
+// A session prompted before anyone read it (galopin restarted, or dropped its transcript)
+// keeps its older messages, and a rollback to a message Vibe never recorded (a command Vibe
+// answers itself) is refused instead of hitting an older turn and its files.
+func TestVibeEnginePromptBeforeReadingKeepsTheHistory(t *testing.T) {
+	r := newVibeRig(t)
+	ctx := context.Background()
+	sess, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{Title: "reopen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(r.work, "important.txt")
+	r.scenario(mockllm.Scenario{
+		ToolCalls:    []mockllm.ToolCall{{ID: "w1", Name: "write_file", Arguments: `{"path":"` + target + `","content":"keep me\n"}`}},
+		FinishReason: "tool_calls",
+		Routes:       []mockllm.Route{{Contains: "keep me", Scenario: mockllm.Scenario{Content: []string{"written"}, FinishReason: "stop"}}},
+	})
+	r.turn(sess.ID, "fix what /help says", backend.DecisionOnce)
+	r.scenario(mockllm.Scenario{Content: []string{"ok"}, FinishReason: "stop"})
+	r.turn(sess.ID, "beta", backend.DecisionOnce)
+
+	if err := r.b.Stop(); err != nil {
+		t.Logf("stop: %v", err)
+	}
+	r.start()
+	if _, err := r.b.ListSessions(ctx, r.work); err != nil {
+		t.Fatal(err)
+	}
+	r.turn(sess.ID, "/help", backend.DecisionOnce) // no one has read the transcript yet
+	users, _, _ := transcriptIDs(t, r, sess.ID)
+	if len(users) != 3 {
+		t.Fatalf("user messages after the reopen = %v, want the two older ones and the new one", users)
+	}
+	rv := r.b.(backend.Reverter)
+	if err := rv.Revert(ctx, r.work, sess.ID, users[2]); err == nil {
+		t.Error("a message Vibe does not list was rolled back")
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("the refused rollback touched an older turn's file: %v", err)
+	}
+	r.turn(sess.ID, "gamma", backend.DecisionOnce)
+	users, _, _ = transcriptIDs(t, r, sess.ID)
+	if err := rv.Revert(ctx, r.work, sess.ID, users[len(users)-1]); err != nil {
+		t.Errorf("rollback of the newest turn after a reopen: %v", err)
+	}
+	if left, _, _ := transcriptIDs(t, r, sess.ID); len(left) != 3 {
+		t.Errorf("user messages after the rollback = %v, want 3", left)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("rolling back the newest turn touched an older turn's file: %v", err)
+	}
+}

@@ -70,8 +70,7 @@ func (st *sessionState) turnUserLocked(msgID string) string {
 }
 
 // ensureActive reopens a session the agent no longer holds (it restarted since): rewind and
-// fork act on the agent's live session, and a reload also replaces galopin's copy of the
-// transcript with the agent's own ids.
+// fork act on the agent's live session.
 func (b *Backend) ensureActive(ctx context.Context, workspaceDir string, st *sessionState) error {
 	st.mu.Lock()
 	active := st.active
@@ -130,7 +129,7 @@ func pairUserMessages(mine []namedUser, theirs []replayedUser) []string {
 		if strings.TrimSpace(mine[i].text) == "" {
 			return strings.TrimSpace(theirs[k].text) == ""
 		}
-		return echoMatches(theirs[k].text, mine[i].text)
+		return holdsBlock(theirs[k].text, mine[i].text)
 	}
 	forward := make([]int, len(mine))
 	next := 0
@@ -179,6 +178,13 @@ func pairUserMessages(mine []namedUser, theirs []replayedUser) []string {
 	return ids
 }
 
+// holdsBlock says whether a replayed message holds the prompt as a whole block: Vibe joins a
+// prompt's text blocks (a preface, the person's text, a note on an attachment) with a blank
+// line. Text that merely contains the prompt is another message ("/help" in "what /help says").
+func holdsBlock(replayed, prompt string) bool {
+	return strings.Contains("\n\n"+strings.TrimSpace(replayed)+"\n\n", "\n\n"+strings.TrimSpace(prompt)+"\n\n")
+}
+
 // learnEntryIDs asks the agent for the ids of the session's user messages when msgID, about to
 // be rolled back to or forked from, has none: an agent that does not echo the prompt names a
 // message only in a replay. session/load on a session the agent holds live replays it without
@@ -218,7 +224,7 @@ func (b *Backend) learnEntryIDs(ctx context.Context, workspaceDir string, st *se
 	if len(b.cfg.SessionMeta) > 0 {
 		params["_meta"] = b.cfg.SessionMeta
 	}
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcCallTimeout)
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer cancel()
 	if _, err := conn.call(callCtx, "session/load", params); err != nil {
 		return fmt.Errorf("acp: the agent could not list the session's messages: %w", err)
