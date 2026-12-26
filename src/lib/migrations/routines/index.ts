@@ -15,6 +15,8 @@ import {
 	sidebarContrastDefault,
 } from "./sidebarContrastDefault";
 
+import { MIGRATION_BACKFILL_STARTING_CHAT, backfillStartingChat } from "./backfillStartingChat";
+
 import { MIGRATION_PERSON_KEY, personKeyMigrationUp } from "./rekeyPersonKey";
 import { personKeyMigrationEnabled } from "#lib/server/identity/personKey.ts";
 
@@ -78,6 +80,15 @@ const baseMigrations: Migration[] = [
 		name: "Move settings stored with the old Flat sidebar default to the new Contrast default",
 		up: async (client) => {
 			await sidebarContrastDefault(client.getCollections());
+			return true;
+		},
+		runForFreshInstall: "never",
+	},
+	{
+		_id: MIGRATION_BACKFILL_STARTING_CHAT,
+		name: "Record which chat started each coding-agent session",
+		up: async (client) => {
+			await backfillStartingChat(client.getCollections());
 			return true;
 		},
 		runForFreshInstall: "never",

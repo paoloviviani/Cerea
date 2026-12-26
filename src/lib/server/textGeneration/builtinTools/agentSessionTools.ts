@@ -16,7 +16,7 @@ import {
 	lookUpSession,
 } from "#lib/server/code/sessionRemoval.ts";
 import { logger } from "#lib/server/logger.ts";
-import { CREATED_MARKER } from "#lib/server/code/messageOrigins.ts";
+import { createdAt } from "#lib/server/code/startingChat.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
@@ -299,20 +299,23 @@ async function workspaceLabel(link: MachineLink, workspaceId: string): Promise<s
 
 // -- picking the chat up again --------------------------------------------------------------------
 
-/** Note the chat for the session: the sidebar files the session under it, and where wakes are
- * available its end wakes the chat (`onAgentSessionEnded` decides). Never fails the call. */
+/** Note the chat for the session: where wakes are available its end wakes the chat
+ * (`onAgentSessionEnded` decides), and the sidebar files the session under the chat that `started`
+ * it. Never fails the call. */
 async function remember(
 	userId: ObjectId,
 	ctx: AgentToolContext,
 	device: CodeDevice,
 	session: Session,
-	workspace: string
+	workspace: string,
+	started: boolean
 ): Promise<void> {
 	if (!ctx.conversationId || !codeAgentsEnabled()) return;
 	await rememberChat(userId, {
 		deviceId: device._id.toString(),
 		sessionId: session.id,
 		conversationId: ctx.conversationId,
+		started,
 		workspaceId: session.workspaceId,
 		title: clip(session.title, MAX_TITLE),
 		machine: device.name,
@@ -646,7 +649,7 @@ async function startSession(
 		outcome: "ok",
 	});
 	const word = { ask: "Ask", auto: "Auto", allow: "Allow", deny: "Plan" }[permissionMode];
-	await remember(userId, ctx, device, session, workspace);
+	await remember(userId, ctx, device, session, workspace, true);
 	const askAccess = await needsWakeAccess(userId, ctx);
 	return {
 		text: JSON.stringify({
@@ -751,7 +754,7 @@ async function sendToSession(
 	}
 	await recordCodeAuditRow(userId, { action: "agent.send", ...audit, outcome: "ok" });
 	const workspace = await workspaceLabel(link, session.workspaceId);
-	await remember(userId, ctx, device, session, workspace);
+	await remember(userId, ctx, device, session, workspace, false);
 	return {
 		text: JSON.stringify({
 			prompted: true,
@@ -859,24 +862,6 @@ async function readSession(userId: ObjectId, args: Record<string, unknown>): Pro
 // -- agent_stop --------------------------------------------------------------------------------
 
 const PROMPT_MAY_HAVE_RUN = ["ok", "unanswered:prompt"];
-
-/**
- * When Cerea created the session now under this id, where it has the record.
- *
- * goose gives a deleted session's id out again. So from that time on only audit rows count, and
- * stored cards, which carry no time of their own, do not.
- */
-async function createdAt(
-	owner: Awaited<ReturnType<typeof ownerFilterValue>>,
-	deviceId: string,
-	sessionId: string
-): Promise<Date | undefined> {
-	const created = await collections.codeMessageOrigins.findOne(
-		{ userId: owner, deviceId, sessionId, clientMessageId: CREATED_MARKER },
-		{ sort: { at: -1 }, projection: { at: 1 } }
-	);
-	return created?.at;
-}
 
 /**
  * Whether this conversation started or prompted the session, from what the server itself stored:

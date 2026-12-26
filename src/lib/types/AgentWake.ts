@@ -6,17 +6,24 @@ import type { Timestamps } from "./Timestamps";
 export const WAKE_MAX_PER_HOUR = 20;
 
 /**
- * Which chat started, or last prompted, a coding-agent session (ADR 0106 amendment): the chat that
- * is picked up when the session ends. One row per (user, machine, session); `agent_start` and
- * `agent_send` write it, a later prompt from another chat takes it over. Owner-keyed: a session
- * of another user never matches. Expires 30 days after its last prompt.
+ * The chats of a coding-agent session (ADR 0106 amendment): `conversationId`, the chat that
+ * started or last prompted it, and `startedIn`, the chat that started it. One row per
+ * (user, machine, session); `agent_start` and `agent_send` write it. A later prompt from another
+ * chat takes over `conversationId`, never `startedIn`. Owner-keyed: a session of another user
+ * never matches. Expires 30 days after its last prompt.
  */
 export interface AgentSessionChat extends Timestamps {
 	_id: ObjectId;
 	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
+	/** The chat that started or last prompted it: the one woken when it ends, that may stop it, and
+	 * that the reviewer and the file list (`artifactsList`) go by. */
 	conversationId: ObjectId;
+	/** The chat that started it, the only one the sidebar files it under
+	 * (`/api/v3/agents/conversations`). Null: no chat did, or it is not known. Absent only on rows
+	 * made before the field, until the migration or the next prompt fills it. */
+	startedIn?: ObjectId | null;
 	/** The title and names the chat knew the session by when it was started (never the machine's later renames). */
 	title: string;
 	machine: string;

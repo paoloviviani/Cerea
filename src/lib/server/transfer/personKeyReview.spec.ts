@@ -521,7 +521,7 @@ describe("an old-key row and a person-key row for one unique key", () => {
 			...base,
 		} as never);
 		const latest = new ObjectId();
-		await rememberChat(A._id, { ...chat, conversationId: latest });
+		await rememberChat(A._id, { ...chat, started: false, conversationId: latest });
 		const rows = await dbm.collections.agentSessionChats.find({}).toArray();
 		expect(rows).toHaveLength(2);
 		expect(rows.find((r) => r.userId === A.gatewayUserId)!.conversationId.equals(latest)).toBe(
@@ -552,6 +552,7 @@ describe("with the re-key off, nothing stores a hex string", () => {
 			title: "t",
 			machine: "m",
 			workspace: "/w",
+			started: false,
 			conversationId: new ObjectId(),
 		});
 		for (const c of ["fileScopeUsage", "agentScopeMissing", "agentSessionChats"] as const) {

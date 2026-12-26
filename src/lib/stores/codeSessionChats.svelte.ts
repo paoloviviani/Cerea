@@ -1,7 +1,8 @@
 /**
- * Which chat started (or last prompted) each coding-agent session, as the server keeps it
- * (`GET /api/v3/agents/conversations`). Memory only, one person's: dropped on sign-out, another
- * account and a stale sign-in (`codeTreeCache`, which calls `clearSessionChats`).
+ * Which chat started each coding-agent session, as the server keeps it
+ * (`GET /api/v3/agents/conversations`); a chat that only sent it a message is not linked. Memory
+ * only, one person's: dropped on sign-out, another account and a stale sign-in (`codeTreeCache`,
+ * which calls `clearSessionChats`).
  *
  * A session is "asked about" once a read that began after the client first saw it has answered:
  * until then the sidebar does not list it, so a chat's new session never shows as standalone.

@@ -37,6 +37,7 @@ const SESSION: ChatAgentSession = {
 	title: "Fix the flaky login test",
 	device: "Studio laptop",
 	workspace: "cerea",
+	started: true,
 	at: "2026-12-03T10:00:00.000Z",
 };
 

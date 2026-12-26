@@ -625,6 +625,17 @@ describe("a chat's waiting sessions", () => {
 		await vi.waitFor(() => expect(line()?.textContent).toContain("Helper needs you"));
 	});
 
+	it("offers a session the chat only sent a message to, but not what that one spawned", async () => {
+		const kid = spawn("kid", "a1");
+		fake.more = [kid];
+		fake.pending = [ask("a1", "p1", "Mine"), ask("kid", "p9", "Helper")];
+		codeTreeCache.trees.d1 = { off: false, workspaces: [], agents: [kid as never] };
+		await mount([sessionUpdate("prompted")]);
+		await vi.waitFor(() => expect(line()?.textContent).toContain("Mine needs you"));
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(line()?.textContent).not.toContain("2 sessions need you");
+	});
+
 	it("drops a request to show a session the panel shows already, so closing it stays closed", async () => {
 		await mount([sessionUpdate()]);
 		await vi.waitFor(() => expect(line()).toBeDefined());

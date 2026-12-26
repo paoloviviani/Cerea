@@ -24,6 +24,8 @@ export interface ChatAgentSession {
 	title: string;
 	device: string;
 	workspace: string;
+	/** Whether this chat started it, rather than only sent it a message. */
+	started: boolean;
 	/** When the chat last started or prompted it (ISO), or "" when the message has no time. */
 	at: string;
 }
@@ -53,6 +55,7 @@ export function collectAgentSessions(
 				title: update.title || previous?.title || "",
 				device: update.labels?.device ?? previous?.device ?? "",
 				workspace: update.labels?.workspace ?? previous?.workspace ?? "",
+				started: update.action === "started" || (previous?.started ?? false),
 				at: prompted || !previous ? at : previous.at,
 			});
 		}
