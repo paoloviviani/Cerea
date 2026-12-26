@@ -205,7 +205,7 @@
 			</div>
 		</div>
 		<PendingComputers askReject />
-		<div class="-mx-2 empty:hidden"><CloudCards /></div>
+		<div class="-mx-2 not-has-[*]:hidden"><CloudCards /></div>
 		{#if allOffline}
 			<p class="text-sm text-ink-muted" data-testid="agents-start-offline">
 				{m["code.start.all_offline"]()}

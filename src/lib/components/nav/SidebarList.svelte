@@ -176,9 +176,10 @@
 	{#if rows.length === 0}
 		<TreeLeaf label={m["app.nav.no_chats"]()} depth={0} href="{base}/" />
 	{/if}
-	{#each rows as row (row.key)}
+	{#each rows as row, index (row.key)}
 		{#if row.kind === "heading"}
-			<div class="mt-3 mb-1 flex items-baseline gap-2 px-2.5">
+			<!-- The first heading stands further off: it parts the list from the rows above it. -->
+			<div class="{index === 0 ? 'mt-6' : 'mt-3'} mb-1 flex items-baseline gap-2 px-2.5">
 				<h4 class="min-w-0 truncate text-xs font-medium text-ink-faint">
 					{titles[row.group as ConversationGroup]}
 				</h4>

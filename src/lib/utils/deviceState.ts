@@ -23,7 +23,7 @@ export function deviceState(
 
 export const DEVICE_DOT: Record<DeviceState, string> = {
 	online: "bg-ok",
-	offline: "border border-line",
+	offline: "border border-line-strong",
 	starting: "animate-pulse bg-warn",
 	failed: "bg-danger",
 	expired: "bg-danger",
