@@ -30,7 +30,6 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import type { Snippet } from "svelte";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
-	import { mock } from "#lib/stores/mock.svelte.ts";
 	import LucidePlus from "~icons/lucide/plus";
 
 	interface Props {
@@ -98,23 +97,7 @@
 		}
 		open = !open;
 	}
-	const atEnd = $derived(Boolean(mock.mode && prominent));
 </script>
-
-{#snippet chevron()}
-	<button
-		type="button"
-		onclick={toggle}
-		aria-expanded={open}
-		aria-label={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
-		title={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
-		class="{atEnd
-			? ''
-			: '-mx-1'} flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-selected"
-	>
-		<LucideChevronRight class="size-3 transition-transform {open ? 'rotate-90' : ''}" />
-	</button>
-{/snippet}
 
 <div class="flex flex-col">
 	<div
@@ -140,13 +123,17 @@
 			<!-- The triangle's box is 20px so it can be hit; the negative margins
 			     hand the extra 8px back, so the label sits where it does in a
 			     branch that has no link. -->
-			{#if !atEnd}{@render chevron()}{/if}
-			<a
-				{href}
-				class="flex min-w-0 flex-1 items-center self-stretch {atEnd
-					? 'gap-2.5 pl-1.5 text-ink-muted'
-					: 'gap-1.5 pl-0.5'}"
+			<button
+				type="button"
+				onclick={toggle}
+				aria-expanded={open}
+				aria-label={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
+				title={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
+				class="-mx-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-selected"
 			>
+				<LucideChevronRight class="size-3 transition-transform {open ? 'rotate-90' : ''}" />
+			</button>
+			<a {href} class="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-0.5">
 				{#if icon}{@render icon()}{/if}
 				<span class="min-w-0 truncate {prominent ? 'text-smd sm:text-sm' : 'text-xs font-medium'}"
 					>{label}</span
@@ -187,8 +174,7 @@
 
 		{#if actions}{@render actions()}{/if}
 
-		{#if atEnd}{@render chevron()}{/if}
-		{#if onadd && !atEnd}
+		{#if onadd}
 			<button
 				type="button"
 				onclick={onadd}

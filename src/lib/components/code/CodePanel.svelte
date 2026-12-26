@@ -22,8 +22,6 @@
 	import { browser } from "$app/env";
 	import LucideCodeXml from "~icons/lucide/code-xml";
 	import AgentView from "./AgentView.svelte";
-	import { mock } from "#lib/stores/mock.svelte.ts";
-	import MockComputers from "./MockComputers.svelte";
 	import AgentsStart from "./AgentsStart.svelte";
 	import WorkspaceScreen from "./WorkspaceScreen.svelte";
 	import NeedsYouInbox from "./NeedsYouInbox.svelte";
@@ -156,7 +154,7 @@
 				     its Terminal and Files (no session needed). -->
 				<WorkspaceScreen deviceId={selectedDeviceId} workspaceId={selectedWorkspaceId} />
 			{:else if codeDeviceList.devices.length > 0}
-				{#if mock.mode}<MockComputers />{:else}<AgentsStart onopenpanel={openAgentsPanel} />{/if}
+				<AgentsStart onopenpanel={openAgentsPanel} />
 			{:else}
 				<div class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto">
 					<AgentsFirstRun onopenpanel={openAgentsPanel} />

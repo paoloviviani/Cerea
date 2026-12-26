@@ -58,12 +58,6 @@
 		watchScheduleAttention,
 	} from "#lib/stores/scheduleAttention.svelte.ts";
 	import NavFooter from "./nav/NavFooter.svelte";
-	import { onMount } from "svelte";
-	import { mock, readMock } from "#lib/stores/mock.svelte.ts";
-	import { pairedComputers } from "#lib/stores/codeComputers.svelte.ts";
-	import LucideMessagesSquare from "~icons/lucide/messages-square";
-	import LucideFolder from "~icons/lucide/folder";
-	import LucideLaptop from "~icons/lucide/laptop";
 	import type { LayoutData } from "../../routes/$types";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 	import { CONV_NUM_PER_PAGE } from "#lib/constants/pagination.ts";
@@ -88,10 +82,6 @@
 		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 
 	const publicConfig = usePublicConfig();
-	onMount(readMock);
-	const on = (path: string) =>
-		page.url.pathname === `${base}${path}` || page.url.pathname.startsWith(`${base}${path}/`);
-	const computersOnline = $derived(pairedComputers().filter((d) => d.online !== false).length);
 
 	interface Props {
 		conversations: ConvSidebar[];
@@ -227,7 +217,51 @@
 	});
 </script>
 
-{#snippet toolRows()}
+<div class="sticky top-0 flex flex-none touch-none flex-col gap-3 px-2.5 pt-4 pb-3 max-sm:pt-0">
+	<!-- The logo and the app's name, one link home. -->
+	<div class="flex" data-testid="sidebar-head">
+		<a
+			class="flex min-w-0 items-center gap-2 rounded-lg px-2.5 select-none focus-visible:shadow-focus focus-visible:outline-hidden"
+			href="{publicConfig.PUBLIC_ORIGIN}{base}/"
+			data-testid="sidebar-logo"
+		>
+			<Logo variant="tile" decorative classNames="h-8 w-8 flex-none max-sm:h-9 max-sm:w-9" />
+			<span class="truncate text-base font-semibold text-ink" data-testid="sidebar-wordmark"
+				>{publicConfig.PUBLIC_APP_NAME}</span
+			>
+		</a>
+	</div>
+
+	<NewMenu agents={codeAgentsEnabled} />
+</div>
+
+<div
+	class="scrollbar-custom flex touch-pan-y flex-col gap-0.5 overflow-y-auto px-2.5 pt-1 pb-3 text-sm"
+>
+	{#if signedIn}
+		<ProjectsBranch />
+	{/if}
+	{#if codeAgentsEnabled}
+		<ComputersBranch />
+	{/if}
+	<SidebarList
+		{conversations}
+		{hasMore}
+		onloadmore={handleVisible}
+		ondropout={dropOut}
+		{titles}
+		{agentsOn}
+		{oneditConversationTitle}
+		{ondeleteConversation}
+		{onregenerateTitle}
+	/>
+</div>
+
+<div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
+	<!-- Rows, not branches: each is one address and contains nothing to expand.
+	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
+	     Transcription; Resources is the tabbed page
+	     that hosts the managers (models, MCP servers, knowledge bases). -->
 	{#if signedIn}
 		<a
 			href={toolsHref}
@@ -257,85 +291,7 @@
 		<LucideLayers class="size-4 shrink-0" />
 		{m["app.nav.workspace"]()}
 	</a>
-{/snippet}
-{#snippet row(
-	href: string,
-	label: string,
-	Icon: typeof LucideFolder,
-	active: boolean,
-	note?: string
-)}
-	<a href="{base}{href}" class="{active ? ROW_ACTIVE : ROW} no-underline">
-		<Icon class="size-4 shrink-0" />
-		<span class="min-w-0 flex-1 truncate">{label}</span>
-		{#if note}<span class="shrink-0 text-xs font-normal text-ink-faint">{note}</span>{/if}
-	</a>
-{/snippet}
 
-<div class="sticky top-0 flex flex-none touch-none flex-col gap-3 px-2.5 pt-4 pb-3 max-sm:pt-0">
-	<!-- The logo and the app's name, one link home. -->
-	<div class="flex" data-testid="sidebar-head">
-		<a
-			class="flex min-w-0 items-center gap-2 rounded-lg px-2.5 select-none focus-visible:shadow-focus focus-visible:outline-hidden"
-			href="{publicConfig.PUBLIC_ORIGIN}{base}/"
-			data-testid="sidebar-logo"
-		>
-			<Logo variant="tile" decorative classNames="h-8 w-8 flex-none max-sm:h-9 max-sm:w-9" />
-			<span class="truncate text-base font-semibold text-ink" data-testid="sidebar-wordmark"
-				>{publicConfig.PUBLIC_APP_NAME}</span
-			>
-		</a>
-	</div>
-
-	<NewMenu agents={codeAgentsEnabled} />
-</div>
-
-<div
-	class="scrollbar-custom flex touch-pan-y flex-col gap-0.5 overflow-y-auto px-2.5 pt-1 pb-3 text-sm"
->
-	{#if mock.mode}
-		<div class="mock-rows flex flex-col gap-0.5 max-sm:text-smd">
-			{@render row("/chats", m["app.nav.all_chats"](), LucideMessagesSquare, on("/chats"))}
-			{#if mock.mode === "a"}
-				{@render row("/projects", "Projects", LucideFolder, on("/projects"))}
-				{@render row(
-					"/code",
-					"Computers",
-					LucideLaptop,
-					on("/code") && !page.url.searchParams.get("agent"),
-					`${computersOnline} online`
-				)}
-			{/if}
-			{@render toolRows()}
-		</div>
-	{/if}
-	{#if mock.mode !== "a"}
-		{#if signedIn}
-			<ProjectsBranch />
-		{/if}
-		{#if codeAgentsEnabled}
-			<ComputersBranch />
-		{/if}
-	{/if}
-	<SidebarList
-		{conversations}
-		{hasMore}
-		onloadmore={handleVisible}
-		ondropout={dropOut}
-		{titles}
-		{agentsOn}
-		{oneditConversationTitle}
-		{ondeleteConversation}
-		{onregenerateTitle}
-	/>
-</div>
-
-<div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
-	<!-- Rows, not branches: each is one address and contains nothing to expand.
-	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
-	     Transcription; Resources is the tabbed page
-	     that hosts the managers (models, MCP servers, knowledge bases). -->
-	{#if !mock.mode}{@render toolRows()}{/if}
 	{#if signedIn}
 		<div class="mt-1 pt-1">
 			<NavFooter {user} {gatewayIsAdmin} />
