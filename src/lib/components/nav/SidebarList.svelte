@@ -3,7 +3,7 @@
 	project's name) and the agent sessions no chat started, newest first (`utils/sidebarList.ts`).
 	A chat's sessions are not listed: its row carries their mark. A session's row has the menu it has
 	under Computers. It is also where a project chat is
-	dropped to take it out of its project. "All chats" (search) sits on the first heading's line.
+	dropped to take it out of its project.
 -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
@@ -80,7 +80,6 @@
 			now: new Date(now),
 		})
 	);
-	const firstHeading = $derived(rows[0]?.key);
 
 	// A chat whose turn has ended may have started a session. (Archiving, unarchiving and deleting
 	// say so themselves: `chatsChanged`.)
@@ -155,14 +154,6 @@
 	const accepts = () => chatDrag.current?.projectId !== undefined && !chatDrag.current.fromList;
 </script>
 
-{#snippet allChats()}
-	<a
-		href="{base}/chats"
-		class="ml-auto rounded-sm text-xs font-normal text-ink-faint no-underline hover:text-ink hover:underline focus-visible:shadow-focus focus-visible:outline-hidden"
-		data-testid="all-chats">{m["app.nav.all_chats"]()}</a
-	>
-{/snippet}
-
 <div
 	class="flex flex-col gap-0.5 rounded-lg {dropOver ? 'ring-2 ring-accent' : ''}"
 	role="presentation"
@@ -183,7 +174,6 @@
 	}}
 >
 	{#if rows.length === 0}
-		<div class="mt-3 flex px-2.5">{@render allChats()}</div>
 		<TreeLeaf label={m["app.nav.no_chats"]()} depth={0} href="{base}/" />
 	{/if}
 	{#each rows as row (row.key)}
@@ -192,7 +182,6 @@
 				<h4 class="min-w-0 truncate text-xs font-medium text-ink-faint">
 					{titles[row.group as ConversationGroup]}
 				</h4>
-				{#if row.key === firstHeading}{@render allChats()}{/if}
 			</div>
 		{:else if row.kind === "chat"}
 			<NavConversationItem
@@ -212,7 +201,7 @@
 			{@const device = codeDeviceList.devices.find((d) => d.id === row.machine.id)}
 			<!-- The menu's button is beside the link, not inside it. -->
 			<div
-				class="group flex h-9 min-w-0 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm {active
+				class="group flex h-9 min-w-0 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm desk:h-8 {active
 					? 'bg-selected font-medium text-ink'
 					: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 				data-testid="session-list-item"

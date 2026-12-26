@@ -35,10 +35,9 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 }));
 
 /**
- * The sidebar's foot, after the managers moved into the workspace and the
- * profile menu became a static footer: Workspace, Settings and (for
- * administrators) Admin are rows; the footer names the person and carries the
- * theme switch and the sign-out form inline. Models, Knowledge and MCP Servers
+ * The sidebar's rows and foot: All chats, Tools and Resources are rows on top,
+ * Projects and Computers the branches under them; the footer names the person,
+ * and its menu holds Settings, Admin, the theme switch and the sign-out form. Models, Knowledge and MCP Servers
  * are no longer rows here at all.
  */
 describe("NavMenu's foot", () => {
@@ -71,11 +70,11 @@ describe("NavMenu's foot", () => {
 		});
 	}
 
-	it("has one Tools row in the foot group, above Resources, for signed-in users: it opens Schedules when scheduled actions are on, else the Tools page", async () => {
+	it("has one Tools row, above Resources, for signed-in users: it opens Schedules when scheduled actions are on, else the Tools page", async () => {
 		await mount({ username: "ada" }, false, { chatSchedulesEnabled: true });
 		const row = host.querySelector('[data-testid="tools-link"]');
 		expect(row?.getAttribute("href")).toBe("/tools/schedules");
-		// Not at the top of the tree any more: after Projects and the list, before Resources.
+		// Between All chats and Resources.
 		const links = [...host.querySelectorAll("a")];
 		const rowIndex = links.findIndex((a) => a === row);
 		const chats = links.findIndex((a) => a.getAttribute("href") === "/chats");
@@ -153,7 +152,7 @@ describe("NavMenu's foot", () => {
 		scheduleAttention.count = 0;
 	});
 
-	it("the foot has Tools and Resources rows with icons, and Settings and Admin only in the user menu", async () => {
+	it("Tools and Resources are rows with icons, and Settings and Admin only in the user menu", async () => {
 		const screen = await mount({ username: "ada" }, true, { chatSchedulesEnabled: true });
 
 		const workspace = host.querySelector('a[href="/resources"]');
@@ -210,6 +209,57 @@ describe("NavMenu's foot", () => {
 			links.findIndex((a) => a.getAttribute("href") === "/projects")
 		);
 	});
+
+	/** The five places the sidebar leads to, in the order they are drawn. */
+	const places = () =>
+		[...host.querySelectorAll("a")]
+			.map((a) => a.getAttribute("href") ?? "")
+			.map((href) => href.replace(/^\/tools.*/, "/tools"))
+			.filter((href) => ["/chats", "/tools", "/resources", "/projects", "/code"].includes(href));
+	const current = () =>
+		[...host.querySelectorAll('[aria-current="page"]')].map((a) => a.getAttribute("href"));
+
+	it("draws All chats, Tools, Resources, Projects, Computers, then the list", async () => {
+		await renderWithApp(
+			NavMenu,
+			{
+				conversations: [],
+				user: { username: "ada" },
+				gatewayIsAdmin: false,
+				codeAgentsEnabled: true,
+			} as never,
+			{ page: { data: { models: [] } }, baseElement: host }
+		);
+		expect(places()).toEqual(["/chats", "/tools", "/resources", "/projects", "/code"]);
+		const computers = host.querySelector('a[href="/code"]') as HTMLElement;
+		const list = host.querySelector('[data-testid="sidebar-list"]') as HTMLElement;
+		expect(computers.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(current()).toEqual([]);
+	});
+
+	it.each([
+		["/chats", "/chats"],
+		["/tools/transcription", "/tools"],
+		["/resources", "/resources"],
+		["/projects", "/projects"],
+		["/projects/p1", "/projects"],
+		["/code", "/code"],
+		["/code?device=d1&ws=w1", "/code"],
+		["/code?device=d1&ws=w1&agent=a1", null],
+	])("highlights the row of the page: %s", async (path, href) => {
+		await renderWithApp(
+			NavMenu,
+			{
+				conversations: [],
+				user: { username: "ada" },
+				gatewayIsAdmin: false,
+				codeAgentsEnabled: true,
+			} as never,
+			{ page: { data: { models: [] }, url: new URL(path, "http://localhost") }, baseElement: host }
+		);
+		const active = current();
+		expect(active.map((a) => a?.replace(/^\/tools.*/, "/tools"))).toEqual(href ? [href] : []);
+	});
 });
 
 /** Every address the panel asks, `/api/v3` and what is still on the old routes. */
@@ -255,20 +305,19 @@ describe("NavMenu's list", () => {
 		);
 	}
 
-	it("lists chats under date headings, with All chats on the first heading", async () => {
+	it("lists chats under date headings, with no All chats link among them", async () => {
 		const screen = await mount([chat]);
 		expect(host.textContent).toContain("Plan the offsite");
-		const heading = host.querySelector('[data-testid="sidebar-list"] h4') as HTMLElement;
-		expect(heading.textContent?.trim()).toBe("Today");
-		const all = host.querySelector('[data-testid="all-chats"]') as HTMLAnchorElement;
-		expect(all.getAttribute("href")).toBe("/chats");
-		expect(all.parentElement).toBe(heading.parentElement);
+		const list = host.querySelector('[data-testid="sidebar-list"]') as HTMLElement;
+		expect(list.querySelector("h4")?.textContent?.trim()).toBe("Today");
+		expect(list.textContent).not.toContain("All chats");
+		expect(host.querySelectorAll('a[href="/chats"]')).toHaveLength(1);
 		screen.unmount();
 	});
 
-	it("keeps All chats when the list is empty", async () => {
+	it("says there are no chats when the list is empty, All chats still on top", async () => {
 		const screen = await mount([]);
-		expect(host.querySelector('[data-testid="all-chats"]')).not.toBeNull();
+		expect(host.querySelector('[data-testid="all-chats"]')?.getAttribute("href")).toBe("/chats");
 		expect(host.textContent).toContain("No chats yet");
 		screen.unmount();
 	});
@@ -556,7 +605,7 @@ describe("NavMenu's computers", () => {
 		await mount();
 		for (const width of [320, 390, 1200]) {
 			await browserPage.viewport(width, 800);
-			const want = width < 640 ? 44 : 36;
+			const want = width < 640 ? 44 : 32;
 			for (const id of ["new-chat", "new-menu"]) {
 				const box = (
 					host.querySelector(`[data-testid="${id}"]`) as HTMLElement

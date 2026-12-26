@@ -49,7 +49,7 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
 		<DropdownMenu.Content
-			class="z-50 min-w-44 rounded-lg border border-line bg-raised p-1 text-ink shadow-md"
+			class="app-menu z-50 min-w-44 rounded-lg border border-line bg-raised p-1 text-ink shadow-md"
 			side="bottom"
 			align="end"
 			sideOffset={4}

@@ -182,9 +182,11 @@ export const NOTICE_WARN =
  * elevation, a hairline border, items that highlight with the neutral hover fill. The same
  * classes shadcn-svelte ships for its dropdown, expressed through the tokens, so a menu looks
  * the same wherever it opens. Bits UI supplies the behaviour (focus, typeahead, keyboard,
- * dismissal); these only dress it.
+ * dismissal); these only dress it. `app-menu` marks a menu for the desktop's smaller text
+ * (`main.css`).
  */
-export const MENU_CONTENT = "z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
+export const MENU_CONTENT =
+	"app-menu z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
 export const MENU_ITEM =
 	"flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-ink select-none focus-visible:outline-hidden data-highlighted:bg-hover data-disabled:cursor-default data-disabled:text-ink-faint sm:min-h-8";
 export const MENU_SUBTRIGGER = `${MENU_ITEM} data-[state=open]:bg-hover`;

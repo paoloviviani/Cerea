@@ -117,9 +117,9 @@ with httpx.Client(follow_redirects=True, timeout=90) as c:
 
     print("\nthe row controls are actually visible:")
     check(
-        "the Projects row offers New project",
-        'aria-label="New project"' in home,
-        "no add control on the Projects row",
+        "the Projects label leads to the list of projects",
+        re.search(r'href="[^"]*/projects"', home) is not None,
+        "no link to /projects in the panel",
     )
     # `opacity-0 group-hover:...` renders fine and paints never on a touch
     # screen, so it has to be asserted against rather than looked for.
