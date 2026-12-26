@@ -158,7 +158,7 @@ running helper's card. When the task finishes or fails, the chat is woken and th
 
 ## Tools
 
-**Tools**, at the foot of the sidebar, has four pages: [Schedules](schedules.md), **Document
+**Tools**, near the top of the sidebar, has four pages: [Schedules](schedules.md), **Document
 extraction**, **Transcription** and **Speech**. Extraction and transcription do on demand what a chat
 does with an attachment, charged to you, under the same limits and privacy rules.
 
