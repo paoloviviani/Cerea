@@ -74,7 +74,7 @@ function visibleTreeButton(page: Page, title: string) {
 }
 
 async function openAgentsPanel(page: Page) {
-	await page.getByRole("button", { name: "Open Computers" }).click();
+	await page.getByRole("button", { name: "Show computers in the menu" }).click();
 }
 
 /** Pairs a fresh fake machine, adds one workspace and creates one agent —
@@ -91,7 +91,7 @@ async function pairAndOpenWorkspace(page: Page, name: string) {
 	await page.getByRole("dialog").getByRole("button", { name: "Add workspace" }).click();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 
-	// A new workspace opens its own screen, which has no "Open Computers"
+	// A new workspace opens its own screen, which has no "Show computers in the menu"
 	// button: start again from the plain /code page, where the drawer's button is.
 	await page.goto(`${E2E_APP_BASE}/code`);
 	await openAgentsPanel(page);

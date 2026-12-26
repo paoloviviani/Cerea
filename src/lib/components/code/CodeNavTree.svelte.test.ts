@@ -424,6 +424,18 @@ describe("CodeNavTree machine rows", () => {
 		expect(screen.getByText("offline", { exact: true }).elements()).toHaveLength(1);
 	});
 
+	it("never says Offline under the green dot of a computer whose read failed", async () => {
+		go("?device=d1");
+		apiMock.listWorkspaces.mockRejectedValue(new Error("down"));
+		apiMock.listAgents.mockRejectedValue(new Error("down"));
+		const screen = await mount([device("d1"), device("d2", { online: false })]);
+		await expect
+			.element(screen.getByText("Could not read your sessions. Trying again."))
+			.toBeVisible();
+		const rail = screen.getByTestId("device-rail").first().element();
+		expect(rail.textContent).not.toContain("Offline");
+	});
+
 	it("sorts offline machines to the bottom, dimmed, with when they were last seen", async () => {
 		go("");
 		const threeHoursAgo = new Date(Date.now() - 3 * 3600_000 - 60_000).toISOString();

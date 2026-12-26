@@ -1,5 +1,5 @@
 <!--
-	A paired computer's upgrade, in the Agents panel (C159). Two parts, both about galopin's
+	A paired computer's upgrade, in the Computers tree and on the Computers page (C159). Two parts, both about galopin's
 	version on that computer:
 
 	- the outdated notice, with the way to upgrade that fits it. The **Upgrade** button appears
@@ -39,9 +39,11 @@
 	interface Props {
 		device: CodeDeviceView;
 		origin: string;
+		/** The card's own margins; the default lines it up under a row of the Computers tree. */
+		indent?: string;
 	}
 
-	let { device, origin }: Props = $props();
+	let { device, origin, indent = "mb-1.5 ml-7" }: Props = $props();
 
 	const outdated = $derived(galopinNeedsUpgrade(device.agentVersion, GALOPIN_LAST_CHANGED));
 	const required = $derived(galopinUnsupported(device.agentVersion, MIN_SUPPORTED_GALOPIN));
@@ -83,7 +85,7 @@
 
 {#if run}
 	<div
-		class="mb-1.5 ml-7 rounded-lg border border-line bg-sunken p-2 text-xs text-ink-muted"
+		class="{indent} rounded-lg border border-line bg-sunken p-2 text-xs text-ink-muted"
 		data-testid="device-upgrade-state"
 		data-state={run.state}
 		role="status"
@@ -106,7 +108,7 @@
 
 {#if outdated && !running}
 	<div
-		class="mb-1.5 ml-7 rounded-lg border p-2 text-xs text-ink-muted {required
+		class="{indent} rounded-lg border p-2 text-xs text-ink-muted {required
 			? 'border-warn/30 bg-warn-subtle'
 			: 'border-line bg-sunken'}"
 		data-testid="device-upgrade"

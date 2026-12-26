@@ -658,7 +658,7 @@
 	"code.first_run.title": "Gli agenti lavorano sul tuo computer",
 	"code.first_run.body": "Un agente legge i tuoi file, fa modifiche ed esegue comandi su un computer che colleghi, e ti chiede prima di tutto ciò che conta. Collegane uno per avviare la tua prima sessione.",
 	"code.first_run.connect": "Associa un computer",
-	"code.panel.open_agents": "Apri la sezione Computer",
+	"code.panel.open_agents": "Mostra i computer nel menu",
 	"code.panel.pending": "Questo computer si è fatto vivo e aspetta che lo confermi nella sezione Computer.",
 	"code.permission_mode.allow": "Consenti",
 	"code.permission_mode.ask": "Chiedi",

@@ -45,7 +45,7 @@ test("a slow delete on a phone with taps leaves the page answering", async ({
 	page.on("pageerror", (e) => problems.push(`pageerror ${e}`));
 	try {
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Open Computers" }).first().tap();
+		await page.getByRole("button", { name: "Show computers in the menu" }).first().tap();
 		await vis(page, "cloud-create").tap();
 		await expect(vis(page, "cloud-progress")).toHaveAttribute("data-step", "starting", {
 			timeout: 15_000,

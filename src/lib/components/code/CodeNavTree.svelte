@@ -775,7 +775,9 @@
 						     tree (see `loadableDevices` above), so there is
 						     nothing here to wait on. -->
 							<p class="py-0.5 pl-2 text-xs text-ink-faint">
-								{m["code.nav.offline_dot"]()}
+								{device.online === false
+									? m["code.nav.offline_dot"]()
+									: m["code.start.unreachable"]()}
 							</p>
 						{:else if tree && tree.workspaces.length === 0}
 							<button
@@ -787,9 +789,10 @@
 							</button>
 						{:else}
 							{#if tree?.off}
-								<!-- The last read failed: the rows below are the last good ones. -->
+								<!-- The last read failed: the rows below are the last good ones. The computer
+								     is online, so this never says "Offline" under its green dot. -->
 								<p class="py-0.5 pl-2 text-xs text-ink-faint">
-									{m["code.nav.offline_dot"]()}
+									{m["code.start.unreachable"]()}
 								</p>
 							{/if}
 							{#each tree?.workspaces ?? [] as ws (ws.id)}

@@ -19,6 +19,7 @@
 	import { pendingSessions, waitingSessions, type StartMachine } from "#lib/utils/agentsStart.ts";
 	import { topLevelSessions } from "#lib/utils/sessionMark.ts";
 	import { formatCompactAge } from "#lib/utils/relativeTime.ts";
+	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { DEVICE_DOT, deviceState } from "#lib/utils/deviceState.ts";
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
@@ -49,6 +50,8 @@
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import CloudEnvironmentStatus from "./CloudEnvironmentStatus.svelte";
 	import CloudEnvironmentPanels from "./CloudEnvironmentPanels.svelte";
+	import CloudEnvironmentUpdate from "./CloudEnvironmentUpdate.svelte";
+	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideFolder from "~icons/lucide/folder";
 	import LucideGitBranch from "~icons/lucide/git-branch";
@@ -60,6 +63,8 @@
 		onopenpanel: () => void;
 	}
 	let { onopenpanel }: Props = $props();
+
+	const publicConfig = usePublicConfig();
 
 	/** A workspace lists this many sessions; the rest are on its own screen. */
 	const SHOWN = 3;
@@ -250,12 +255,11 @@
 		{#each computers as computer (computer.device.id)}
 			{@const device = computer.device}
 			{@const readFailed = computer.reachable && !!computer.tree?.off}
-			<!-- As in the tree, a cloud environment is never dimmed: its own state words say it. -->
-			<section
-				class="min-w-0 {computer.reachable || computer.cloudEnv ? '' : 'opacity-60'}"
-				data-testid="computer-block"
-			>
-				<div class="flex min-w-0 items-center gap-2">
+			<!-- As in the tree, a cloud environment is never dimmed: its own state words say it. Nor is
+			     the update of an offline computer, which is there to be read and copied. -->
+			{@const dimmed = computer.reachable || computer.cloudEnv ? "" : "opacity-60"}
+			<section class="min-w-0" data-testid="computer-block">
+				<div class="flex min-w-0 items-center gap-2 {dimmed}" data-testid="computer-head">
 					<span
 						class="size-2 shrink-0 rounded-full {DEVICE_DOT[computer.state]}"
 						data-testid="computer-dot"
@@ -312,6 +316,17 @@
 						/>
 					{/if}
 				{/if}
+				{#if !computer.connectorsOnly && !computer.revoked}
+					{#if computer.cloudEnv}
+						<CloudEnvironmentUpdate
+							env={computer.cloudEnv}
+							agentVersion={device.agentVersion}
+							indent="mt-1.5"
+						/>
+					{:else}
+						<DeviceUpgrade {device} origin={publicConfig.origin} indent="mt-1.5" />
+					{/if}
+				{/if}
 				{#if readFailed && !unreachable}
 					<!-- The last read failed: any rows below are the last good ones. -->
 					<p class="mt-1 text-xs text-ink-faint" data-testid="computer-read-failed">
@@ -321,7 +336,10 @@
 				{#if computer.connectorsOnly || computer.revoked}
 					<!-- One line: it has no workspaces or sessions to show. -->
 				{:else if computer.workspaces.length > 0}
-					<div class="mt-1.5 divide-y divide-line rounded-lg border border-line bg-surface">
+					<div
+						class="mt-1.5 divide-y divide-line rounded-lg border border-line bg-surface {dimmed}"
+						data-testid="computer-workspaces"
+					>
 						{#each computer.workspaces as { workspace, sessions } (workspace.id)}
 							{@const label = workspaceLabel(workspace)}
 							<div class="px-2 py-1.5" data-testid="computer-workspace">
