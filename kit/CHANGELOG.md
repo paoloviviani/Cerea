@@ -5,13 +5,24 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.101.0 — 2026-12-26
+
+Pins: Cerea `0.101.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.50.0`, other images unchanged.
+**To update from v0.100.0:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.101.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting, and no stored data is rewritten. From an older version, read the notes of the versions in between too: v0.98.0 changes Pystino's database.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**Update galopin** on computers, see below; the update also moves opencode to 2.6.0. Restart running cloud environments. If the sandbox host is a separate machine, update it too.
+**Pystino 0.50.0** has a second type for Italian VAT numbers, which hides them only near a word such as "P.IVA" or "VAT". Existing policies do not change; see [its notes](https://github.com/paoloviviani/Pystino/blob/main/CHANGELOG.md).
+**Going back to v0.100.0** needs no database step: put the v0.100.0 files back and run `docker compose up -d`. If a privacy policy uses the new VAT type, change it back to `IT_VAT_CODE` first. Reload pages that are still open.
 
 - **A coding session with commands still running counts as working.** A command an opencode agent leaves in the background now keeps the session **Working** until it ends: the chat that started it is picked up only then, the "finished" notification and a scheduled run's end wait too, and the session shows the result. So does an agent turn whose subagents still work. Commands left running on purpose, such as a server, are only noted. Asking a chat to stop a session also ends its commands. **Update galopin** on computers: it moves opencode to 2.6.0, which this needs; an older galopin keeps working as before.
+- **Long chats keep working for more steps.** Every step sends the whole chat again, and all of it counted towards the limit of one message, so a very long chat stopped after a few steps. What is sent again now counts for a quarter, or a tenth when the provider reads it from its cache. One message can therefore cost more than before: at most about four times as much input where the provider has no cache. No action needed on update.
+- **A chat can call a computer by its name.** When it names one that does not exist, it gets the list of the user's computers instead of an error, and no card is shown. The approval card shows the computer's name. No action needed on update.
 - **Links not seen in the chat are marked.** When a reply holds a link whose address did not appear in anything the chat read or was given, a small mark follows it, with one line under the reply. A link without the mark is not thereby verified. Replies written before the update have no marks. `/api/v3` publishes the list as `unseenLinks` on a message. No action needed on update.
 - **A file's card opens the file from anywhere on it.** The small Open and Download icons are gone from the card: click or tap it, and the file opens in the side panel, where Download is. A picture under a card still opens full screen. A file that cannot open in the panel, or was not saved, keeps Download on its card. No action needed on update.
 - **Artifact versions follow the branch you are on.** After **Try again** or an edited question, saving a hand edit, downloading a document, making a Word file and sharing now use the same version numbers and content as the chat shows. No action needed on update.
 - **Cancelling or editing a waiting message is safe on a poor connection.** If the answer is lost, the page asks again and the text comes back to the box. Apps get the same by giving `DELETE` on `/api/v3/.../waiting-messages/{messageId}` a `take`, and a message an app cancels while it is still on its way is not sent. No action needed on update.
+- **Two display fixes.** The sign shown while a reply is being written is visible in dark mode, and on a phone the header of an older chat shows its title instead of "New Chat". No action needed on update.
 - **Scheduled runs can check again later, or stop their schedule.** When what a run was asked to watch is not finished, it can plan one more run, 15 minutes to 30 days ahead, with a note for it, at most 20 in a row. When the job is done, it can switch its schedule off. Neither shows a card, unless a computer is set up to ask, and the prompt, the timetable and the permission mode stay as you set them. A chat schedule set to **Allow** can also create other schedules (where the chat's choice is **Auto**, the reviewer decides). For schedules of coding agents, update galopin on the computer; an older one keeps working, without the later check.
 
 ## v0.100.0 — 2026-12-25
