@@ -408,9 +408,9 @@ describe("agent session chats", () => {
 
 	it("off: one row under the ObjectId, remembered again in place", async () => {
 		personKey.setPersonKeyMigrationEnabledForTests(false);
-		await rememberChat(userId, { ...chat, conversationId: new ObjectId() });
+		await rememberChat(userId, { ...chat, started: false, conversationId: new ObjectId() });
 		const again = new ObjectId();
-		await rememberChat(userId, { ...chat, conversationId: again });
+		await rememberChat(userId, { ...chat, started: false, conversationId: again });
 		const rows = await dbm.collections.agentSessionChats.find({}).toArray();
 		expect(rows).toHaveLength(1);
 		expect(rows[0].userId).toBeInstanceOf(ObjectId);
@@ -428,12 +428,17 @@ describe("agent session chats", () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		} as never);
-		await rememberChat(userId, { ...chat, conversationId: new ObjectId() });
+		await rememberChat(userId, { ...chat, started: false, conversationId: new ObjectId() });
 		let rows = await dbm.collections.agentSessionChats.find({}).toArray();
 		expect(rows).toHaveLength(1);
 		expect(rows[0].userId).toBe(GID);
 
-		await rememberChat(GID, { ...chat, sessionId: "other", conversationId: new ObjectId() });
+		await rememberChat(GID, {
+			...chat,
+			sessionId: "other",
+			started: false,
+			conversationId: new ObjectId(),
+		});
 		rows = await dbm.collections.agentSessionChats.find({}).toArray();
 		expect(rows.map((r) => r.userId)).toEqual([GID, GID]);
 	});

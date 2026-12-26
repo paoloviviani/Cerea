@@ -120,6 +120,7 @@ async function drive(userId: ObjectId) {
 		deviceId,
 		sessionId,
 		conversationId,
+		started: true,
 		workspaceId: "w",
 		title: "t",
 		machine: "m",

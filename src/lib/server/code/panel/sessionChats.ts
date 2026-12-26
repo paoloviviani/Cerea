@@ -1,8 +1,8 @@
 /**
- * Which of the caller's chats started, or last prompted, each coding-agent session
- * (`agentSessionChats`, ADR 0106), for `/api/v3/agents/conversations`. The caller has been checked
- * for coding agents. A link whose chat is gone or archived is left out: the session then stands on
- * its own in the list.
+ * Which of the caller's chats started each coding-agent session (`agentSessionChats.startedIn`,
+ * ADR 0106), for `/api/v3/agents/conversations`. A chat that only sent a session a prompt has no
+ * link to it. The caller has been checked for coding agents. A link whose chat is gone or archived
+ * is left out: the session then stands on its own in the list.
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -31,6 +31,7 @@ async function rowsAfter(
 	const cursor = collections.agentSessionChats
 		.find({
 			userId: owner,
+			startedIn: { $type: "objectId" },
 			// The first condition bounds the index scan; the second is the position itself.
 			...(after
 				? {
@@ -39,11 +40,11 @@ async function rowsAfter(
 					}
 				: {}),
 		})
-		.project<{ deviceId: string; sessionId: string; conversationId: ObjectId }>({
+		.project<{ deviceId: string; sessionId: string; startedIn: ObjectId }>({
 			_id: 0,
 			deviceId: 1,
 			sessionId: 1,
-			conversationId: 1,
+			startedIn: 1,
 		});
 	return cursor.sort({ deviceId: 1, sessionId: 1 }).limit(limit).toArray();
 }
@@ -55,7 +56,7 @@ async function withLiveChat(
 	if (rows.length === 0) return [];
 	const chats = await collections.conversations
 		.find({
-			_id: { $in: rows.map((r) => r.conversationId) },
+			_id: { $in: rows.map((r) => r.startedIn) },
 			archivedAt: null,
 			...ownerCondition(locals),
 		})
@@ -63,12 +64,12 @@ async function withLiveChat(
 		.toArray();
 	const live = new Set(chats.map((c) => String(c._id)));
 	return rows.flatMap((r) =>
-		live.has(String(r.conversationId))
+		live.has(String(r.startedIn))
 			? [
 					{
 						deviceId: r.deviceId,
 						sessionId: r.sessionId,
-						conversationId: String(r.conversationId),
+						conversationId: String(r.startedIn),
 					},
 				]
 			: []

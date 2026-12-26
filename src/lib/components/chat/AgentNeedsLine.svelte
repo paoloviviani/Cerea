@@ -4,6 +4,8 @@
 	session in the side panel. The session already shown there is left out. A session that one of
 	the chat's sessions spawned counts as the chat's (the nearest linked one, as the sidebar files
 	it): it has no card here, so this line is its way, and the app-wide Needs-you bar leaves it out.
+	A session the chat only sent a message to is listed itself, but what that one spawned is not
+	the chat's.
 -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
@@ -23,23 +25,24 @@
 	import { sessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 	import { claimSessions } from "#lib/stores/codeNeedsYou.svelte.ts";
 
-	/** The sessions this chat started or prompted. */
-	let { sessions }: { sessions: AgentSessionPaneRef[] } = $props();
+	/** The sessions this chat started or prompted; `started` marks the ones it started. */
+	let { sessions }: { sessions: (AgentSessionPaneRef & { started: boolean })[] } = $props();
 
 	/** The chat's sessions, and the sessions they spawned that are asking for something. */
 	let spawnedAsking = $derived.by(() => {
 		const keyOf = (s: { deviceId: string; sessionId: string }) => `${s.deviceId}:${s.sessionId}`;
 		const mine = new Set(sessions.map(keyOf));
+		const started = new Set(sessions.filter((s) => s.started).map(keyOf));
 		const spawned = new Map<string, AgentSessionPaneRef>();
 		for (const ask of codeAsks.items) {
 			const sessionId = ask.rootId ?? ask.sessionId;
 			const agents = codeTreeCache.trees[ask.deviceId]?.agents ?? [];
 			const chain = spawnChain(ask.deviceId, sessionId, agents);
 			const [own] = chain;
-			// A session this chat started or prompted is this chat's while no link says otherwise.
+			// A session this chat started is this chat's while no link says otherwise.
 			const chat = chatOfChain(
 				chain,
-				(key) => sessionChats.links[key] ?? (mine.has(key) ? page.params.id : undefined)
+				(key) => sessionChats.links[key] ?? (started.has(key) ? page.params.id : undefined)
 			);
 			if (mine.has(own) || chat !== page.params.id) continue;
 			const session = agents.find((a) => a.id === sessionId);
@@ -74,6 +77,12 @@
 
 	onMount(() => useCodeAsks());
 
+	/** The chat only sent it a message: the mark on the chat's row is never for it. */
+	const isMessaged = (ref: AgentSessionPaneRef) =>
+		sessions.some(
+			(s) => !s.started && s.deviceId === ref.deviceId && s.sessionId === ref.sessionId
+		);
+
 	// The chat was opened from a sidebar row marked "Needs you": open what "Answer" opens, once,
 	// as soon as the ask is here. A timer's turn later, after what the change of chat resets.
 	$effect(() => {
@@ -82,6 +91,7 @@
 		// the panel later must not open it again.
 		const inPanel = candidates.some(
 			(s) =>
+				!isMessaged(s) &&
 				sidePane.showsAgentSession(s.deviceId, s.sessionId) &&
 				codeAsks.items.some((a) => isAskOf(a, s.deviceId, s.sessionId))
 		);
@@ -89,7 +99,7 @@
 			untrack(() => cancelReveal());
 			return;
 		}
-		const first = waiting[0];
+		const first = waiting.find((w) => !isMessaged(w));
 		if (!first) return;
 		const timer = setTimeout(() => {
 			if (revealAsk.conversationId !== page.params.id) return;

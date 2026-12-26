@@ -66,20 +66,34 @@ test("@smoke a chat with a waiting session says so, and opening it leads to the 
 			},
 		],
 	});
-	// What `agent_start` records: the chat that started the session.
-	await db.collection("agentSessionChats").insertOne({
+	// A second chat sent a message to that session, and to one that no chat started.
+	const messengerId = await seedConversation({
+		title: "Ask around",
+		raw: { userId: user?._id },
+	});
+	const link = (sessionId: string, title: string, startedIn: ObjectId | null) => ({
 		_id: new ObjectId(),
 		userId: user?._id,
 		deviceId: shop.deviceId,
-		sessionId: shop.waiting,
-		conversationId: new ObjectId(conversationId),
-		title: "Fix coupon rounding",
+		sessionId,
+		conversationId: new ObjectId(messengerId),
+		startedIn,
+		title,
 		machine: "ada-workstation",
 		workspaceId: "ws-shop",
 		workspace: "shop-api",
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	});
+	const cartTotals = shop.model.sessions.find((s) => s.title === "Check cart totals");
+	if (!cartTotals) throw new Error("the shop has no session of its own to message");
+	Object.assign(cartTotals, { status: "busy" });
+	await db
+		.collection("agentSessionChats")
+		.insertMany([
+			link(shop.waiting, "Fix coupon rounding", new ObjectId(conversationId)),
+			link(cartTotals.id, "Check cart totals", null),
+		]);
 
 	// Pairing opened the Computers branch: forget it, to see the list as a new user does.
 	await page.evaluate(() => localStorage.removeItem("nav.computers.open"));
@@ -89,8 +103,13 @@ test("@smoke a chat with a waiting session says so, and opening it leads to the 
 	await expect(chatRow.getByTestId("session-mark")).toHaveText("Needs you", { timeout: 30_000 });
 	// The chat's session is not listed; the others have rows of their own.
 	const sessionRows = list.getByTestId("session-list-row");
-	await expect(sessionRows.filter({ hasText: "Check cart totals" })).toBeVisible();
+	const cartRow = sessionRows.filter({ hasText: "Check cart totals" });
+	await expect(cartRow.getByTestId("session-mark")).toHaveText("Working");
 	await expect(sessionRows.filter({ hasText: "Fix coupon rounding" })).toHaveCount(0);
+	// The chat that only sent the two a message has no mark of theirs.
+	const messengerRow = list.locator("div.group", { hasText: "Ask around" });
+	await expect(messengerRow).toBeVisible();
+	await expect(messengerRow.getByTestId("session-mark")).toHaveCount(0);
 
 	// Computers is closed until opened, and stays open after a reload.
 	const computers = page.getByRole("button", { name: /^(Expand|Collapse) Computers$/ });

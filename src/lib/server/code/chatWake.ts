@@ -2,7 +2,8 @@
  * A chat picks up when a coding-agent session it started ends (ADR 0106, amendment 2026-12-12).
  *
  * **Remember.** `agent_start` and `agent_send` write `rememberChat`: which conversation started or
- * last prompted a session (`agentSessionChats`, owner-keyed). Only that chat is woken.
+ * last prompted a session (`agentSessionChats`, owner-keyed). Only that chat is woken. The row also
+ * keeps which conversation started it (`startedIn`), which is what the sidebar files it under.
  *
  * **Hear the end.** The machine link tells `push/watch.ts` about every event; when a root session
  * goes from busy to idle with no ask open and no subagent at work, it calls `onAgentSessionEnded`
@@ -49,6 +50,7 @@ import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { sessionState } from "#lib/server/code/agentSessions.ts";
+import { startingChat } from "#lib/server/code/startingChat.ts";
 import {
 	backgroundToken,
 	conversationBusy,
@@ -131,6 +133,8 @@ export async function rememberChat(
 		deviceId: string;
 		sessionId: string;
 		conversationId: ObjectId;
+		/** Whether this conversation has just started the session, rather than prompted it. */
+		started: boolean;
 		workspaceId: string;
 		title: string;
 		machine: string;
@@ -150,6 +154,8 @@ export async function rememberChat(
 		const { appSession } = input;
 		const touch = {
 			conversationId: input.conversationId,
+			// A start overwrites: a session id can be given out again.
+			...(input.started ? { startedIn: input.conversationId } : {}),
 			updatedAt: now,
 			...(appSession ? { appSession } : {}),
 		};
@@ -160,6 +166,7 @@ export async function rememberChat(
 				...(appSession ? {} : { appSession: "" as const }),
 			},
 		};
+		let written = false;
 		if (rekey) {
 			// Prefer the row already under the person key: re-keying an old-key row beside it would
 			// raise E11000 on the unique (owner, device, session).
@@ -167,7 +174,7 @@ export async function rememberChat(
 				{ userId: owner, ...where },
 				{ $set: touch, ...unheld }
 			);
-			if (mine.matchedCount > 0) return;
+			written = mine.matchedCount > 0;
 		}
 		const upsert = () =>
 			collections.agentSessionChats.updateOne(
@@ -187,16 +194,36 @@ export async function rememberChat(
 				},
 				{ upsert: true }
 			);
-		try {
-			await upsert();
-		} catch (err) {
-			if ((err as { code?: number })?.code !== 11000) throw err;
-			// A row under the person key appeared (or the old-key one would collide with it): fold
-			// into that one.
-			await collections.agentSessionChats.updateOne(
-				{ userId: owner, ...where },
-				{ $set: touch, ...unheld }
-			);
+		if (!written) {
+			try {
+				await upsert();
+			} catch (err) {
+				if ((err as { code?: number })?.code !== 11000) throw err;
+				// A row under the person key appeared (or the old-key one would collide with it): fold
+				// into that one.
+				await collections.agentSessionChats.updateOne(
+					{ userId: owner, ...where },
+					{ $set: touch, ...unheld }
+				);
+			}
+		}
+		if (!input.started) {
+			// A row that is new, or from before the field: ask what is stored about who started it.
+			// After the write above, so a lookup that fails loses nothing of it.
+			const unfilled = {
+				userId: ownerMatch(keys),
+				...where,
+				startedIn: { $exists: false },
+			};
+			if (await collections.agentSessionChats.findOne(unfilled, { projection: { _id: 1 } })) {
+				const startedIn = await startingChat(
+					userId,
+					input.deviceId,
+					input.sessionId,
+					input.conversationId
+				);
+				await collections.agentSessionChats.updateMany(unfilled, { $set: { startedIn } });
+			}
 		}
 	} catch (err) {
 		// A wake that cannot be remembered must not fail the session the user asked for.

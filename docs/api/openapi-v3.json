@@ -3710,7 +3710,7 @@
 		"/api/v3/agents/conversations": {
 			"get": {
 				"operationId": "listAgentConversations",
-				"summary": "Which of the user's conversations started, or last prompted, each session, on all computers at once; computers need not be online. A session with no entry belongs to the conversation of the nearest session above it that has one: go up by `parentId`, else by `startedBy` when it is on the same computer (no `computerId`). Entries of archived and deleted conversations are left out. The entry is written once the conversation has sent its prompt, so a session that has just appeared may not have it yet, and it goes 30 days after the last prompt. In the order of `computerId` and `agentId`.",
+				"summary": "Which of the user's conversations started each session, on all computers at once; computers need not be online. A conversation that only sent a session a message has no entry for it. A session with no entry belongs to the conversation of the nearest session above it that has one: go up by `parentId`, else by `startedBy` when it is on the same computer (no `computerId`). Entries of archived and deleted conversations are left out. The entry is written once the conversation has sent its prompt, so a session that has just appeared may not have it yet, and it goes 30 days after the last prompt. In the order of `computerId` and `agentId`.",
 				"tags": [
 					"agents"
 				],

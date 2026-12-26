@@ -81,6 +81,7 @@ async function link(user: User, computerId: string, agentId: string, chat?: Obje
 		deviceId: computerId,
 		sessionId: agentId,
 		conversationId,
+		startedIn: conversationId,
 		title: "t",
 		machine: "m",
 		workspaceId: "w",
@@ -162,6 +163,31 @@ describe("the links", () => {
 		const res = await list(owner);
 		expect(names(res.body.items)).toEqual(["d1:live", "d2:live"]);
 	});
+
+	it("answer the chat that started a session, whoever sent to it since", async () => {
+		const a = await keyedChat(owner);
+		const b = await keyedChat(owner, { archivedAt: new Date() });
+		await link(owner, "d1", "a-then-b", a);
+		await db().agentSessionChats.updateOne(
+			{ sessionId: "a-then-b" },
+			{ $set: { conversationId: b } }
+		);
+		const res = await list(owner);
+		expect(res.body.items).toEqual([
+			{ computerId: "d1", agentId: "a-then-b", conversationId: String(a) },
+		]);
+	});
+
+	it("have no entry for a session a chat only sent a message to", async () => {
+		await link(owner, "d1", "none");
+		await db().agentSessionChats.updateOne({ sessionId: "none" }, { $set: { startedIn: null } });
+		await link(owner, "d1", "unfilled");
+		await db().agentSessionChats.updateOne(
+			{ sessionId: "unfilled" },
+			{ $unset: { startedIn: "" } }
+		);
+		expect((await list(owner)).body.items).toEqual([]);
+	});
 });
 
 describe("pages", () => {
@@ -195,6 +221,7 @@ describe("pages", () => {
 				deviceId: "d1",
 				sessionId: id(n),
 				conversationId: live.includes(n) ? liveChat : archived,
+				startedIn: live.includes(n) ? liveChat : archived,
 				title: "t",
 				machine: "m",
 				workspaceId: "w",

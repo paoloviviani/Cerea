@@ -233,6 +233,7 @@ describe("remembering the chat", () => {
 			workspace: "repo",
 		});
 		expect(row?.conversationId.equals(a)).toBe(true);
+		expect(row?.startedIn?.equals(a)).toBe(true);
 
 		session.status = "idle";
 		const sent = await runAgentSessionTool(
@@ -243,9 +244,91 @@ describe("remembering the chat", () => {
 		expect("error" in sent).toBe(false);
 		row = await collections.agentSessionChats.findOne({ deviceId, sessionId: session.id });
 		expect(row?.conversationId.equals(b)).toBe(true);
+		expect(row?.startedIn?.equals(a)).toBe(true);
 		// The name the first chat knew it by stays.
 		expect(row?.title).toBe("Fix the build");
 		expect(await collections.agentSessionChats.countDocuments({})).toBe(1);
+	});
+
+	const send = (conversationId: ObjectId, sessionId: string) =>
+		runAgentSessionTool(
+			"agent_send",
+			{ deviceId, sessionId, prompt: "and then this" },
+			{ userId: person.user._id, conversationId, sessionId: person.session.sessionId }
+		);
+	const rowOf = (sessionId: string) => collections.agentSessionChats.findOne({ sessionId });
+
+	it("names no starting chat for a session no chat started, and wakes the chat that sent to it", async () => {
+		const a = await seedConversation(person, "A");
+		const b = await seedConversation(person, "B");
+		const own = { ...(await startFrom(a)), id: "started-by-hand", status: "idle" as const };
+		machine.model.sessions.push(own);
+
+		expect("error" in (await send(b, own.id))).toBe(false);
+		expect((await rowOf(own.id))?.startedIn).toBeNull();
+		expect((await rowOf(own.id))?.conversationId.equals(b)).toBe(true);
+		await endTurn(machine, own.id);
+		const wake = await collections.chatWakes.findOne({});
+		expect(wake?.conversationId.equals(b)).toBe(true);
+	});
+
+	it("wakes the chat that sent last, while the session stays filed under the one that started it", async () => {
+		const a = await seedConversation(person, "A");
+		const b = await seedConversation(person, "B");
+		const session = await startFrom(a);
+		session.status = "idle";
+		expect("error" in (await send(b, session.id))).toBe(false);
+		await endTurn(machine, session.id);
+		const wake = await collections.chatWakes.findOne({});
+		expect(wake?.conversationId.equals(b)).toBe(true);
+		expect((await rowOf(session.id))?.startedIn?.equals(a)).toBe(true);
+	});
+
+	it("fills the starting chat of a row made before the field at the next prompt", async () => {
+		const a = await seedConversation(person, "A");
+		const b = await seedConversation(person, "B");
+		const session = await startFrom(a);
+		session.status = "idle";
+		await collections.agentSessionChats.updateOne(
+			{ sessionId: session.id },
+			{ $unset: { startedIn: "" } }
+		);
+		expect("error" in (await send(b, session.id))).toBe(false);
+		expect((await rowOf(session.id))?.startedIn?.equals(a)).toBe(true);
+	});
+
+	it("keeps the rest of the row when the starting chat cannot be looked up", async () => {
+		const a = await seedConversation(person, "A");
+		const b = await seedConversation(person, "B");
+		const session = await startFrom(a);
+		session.status = "idle";
+		await collections.agentSessionChats.updateOne(
+			{ sessionId: session.id },
+			{ $unset: { startedIn: "" } }
+		);
+		const spy = vi.spyOn(collections.codeAudit, "findOne").mockRejectedValue(new Error("down"));
+		expect("error" in (await send(b, session.id))).toBe(false);
+		spy.mockRestore();
+		const row = await rowOf(session.id);
+		expect(row?.conversationId.equals(b)).toBe(true);
+		expect(row).not.toHaveProperty("startedIn");
+	});
+
+	it("takes a new start under the same id over the earlier starting chat", async () => {
+		const a = await seedConversation(person, "A");
+		const b = await seedConversation(person, "B");
+		const session = await startFrom(a);
+		await rememberChat(person.user._id, {
+			deviceId,
+			sessionId: session.id,
+			conversationId: b,
+			started: true,
+			workspaceId: "ws1",
+			title: "Again",
+			machine: "build box",
+			workspace: "repo",
+		});
+		expect((await rowOf(session.id))?.startedIn?.equals(b)).toBe(true);
 	});
 
 	it("remembers the chat with schedules off, and no end wakes it", async () => {
@@ -270,6 +353,7 @@ describe("remembering the chat", () => {
 			deviceId,
 			sessionId: session.id,
 			conversationId: a,
+			started: false,
 			workspaceId: "ws1",
 			title: "Fix the build",
 			machine: "build box",
