@@ -42,7 +42,8 @@ to you.
 
 ## Projects
 
-Create a project with **+** beside **Projects** in the sidebar; **Settings** is in its `⋯` menu.
+Click **Projects** in the sidebar, then **New project**. A project's **Settings** is in the `⋯` menu
+on its row in the sidebar.
 The page has three tabs: **Chats**, **Artifacts** ([what the assistant made](artifacts.md#the-artifacts-tabs))
 and **Settings**. **Save changes** saves the text fields; adding files or bases takes effect at once.
 

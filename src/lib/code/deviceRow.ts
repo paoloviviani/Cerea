@@ -54,3 +54,26 @@ export function deviceRow(computer: AgentComputer): CodeDeviceView {
 		...(detail.cloudEnvironmentId ? { cloudEnvironmentId: detail.cloudEnvironmentId } : {}),
 	};
 }
+
+/** A computer used only for connectors: it runs no coding agent, so it has no detail of one. */
+export const forConnectorsOnly = (computer: ComputerItem) =>
+	!computer.agents.used &&
+	computer.connectors?.offered === true &&
+	computer.kind !== "browser" &&
+	!computer.pending &&
+	computer.enrollAgain !== "revoked";
+
+export function connectorsRow(computer: ComputerItem): CodeDeviceView {
+	return {
+		id: computer.id,
+		machineId: computer.machineId,
+		name: computer.name,
+		status: "paired",
+		backends: [],
+		policy: undefined,
+		credentialState: undefined,
+		online: computer.online,
+		createdAt: new Date(computer.createdAt),
+		...(computer.lastSeenAt ? { lastSeenAt: new Date(computer.lastSeenAt) } : {}),
+	} as unknown as CodeDeviceView;
+}

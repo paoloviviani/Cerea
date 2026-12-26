@@ -1,8 +1,8 @@
 /**
- * The sidebar's two top-level branches are pages as well as folders: the
- * **label** of Projects opens `/projects`, the label of Chats opens `/chats`
- * (a searchable list of every chat), and only the **chevron** expands or
- * collapses a branch.
+ * The sidebar's All chats row opens `/chats` (a searchable list of every chat),
+ * and its two top-level branches are pages as well as folders: the **label** of
+ * Projects opens `/projects`, and only the **chevron** expands or collapses the
+ * branch.
  *
  * The user is a real row with a session, as `project-page.spec` does: chats
  * and projects belong to an account. Conversations are seeded straight into
@@ -67,7 +67,7 @@ async function seedChats(db: Db, sessionId: string, userId: ObjectId) {
 	return { cafe, projectId };
 }
 
-test.describe("the sidebar's Projects header and All chats", () => {
+test.describe("the sidebar's Projects branch and All chats", () => {
 	test("All chats opens a searchable list; typing filters it; a result opens the chat", async ({
 		page,
 		db,
@@ -222,7 +222,7 @@ test.describe("the sidebar's Projects header and All chats", () => {
 		expect(page.url()).toBe(url);
 	});
 
-	test("Tab reaches each header's chevron and label as separate stops", async ({
+	test("Tab reaches each header's label and chevron as separate stops", async ({
 		page,
 		db,
 		session,
@@ -230,12 +230,11 @@ test.describe("the sidebar's Projects header and All chats", () => {
 		await installUserSession(db, session.sessionId);
 
 		await page.goto(`${E2E_APP_BASE}/`);
-		await page.locator("nav").getByRole("button", { name: "Expand Projects" }).focus();
+		const nav = page.locator("nav");
+		await nav.getByRole("link", { name: "Projects", exact: true }).focus();
 		await page.keyboard.press("Tab");
-		await expect(
-			page.locator("nav").getByRole("link", { name: "Projects", exact: true })
-		).toBeFocused();
+		await expect(nav.getByRole("button", { name: "Expand Projects" })).toBeFocused();
 		await page.keyboard.press("Tab");
-		await expect(page.locator("nav").getByRole("button", { name: "New project" })).toBeFocused();
+		await expect(nav.getByRole("link", { name: "Computers", exact: true })).toBeFocused();
 	});
 });

@@ -1041,7 +1041,6 @@
 			? `${modelsFailure.slice(0, MODELS_REASON_MAX - 1)}…`
 			: modelsFailure
 	);
-	const menuContentClass = "z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
 	const menuItemClass =
 		"flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:data-highlighted:bg-white/10";
 	const menuNoteClass =
@@ -1146,7 +1145,7 @@
 								</DropdownMenu.Trigger>
 								<DropdownMenu.Portal>
 									<DropdownMenu.Content
-										class={menuContentClass}
+										class={s.MENU_CONTENT}
 										side="top"
 										align="start"
 										sideOffset={8}
@@ -1210,7 +1209,7 @@
 									</DropdownMenu.Trigger>
 									<DropdownMenu.Portal>
 										<DropdownMenu.Content
-											class={menuContentClass}
+											class={s.MENU_CONTENT}
 											side="top"
 											align="start"
 											sideOffset={8}

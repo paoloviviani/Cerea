@@ -291,8 +291,7 @@ test.describe("on a touch screen wide enough for the sidebar", () => {
 		await expect(row.getByTestId("conv-project")).toBeVisible();
 		const menu = row.getByRole("button", { name: "Chat actions" });
 		await expect(menu).toHaveCSS("opacity", "1");
-		// Laid out, not on screen: the sliding drawer makes that 23.99998.
-		expect(await menu.evaluate((el: HTMLElement) => el.offsetWidth)).toBeGreaterThanOrEqual(24);
+		expect((await menu.boundingBox())?.width).toBeGreaterThanOrEqual(24);
 	});
 });
 
@@ -340,7 +339,7 @@ test("a session's row has its menu, on a phone and with a mouse", async ({
 			return own && chat ? [own.x - chat.x, own.width - chat.width] : null;
 		})
 		.toEqual([0, 0]);
-	// Laid out, not on screen: the sliding drawer makes that 23.99998.
+	// The layout width: a box read while the drawer still slides is off by a rounding error.
 	expect(await menu.evaluate((el: HTMLElement) => el.offsetWidth)).toBeGreaterThanOrEqual(24);
 	expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 	await menu.tap();

@@ -16,7 +16,10 @@ test.beforeEach(async () => {
 });
 
 /** On a phone the panel is rendered twice (the drawer and the wide-screen column): the visible one. */
-const vis = (page: Page, id: string) => page.getByTestId(id).locator("visible=true").first();
+/** In the sidebar: the Computers page beside it shows the same states and menu. */
+const sidebar = (page: Page) => page.locator("nav.app-sidebar");
+const vis = (page: Page, id: string) =>
+	sidebar(page).getByTestId(id).locator("visible=true").first();
 
 const inViewport = (loc: Locator) =>
 	expect(loc)
@@ -107,7 +110,7 @@ for (const viewport of [
 					}
 					if (!(await vis(page, "device-row").isVisible())) await openAgents(page);
 					await expect(vis(page, "device-row")).toBeVisible({ timeout: 15_000 });
-					await page
+					await sidebar(page)
 						.getByRole("button", { name: "Computer settings" })
 						.locator("visible=true")
 						.click();
@@ -154,11 +157,17 @@ for (const viewport of [
 		try {
 			await runningEnvironment(page, db, userId, fakes);
 			// stop it so its card shows Delete (a stopped environment keeps no row-less card; the row's menu stops)
-			await page.getByRole("button", { name: "Computer settings" }).locator("visible=true").click();
+			await sidebar(page)
+				.getByRole("button", { name: "Computer settings" })
+				.locator("visible=true")
+				.click();
 			await page.getByRole("menuitem", { name: "Stop" }).click();
 			await expect(vis(page, "cloud-state")).toHaveText("Stopped", { timeout: 15_000 });
 			expect(await blockers(page)).toEqual([]);
-			await page.getByRole("button", { name: "Computer settings" }).locator("visible=true").click();
+			await sidebar(page)
+				.getByRole("button", { name: "Computer settings" })
+				.locator("visible=true")
+				.click();
 			await page.getByRole("menuitem", { name: "Delete cloud environment" }).click();
 			await page
 				.getByTestId("cloud-delete-confirm")
