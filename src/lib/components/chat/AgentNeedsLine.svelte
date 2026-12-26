@@ -92,7 +92,12 @@
 			untrack(() => cancelReveal());
 			return;
 		}
-		const first = waiting[0];
+		// The row's mark is for what the chat started, and what that spawned: those come first.
+		const messaged = sessions.filter((s) => !s.started);
+		const first =
+			waiting.find(
+				(w) => !messaged.some((s) => s.deviceId === w.deviceId && s.sessionId === w.sessionId)
+			) ?? waiting[0];
 		if (!first) return;
 		const timer = setTimeout(() => {
 			if (revealAsk.conversationId !== page.params.id) return;

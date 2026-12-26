@@ -636,6 +636,14 @@ describe("a chat's waiting sessions", () => {
 		expect(line()?.textContent).not.toContain("2 sessions need you");
 	});
 
+	it("opens a session the chat started before one it only sent a message to", async () => {
+		fake.pending = [ask("a2", "p2", "Theirs"), ask("a1", "p1", "Mine")];
+		await mount([sessionUpdate("prompted", "a2", "Theirs"), sessionUpdate("started")]);
+		await vi.waitFor(() => expect(line()?.textContent).toContain("2 sessions need you"));
+		requestReveal("conv-sessions");
+		await vi.waitFor(() => expect(sidePane.showsAgentSession("d1", "a1")).toBe(true));
+	});
+
 	it("drops a request to show a session the panel shows already, so closing it stays closed", async () => {
 		await mount([sessionUpdate()]);
 		await vi.waitFor(() => expect(line()).toBeDefined());

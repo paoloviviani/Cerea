@@ -65,6 +65,13 @@ async function carded(action: "started" | "prompted", owner = userId) {
 const found = async () => (await startingChat(userId, deviceId, sessionId))?.toString() ?? null;
 
 describe("startingChat", () => {
+	it("looks for cards only in the conversation it is given", async () => {
+		const [starter, other] = [await carded("started"), await carded("prompted")];
+		const within = (id: ObjectId) => startingChat(userId, deviceId, sessionId, id);
+		expect(await within(starter)).toEqual(starter);
+		expect(await within(other)).toBeNull();
+	});
+
 	it("is the chat of the newest start, whatever was sent since", async () => {
 		const [a, b, c] = [new ObjectId(), new ObjectId(), new ObjectId()];
 		await audit(a, { at: new Date(Date.now() - 2000) });

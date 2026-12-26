@@ -23,7 +23,8 @@ The sidebar has one list of your chats and agent sessions, newest first.
 - To start a session, click the arrow beside **New chat**, then **New session**.
 - A chat that started sessions shows **Needs you** or **Working** on its row.
 - A session you started yourself has its own row, with its computer's name, for 30 days after it was
-  last active. While it needs you or works, its row says so instead.
+  last active, also when a chat sends it a message. While it needs you or works, its row says so
+  instead.
 - **All chats**, at the top of the sidebar, lists your chats without the sessions.
 
 ## Computers, workspaces and sessions
@@ -128,8 +129,8 @@ is. Answering anywhere clears it everywhere.
 - As a bar at the top of every other page, collapsed ("2 waiting for you"), only while something waits.
 - In a chat that started or prompted those sessions, on the session's card, with one line above the
   message box while something waits.
-- In the sidebar, as **Needs you** on that chat's row, on the session's own row if no chat started
-  it, and under **Computers**.
+- In the sidebar, as **Needs you** on the row of the chat that started it, on the session's own row
+  if no chat did, and under **Computers**.
 
 To be told when the tab is closed, turn on
 [notifications](notifications.md): an agent needs you, a long turn finished, a scheduled run ended

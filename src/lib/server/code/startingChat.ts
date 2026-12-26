@@ -28,11 +28,15 @@ export async function createdAt(
  * The owner's conversation that started the session: that of the newest `agent.start` audit row,
  * else (audit rows expire) one that keeps a "started" card for it. Null when no chat started it, or
  * it is not known.
+ *
+ * No index covers the cards: `cardsOf` looks only in that conversation, for a caller that answers a
+ * user. Without it all of the owner's are read (the migration).
  */
 export async function startingChat(
 	userId: OwnerKey,
 	deviceId: string,
-	sessionId: string
+	sessionId: string,
+	cardsOf?: ObjectId
 ): Promise<ObjectId | null> {
 	if (!ObjectId.isValid(deviceId)) return null;
 	const owner = await ownerFilterValue(userId);
@@ -53,6 +57,7 @@ export async function startingChat(
 	if (since) return null;
 	const carded = await collections.conversations.findOne(
 		{
+			...(cardsOf ? { _id: cardsOf } : {}),
 			userId: owner,
 			messages: {
 				$elemMatch: {

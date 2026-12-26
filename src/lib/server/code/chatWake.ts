@@ -216,7 +216,12 @@ export async function rememberChat(
 				startedIn: { $exists: false },
 			};
 			if (await collections.agentSessionChats.findOne(unfilled, { projection: { _id: 1 } })) {
-				const startedIn = await startingChat(userId, input.deviceId, input.sessionId);
+				const startedIn = await startingChat(
+					userId,
+					input.deviceId,
+					input.sessionId,
+					input.conversationId
+				);
 				await collections.agentSessionChats.updateMany(unfilled, { $set: { startedIn } });
 			}
 		}
