@@ -25,17 +25,23 @@ function withoutDeleted(
 	parts: Part[],
 	message: Message,
 	pruned: ReadonlySet<string>,
-	taken: Record<string, Pick<Part, "text" | "edits">>
+	taken: Record<string, Pick<Part, "text" | "edits">>,
+	texts: ReadonlyMap<string, string>,
+	/** The reply is over: an update cut short stays as it is. */
+	over: boolean
 ): Part[] {
 	if (pruned.size === 0) return parts;
 	const gone = new Set<string>();
 	let index = 0;
 	return parts.map((part) => {
 		if (part.type !== "artifact") return part;
+		const key = artifactOpKey(message.id, index++);
 		const deleted =
-			pruned.has(artifactOpKey(message.id, index++)) ||
-			(message.oneVersionPerTurn === true && gone.has(part.identifier ?? ""));
-		if (!deleted) return part;
+			pruned.has(key) || (message.oneVersionPerTurn === true && gone.has(part.identifier ?? ""));
+		if (!deleted) {
+			const whole = part.complete || over ? texts.get(key) : undefined;
+			return whole === undefined ? part : { ...part, whole };
+		}
 		gone.add(part.identifier ?? "");
 		taken[part.id] = { text: part.text, edits: part.edits };
 		const emptied = { ...part, text: "", deleted: true };
@@ -75,6 +81,7 @@ export async function publishMessage({
 	eventNumber,
 	files,
 	pruned,
+	textsOnDeleted = new Map(),
 	web = false,
 }: {
 	message: Message;
@@ -86,6 +93,8 @@ export async function publishMessage({
 	eventNumber: number | undefined;
 	files: FileRefs;
 	pruned: ReadonlySet<string>;
+	/** `textsOnDeleted` of the chat (`keptVersions.ts`). */
+	textsOnDeleted?: ReadonlyMap<string, string>;
 	/** For the web interface's session: add its `web` objects. */
 	web?: boolean;
 }): Promise<ApiMessage | undefined> {
@@ -97,7 +106,14 @@ export async function publishMessage({
 			const built = await replyUpdates(message, files, false, web);
 			if (eventNumber === undefined)
 				built.reply.finish(status === "stopped" || status === "failed");
-			parts = withoutDeleted(built.reply.parts, message, pruned, deleted);
+			parts = withoutDeleted(
+				built.reply.parts,
+				message,
+				pruned,
+				deleted,
+				textsOnDeleted,
+				eventNumber === undefined
+			);
 			updates = built.updates;
 		} catch (err) {
 			logger.warn({ err }, "api: a stored reply cannot be read");

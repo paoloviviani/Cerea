@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.5",
+		"version": "3.0.6",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 5
+		"x-revision": 6
 	},
 	"servers": [
 		{
@@ -50001,6 +50001,10 @@
 					"deleted": {
 						"description": "The user deleted this version: no content.",
 						"type": "boolean"
+					},
+					"whole": {
+						"description": "For an artifact update of a deleted version: the whole text after it, since `edits` have nothing to be made in. Only in the list of messages.",
+						"type": "string"
 					},
 					"separate": {
 						"description": "Of reasoning: the model sent it beside its text, not inside it.",
