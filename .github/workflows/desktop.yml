@@ -150,11 +150,6 @@ jobs:
           ELECTRON_ENABLE_LOGGING: 1
           SMOKE_SHOTS: ${{ runner.temp }}/smoke-shots
         run: node scripts/smoke.mjs
-      # What galopin does to files differs on a Mac (attributes, creation date, names).
-      - name: galopin's file tests on macOS
-        if: always()
-        working-directory: agent
-        run: go test ./internal/files ./internal/filesconn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -162,6 +157,22 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
           path: ${{ runner.temp }}/smoke-shots
+
+  # What galopin does to files differs on a Mac (attributes, creation date, names). On an Intel
+  # runner: those are free far sooner than the Apple silicon ones.
+  files-macos:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: go test ./internal/files ./internal/filesconn
 
   macos:
     needs: check
