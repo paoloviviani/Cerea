@@ -54,6 +54,8 @@
 	import NewMenu from "./nav/NewMenu.svelte";
 	import LucideWrench from "~icons/lucide/wrench";
 	import LucideLayers from "~icons/lucide/layers";
+	import LucideCircleHelp from "~icons/lucide/circle-help";
+	import { helpSpotlight } from "#lib/stores/helpSpotlight.svelte.ts";
 	import LucideMessagesSquare from "~icons/lucide/messages-square";
 	import {
 		scheduleAttention,
@@ -305,6 +307,17 @@
 </div>
 
 <div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
+	<button
+		type="button"
+		onclick={() => helpSpotlight.show()}
+		class={ROW}
+		data-testid="help-button"
+		title={m["help.nav_shortcut"]()}
+	>
+		<LucideCircleHelp class="size-4 shrink-0" />
+		<span class="min-w-0 flex-1 truncate">{m["help.nav_button"]()}</span>
+		<span class="shrink-0 text-[11px] text-ink-faint max-sm:hidden">⌘/</span>
+	</button>
 	{#if signedIn}
 		<div class="mt-1 pt-1">
 			<NavFooter {user} {gatewayIsAdmin} />

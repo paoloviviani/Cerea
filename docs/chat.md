@@ -30,7 +30,8 @@ the foot.
 - Click your name for a small usage summary, **Settings**, **Admin** (administrators), **Console**
   (where you may use it), the theme switch, **Reload** and **Sign out**.
 - Press Ctrl-K (⌘K on a Mac) to jump to a chat, project, agent session, schedule or settings page by
-  typing part of its name. Ctrl/Cmd + Shift + O starts a new chat.
+  typing part of its name. Ctrl/Cmd + Shift + O starts a new chat. Ctrl-/ (⌘/ on a Mac) or F1 opens
+  the [help guide](#help).
 - A chat keeps the model it was started with.
 - [Projects](knowledge.md) group chats that share instructions and knowledge.
 
@@ -320,3 +321,14 @@ Coding agent sessions have no turn details.
 Cerea can tell you on your phone or desktop when a long answer is ready or a scheduled chat ran, even
 with the tab closed. Turn it on per device under **Settings → Notifications**; see
 [Notifications](notifications.md).
+
+## Help
+
+Click **Help** at the foot of the sidebar, or press Ctrl-/ (⌘/ on a Mac) or F1, to open the help
+guide from any page.
+
+- Type to search Cerea's documentation and read matching sections beside the list.
+- Choose **Ask AI** (or press **Tab** or **Enter**) to ask a question answered from the
+  documentation. You can switch the model from **Model** in the panel.
+- **Ask AI** uses your available models and is charged to you and your billing group, just like a
+  chat reply.

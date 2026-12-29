@@ -25,6 +25,8 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
 - **Scheduled chats** run a prompt on a timetable: [Schedules](schedules.md).
 - **Notifications** to your phone or desktop when something needs you: [Notifications](notifications.md).
 - **Your look**: themes, background patterns and language: [Chat basics](chat.md).
+- **Help guide**: search the documentation or ask questions about Cerea from inside the app:
+  [Chat basics](chat.md#help).
 - **Image generation** and **transcription** of recordings _(Pystino)_: [Files, images and
   dictation](attachments.md).
 - **Text to speech** _(Pystino)_, under **Tools**: [Search, tools and helpers](chat-tools.md#tools).

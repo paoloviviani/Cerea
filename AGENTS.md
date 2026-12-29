@@ -18,7 +18,8 @@ term list. Read it before adding or extracting any string.
 branch and merge with a merge commit (`gh pr merge --merge`), never rebase or squash; never push `WIP` to `main`; fix bugs freely
 but new features are the owner's decision; report the truth (a step that did
 not run is "not run"); never touch the owner's live deployment; every
-first-party licence is Apache-2.0; say "users", not "people", in new UI copy.
+first-party licence is Apache-2.0; say "users", not "people", in new UI copy; a
+change users can see updates its page in `docs/` in the same pull request.
 
 ## Overview
 

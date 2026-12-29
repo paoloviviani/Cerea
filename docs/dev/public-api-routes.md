@@ -34,6 +34,7 @@ The ADR does not settle these.
 | Withheld download, fetch a URL                                     | 1       | Part of a chat's files.                                             |
 | File previews, Office editor, MCP app diagnostics                  | 4       | They go with drawn previews, documents and MCP apps.                |
 | Experiment dashboard status                                        | 4       | An extra of a reply, not needed to chat.                            |
+| Help guide                                                         | 4       | An extra panel, not needed to chat.                                 |
 | Slides and table export, slide logo                                | 4       | Export and drawn previews.                                          |
 | Agent artifacts                                                    | 4       | "Artifacts and their edits", though agents are step 3.              |
 | Connectors of agents and their sessions, auto-approval, review log | 3       | They only act on agents and need a recent sign-in.                  |
@@ -527,13 +528,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Tools
 
-| Route                      | Methods    | For                         | Place |
-| -------------------------- | ---------- | --------------------------- | ----- |
-| `/api/v2/tools/extract`    | POST       | text from a document †      | 4     |
-| `/api/v2/tools/speech`     | GET POST   | voices, speech from text †  | 4     |
-| `/api/v2/tools/transcribe` | POST       | transcript of a recording † | 4     |
-| `/api/v2/tools/runs`       | GET        | history †                   | 4     |
-| `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete †   | 4     |
+| Route                      | Methods      | For                         | Place |
+| -------------------------- | ------------ | --------------------------- | ----- |
+| `/api/v2/help`             | GET          | search the help guide       | 4     |
+| `/api/v2/help/ask`         | POST, stream | ask the help guide          | 4     |
+| `/api/v2/tools/extract`    | POST         | text from a document †      | 4     |
+| `/api/v2/tools/speech`     | GET POST     | voices, speech from text †  | 4     |
+| `/api/v2/tools/transcribe` | POST         | transcript of a recording † | 4     |
+| `/api/v2/tools/runs`       | GET          | history †                   | 4     |
+| `/api/v2/tools/runs/[id]`  | GET DELETE   | one entry: read, delete †   | 4     |
 
 ### Administration
 

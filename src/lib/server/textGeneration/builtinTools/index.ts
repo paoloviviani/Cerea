@@ -30,6 +30,7 @@ import type { Project } from "#lib/types/Project.ts";
 import { createKnowledgeFileBuiltins } from "./knowledgeFilesTool";
 import { createPastChatsBuiltins } from "./pastChatsTool";
 import { createKnowledgeSearchBuiltins } from "./knowledgeSearchTool";
+import { createHelpSearchBuiltin } from "./helpSearchTool";
 import type { KnowledgeScope } from "#lib/server/projects.ts";
 import type { Caller } from "#lib/server/knowledge/service.ts";
 import type { WriteTargets } from "#lib/server/knowledge/assistantFiles.ts";
@@ -49,6 +50,7 @@ export {
 } from "./memoryTool";
 export { SEARCH_PAST_CHATS_TOOL_NAME } from "./pastChatsTool";
 export { SEARCH_KNOWLEDGE_TOOL_NAME } from "./knowledgeSearchTool";
+export { SEARCH_HELP_TOOL_NAME } from "./helpSearchTool";
 export { isNestedAgentTool } from "./nestedAgent";
 export { DELEGATE_TOOL_NAME, RESEARCH_TOOL_NAME } from "./delegateTool";
 export {
@@ -313,6 +315,7 @@ export function getEnabledBuiltinTools(params: {
 	// turn (`injectPlanState`), so it needs the tool-calling the whole flow needs.
 	if (params.toolsEnabled) {
 		tools.push(createPlanTool(params.conv));
+		tools.push(createHelpSearchBuiltin());
 	}
 
 	// Every conversation can put a decision to the person as options they click.
