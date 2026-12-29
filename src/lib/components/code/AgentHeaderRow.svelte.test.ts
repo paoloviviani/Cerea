@@ -200,4 +200,20 @@ describe("AgentHeaderRow in the phone top bar", () => {
 		screen.unmount();
 		await expect.element(page.getByTestId("panels-button")).not.toBeInTheDocument();
 	});
+
+	it("renders Reset chat in the desktop header and in the phone panels sheet when onreset is provided", async () => {
+		await page.viewport(1200, 800);
+		const onreset = vi.fn();
+		const desktop = await mount({ phone: false, onreset });
+		await desktop.getByTestId("reset-chat-button").click();
+		expect(onreset).toHaveBeenCalledTimes(1);
+		desktop.unmount();
+
+		await page.viewport(390, 800);
+		await render(MobileNav, { title: "" });
+		await mount({ phone: true, onreset });
+		await page.getByRole("button", { name: "Panels" }).click();
+		await page.getByTestId("panels-reset-chat").click();
+		expect(onreset).toHaveBeenCalledTimes(2);
+	});
 });

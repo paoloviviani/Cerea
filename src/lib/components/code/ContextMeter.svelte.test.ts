@@ -71,4 +71,21 @@ describe("ContextMeter gateway usage", () => {
 		await new Promise((r) => setTimeout(r, 50));
 		expect(browserPage.getByTitle("Context usage").elements()).toHaveLength(0);
 	});
+
+	it("offers Reset chat inside the popover when onreset is provided", async () => {
+		gatewayUsage.mockResolvedValue({ available: false });
+		const onreset = vi.fn();
+		await renderWithApp(ContextMeter, {
+			deviceId: "d1",
+			agentId: "ses_1",
+			usage: { used: 12_000, max: 100_000, input: 10_000, output: 2_000 },
+			lastCompaction: null,
+			supported: true,
+			running: false,
+			onreset,
+		});
+		await browserPage.getByTitle("Context usage").click();
+		await browserPage.getByTestId("context-reset-chat").click();
+		expect(onreset).toHaveBeenCalledTimes(1);
+	});
 });

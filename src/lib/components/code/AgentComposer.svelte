@@ -225,6 +225,8 @@
 		/** Opens the new-agent dialog on this agent's workspace — the view
 		 * owns the workspace object the dialog needs. */
 		onnew?: () => void;
+		/** Opens the reset-chat confirmation for `/reset` and the context meter. */
+		onreset?: () => void;
 		/** A narrow column (the chat's side panel): the permission steps are one menu button. */
 		compact?: boolean;
 	}
@@ -260,6 +262,7 @@
 		steerSupported = false,
 		onundo,
 		onnew,
+		onreset,
 
 		effortsSupported = false,
 		compact = false,
@@ -691,6 +694,9 @@
 			case "new":
 				onnew?.();
 				return true;
+			case "reset":
+				onreset?.();
+				return true;
 			default:
 				return true;
 		}
@@ -706,6 +712,7 @@
 			unrevert: unrevertSupported,
 			efforts: effortsSupported,
 			mode: !modesHidden,
+			reset: Boolean(onreset),
 		});
 	});
 
@@ -749,6 +756,7 @@
 			unrevert: unrevertSupported,
 			efforts: effortsSupported,
 			mode: !modesHidden,
+			reset: Boolean(onreset),
 		});
 		const panelNames = new Set(panel.concat(panelCommands).map((c) => c.name.toLowerCase()));
 		const backend = backendCommands.map((command) => {
@@ -1536,6 +1544,8 @@
 			supported={usageSupported}
 			{running}
 			{onchanged}
+			{onreset}
+			resetDisabled={enrollmentExpired || offline}
 		/>
 	</span>
 </div>

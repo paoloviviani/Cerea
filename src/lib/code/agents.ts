@@ -439,6 +439,8 @@ export async function createAgent(
 	input: {
 		provider?: string;
 		posture?: AgentPosture;
+		modeId?: string;
+		modelId?: string;
 		title?: string;
 		workspaceId: string;
 	}
@@ -449,7 +451,8 @@ export async function createAgent(
 			computerId: deviceId,
 			workspaceId: input.workspaceId,
 			engineId: input.provider,
-			modeId: input.posture === "build" ? "build" : "plan",
+			modeId: input.modeId ?? (input.posture === "build" ? "build" : "plan"),
+			...(input.modelId ? { modelId: input.modelId } : {}),
 			title: input.title,
 		},
 		badInput: agentsCreate.bodyError,

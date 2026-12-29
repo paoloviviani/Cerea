@@ -24,6 +24,7 @@
 	import LucideTerminal from "~icons/lucide/terminal";
 	import LucideShapes from "~icons/lucide/shapes";
 	import IconDiff from "~icons/lucide/diff";
+	import LucideRotateCcw from "~icons/lucide/rotate-ccw";
 	// The chat's own side-panel icon and button look (MobileNav, ChatWindow).
 	import LucidePanelRight from "~icons/lucide/panel-right";
 	import type { CodeTurnState } from "#lib/types/CodeAgent.ts";
@@ -59,6 +60,10 @@
 		onselect: (id: PaneId) => void;
 		/** The sheet just opened: refresh any figure that is costly to keep live. */
 		onopenpanels?: () => void;
+		/** Resets the chat to start with clean context in the same workspace. */
+		onreset?: () => void;
+		resetDisabled?: boolean;
+		resetTitle?: string;
 		/** Test seam: force the phone layout on or off. */
 		phone?: boolean;
 		/** Beside a chat: name and state only, never panels or the phone top bar. */
@@ -75,6 +80,9 @@
 		items,
 		onselect,
 		onopenpanels,
+		onreset,
+		resetDisabled = false,
+		resetTitle,
 		phone,
 		embedded = false,
 	}: Props = $props();
@@ -108,7 +116,9 @@
 	function measure() {
 		if (!rowEl || !groupEl) return;
 		const dot = rowEl.querySelector<HTMLElement>("[data-status]")?.offsetWidth ?? 0;
-		overflowing = groupEl.offsetWidth + dot + NAME_MIN + 24 > rowEl.clientWidth;
+		const reset =
+			rowEl.querySelector<HTMLElement>("[data-testid=reset-chat-button]")?.offsetWidth ?? 0;
+		overflowing = groupEl.offsetWidth + dot + reset + NAME_MIN + 24 > rowEl.clientWidth;
 	}
 	$effect(() => {
 		if (!rowEl || !groupEl) return;
@@ -224,6 +234,23 @@
 		{@render lead()}
 		<span class="min-w-0 flex-1"></span>
 
+		{#if onreset}
+			<button
+				type="button"
+				class="flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+				title={resetTitle ?? m["code.view.reset_button_title"]()}
+				aria-label={m["code.view.reset"]()}
+				disabled={resetDisabled}
+				data-testid="reset-chat-button"
+				onclick={onreset}
+			>
+				<LucideRotateCcw class="size-3.5" />
+				{#if !embedded}
+					<span class="max-sm:hidden">{m["code.view.reset"]()}</span>
+				{/if}
+			</button>
+		{/if}
+
 		<div
 			hidden={embedded}
 			bind:this={groupEl}
@@ -306,6 +333,24 @@
 					</li>
 				{/each}
 			</ul>
+			{#if onreset}
+				<div class="mt-2 border-t border-line pt-2">
+					<button
+						type="button"
+						class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-60"
+						title={resetTitle ?? m["code.view.reset_button_title"]()}
+						disabled={resetDisabled}
+						data-testid="panels-reset-chat"
+						onclick={() => {
+							sheetOpen = false;
+							onreset();
+						}}
+					>
+						<LucideRotateCcw class="size-4 shrink-0 text-ink-muted" />
+						<span>{m["code.view.reset"]()}</span>
+					</button>
+				</div>
+			{/if}
 		</div>
 	</Modal>
 {/if}

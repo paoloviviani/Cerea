@@ -55,6 +55,8 @@ export interface PanelCommandFlags {
 	efforts: boolean;
 	/** False where the composer offers no modes; absent reads as true. */
 	mode?: boolean;
+	/** Whether the composer can reset the chat to clean the context (`/reset`). */
+	reset?: boolean;
 }
 
 /**
@@ -114,6 +116,9 @@ export function panelCommands(flags: PanelCommandFlags): SlashCommand[] {
 				]
 			: []),
 		{ name: "new", description: m["chat.slash.cmd.new"](), group: "panel" as const },
+		...(flags.reset
+			? [{ name: "reset", description: m["chat.slash.cmd.reset"](), group: "panel" as const }]
+			: []),
 	];
 }
 

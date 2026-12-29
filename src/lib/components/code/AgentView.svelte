@@ -78,6 +78,8 @@
 	import {
 		CodeApiError,
 		cancelAgent,
+		createAgent,
+		deleteAgent,
 		dequeueAgentMessage,
 		listAgents,
 		fetchAgentHistory,
@@ -94,9 +96,13 @@
 		respondQuestion,
 		messageArrived,
 		sendFollowUp,
+		setAgentEffort,
+		setPermissionMode,
 		previewRevert,
 		revertAgent,
 	} from "#lib/codeApi.ts";
+	import { dropCachedAgent, loadDeviceTree } from "#lib/stores/codeTreeCache.svelte.ts";
+	import { resetAgentSession } from "#lib/utils/resetAgentSession.ts";
 	import type { CodeProviderMode, CodeProviderModel } from "#lib/codeApi.ts";
 	import type { PermissionRulesResult } from "#lib/types/machineProtocol.ts";
 	import { ceilingOf, ceilingOfPolicy, isCapped } from "#lib/utils/permissionRules.ts";
@@ -114,6 +120,7 @@
 	import { keepReportedUsage } from "#lib/utils/agentUsage.ts";
 	import {
 		dropTranscript,
+		forgetTranscript,
 		getTranscript,
 		putTranscript,
 		transcriptKey,
@@ -1305,6 +1312,61 @@
 		newAgentDialogOpen = true;
 	}
 
+	// ── Reset chat / clean context ───────────────────────────────────
+	// Starts a clean session in the same workspace with the same engine,
+	// mode, model, effort and permission posture, keeping workspace files
+	// untouched, then removes the old session.
+	let resetConfirmOpen = $state(false);
+	let canReset = $derived(
+		Boolean(agent && !agent.parentId && (agent.workspaceId || workspace?.id || workspaceId))
+	);
+
+	function openResetConfirm() {
+		if (!canReset || deviceOffline || enrollmentExpired) return;
+		resetConfirmOpen = true;
+	}
+
+	async function confirmReset() {
+		if (!agent) return;
+		const result = await resetAgentSession(
+			{
+				deviceId,
+				agent,
+				fallbackWorkspaceId: workspace?.id ?? workspaceId,
+				running: loading,
+			},
+			{
+				createAgent,
+				setAgentEffort,
+				setPermissionMode,
+				cancelAgent,
+				deleteAgent,
+				forgetTranscript,
+				dropCachedAgent,
+				loadDeviceTree,
+			}
+		);
+		resetConfirmOpen = false;
+		if (!result.oldDeleted) {
+			errorToast.set(m["code.view.reset_old_delete_failed"]());
+		}
+		if (embedded) {
+			sidePane.openAgentSession({
+				deviceId,
+				workspaceId: result.workspaceId,
+				sessionId: result.agent.id,
+				title: result.agent.title,
+			});
+		} else {
+			void goto(
+				`${base}/code?device=${deviceId}&ws=${result.workspaceId}&agent=${result.agent.id}`,
+				{
+					reset: false,
+				}
+			);
+		}
+	}
+
 	function onretry(payload: { id: Message["id"]; content?: string }) {
 		const index = messages.findIndex((x) => x.id === payload.id);
 		if (index < 0) return;
@@ -2028,6 +2090,8 @@
 			items={paneItems}
 			onselect={selectPane}
 			onopenpanels={refreshChangesCount}
+			onreset={canReset ? openResetConfirm : undefined}
+			resetDisabled={deviceOffline || enrollmentExpired}
 		/>
 		{#if handedOffFromTitle}
 			<!-- A title-based link, not a fetched one (spec's "keep it simple") —
@@ -2259,6 +2323,7 @@
 					{steerSupported}
 					onundo={openUndoConfirm}
 					onnew={openNewAgentDialog}
+					onreset={canReset ? openResetConfirm : undefined}
 					mimeTypes={filesSupported ? [...AGENT_ATTACHMENT_MIME_ALLOWLIST] : []}
 					{modelIsMultimodal}
 				/>
@@ -2424,6 +2489,18 @@
 	>
 		{@render restoreList()}
 	</CodeConfirmDialog>
+{/if}
+
+{#if resetConfirmOpen && agent}
+	<CodeConfirmDialog
+		title={m["code.view.reset_title"]()}
+		target={agentDisplayTitle(agent.title, workspace ?? undefined, m["code.nav.new_session"]())}
+		message={m["code.view.reset_message"]()}
+		confirmLabel={m["code.view.reset_confirm"]()}
+		busyLabel={m["code.view.resetting"]()}
+		onconfirm={confirmReset}
+		onclose={() => (resetConfirmOpen = false)}
+	/>
 {/if}
 
 {#if newAgentDialogOpen && workspace}

@@ -278,6 +278,16 @@ describe("panelCommands", () => {
 		expect(names).toEqual(["model", "mode", "new"]);
 	});
 
+	it("lists reset when enabled", () => {
+		const names = panelCommands({
+			compact: false,
+			revert: false,
+			efforts: false,
+			reset: true,
+		}).map((c) => c.name);
+		expect(names).toEqual(["model", "mode", "new", "reset"]);
+	});
+
 	it("the argument-taking commands carry their hints for the ghost text", () => {
 		const withHints = panelCommands({ compact: true, revert: true, efforts: true }).filter(
 			(c) => c.hint

@@ -71,6 +71,9 @@
 		/** The daemon's state changed (a compaction landed) — the same signal
 		 * the mode/model pills use to ask the parent to re-read the snapshot. */
 		onchanged?: () => void;
+		/** Opens the reset-chat confirmation to clear context in a fresh session. */
+		onreset?: () => void;
+		resetDisabled?: boolean;
 	}
 
 	let {
@@ -81,6 +84,8 @@
 		supported,
 		running = false,
 		onchanged,
+		onreset,
+		resetDisabled = false,
 	}: Props = $props();
 
 	let quotaSections = $state<UsageSection[] | null>(null);
@@ -230,7 +235,7 @@
 </script>
 
 {#if engine || gateway}
-	<DropdownMenu.Root onOpenChange={onPopupOpenChange}>
+	<DropdownMenu.Root bind:open={quotaPopupOpen} onOpenChange={onPopupOpenChange}>
 		<DropdownMenu.Trigger
 			class="flex h-7 flex-none items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-hover max-sm:h-6 max-sm:w-6 max-sm:justify-center max-sm:gap-0 max-sm:px-0"
 			title={m["code.context.title"]()}
@@ -313,6 +318,20 @@
 							onclick={() => void compactNow()}
 						>
 							{compacting ? m["code.context.compacting"]() : m["code.context.compact_now"]()}
+						</button>
+					{/if}
+					{#if onreset}
+						<button
+							type="button"
+							class="w-full rounded-md border border-line px-2 py-1 text-center font-medium text-ink-muted transition-colors hover:bg-hover disabled:opacity-60"
+							disabled={resetDisabled}
+							data-testid="context-reset-chat"
+							onclick={() => {
+								quotaPopupOpen = false;
+								onreset();
+							}}
+						>
+							{m["code.context.reset_chat"]()}
 						</button>
 					{/if}
 
