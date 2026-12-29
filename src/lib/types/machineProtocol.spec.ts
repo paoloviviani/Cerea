@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
 	delegateProfilesBody,
 	isPermissionMode,
+	isValidPluginSpec,
 	parseDelegateProfiles,
 	parseMachineFrame,
 	parsePermissionRules,
+	parsePluginList,
 } from "./machineProtocol";
 
 const CAPABILITIES = {
@@ -235,12 +237,49 @@ describe("delegate profiles", () => {
 	});
 
 	it("builds the wire body from an edited list", () => {
-		expect(delegateProfilesBody({ default: "a", profiles: [{ name: "a", model: "m/a" }] })).toEqual(
-			{ default: "a", profiles: { a: { model: "m/a" } } }
-		);
+		expect(
+			delegateProfilesBody({
+				default: "a",
+				profiles: [{ name: "a", model: "m/a", plugins: ["opencode-helicone-session"] }],
+			})
+		).toEqual({
+			default: "a",
+			profiles: { a: { model: "m/a", plugins: ["opencode-helicone-session"] } },
+		});
 		expect(delegateProfilesBody({ default: null, profiles: [] })).toEqual({
 			default: null,
 			profiles: {},
 		});
+	});
+
+	it("preserves optional opencode plugins on parsed profiles and validates plugin specs", () => {
+		expect(
+			parseDelegateProfiles({
+				default: "a",
+				profiles: {
+					a: {
+						model: "m/a",
+						plugins: [
+							"opencode-helicone-session",
+							" @scope/pkg@1.2.3 ",
+							"opencode-helicone-session",
+						],
+					},
+					b: { model: "m/b", plugins: ["bad spec"] },
+				},
+			})
+		).toEqual({
+			default: "a",
+			profiles: [
+				{ name: "a", model: "m/a", plugins: ["opencode-helicone-session", "@scope/pkg@1.2.3"] },
+				{ name: "b", model: "m/b" },
+			],
+		});
+		expect(isValidPluginSpec("opencode-helicone-session")).toBe(true);
+		expect(isValidPluginSpec("@scope/plugin@1.0.0")).toBe(true);
+		expect(isValidPluginSpec("-flag")).toBe(false);
+		expect(isValidPluginSpec("has space")).toBe(false);
+		expect(parsePluginList("a, b\na")).toEqual(["a", "b"]);
+		expect(parsePluginList("good,  @scope/pkg@1.0.0 , good")).toEqual(["good", "@scope/pkg@1.0.0"]);
 	});
 });

@@ -18,6 +18,7 @@ export const POST = codeRoute(agentsCreate, async (ctx) => {
 		modeId: body.modeId ?? (body.posture === "build" ? "build" : "plan"),
 		modelId: body.modelId,
 		title: body.title,
+		plugins: body.plugins,
 	});
 	return { agent: toSession(session) };
 });

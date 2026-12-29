@@ -3,6 +3,8 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"galopin/internal/permrules"
 )
@@ -92,6 +94,9 @@ type Capabilities struct {
 	// list; ACP has no such read, so a long session there keeps arriving as
 	// one whole snapshot.
 	HistoryPaging bool `json:"historyPaging"`
+	// Plugins says the backend can install plugin packages requested on
+	// session.create (opencode: `opencode plugin add <package>`).
+	Plugins bool `json:"plugins"`
 }
 
 // HistoryPage is one session.history answer (PROTOCOL.md §6): the page's
@@ -122,9 +127,57 @@ type CreateSessionOptions struct {
 	Title   string
 	ModeID  string
 	ModelID string
+	// Plugins are npm or git package specifiers to install for opencode before
+	// creating the session.
+	Plugins []string
 	// SpawnedBy marks the new top-level session as one another session
 	// created with session_spawn; the backend persists it.
 	SpawnedBy *SpawnedBy
+}
+
+const (
+	MaxSessionPlugins = 16
+	MaxPluginNameLen  = 200
+)
+
+// NormalizePlugins trims, deduplicates and validates opencode plugin package
+// specifiers. A specifier may never start with "-" (flag injection) or carry
+// whitespace or control characters.
+func NormalizePlugins(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		pkg := strings.TrimSpace(entry)
+		if pkg == "" {
+			continue
+		}
+		if len(pkg) > MaxPluginNameLen {
+			return nil, fmt.Errorf("plugin %q is too long (max %d characters)", pkg[:32]+"…", MaxPluginNameLen)
+		}
+		if strings.HasPrefix(pkg, "-") {
+			return nil, fmt.Errorf("plugin %q cannot start with '-'", pkg)
+		}
+		for i := 0; i < len(pkg); i++ {
+			if pkg[i] <= 0x20 || pkg[i] == 0x7f {
+				return nil, fmt.Errorf("plugin %q cannot contain whitespace or control characters", pkg)
+			}
+		}
+		if seen[pkg] {
+			continue
+		}
+		seen[pkg] = true
+		out = append(out, pkg)
+		if len(out) > MaxSessionPlugins {
+			return nil, fmt.Errorf("at most %d plugins per session or profile", MaxSessionPlugins)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // Prompt is one session.prompt call's payload (PROTOCOL.md §6).

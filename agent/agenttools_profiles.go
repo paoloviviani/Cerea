@@ -33,9 +33,11 @@ const (
 
 var profileNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// delegateProfile is one profile: the model a delegate runs on.
+// delegateProfile is one profile: the model a delegate runs on, plus optional
+// opencode plugins to install when starting sessions with this profile.
 type delegateProfile struct {
-	Model string `json:"model"`
+	Model   string   `json:"model"`
+	Plugins []string `json:"plugins,omitempty"`
 }
 
 // profileSet is the whole file: the profiles and which one is the default.
@@ -94,6 +96,13 @@ func parseProfiles(body []byte) (profileSet, error) {
 		if !profileNameRE.MatchString(n) || p.Model == "" || strings.ContainsAny(p.Model, " \t\r\n") {
 			continue
 		}
+		if len(p.Plugins) > 0 {
+			if clean, err := backend.NormalizePlugins(p.Plugins); err == nil {
+				p.Plugins = clean
+			} else {
+				p.Plugins = nil
+			}
+		}
 		if len(out.Profiles) >= maxProfileCount {
 			break
 		}
@@ -140,6 +149,9 @@ func validateProfileSet(s profileSet, offered map[string]bool) error {
 		}
 		if !offered[m] {
 			return fmt.Errorf("profile %q: model %q is not offered by this machine", n, m)
+		}
+		if _, err := backend.NormalizePlugins(s.Profiles[n].Plugins); err != nil {
+			return fmt.Errorf("profile %q: %v", n, err)
 		}
 	}
 	if s.Default != nil {
@@ -255,6 +267,15 @@ func (mc *machine) opProfilesSet(ctx context.Context, args json.RawMessage) (any
 	set := profileSet{Default: a.Default, Profiles: a.Profiles}
 	for n, p := range set.Profiles {
 		p.Model = strings.TrimSpace(p.Model)
+		if len(p.Plugins) > 0 {
+			clean, err := backend.NormalizePlugins(p.Plugins)
+			if err != nil {
+				return nil, opErrf("invalid", "profile %q: %v", n, err)
+			}
+			p.Plugins = clean
+		} else {
+			p.Plugins = nil
+		}
 		set.Profiles[n] = p
 	}
 	models, _, err := mc.offeredModels(ctx, "")

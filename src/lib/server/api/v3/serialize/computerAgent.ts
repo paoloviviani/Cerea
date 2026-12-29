@@ -82,6 +82,7 @@ function engine({ id, version, capabilities: c }: Backend): Detail["engines"][nu
 			steer: c.steer === true,
 			queue: c.queue === true,
 			showUser: c.showUser === true,
+			plugins: c.plugins === true,
 		},
 	};
 }

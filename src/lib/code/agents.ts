@@ -419,7 +419,11 @@ export async function setDelegateProfiles(
 		body: {
 			computerId: deviceId,
 			defaultProfile: set.default,
-			profiles: set.profiles.map(({ name, model }) => ({ name, modelId: model })),
+			profiles: set.profiles.map(({ name, model, plugins }) => ({
+				name,
+				modelId: model,
+				...(plugins && plugins.length > 0 ? { plugins } : {}),
+			})),
 		},
 		badInput: profilesSet.bodyError,
 	});
@@ -430,7 +434,11 @@ type Profiles = z.output<typeof getAgentProfilesEndpoint.response>;
 
 const profilesOf = ({ defaultProfile, profiles }: Profiles): DelegateProfiles => ({
 	default: defaultProfile,
-	profiles: profiles.map(({ name, modelId }) => ({ name, model: modelId })),
+	profiles: profiles.map(({ name, modelId, plugins }) => ({
+		name,
+		model: modelId,
+		...(plugins && plugins.length > 0 ? { plugins } : {}),
+	})),
 });
 
 /** A new coding session on the daemon, scoped to one of its workspaces. */
@@ -441,6 +449,7 @@ export async function createAgent(
 		posture?: AgentPosture;
 		title?: string;
 		workspaceId: string;
+		plugins?: string[];
 	}
 ): Promise<{ agent: CodeAgentSession }> {
 	const { agent } = await agentV3<{ agent: AgentRow }>("/agents", {
@@ -451,6 +460,7 @@ export async function createAgent(
 			engineId: input.provider,
 			modeId: input.posture === "build" ? "build" : "plan",
 			title: input.title,
+			...(input.plugins && input.plugins.length > 0 ? { plugins: input.plugins } : {}),
 		},
 		badInput: agentsCreate.bodyError,
 	});

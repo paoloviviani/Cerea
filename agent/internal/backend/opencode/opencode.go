@@ -209,6 +209,12 @@ type Backend struct {
 	// jobs is the background commands (jobs.go).
 	jobs jobState
 
+	// pluginMu guards installedPlugins (packages installed during this process's
+	// lifetime) and pluginInstaller (test seam; nil runs `opencode plugin add`).
+	pluginMu         sync.Mutex
+	installedPlugins map[string]bool
+	pluginInstaller  func(ctx context.Context, pkg string) error
+
 	// asm is the 2.x event adapter's state (v2.go); selMu guards the
 	// per-session record of the agent/model/variant last written to opencode
 	// and of the plan note's presence.
@@ -607,9 +613,16 @@ func childEnv(cfg Config) ([]string, error) {
 		content = pinnedMap
 	}
 	if cfg.Permissions != nil || content != nil {
-		// `plugins` is an array, so it is joined by hand: the pinned config's,
-		// galopin's tools, then the permission plugin.
-		plugins := []any{content["plugins"], fix["plugins"]}
+		// `plugins` is an array, so it is joined by hand: any plugins in the
+		// user/machine opencode.json (via pinnedConfig or read directly when
+		// ProjectConfig is off), galopin's tools, then the permission plugin.
+		var basePlugins any
+		if content != nil {
+			basePlugins = content["plugins"]
+		} else {
+			basePlugins = configPlugins(cfg.ConfigPath)
+		}
+		plugins := []any{basePlugins, fix["plugins"]}
 		if cfg.Permissions != nil {
 			dir, err := writeFloorPlugin(cfg)
 			if err != nil {
@@ -861,4 +874,94 @@ func todoToolConfig() map[string]any {
 // without asking and run later with no one there (Cerea's schedules do that job).
 func automationsOffConfig() map[string]any {
 	return map[string]any{"automations": false}
+}
+
+// configPlugins reads the top-level `plugins` array from the machine's opencode.json
+// so plugins added via `opencode plugin add` are kept when OPENCODE_CONFIG_CONTENT
+// overlays galopin's own tools and floor plugins.
+func configPlugins(path string) any {
+	if path == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var cfg map[string]any
+	if json.Unmarshal(raw, &cfg) != nil {
+		return nil
+	}
+	return cfg["plugins"]
+}
+
+// installPlugins installs any requested opencode plugin packages not yet installed
+// by this process. Each package is installed via `opencode plugin add <pkg>` with
+// no shell and with OPENCODE_CONFIG pointing at this backend's config file.
+func (b *Backend) installPlugins(ctx context.Context, plugins []string) error {
+	clean, err := backend.NormalizePlugins(plugins)
+	if err != nil || len(clean) == 0 {
+		return err
+	}
+	for _, pkg := range clean {
+		b.pluginMu.Lock()
+		already := b.installedPlugins[pkg]
+		installer := b.pluginInstaller
+		b.pluginMu.Unlock()
+		if already {
+			continue
+		}
+		if installer != nil {
+			if err := installer(ctx, pkg); err != nil {
+				return fmt.Errorf("installing opencode plugin %q: %w", pkg, err)
+			}
+		} else if err := b.runPluginAdd(ctx, pkg); err != nil {
+			return fmt.Errorf("installing opencode plugin %q: %w", pkg, err)
+		}
+		b.pluginMu.Lock()
+		if b.installedPlugins == nil {
+			b.installedPlugins = map[string]bool{}
+		}
+		b.installedPlugins[pkg] = true
+		b.pluginMu.Unlock()
+	}
+	return nil
+}
+
+func (b *Backend) runPluginAdd(ctx context.Context, pkg string) error {
+	installCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(installCtx, b.cfg.Bin, "plugin", "add", pkg)
+	baseEnv := b.cfg.Env
+	if baseEnv == nil {
+		baseEnv = os.Environ()
+	}
+	env := make([]string, 0, len(baseEnv)+2)
+	for _, kv := range baseEnv {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG_CONTENT=") || strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			continue
+		}
+		if b.cfg.TmpDir != "" && strings.HasPrefix(kv, "TMPDIR=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	if b.cfg.ConfigPath != "" {
+		env = append(env, "OPENCODE_CONFIG="+b.cfg.ConfigPath)
+	}
+	if b.cfg.TmpDir != "" {
+		env = append(env, "TMPDIR="+b.cfg.TmpDir)
+	}
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 400 {
+			msg = msg[len(msg)-400:]
+		}
+		if msg != "" {
+			return fmt.Errorf("%v: %s", err, msg)
+		}
+		return err
+	}
+	return nil
 }

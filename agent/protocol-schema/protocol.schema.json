@@ -126,6 +126,9 @@
 						},
 						"historyPaging": {
 							"type": "boolean"
+						},
+						"plugins": {
+							"type": "boolean"
 						}
 					},
 					"required": [
@@ -5052,6 +5055,19 @@
 											"string",
 											"null"
 										]
+									},
+									"plugins": {
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											},
+											{
+												"type": "null"
+											}
+										]
 									}
 								}
 							}
@@ -5118,6 +5134,19 @@
 										"type": [
 											"string",
 											"null"
+										]
+									},
+									"plugins": {
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											},
+											{
+												"type": "null"
+											}
 										]
 									}
 								}
@@ -5342,6 +5371,12 @@
 				},
 				"modelId": {
 					"type": "string"
+				},
+				"plugins": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				}
 			},
 			"required": [

@@ -186,6 +186,20 @@ describe("AgentDialog new session", () => {
 			.element(screen.getByRole("button", { name: "Plan", exact: true }))
 			.toHaveAttribute("aria-pressed", "true");
 	});
+
+	it("accepts interactive opencode plugins and sends them on create", async () => {
+		const screen = await mount();
+		await screen.getByTestId("agent-plugins-input").fill("opencode-helicone-session, @acme/plugin");
+		await screen.getByTestId("agent-plugins-add").click();
+		await expect
+			.element(screen.getByTestId("agent-plugins-list"))
+			.toMatchTextContent("opencode-helicone-session");
+		await screen.getByRole("button", { name: "Start session" }).click();
+		await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalled());
+		expect(api.createAgent.mock.calls[0][1]).toMatchObject({
+			plugins: ["opencode-helicone-session", "@acme/plugin"],
+		});
+	});
 });
 
 describe("AgentDialog refused create", () => {

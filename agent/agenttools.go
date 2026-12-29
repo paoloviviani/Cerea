@@ -717,8 +717,12 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if err := at.mc.checkSend(ctx, tc.dir); err != nil {
 		return "", "", refuse("no session was created: %v", err)
 	}
+	var spawnPlugins []string
+	if len(prof.Plugins) > 0 && at.mc.back.Capabilities().Plugins {
+		spawnPlugins = prof.Plugins
+	}
 	child, err := at.mc.createSession(ctx, tc.dir, backend.CreateSessionOptions{
-		Title: title, ModeID: childMode, ModelID: childModel,
+		Title: title, ModeID: childMode, ModelID: childModel, Plugins: spawnPlugins,
 		SpawnedBy: &backend.SpawnedBy{SessionID: tc.session.ID, Title: tc.session.Title},
 	})
 	if err != nil {

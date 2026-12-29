@@ -278,6 +278,16 @@
 									"title": {
 										"type": "string",
 										"maxLength": 120
+									},
+									"plugins": {
+										"description": "Opencode plugin package specifiers (npm or git) to install before starting the session.",
+										"maxItems": 16,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 200
+										}
 									}
 								},
 								"required": [
@@ -6047,7 +6057,7 @@
 		"/api/v3/agents/profiles": {
 			"get": {
 				"operationId": "getAgentProfiles",
-				"summary": "The delegate profiles kept on a computer: a name and a model each.",
+				"summary": "The delegate profiles kept on a computer: a name, a model and optional opencode plugins each.",
 				"tags": [
 					"agents"
 				],
@@ -6094,6 +6104,12 @@
 													},
 													"modelId": {
 														"type": "string"
+													},
+													"plugins": {
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
 													}
 												},
 												"required": [
@@ -6275,6 +6291,15 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 256
+												},
+												"plugins": {
+													"maxItems": 16,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
 												}
 											},
 											"required": [
@@ -6317,6 +6342,12 @@
 													},
 													"modelId": {
 														"type": "string"
+													},
+													"plugins": {
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
 													}
 												},
 												"required": [
@@ -45618,6 +45649,10 @@
 					"showUser": {
 						"type": "boolean",
 						"description": "The agent can show the user a file."
+					},
+					"plugins": {
+						"type": "boolean",
+						"description": "It can install plugins when starting a session."
 					}
 				},
 				"required": [
@@ -45633,7 +45668,8 @@
 					"efforts",
 					"steer",
 					"queue",
-					"showUser"
+					"showUser",
+					"plugins"
 				]
 			},
 			"ComputerGalopin": {

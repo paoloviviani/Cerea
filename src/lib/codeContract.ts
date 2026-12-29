@@ -40,7 +40,12 @@ import type {
 	PermissionRulesResult,
 	Terminal,
 } from "#lib/types/machineProtocol.ts";
-import { MAX_DELEGATE_PROFILES } from "#lib/types/machineProtocol.ts";
+import {
+	MAX_DELEGATE_PROFILES,
+	MAX_PLUGIN_NAME_LEN,
+	MAX_SESSION_PLUGINS,
+	isValidPluginSpec,
+} from "#lib/types/machineProtocol.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 
 // -- shapes shared by the routes and the client -------------------------------------------------
@@ -814,6 +819,13 @@ export const agentsList = endpoint({
 		complete: z.boolean().optional(),
 	}),
 });
+const pluginSpecSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(MAX_PLUGIN_NAME_LEN)
+	.refine(isValidPluginSpec, "Plugin package names cannot start with '-' or contain spaces.");
+
 export const agentsCreate = endpoint({
 	name: "agents.create",
 	method: "POST",
@@ -825,8 +837,9 @@ export const agentsCreate = endpoint({
 		modelId: z.string().trim().min(1).max(200).optional(),
 		title: z.string().trim().max(120).optional(),
 		workspaceId: z.string().trim().min(1).max(120),
+		plugins: z.array(pluginSpecSchema).max(MAX_SESSION_PLUGINS).optional(),
 	}),
-	bodyError: "Expected { workspaceId, provider?, posture?, modeId?, modelId?, title? }.",
+	bodyError: "Expected { workspaceId, provider?, posture?, modeId?, modelId?, title?, plugins? }.",
 	response: z.object({ agent: codeAgentSessionSchema }),
 });
 export const permissionsPending = endpoint({
@@ -877,11 +890,17 @@ export const profilesSet = endpoint({
 	body: z.object({
 		default: z.string().max(64).nullish(),
 		profiles: z
-			.array(z.object({ name: z.string().max(64), model: z.string().min(1).max(256) }))
+			.array(
+				z.object({
+					name: z.string().max(64),
+					model: z.string().min(1).max(256),
+					plugins: z.array(pluginSpecSchema).max(MAX_SESSION_PLUGINS).optional(),
+				})
+			)
 			.max(MAX_DELEGATE_PROFILES),
 	}),
 	bodyError:
-		"Expected { default: string | null, profiles: [{ name, model }] } with each name once.",
+		"Expected { default: string | null, profiles: [{ name, model, plugins? }] } with each name once.",
 	response: machine<DelegateProfiles>(),
 });
 

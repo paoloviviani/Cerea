@@ -99,3 +99,30 @@ export const MAX_INPUT_FRAME_PAYLOAD = 16 * 1024;
  * machine enforces both, the panel only mirrors them to say so early. */
 export const MAX_DELEGATE_PROFILES = 32;
 export const DELEGATE_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/** Opencode plugin package specifiers (npm package or git URL): bounded and never starting with
+ * "-" so a package specifier can never be read as a CLI flag. */
+export const MAX_SESSION_PLUGINS = 16;
+export const MAX_PLUGIN_NAME_LEN = 200;
+
+export function isValidPluginSpec(spec: string): boolean {
+	if (!spec || spec.length > MAX_PLUGIN_NAME_LEN || spec.startsWith("-")) return false;
+	for (let i = 0; i < spec.length; i++) {
+		const code = spec.charCodeAt(i);
+		if (code <= 0x20 || code === 0x7f) return false;
+	}
+	return true;
+}
+
+/** Splits comma-, newline- or space-separated plugin specifiers, trimming and deduplicating. */
+export function parsePluginList(raw: string): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const part of raw.split(/[\s,]+/)) {
+		const item = part.trim();
+		if (!item || seen.has(item)) continue;
+		seen.add(item);
+		out.push(item);
+	}
+	return out;
+}

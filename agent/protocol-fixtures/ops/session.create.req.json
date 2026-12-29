@@ -13,7 +13,8 @@
 			"backend": "opencode",
 			"title": "New",
 			"modeId": "build",
-			"modelId": "pystino/claude-sonnet"
+			"modelId": "pystino/claude-sonnet",
+			"plugins": ["opencode-helicone-session"]
 		}
 	}
 }

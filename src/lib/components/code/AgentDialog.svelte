@@ -52,17 +52,28 @@
 	import Modal from "#lib/components/Modal.svelte";
 	import { engineLabel } from "#lib/utils/engineLabel.ts";
 	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucidePlus from "~icons/lucide/plus";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideX from "~icons/lucide/x";
 	import {
 		createAgent,
 		getAutoApproval,
+		getDelegateProfiles,
 		listProviderModels,
 		listProviders,
 		setAgentModel,
 		setPermissionMode,
 		type CodeProviderModel,
 	} from "#lib/codeApi.ts";
-	import { stepToWire, type PermissionStep } from "#lib/types/machineProtocolConstants.ts";
+	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
+	import {
+		MAX_SESSION_PLUGINS,
+		isValidPluginSpec,
+		parsePluginList,
+		stepToWire,
+		type PermissionStep,
+	} from "#lib/types/machineProtocolConstants.ts";
+	import type { DelegateProfiles } from "#lib/types/machineProtocol.ts";
 	import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 
@@ -107,8 +118,63 @@
 		allow: () => m["code.agent_dialog.allow_hint"](),
 	};
 	let title = $state("");
+	let profiles = $state<DelegateProfiles>({ default: null, profiles: [] });
+	let selectedProfile = $state("");
+	let plugins = $state<string[]>([]);
+	let pluginInput = $state("");
+	let pluginError = $state<string | null>(null);
 	let busy = $state(true);
 	let failure = $state<string | null>(null);
+
+	const device = $derived(codeDeviceList.devices.find((d) => d.id === deviceId));
+	const pluginsSupported = $derived.by(() => {
+		const backend = device?.backends?.find((b) => b.id === provider);
+		if (backend) return Boolean(backend.capabilities?.plugins);
+		return provider === "opencode";
+	});
+
+	function applyProfile(name: string) {
+		selectedProfile = name;
+		pluginError = null;
+		const prof = profiles.profiles.find((p) => p.name === name);
+		if (!prof) return;
+		const offered = findOfferedModel(models, prof.model);
+		if (offered) {
+			modelId = offered.id;
+			modelNote = false;
+		}
+		if (pluginsSupported) {
+			plugins = [...(prof.plugins ?? [])];
+		}
+	}
+
+	function addPluginsFromInput(): boolean {
+		pluginError = null;
+		const incoming = parsePluginList(pluginInput);
+		if (incoming.length === 0) return true;
+		for (const spec of incoming) {
+			if (!isValidPluginSpec(spec)) {
+				pluginError = m["code.agent_dialog.plugins_invalid"]({ plugin: spec });
+				return false;
+			}
+		}
+		const merged = [...plugins];
+		for (const spec of incoming) {
+			if (!merged.includes(spec)) merged.push(spec);
+		}
+		if (merged.length > MAX_SESSION_PLUGINS) {
+			pluginError = m["code.agent_dialog.plugins_limit"]({ max: MAX_SESSION_PLUGINS });
+			return false;
+		}
+		plugins = merged;
+		pluginInput = "";
+		return true;
+	}
+
+	function removePlugin(spec: string) {
+		plugins = plugins.filter((p) => p !== spec);
+		pluginError = null;
+	}
 
 	onMount(async () => {
 		// The user's defaults for new sessions; best effort, the dialog works without them.
@@ -120,11 +186,18 @@
 				}
 			})
 			.catch(() => {});
+		const loadedProfiles = device?.machine?.capabilities?.delegateProfiles
+			? getDelegateProfiles(deviceId)
+					.then((set) => {
+						profiles = set;
+					})
+					.catch(() => {})
+			: Promise.resolve();
 		try {
 			const result = await listProviders(deviceId);
 			providers = result.providers.filter((p) => p.available);
 			provider = providers[0]?.id ?? "opencode";
-			await defaults;
+			await Promise.all([defaults, loadedProfiles]);
 			await loadModels();
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.agent_dialog.could_not_providers"]();
@@ -152,6 +225,7 @@
 
 	async function handleCreate() {
 		if (busy) return;
+		if (pluginsSupported && pluginInput.trim() && !addPluginsFromInput()) return;
 		busy = true;
 		failure = null;
 		try {
@@ -159,6 +233,7 @@
 				provider,
 				posture: posture === "plan" ? "plan" : "build",
 				...(title.trim() ? { title: title.trim() } : {}),
+				...(pluginsSupported && plugins.length > 0 ? { plugins } : {}),
 				workspaceId: workspace.id,
 			});
 			if (posture !== "ask") {
@@ -294,6 +369,28 @@
 			</div>
 			<p class={s.HINT}>{HINTS[posture]()}</p>
 
+			{#if profiles.profiles.length > 0}
+				<label class="{s.LABEL} mt-4" for="agent-profile">{m["code.agent_dialog.profile"]()}</label>
+				<select
+					id="agent-profile"
+					class={s.INPUT}
+					style="font-size: 16px;"
+					value={selectedProfile}
+					onchange={(e) => applyProfile((e.currentTarget as HTMLSelectElement).value)}
+					disabled={busy}
+					data-testid="agent-profile"
+				>
+					<option value="">{m["code.agent_dialog.profile_none"]()}</option>
+					{#each profiles.profiles as prof (prof.name)}
+						<option value={prof.name}>
+							{prof.name === profiles.default
+								? m["code.agent_dialog.profile_default"]({ name: prof.name })
+								: prof.name}
+						</option>
+					{/each}
+				</select>
+			{/if}
+
 			{#if models.length > 0}
 				<label class="{s.LABEL} mt-4" for="agent-model">{m["code.agent_dialog.model"]()}</label>
 				<select
@@ -313,6 +410,68 @@
 					<p class={s.HINT} data-testid="agent-model-note">
 						{m["code.agent_dialog.model_unavailable"]()}
 					</p>
+				{/if}
+			{/if}
+
+			{#if pluginsSupported}
+				<label class="{s.LABEL} mt-4" for="agent-plugins-input">
+					{m["code.agent_dialog.plugins"]()}
+				</label>
+				<div class="flex gap-2">
+					<input
+						id="agent-plugins-input"
+						class="{s.INPUT} min-w-0 flex-1"
+						style="font-size: 16px;"
+						placeholder={m["code.agent_dialog.plugins_placeholder"]()}
+						autocapitalize="none"
+						autocomplete="off"
+						autocorrect="off"
+						spellcheck={false}
+						bind:value={pluginInput}
+						onkeydown={(e) => {
+							if (e.key === "Enter") {
+								e.preventDefault();
+								addPluginsFromInput();
+							}
+						}}
+						disabled={busy}
+						data-testid="agent-plugins-input"
+					/>
+					<button
+						type="button"
+						class="{s.SECONDARY} shrink-0"
+						onclick={() => addPluginsFromInput()}
+						disabled={busy || !pluginInput.trim()}
+						data-testid="agent-plugins-add"
+					>
+						<LucidePlus class="size-4" />
+						{m["code.agent_dialog.plugins_add"]()}
+					</button>
+				</div>
+				{#if pluginError}
+					<p class="{s.HINT} text-danger" data-testid="agent-plugins-error">{pluginError}</p>
+				{:else}
+					<p class={s.HINT}>{m["code.agent_dialog.plugins_hint"]()}</p>
+				{/if}
+				{#if plugins.length > 0}
+					<ul class="mt-2 flex flex-wrap gap-1.5" data-testid="agent-plugins-list">
+						{#each plugins as spec (spec)}
+							<li
+								class="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-sunken px-2.5 py-0.5 text-xs text-ink"
+							>
+								<span class="truncate font-mono">{spec}</span>
+								<button
+									type="button"
+									class="rounded-full p-0.5 text-ink-faint hover:bg-hover hover:text-ink"
+									aria-label={m["code.agent_dialog.plugins_remove"]({ plugin: spec })}
+									onclick={() => removePlugin(spec)}
+									disabled={busy}
+								>
+									<LucideX class="size-3" />
+								</button>
+							</li>
+						{/each}
+					</ul>
 				{/if}
 			{/if}
 

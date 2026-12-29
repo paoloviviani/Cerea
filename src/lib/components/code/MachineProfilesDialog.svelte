@@ -33,6 +33,9 @@
 	import {
 		DELEGATE_PROFILE_NAME,
 		MAX_DELEGATE_PROFILES,
+		MAX_SESSION_PLUGINS,
+		isValidPluginSpec,
+		parsePluginList,
 	} from "#lib/types/machineProtocolConstants.ts";
 	import type { DelegateProfiles } from "#lib/types/machineProtocol.ts";
 	import { delegateProfilesSupport } from "#lib/utils/delegateProfiles.ts";
@@ -56,6 +59,7 @@
 		key: number;
 		name: string;
 		model: string;
+		pluginsText: string;
 	}
 
 	// svelte-ignore state_referenced_locally
@@ -69,8 +73,18 @@
 	let failure = $state<string | null>(null);
 	let saved = $state(false);
 
+	const pluginsSupported = $derived(
+		device.backends.some((b) => b.capabilities?.plugins) ||
+			rows.some((r) => r.pluginsText.trim().length > 0)
+	);
+
 	function load(set: DelegateProfiles) {
-		rows = set.profiles.map((p) => ({ key: nextKey++, name: p.name, model: p.model }));
+		rows = set.profiles.map((p) => ({
+			key: nextKey++,
+			name: p.name,
+			model: p.model,
+			pluginsText: (p.plugins ?? []).join(", "),
+		}));
 		defaultKey = rows.find((r) => r.name === set.default)?.key ?? null;
 	}
 
@@ -122,6 +136,18 @@
 			if (seen.has(row.name)) return m["code.profiles.err_twice"]({ name: row.name });
 			seen.add(row.name);
 			if (!row.model) return m["code.profiles.err_model"]({ name: row.name });
+			const plugins = parsePluginList(row.pluginsText);
+			if (plugins.length > MAX_SESSION_PLUGINS) {
+				return m["code.profiles.err_plugins_limit"]({
+					name: row.name,
+					max: MAX_SESSION_PLUGINS,
+				});
+			}
+			for (const spec of plugins) {
+				if (!isValidPluginSpec(spec)) {
+					return m["code.profiles.err_plugin"]({ name: row.name, plugin: spec });
+				}
+			}
 		}
 		return null;
 	}
@@ -129,7 +155,7 @@
 
 	function add() {
 		if (rows.length >= MAX_DELEGATE_PROFILES) return;
-		rows = [...rows, { key: nextKey++, name: "", model: models[0]?.id ?? "" }];
+		rows = [...rows, { key: nextKey++, name: "", model: models[0]?.id ?? "", pluginsText: "" }];
 		saved = false;
 	}
 
@@ -147,7 +173,14 @@
 		try {
 			const stored = await setDelegateProfiles(device.id, {
 				default: rows.find((r) => r.key === defaultKey)?.name ?? null,
-				profiles: rows.map((r) => ({ name: r.name, model: r.model })),
+				profiles: rows.map((r) => {
+					const plugins = parsePluginList(r.pluginsText);
+					return {
+						name: r.name,
+						model: r.model,
+						...(plugins.length > 0 ? { plugins } : {}),
+					};
+				}),
 			});
 			load(stored);
 			saved = true;
@@ -268,6 +301,21 @@
 							>
 								<LucideTrash2 class="size-4" />
 							</button>
+							{#if pluginsSupported}
+								<input
+									class="{s.INPUT} col-span-2 col-start-2 font-mono text-xs"
+									placeholder={m["code.profiles.plugins_placeholder"]()}
+									aria-label={m["code.profiles.plugins_label"]({ index: i + 1 })}
+									autocapitalize="none"
+									autocomplete="off"
+									autocorrect="off"
+									spellcheck={false}
+									bind:value={row.pluginsText}
+									oninput={() => (saved = false)}
+									disabled={!editable}
+									data-testid="profile-plugins"
+								/>
+							{/if}
 						</li>
 					{/each}
 				</ul>

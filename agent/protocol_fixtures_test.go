@@ -1071,7 +1071,7 @@ type fxStubBackend struct{ session backend.Session }
 func (b *fxStubBackend) ID() string      { return "stub" }
 func (b *fxStubBackend) Version() string { return "0.0.0" }
 func (b *fxStubBackend) Capabilities() backend.Capabilities {
-	return backend.Capabilities{Diff: true, Children: true, Usage: true, Compact: true, Images: true, Files: true, Questions: true, Revert: true, RevertFiles: true, RevertPreview: true, Efforts: true, Commands: true, ToolImages: true, AgentTools: true, Steer: true, Permissions: true, CoordinationGrant: true, HistoryPaging: true}
+	return backend.Capabilities{Diff: true, Children: true, Usage: true, Compact: true, Images: true, Files: true, Questions: true, Revert: true, RevertFiles: true, RevertPreview: true, Efforts: true, Commands: true, ToolImages: true, AgentTools: true, Steer: true, Permissions: true, CoordinationGrant: true, HistoryPaging: true, Plugins: true}
 }
 func (b *fxStubBackend) ListSessions(context.Context, string) ([]backend.Session, error) {
 	return []backend.Session{b.session}, nil

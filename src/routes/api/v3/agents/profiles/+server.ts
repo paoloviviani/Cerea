@@ -14,7 +14,11 @@ export const PUT = agentRoute(setAgentProfilesEndpoint, async ({ event, deviceId
 			{ event, deviceId, link },
 			{
 				default: body.defaultProfile,
-				profiles: body.profiles.map((p) => ({ name: p.name, model: p.modelId })),
+				profiles: body.profiles.map((p) => ({
+					name: p.name,
+					model: p.modelId,
+					...(p.plugins && p.plugins.length > 0 ? { plugins: p.plugins } : {}),
+				})),
 			}
 		)
 	)

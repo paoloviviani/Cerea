@@ -270,6 +270,9 @@ export const startAgentEndpoint = defineEndpoint({
 		),
 		modelId: agentsCreate.body.shape.modelId.describe("From `GET /agents/engines/models`."),
 		title: agentsCreate.body.shape.title,
+		plugins: agentsCreate.body.shape.plugins.describe(
+			"Opencode plugin package specifiers (npm or git) to install before starting the session."
+		),
 	}),
 	errors: COMPUTER_CALL_ERRORS,
 	response: z.object({ agent: agentSchema }),

@@ -8,8 +8,11 @@ import {
 } from "#lib/types/AgentReview.ts";
 import {
 	MAX_DELEGATE_PROFILES,
+	MAX_PLUGIN_NAME_LEN,
+	MAX_SESSION_PLUGINS,
 	PERMISSION_CLASSES,
 	PERMISSION_STEPS,
+	isValidPluginSpec,
 } from "#lib/types/machineProtocolConstants.ts";
 import { codeId, computerId, COMPUTER_CALL_ERRORS, COMPUTER_ERRORS } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
@@ -278,9 +281,22 @@ export const listReviewLogEndpoint = defineEndpoint({
 
 // -- delegate profiles --------------------------------------------------------------------------
 
+const pluginSpec = z
+	.string()
+	.trim()
+	.min(1)
+	.max(MAX_PLUGIN_NAME_LEN)
+	.refine(isValidPluginSpec, "Plugin package names cannot start with '-' or contain spaces.");
+
 const profiles = z.object({
 	defaultProfile: z.string().nullable(),
-	profiles: z.array(z.object({ name: z.string(), modelId: z.string() })),
+	profiles: z.array(
+		z.object({
+			name: z.string(),
+			modelId: z.string(),
+			plugins: z.array(z.string()).optional(),
+		})
+	),
 });
 
 export const getAgentProfilesEndpoint = defineEndpoint({
@@ -288,7 +304,8 @@ export const getAgentProfilesEndpoint = defineEndpoint({
 	name: "getAgentProfiles",
 	method: "GET",
 	path: "/api/v3/agents/profiles",
-	summary: "The delegate profiles kept on a computer: a name and a model each.",
+	summary:
+		"The delegate profiles kept on a computer: a name, a model and optional opencode plugins each.",
 	query: z.object({ computerId }),
 	errors: COMPUTER_CALL_ERRORS,
 	response: profiles,
@@ -305,7 +322,13 @@ export const setAgentProfilesEndpoint = defineEndpoint({
 		computerId,
 		defaultProfile: z.string().max(64).nullable(),
 		profiles: z
-			.array(z.object({ name: z.string().max(64), modelId: z.string().min(1).max(256) }))
+			.array(
+				z.object({
+					name: z.string().max(64),
+					modelId: z.string().min(1).max(256),
+					plugins: z.array(pluginSpec).max(MAX_SESSION_PLUGINS).optional(),
+				})
+			)
 			.max(MAX_DELEGATE_PROFILES),
 	}),
 	errors: COMPUTER_CALL_ERRORS,

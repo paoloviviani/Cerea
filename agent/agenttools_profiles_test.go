@@ -94,11 +94,25 @@ func TestValidateProfileSet(t *testing.T) {
 		"dangling":      {Default: str("b"), Profiles: map[string]delegateProfile{"a": {Model: "p/m"}}},
 		"default empty": {Default: str(""), Profiles: map[string]delegateProfile{"a": {Model: "p/m"}}},
 		"too many":      {Profiles: many},
+		"flag plugin":   {Profiles: map[string]delegateProfile{"a": {Model: "p/m", Plugins: []string{"--bad"}}}},
+		"space plugin":  {Profiles: map[string]delegateProfile{"a": {Model: "p/m", Plugins: []string{"a b"}}}},
 	}
 	for name, s := range bad {
 		if err := validateProfileSet(s, offered); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	// Valid profile with plugins passes validation and round-trips through parseProfiles.
+	withPlugins := profileSet{
+		Default:  str("a"),
+		Profiles: map[string]delegateProfile{"a": {Model: "p/m", Plugins: []string{"opencode-helicone-session"}}},
+	}
+	if err := validateProfileSet(withPlugins, offered); err != nil {
+		t.Fatalf("valid with plugins: %v", err)
+	}
+	ps, err := parseProfiles([]byte(`{"default":"a","profiles":{"a":{"model":"p/m","plugins":["opencode-helicone-session","opencode-helicone-session"]}}}`))
+	if err != nil || len(ps.Profiles["a"].Plugins) != 1 || ps.Profiles["a"].Plugins[0] != "opencode-helicone-session" {
+		t.Fatalf("parseProfiles plugins: %v %+v", err, ps)
 	}
 }
 

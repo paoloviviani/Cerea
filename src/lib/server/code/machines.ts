@@ -833,6 +833,7 @@ export class MachineLink {
 		title?: string;
 		modeId?: string;
 		modelId?: string;
+		plugins?: string[];
 	}): Promise<{ session: Session }> {
 		return this.announced(this.call("session.create", args));
 	}

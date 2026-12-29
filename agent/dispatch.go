@@ -728,10 +728,11 @@ func (mc *machine) opSessionGet(ctx context.Context, args json.RawMessage) (any,
 
 func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
 	var a struct {
-		WorkspaceID string `json:"workspaceId"`
-		Title       string `json:"title,omitempty"`
-		ModeID      string `json:"modeId,omitempty"`
-		ModelID     string `json:"modelId,omitempty"`
+		WorkspaceID string   `json:"workspaceId"`
+		Title       string   `json:"title,omitempty"`
+		ModeID      string   `json:"modeId,omitempty"`
+		ModelID     string   `json:"modelId,omitempty"`
+		Plugins     []string `json:"plugins,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -740,6 +741,13 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	if !ok {
 		return nil, notFound("workspace")
 	}
+	plugins, err := backend.NormalizePlugins(a.Plugins)
+	if err != nil {
+		return nil, opErrf("invalid", "%v", err)
+	}
+	if len(plugins) > 0 && !mc.back.Capabilities().Plugins {
+		return nil, opErrf("unsupported", "this engine cannot install plugins when creating a session")
+	}
 	if a.ModelID != "" && !mc.modelAllowed(ctx, w.Path, a.ModelID) {
 		return nil, opErrf("forbidden", "model %q is not a gateway model, and this machine allows only the gateway's models", a.ModelID)
 	}
@@ -747,7 +755,9 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	if err := mc.checkSend(ctx, w.Path); err != nil {
 		return nil, backendErr(err)
 	}
-	s, err := mc.createSession(ctx, w.Path, backend.CreateSessionOptions{Title: a.Title, ModeID: a.ModeID, ModelID: a.ModelID})
+	s, err := mc.createSession(ctx, w.Path, backend.CreateSessionOptions{
+		Title: a.Title, ModeID: a.ModeID, ModelID: a.ModelID, Plugins: plugins,
+	})
 	if err != nil {
 		return nil, backendErr(err)
 	}

@@ -129,6 +129,7 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 			title: str.optional(),
 			modeId: str.optional(),
 			modelId: str.optional(),
+			plugins: z.array(str).optional(),
 		}),
 		res: sessionResult,
 	},

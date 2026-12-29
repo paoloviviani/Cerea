@@ -29,6 +29,10 @@ import {
 	MACHINE_PROTOCOL,
 	MAX_CHANNEL_ID_LEN,
 	MAX_DELEGATE_PROFILES,
+	MAX_PLUGIN_NAME_LEN,
+	MAX_SESSION_PLUGINS,
+	isValidPluginSpec,
+	parsePluginList,
 	MAX_INPUT_FRAME_PAYLOAD,
 	MAX_OUTPUT_FRAME_PAYLOAD,
 	TERMINAL_PATH,
@@ -53,6 +57,10 @@ export {
 	MACHINE_PROTOCOL,
 	MAX_CHANNEL_ID_LEN,
 	MAX_DELEGATE_PROFILES,
+	MAX_PLUGIN_NAME_LEN,
+	MAX_SESSION_PLUGINS,
+	isValidPluginSpec,
+	parsePluginList,
 	MAX_INPUT_FRAME_PAYLOAD,
 	MAX_OUTPUT_FRAME_PAYLOAD,
 	TERMINAL_PATH,
@@ -661,6 +669,8 @@ export const backendSchema = def(
 			gatewayTools: z.boolean().optional(),
 			/** A session's older transcript can be paged (§6 `session.history`). */
 			historyPaging: z.boolean().optional(),
+			/** The engine can install plugins when starting a session (§6 `session.create`). */
+			plugins: z.boolean().optional(),
 		}),
 	})
 );
@@ -1933,17 +1943,25 @@ export function decodeBinaryFrame(raw: Buffer): BinaryFrame | null {
 
 // -- profiles.list / profiles.set (§6 "Delegate profiles") --------------------
 
-/** A machine's delegate profiles: a name and a model each, and at most one
- * default. */
+/** A machine's delegate profiles: a name, a model and optional opencode
+ * plugins each, and at most one default. */
 export interface DelegateProfiles {
 	default: string | null;
-	profiles: Array<{ name: string; model: string }>;
+	profiles: Array<{ name: string; model: string; plugins?: string[] }>;
 }
 
 export const delegateProfilesSchema = z.object({
 	// Optional fields arrive as null from some peers: every one is `.nullish()`.
 	default: z.string().nullish(),
-	profiles: z.record(z.string(), z.object({ model: z.string().nullish() })).nullish(),
+	profiles: z
+		.record(
+			z.string(),
+			z.object({
+				model: z.string().nullish(),
+				plugins: z.array(z.string()).nullish(),
+			})
+		)
+		.nullish(),
 });
 
 /** Parse a `profiles.list` / `profiles.set` answer: profiles sorted by name,
@@ -1954,7 +1972,21 @@ export function parseDelegateProfiles(raw: unknown): DelegateProfiles {
 	if (!parsed.success) return { default: null, profiles: [] };
 	const profiles = Object.entries(parsed.data.profiles ?? {})
 		.filter(([, p]) => typeof p.model === "string" && p.model !== "")
-		.map(([name, p]) => ({ name, model: p.model as string }))
+		.map(([name, p]) => {
+			const seen = new Set<string>();
+			const plugins: string[] = [];
+			for (const rawSpec of p.plugins ?? []) {
+				const spec = rawSpec.trim();
+				if (!spec || !isValidPluginSpec(spec) || seen.has(spec)) continue;
+				seen.add(spec);
+				plugins.push(spec);
+			}
+			return {
+				name,
+				model: p.model as string,
+				...(plugins.length > 0 ? { plugins } : {}),
+			};
+		})
 		.sort((a, b) => a.name.localeCompare(b.name));
 	const def = parsed.data.default ?? null;
 	return { default: def !== null && profiles.some((p) => p.name === def) ? def : null, profiles };
@@ -1963,10 +1995,18 @@ export function parseDelegateProfiles(raw: unknown): DelegateProfiles {
 /** The wire body of `profiles.set` for an edited list. */
 export function delegateProfilesBody(set: DelegateProfiles): {
 	default: string | null;
-	profiles: Record<string, { model: string }>;
+	profiles: Record<string, { model: string; plugins?: string[] }>;
 } {
 	return {
 		default: set.default,
-		profiles: Object.fromEntries(set.profiles.map((p) => [p.name, { model: p.model }])),
+		profiles: Object.fromEntries(
+			set.profiles.map((p) => [
+				p.name,
+				{
+					model: p.model,
+					...(p.plugins && p.plugins.length > 0 ? { plugins: p.plugins } : {}),
+				},
+			])
+		),
 	};
 }

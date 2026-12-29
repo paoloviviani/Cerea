@@ -49,6 +49,7 @@ export const POST = agentRoute(startAgentEndpoint, async ({ device, deviceId, li
 		modeId: body.modeId ?? "plan",
 		modelId: body.modelId,
 		title: body.title,
+		plugins: body.plugins,
 	});
 	return { agent: toAgent(session) };
 });

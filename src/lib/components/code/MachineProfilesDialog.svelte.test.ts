@@ -182,4 +182,40 @@ describe("MachineProfilesDialog", () => {
 		await expect.element(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 		expect(api.getDelegateProfiles).not.toHaveBeenCalled();
 	});
+
+	it("edits and saves opencode plugins per profile when the engine advertises plugins", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount(
+			device({
+				backends: [
+					{
+						id: "opencode",
+						version: "1",
+						capabilities: {
+							diff: true,
+							children: true,
+							usage: true,
+							compact: true,
+							images: true,
+							files: true,
+							worktrees: false,
+							questions: true,
+							plugins: true,
+						},
+					},
+				],
+			})
+		);
+		await vi.waitFor(() => expect(ROWS()).toHaveLength(2));
+		await screen.getByLabelText("Profile 1 Opencode plugins").fill("opencode-helicone-session");
+		await screen.getByRole("button", { name: "Save" }).click();
+		await vi.waitFor(() => expect(api.setDelegateProfiles).toHaveBeenCalledTimes(1));
+		expect(api.setDelegateProfiles.mock.calls[0][1]).toEqual({
+			default: "deep",
+			profiles: [
+				{ name: "deep", model: "gw/deep", plugins: ["opencode-helicone-session"] },
+				{ name: "fast", model: "gw/fast" },
+			],
+		});
+	});
 });

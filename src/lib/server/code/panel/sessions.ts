@@ -89,11 +89,13 @@ export async function createSession(
 		modeId: string;
 		modelId?: string;
 		title?: string;
+		plugins?: string[];
 	}
 ): Promise<Session> {
 	if (input.modelId) {
 		await requireDrivable(link, deviceId, device, input.modelId, input.workspaceId);
 	}
+	const plugins = input.plugins?.map((p) => p.trim()).filter((p) => p.length > 0);
 	const { session } = await callOp(() =>
 		link.sessionCreate({
 			workspaceId: input.workspaceId,
@@ -101,6 +103,7 @@ export async function createSession(
 			modeId: input.modeId,
 			...(input.modelId ? { modelId: input.modelId } : {}),
 			...(input.title ? { title: input.title } : {}),
+			...(plugins && plugins.length > 0 ? { plugins } : {}),
 		})
 	);
 	await forgetEarlierSession(device.userId, deviceId, session.id);

@@ -54,6 +54,7 @@ const engineCapabilities = z
 		steer: z.boolean().describe("A message sent during a turn joins it."),
 		queue: z.boolean().describe("A message sent during a turn waits for it to end."),
 		showUser: z.boolean().describe("The agent can show the user a file."),
+		plugins: z.boolean().describe("It can install plugins when starting a session."),
 	})
 	.meta({ id: "ComputerEngineCapabilities" });
 

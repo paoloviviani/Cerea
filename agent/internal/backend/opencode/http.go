@@ -214,6 +214,8 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		HistoryPaging: true,
 		// 2.x serves commands (GET /api/command, POST .../command).
 		Commands: true,
+		// 2.x supports installing plugins via `opencode plugin add <package>`.
+		Plugins: true,
 	}
 }
 
@@ -340,6 +342,11 @@ func (b *Backend) subagentModel(ctx context.Context, sessionID string, sessionMo
 }
 
 func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts backend.CreateSessionOptions) (backend.Session, error) {
+	if len(opts.Plugins) > 0 {
+		if err := b.installPlugins(ctx, opts.Plugins); err != nil {
+			return backend.Session{}, err
+		}
+	}
 	body := map[string]any{}
 	if workspaceDir != "" {
 		body["location"] = map[string]any{"directory": workspaceDir}
