@@ -5486,6 +5486,14 @@
 										"description": "`true` when any of the text was pasted or quoted: the reviewer of Auto mode then does not count requests in it. `false` only when your app watched the input and nothing was. Leave it out when you do not track it: a message of more than one line is then taken as possibly pasted.",
 										"type": "boolean"
 									},
+									"delivery": {
+										"description": "How a mid-turn message is delivered when the engine distinguishes steering from queuing: `steer` joins the running turn, `queue` waits until it ends.",
+										"type": "string",
+										"enum": [
+											"steer",
+											"queue"
+										]
+									},
 									"uploads": {
 										"description": "Ids from `/uploads`.",
 										"maxItems": 50,
@@ -5985,6 +5993,186 @@
 					},
 					"413": {
 						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/agents/messages/send-now": {
+			"post": {
+				"operationId": "sendQueuedAgentMessage",
+				"summary": "Stops the running turn and sends one queued message right away while keeping any other waiting messages queued in order. `not_found` once it has already been sent.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"agentId": {
+										"type": "string",
+										"maxLength": 200,
+										"pattern": "^[A-Za-z0-9_.:~-]+$",
+										"description": "The session, from `GET /agents`."
+									},
+									"messageId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								},
+								"required": [
+									"computerId",
+									"agentId",
+									"messageId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -45615,6 +45803,10 @@
 						"type": "boolean",
 						"description": "A message sent during a turn waits for it to end."
 					},
+					"queueSendNow": {
+						"type": "boolean",
+						"description": "A waiting message in the queue can be forced to send right away."
+					},
 					"showUser": {
 						"type": "boolean",
 						"description": "The agent can show the user a file."
@@ -45633,6 +45825,7 @@
 					"efforts",
 					"steer",
 					"queue",
+					"queueSendNow",
 					"showUser"
 				]
 			},

@@ -92,6 +92,10 @@ type Capabilities struct {
 	// list; ACP has no such read, so a long session there keeps arriving as
 	// one whole snapshot.
 	HistoryPaging bool `json:"historyPaging"`
+	// QueueSendNow says a waiting prompt in the queue can be forced to run
+	// right away (session.sendNow): stops the running turn and sends the
+	// chosen queued prompt immediately while keeping the remaining queue.
+	QueueSendNow bool `json:"queueSendNow"`
 }
 
 // HistoryPage is one session.history answer (PROTOCOL.md §6): the page's
@@ -132,6 +136,9 @@ type Prompt struct {
 	Text            string
 	ClientMessageID string
 	Attachments     []Attachment
+	// Delivery controls how a mid-turn prompt is delivered when the backend
+	// distinguishes steering from queuing: "" or "steer" (default), or "queue".
+	Delivery string
 	// Command, when set, marks the user message this prompt creates as a
 	// slash command run (PROTOCOL.md §6 session.command). The ACP backend
 	// sets it — the message is its own synthesis; opencode ignores it, its
@@ -307,6 +314,13 @@ type QuestionHost interface {
 // has not been sent yet (session.dequeue). A prompt already sent is ErrNotQueued.
 type Dequeuer interface {
 	Dequeue(ctx context.Context, workspaceDir, sessionID, id string) error
+}
+
+// QueuePromoter is the optional "queueSendNow" capability: forces a queued prompt
+// to be sent right away by stopping the running turn and delivering the chosen
+// prompt immediately while preserving the rest of the queue (session.sendNow).
+type QueuePromoter interface {
+	SendQueuedNow(ctx context.Context, workspaceDir, sessionID, id string) error
 }
 
 // AttachmentSource is the optional "toolImages" capability: the bytes of an

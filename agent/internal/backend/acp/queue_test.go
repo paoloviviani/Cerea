@@ -269,3 +269,49 @@ func TestHiddenCommandsAreNeitherListedNorRun(t *testing.T) {
 		t.Fatal("a typed /reload went through")
 	}
 }
+
+func TestSendQueuedNowPromotesChosenPromptAndKeepsRemainingQueue(t *testing.T) {
+	b, fa := newTestBackend(t)
+	ctx := context.Background()
+	if !b.Capabilities().QueueSendNow {
+		t.Fatal("Capabilities().QueueSendNow = false")
+	}
+	sess, first, events := startRunning(t, b, fa)
+
+	if err := b.Prompt(ctx, "/work", sess.ID, backend.Prompt{Text: "second", ClientMessageID: "c2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Prompt(ctx, "/work", sess.ID, backend.Prompt{Text: "third", ClientMessageID: "c3"}); err != nil {
+		t.Fatal(err)
+	}
+	waitQueue(t, events, sess.ID, "c2", "c3")
+
+	if err := b.SendQueuedNow(ctx, "/work", sess.ID, "c3"); err != nil {
+		t.Fatal(err)
+	}
+	// c3 moved to front and cancel was sent to the active turn without dropping c2.
+	waitQueue(t, events, sess.ID, "c3", "c2")
+	fa.respond(first.id, map[string]any{"stopReason": "cancelled"})
+
+	// c3 runs immediately; c2 stays queued behind it.
+	pr3 := <-fa.promptReqs
+	<-fa.promptParams // first
+	p3 := <-fa.promptParams
+	if !strings.Contains(jsonText(p3["prompt"]), "third") {
+		t.Fatalf("promoted prompt = %v, want third", p3["prompt"])
+	}
+	waitQueue(t, events, sess.ID, "c2")
+
+	fa.respond(pr3.id, map[string]any{"stopReason": "end_turn"})
+	pr2 := <-fa.promptReqs
+	p2 := <-fa.promptParams
+	if !strings.Contains(jsonText(p2["prompt"]), "second") {
+		t.Fatalf("next queued prompt = %v, want second", p2["prompt"])
+	}
+	waitQueue(t, events, sess.ID)
+	fa.respond(pr2.id, map[string]any{"stopReason": "end_turn"})
+
+	if err := b.SendQueuedNow(ctx, "/work", sess.ID, "missing"); !errors.Is(err, backend.ErrNotQueued) {
+		t.Fatalf("missing id err = %v, want ErrNotQueued", err)
+	}
+}

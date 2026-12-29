@@ -157,3 +157,90 @@ func TestDequeueCancelsTheInboxItem(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotQueued", err)
 	}
 }
+
+func TestPromptSupportsQueueDelivery(t *testing.T) {
+	var deliveries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/prompt") {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			deliveries = append(deliveries, getStr(body, "delivery"))
+		}
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	defer srv.Close()
+	host, portStr, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	port, _ := strconv.Atoi(portStr)
+	b := New(Config{Hostname: host, Port: port, Password: "x"})
+	if err := b.Prompt(context.Background(), "/work", "s", backend.Prompt{Text: "first", Delivery: "queue"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Prompt(context.Background(), "/work", "s", backend.Prompt{Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(deliveries) != 2 || deliveries[0] != "queue" || deliveries[1] != "steer" {
+		t.Fatalf("deliveries = %v, want [queue steer]", deliveries)
+	}
+}
+
+func TestSendQueuedNowInterruptsAndPreservesOtherQueuedPrompts(t *testing.T) {
+	type call struct {
+		method   string
+		path     string
+		text     string
+		delivery string
+	}
+	var calls []call
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := call{method: r.Method, path: r.URL.Path}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/prompt") {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			c.text = getStr(body, "text")
+			c.delivery = getStr(body, "delivery")
+		}
+		calls = append(calls, c)
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	}))
+	defer srv.Close()
+	host, portStr, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	port, _ := strconv.Atoi(portStr)
+	b := New(Config{Hostname: host, Port: port, Password: "x"})
+	b.recordExactClientMessageID("msg_1", "c-1")
+	b.recordExactClientMessageID("msg_2", "c-2")
+	b.recordExactClientMessageID("msg_3", "c-3")
+
+	queueItem := func(text string) map[string]any {
+		return map[string]any{"type": "user", "delivery": "queue", "payload": map[string]any{"text": text}}
+	}
+	sse(b, "session.inbox.enqueued", map[string]any{"sessionID": "s", "inboxID": "msg_1", "item": queueItem("first")})
+	sse(b, "session.inbox.enqueued", map[string]any{"sessionID": "s", "inboxID": "msg_2", "item": queueItem("second")})
+	sse(b, "session.inbox.enqueued", map[string]any{"sessionID": "s", "inboxID": "msg_3", "item": queueItem("third")})
+
+	if err := b.SendQueuedNow(context.Background(), "/work", "s", "c-2"); err != nil {
+		t.Fatal(err)
+	}
+	// Expect deletes, interrupt, then prompt for "second" (steer), then "first" and "third" re-queued.
+	var prompts []call
+	sawInterrupt := false
+	for _, c := range calls {
+		if c.method == http.MethodPost && c.path == "/api/session/s/interrupt" {
+			sawInterrupt = true
+		}
+		if c.method == http.MethodPost && c.path == "/api/session/s/prompt" {
+			prompts = append(prompts, c)
+		}
+	}
+	if !sawInterrupt {
+		t.Fatalf("expected interrupt before forcing queued prompt, calls = %+v", calls)
+	}
+	if len(prompts) != 3 ||
+		prompts[0].text != "second" || prompts[0].delivery != "steer" ||
+		prompts[1].text != "first" || prompts[1].delivery != "queue" ||
+		prompts[2].text != "third" || prompts[2].delivery != "queue" {
+		t.Fatalf("prompts = %+v, want second(steer), first(queue), third(queue)", prompts)
+	}
+	if err := b.SendQueuedNow(context.Background(), "/work", "s", "missing"); !errors.Is(err, backend.ErrNotQueued) {
+		t.Fatalf("missing id err = %v, want ErrNotQueued", err)
+	}
+}

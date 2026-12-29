@@ -235,13 +235,23 @@ export async function withdrawPrompt(
 	await markWithdrawn({ userId: device.userId, deviceId, sessionId }, messageId);
 }
 
+/** Stops the running turn and forces one queued follow-up to send right away
+ * (capability `queueSendNow`). Any other waiting messages remain queued in order. */
+export async function sendQueuedPromptNow(
+	link: MachineLink,
+	sessionId: string,
+	messageId: string
+): Promise<void> {
+	await callOp(() => link.sessionSendNow({ sessionId, id: messageId }));
+}
+
 /** A message the user typed. Answers the id it was sent with. */
 export async function promptSession(
 	link: MachineLink,
 	deviceId: string,
 	device: CodeDevice,
 	sessionId: string,
-	input: Sending & { text: string }
+	input: Sending & { text: string; delivery?: "steer" | "queue" }
 ): Promise<string> {
 	const attachments = await input.attachments();
 	// The user typed it: recorded before the send, so the reviewer of this session's asks can
@@ -257,6 +267,7 @@ export async function promptSession(
 			sessionId,
 			text: input.text,
 			clientMessageId,
+			...(input.delivery ? { delivery: input.delivery } : {}),
 			...(attachments.length ? { attachments } : {}),
 		})
 	);

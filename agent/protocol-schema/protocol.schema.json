@@ -112,6 +112,9 @@
 						"queue": {
 							"type": "boolean"
 						},
+						"queueSendNow": {
+							"type": "boolean"
+						},
 						"scheduleTools": {
 							"type": "boolean"
 						},
@@ -2506,6 +2509,7 @@
 						"session.prompt",
 						"session.cancel",
 						"session.dequeue",
+						"session.sendNow",
 						"session.fork",
 						"session.rename",
 						"session.archive",
@@ -5579,6 +5583,13 @@
 					"items": {
 						"$ref": "#/$defs/Attachment"
 					}
+				},
+				"delivery": {
+					"type": "string",
+					"enum": [
+						"steer",
+						"queue"
+					]
 				}
 			},
 			"required": [
@@ -5663,6 +5674,25 @@
 			"required": [
 				"files"
 			]
+		},
+		"op.session.sendNow.req": {
+			"type": "object",
+			"properties": {
+				"sessionId": {
+					"type": "string"
+				},
+				"id": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"sessionId",
+				"id"
+			]
+		},
+		"op.session.sendNow.res": {
+			"type": "object",
+			"properties": {}
 		},
 		"op.session.setEffort.req": {
 			"type": "object",

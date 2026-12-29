@@ -766,7 +766,9 @@ export async function sendFollowUp(
 	/** Files already up at `/api/v3/uploads`. */
 	uploads: string[] = [],
 	/** Whether the text holds pasted or quoted words; absent when not known (ADR 0156). */
-	pasted?: boolean
+	pasted?: boolean,
+	/** How a mid-turn follow-up is delivered when the engine supports both: "steer" or "queue". */
+	delivery?: "steer" | "queue"
 ): Promise<{ ok: boolean }> {
 	return send(
 		deviceId,
@@ -776,6 +778,7 @@ export async function sendFollowUp(
 			text,
 			...(uploads.length ? { uploads } : {}),
 			...(pasted === undefined ? {} : { pasted }),
+			...(delivery ? { delivery } : {}),
 		},
 		agentsMessages.bodyError
 	);
@@ -865,6 +868,21 @@ export async function dequeueAgentMessage(
 ): Promise<{ ok: boolean }> {
 	await agentV3(`/agents/messages?${where(deviceId, { agentId, messageId: id })}`, {
 		method: "DELETE",
+	});
+	return { ok: true };
+}
+
+/** Force a queued follow-up message to be sent right away: stops the running
+ * turn and delivers the chosen queued message immediately while keeping any
+ * remaining queued messages in order (capability `queueSendNow`). */
+export async function sendQueuedAgentMessageNow(
+	deviceId: string,
+	agentId: string,
+	id: string
+): Promise<{ ok: boolean }> {
+	await agentV3("/agents/messages/send-now", {
+		method: "POST",
+		body: { computerId: deviceId, agentId, messageId: id },
 	});
 	return { ok: true };
 }

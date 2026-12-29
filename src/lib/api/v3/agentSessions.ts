@@ -453,6 +453,12 @@ export const sendAgentMessageEndpoint = defineEndpoint({
 			.optional(),
 		messageId: messageId.optional().describe("Your id for this message; made for you when absent."),
 		pasted: agentsMessages.body.shape.pasted.describe(PASTED),
+		delivery: z
+			.enum(["steer", "queue"])
+			.optional()
+			.describe(
+				"How a mid-turn message is delivered when the engine distinguishes steering from queuing: `steer` joins the running turn, `queue` waits until it ends."
+			),
 		uploads: z
 			.array(z.string())
 			.max(MAX_WEB_FILES)
@@ -480,6 +486,19 @@ export const withdrawAgentMessageEndpoint = defineEndpoint({
 		"Withdraws a message still waiting for the running turn to end. `not_found` once it has been sent.",
 	status: 204,
 	query: z.object({ ...ofAgent, messageId: agentsDequeue.body.shape.id }),
+	errors: COMPUTER_CALL_ERRORS,
+	response: z.undefined(),
+});
+
+export const sendQueuedAgentMessageEndpoint = defineEndpoint({
+	...common,
+	name: "sendQueuedAgentMessage",
+	method: "POST",
+	path: "/api/v3/agents/messages/send-now",
+	summary:
+		"Stops the running turn and sends one queued message right away while keeping any other waiting messages queued in order. `not_found` once it has already been sent.",
+	status: 204,
+	body: z.object({ ...ofAgent, messageId: agentsDequeue.body.shape.id }),
 	errors: COMPUTER_CALL_ERRORS,
 	response: z.undefined(),
 });
@@ -713,6 +732,7 @@ export const agentSessionEndpoints: readonly Endpoint[] = [
 	deleteAgentEndpoint,
 	sendAgentMessageEndpoint,
 	withdrawAgentMessageEndpoint,
+	sendQueuedAgentMessageEndpoint,
 	stopAgentEndpoint,
 	compactAgentEndpoint,
 	revertAgentEndpoint,

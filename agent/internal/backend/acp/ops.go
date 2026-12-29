@@ -661,6 +661,10 @@ func stopReasonError(reason string) string {
 // pending for this session with a "cancelled" outcome rather than leaving
 // the agent's request_permission call hanging forever.
 func (b *Backend) Cancel(ctx context.Context, workspaceDir, sessionID string) error {
+	return b.cancelTurn(ctx, workspaceDir, sessionID, true)
+}
+
+func (b *Backend) cancelTurn(_ context.Context, workspaceDir, sessionID string, clearQueued bool) error {
 	conn, err := b.currentConn()
 	if err != nil {
 		return err
@@ -679,8 +683,8 @@ func (b *Backend) Cancel(ctx context.Context, workspaceDir, sessionID string) er
 	b.dismissAsks(workspaceDir, sessionID)
 	// a question held for the person goes with the turn it was asked in
 	b.dismissQuestions(workspaceDir, sessionID)
-	// and so do the follow-ups waiting for that turn: Stop means stop
-	if ok {
+	// and so do the follow-ups waiting for that turn: Stop means stop (unless promoting one to run now)
+	if ok && clearQueued {
 		b.clearQueue(workspaceDir, st)
 	}
 	return conn.notify("session/cancel", map[string]any{"sessionId": sessionID})

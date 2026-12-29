@@ -81,6 +81,7 @@ function engine({ id, version, capabilities: c }: Backend): Detail["engines"][nu
 			efforts: c.efforts === true,
 			steer: c.steer === true,
 			queue: c.queue === true,
+			queueSendNow: c.queueSendNow === true,
 			showUser: c.showUser === true,
 		},
 	};

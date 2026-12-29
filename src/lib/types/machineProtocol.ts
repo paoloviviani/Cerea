@@ -285,6 +285,7 @@ export const OP_NAMES = [
 	"session.prompt",
 	"session.cancel",
 	"session.dequeue",
+	"session.sendNow",
 	"session.fork",
 	"session.rename",
 	"session.archive",
@@ -650,6 +651,9 @@ export const backendSchema = def(
 			/** A `session.prompt` sent mid-turn is held by the machine and sent when the turn
 			 * ends: `queue` events list what is waiting and `session.dequeue` withdraws one. */
 			queue: z.boolean().optional(),
+			/** A queued message can be forced to run right away (`session.sendNow`): stops the
+			 * running turn and sends the chosen queued prompt immediately while keeping the rest. */
+			queueSendNow: z.boolean().optional(),
 			/** galopin installed the schedule tools, which reach Cerea as `call` frames (§5). */
 			scheduleTools: z.boolean().optional(),
 			/** `schedule_again` is among them: a scheduled run can plan one more check. */

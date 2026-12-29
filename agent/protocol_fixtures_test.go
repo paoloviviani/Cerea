@@ -810,7 +810,7 @@ func resultTarget(op string) any {
 		return &coordSpawnResult{}
 	case "workspace.archive", "session.prompt", "session.command", "session.cancel",
 		"session.setPermissionMode", "permission.saved.remove", "question.reply",
-		"session.compact", "session.dequeue", "session.revert", "session.unrevert", "terminal.detach", "terminal.close":
+		"session.compact", "session.dequeue", "session.sendNow", "session.revert", "session.unrevert", "terminal.detach", "terminal.close":
 		return &fxEmptyResult{}
 	}
 	return nil
@@ -1071,7 +1071,7 @@ type fxStubBackend struct{ session backend.Session }
 func (b *fxStubBackend) ID() string      { return "stub" }
 func (b *fxStubBackend) Version() string { return "0.0.0" }
 func (b *fxStubBackend) Capabilities() backend.Capabilities {
-	return backend.Capabilities{Diff: true, Children: true, Usage: true, Compact: true, Images: true, Files: true, Questions: true, Revert: true, RevertFiles: true, RevertPreview: true, Efforts: true, Commands: true, ToolImages: true, AgentTools: true, Steer: true, Permissions: true, CoordinationGrant: true, HistoryPaging: true}
+	return backend.Capabilities{Diff: true, Children: true, Usage: true, Compact: true, Images: true, Files: true, Questions: true, Revert: true, RevertFiles: true, RevertPreview: true, Efforts: true, Commands: true, ToolImages: true, AgentTools: true, Steer: true, Queue: true, QueueSendNow: true, Permissions: true, CoordinationGrant: true, HistoryPaging: true}
 }
 func (b *fxStubBackend) ListSessions(context.Context, string) ([]backend.Session, error) {
 	return []backend.Session{b.session}, nil
@@ -1086,6 +1086,12 @@ func (b *fxStubBackend) RenameSession(context.Context, string, string, string) (
 	return b.session, nil
 }
 func (b *fxStubBackend) DeleteSession(context.Context, string, string) error { return nil }
+func (b *fxStubBackend) Dequeue(context.Context, string, string, string) error {
+	return nil
+}
+func (b *fxStubBackend) SendQueuedNow(context.Context, string, string, string) error {
+	return nil
+}
 func (b *fxStubBackend) Prompt(context.Context, string, string, backend.Prompt) error {
 	return nil
 }

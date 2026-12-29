@@ -966,7 +966,12 @@ export const agentsMessages = endpoint({
 	method: "POST",
 	template: `${A}/messages`,
 	params: agentParams,
-	body: z.object({ text: z.string().trim().min(1).max(16_000), messageId, pasted }),
+	body: z.object({
+		text: z.string().trim().min(1).max(16_000),
+		messageId,
+		pasted,
+		delivery: z.enum(["steer", "queue"]).optional(),
+	}),
 	bodyError: "Expected { text }.",
 	response: ok,
 });

@@ -372,6 +372,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opSessionCommand(ctx, args)
 	case "session.dequeue":
 		return mc.opSessionDequeue(ctx, args)
+	case "session.sendNow":
+		return mc.opSessionSendNow(ctx, args)
 	case "session.fork":
 		return mc.opSessionFork(ctx, args)
 	case "session.cancel":
@@ -771,9 +773,13 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 		Text            string               `json:"text"`
 		ClientMessageID string               `json:"clientMessageId,omitempty"`
 		Attachments     []backend.Attachment `json:"attachments,omitempty"`
+		Delivery        string               `json:"delivery,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
+	}
+	if a.Delivery != "" && a.Delivery != "steer" && a.Delivery != "queue" {
+		return nil, opErrf("invalid", "delivery must be 'steer' or 'queue'")
 	}
 	dir, _, operr := mc.resolveSession(a.SessionID)
 	if operr != nil {
@@ -787,7 +793,7 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 	// Cancellation notes held since the person's Stop ride with this prompt.
 	preface, held := mc.takeHeldFor(a.SessionID)
 	err := mc.back.Prompt(ctx, dir, a.SessionID, backend.Prompt{
-		Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Preface: preface,
+		Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Delivery: a.Delivery, Preface: preface,
 	})
 	if err != nil {
 		if len(held) > 0 {
@@ -824,6 +830,33 @@ func (mc *machine) opSessionDequeue(ctx context.Context, args json.RawMessage) (
 	err := dq.Dequeue(ctx, dir, a.SessionID, a.ID)
 	withdrawn(err == nil)
 	if err != nil {
+		if errors.Is(err, backend.ErrNotQueued) {
+			return nil, opErrf("not_found", "%v", err)
+		}
+		return nil, backendErr(err)
+	}
+	return map[string]any{}, nil
+}
+
+// opSessionSendNow implements `session.sendNow`: stop the running turn and send
+// one queued follow-up prompt right away while keeping the remaining queue.
+func (mc *machine) opSessionSendNow(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		SessionID string `json:"sessionId"`
+		ID        string `json:"id"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil || a.ID == "" {
+		return nil, opErrf("invalid", "sessionId and id are required")
+	}
+	dir, _, operr := mc.resolveSession(a.SessionID)
+	if operr != nil {
+		return nil, operr
+	}
+	promoter, ok := mc.back.(backend.QueuePromoter)
+	if !ok || !mc.back.Capabilities().QueueSendNow {
+		return nil, opErrf("unsupported", "backend %s cannot force-send queued prompts", mc.back.ID())
+	}
+	if err := promoter.SendQueuedNow(ctx, dir, a.SessionID, a.ID); err != nil {
 		if errors.Is(err, backend.ErrNotQueued) {
 			return nil, opErrf("not_found", "%v", err)
 		}

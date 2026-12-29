@@ -651,7 +651,7 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 			"worktrees": caps.Worktrees, "unrevert": caps.Unrevert, "fork": caps.Fork,
 			"questions": caps.Questions, "revert": caps.Revert, "revertFiles": caps.RevertFiles, "revertPreview": caps.RevertPreview,
 			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
-			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
+			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue, "queueSendNow": caps.QueueSendNow,
 			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
 			"scheduleTools": caps.ScheduleTools, "scheduleAgain": caps.ScheduleAgain, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
 		},

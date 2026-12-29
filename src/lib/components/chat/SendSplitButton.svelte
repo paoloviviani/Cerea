@@ -18,6 +18,10 @@
 		describedby?: string;
 		class?: string;
 		moreLabel?: string;
+		queueLabel?: string;
+		onqueue?: () => void;
+		steerLabel?: string;
+		onsteer?: () => void;
 		stopAndSendLabel?: string;
 		onstopandsend?: () => void;
 	}
@@ -30,9 +34,15 @@
 		describedby,
 		class: classes = "",
 		moreLabel,
+		queueLabel,
+		onqueue,
+		steerLabel,
+		onsteer,
 		stopAndSendLabel,
 		onstopandsend,
 	}: Props = $props();
+
+	const hasMenu = $derived(Boolean(onqueue || onsteer || onstopandsend));
 
 	const tone = $derived(
 		muted
@@ -43,7 +53,7 @@
 
 <span class="flex items-end {classes}">
 	<button
-		class="btn size-8 self-end transition-colors focus-visible:shadow-focus {onstopandsend
+		class="btn size-8 self-end transition-colors focus-visible:shadow-focus {hasMenu
 			? 'rounded-l-full rounded-r-none'
 			: 'rounded-full'} {tone}"
 		{disabled}
@@ -55,7 +65,7 @@
 	>
 		<IconArrowUp />
 	</button>
-	{#if onstopandsend}
+	{#if hasMenu}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
 				class="btn h-8 w-5 flex-none self-end rounded-l-none rounded-r-full px-0 transition-colors focus-visible:shadow-focus {tone}"
@@ -74,12 +84,30 @@
 					onCloseAutoFocus={(e) => e.preventDefault()}
 					interactOutsideBehavior="defer-otherwise-close"
 				>
-					<DropdownMenu.Item
-						class="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-hover sm:h-8"
-						onSelect={() => onstopandsend?.()}
-					>
-						<span class="whitespace-nowrap">{stopAndSendLabel}</span>
-					</DropdownMenu.Item>
+					{#if onqueue}
+						<DropdownMenu.Item
+							class="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-hover sm:h-8"
+							onSelect={() => onqueue?.()}
+						>
+							<span class="whitespace-nowrap">{queueLabel}</span>
+						</DropdownMenu.Item>
+					{/if}
+					{#if onsteer}
+						<DropdownMenu.Item
+							class="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-hover sm:h-8"
+							onSelect={() => onsteer?.()}
+						>
+							<span class="whitespace-nowrap">{steerLabel}</span>
+						</DropdownMenu.Item>
+					{/if}
+					{#if onstopandsend}
+						<DropdownMenu.Item
+							class="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-hover sm:h-8"
+							onSelect={() => onstopandsend?.()}
+						>
+							<span class="whitespace-nowrap">{stopAndSendLabel}</span>
+						</DropdownMenu.Item>
+					{/if}
 				</DropdownMenu.Content>
 			</DropdownMenu.Portal>
 		</DropdownMenu.Root>

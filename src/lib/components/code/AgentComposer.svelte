@@ -156,8 +156,14 @@
 		 * engages the column's follow and raises its pending placeholder. It
 		 * rejects when the send did not land (the view has already said why),
 		 * and the draft is kept. */
-		/** `pasted`: whether the text holds pasted or quoted words; absent when not known. */
-		onsend: (text: string, files: File[], pasted?: boolean) => Promise<void>;
+		/** `pasted`: whether the text holds pasted or quoted words; absent when not known.
+		 * `delivery`: `"queue"` holds the message until the current turn ends when supported. */
+		onsend: (
+			text: string,
+			files: File[],
+			pasted?: boolean,
+			delivery?: "steer" | "queue"
+		) => Promise<void>;
 		/** What the picker, paste and chips accept; empty hides the picker. */
 		mimeTypes?: string[];
 		/** The session's model takes images: the picker offers "Add image(s)"
@@ -218,6 +224,10 @@
 		 * "Stop and send" chevron shows only then. Without it the stop
 		 * control stands alone, as it did before steering. */
 		steerSupported?: boolean;
+		/** Whether the backend supports queueing multiple follow-ups behind a running turn (`queue`). */
+		queueSupported?: boolean;
+		/** Whether the backend specifically supports steering (`steer`), distinct from queue-only engines. */
+		steerCapable?: boolean;
 		/** Opens the rollback confirmation for `/undo` — the view owns it,
 		 * because only the transcript knows the last user message's machine
 		 * id and carries the same confirm dialog the retry action uses. */
@@ -258,6 +268,8 @@
 		revertSupported = false,
 		unrevertSupported = true,
 		steerSupported = false,
+		queueSupported = false,
+		steerCapable = false,
 		onundo,
 		onnew,
 
@@ -334,6 +346,13 @@
 	let files = $state<File[]>([]);
 	let focused = $state(false);
 	let busy = $state(false);
+	/** Once the user queues a message during a running turn on an engine that
+	 * supports both steering and queuing, keep queuing consecutive follow-ups
+	 * for the rest of that turn so multiple messages can be stacked with Enter. */
+	let preferQueue = $state(false);
+	$effect(() => {
+		if (!running) preferQueue = false;
+	});
 
 	/** Files dragged over the window — the same `FileDrag` the chat
 	 * composer uses: while a drag is on, the input gives its row to
@@ -449,10 +468,21 @@
 			}
 			return;
 		}
+		const delivery =
+			running && queueSupported && steerCapable && preferQueue ? ("queue" as const) : undefined;
+		await deliverDraft(message, delivery);
+	}
+
+	async function deliverDraft(
+		message: string,
+		delivery?: "steer" | "queue",
+		nextPreferQueue?: boolean
+	) {
 		busy = true;
 		const sentKey = draftKey;
 		try {
-			await onsend(message, files, pasted);
+			await onsend(message, files, pasted, delivery);
+			if (nextPreferQueue !== undefined) preferQueue = nextPreferQueue;
 			// The send landed, so its text is not a draft any more, wherever the
 			// composer is by now: it may have been unmounted or moved to another
 			// agent while the send was in flight, leaving the text in storage
@@ -472,6 +502,17 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function sendWithDelivery(delivery: "steer" | "queue", nextPreferQueue: boolean) {
+		if (enrollmentExpired || offline || busy || isTranscribing || isRecording) return;
+		const message = draft.trim();
+		if (!message) return;
+		if (matchSlashCommand(message, allCommands)) {
+			errorToast.set(m["code.composer.mid_turn"]());
+			return;
+		}
+		await deliverDraft(message, delivery, nextPreferQueue);
 	}
 
 	/** "Stop and send": end the live turn, then send the draft as the next
@@ -1625,8 +1666,20 @@
 				disabled={!draft.trim() || busy || enrollmentExpired || offline}
 				muted={!draft}
 				label={m["code.composer.send"]()}
-				title={running ? m["code.composer.send_running"]() : undefined}
+				title={running
+					? preferQueue
+						? m["code.composer.queue_running"]()
+						: m["code.composer.send_running"]()
+					: undefined}
 				moreLabel={m["code.composer.more_send"]()}
+				queueLabel={m["code.composer.add_to_queue"]()}
+				onqueue={running && queueSupported && steerCapable && !preferQueue
+					? () => void sendWithDelivery("queue", true)
+					: undefined}
+				steerLabel={m["code.composer.steer_turn"]()}
+				onsteer={running && queueSupported && steerCapable && preferQueue
+					? () => void sendWithDelivery("steer", false)
+					: undefined}
 				stopAndSendLabel={m["code.composer.stop_and_send"]()}
 				onstopandsend={running ? () => void stopAndSend() : undefined}
 			/>

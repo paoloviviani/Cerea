@@ -846,6 +846,7 @@ export class MachineLink {
 		sessionId: string;
 		text: string;
 		clientMessageId?: string;
+		delivery?: "steer" | "queue";
 		attachments?: Array<{ type: "file"; mime: string; filename: string; url: string }>;
 	}): Promise<Record<string, never>> {
 		return this.call("session.prompt", args);
@@ -864,6 +865,10 @@ export class MachineLink {
 	/** Withdraw a follow-up still waiting for the running turn to end (capability `queue`). */
 	sessionDequeue(args: { sessionId: string; id: string }): Promise<Record<string, never>> {
 		return this.call("session.dequeue", args);
+	}
+	/** Force a queued follow-up to send right away (capability `queueSendNow`). */
+	sessionSendNow(args: { sessionId: string; id: string }): Promise<Record<string, never>> {
+		return this.call("session.sendNow", args);
 	}
 	sessionRename(args: { sessionId: string; title: string }): Promise<{ session: Session }> {
 		return this.call("session.rename", args);

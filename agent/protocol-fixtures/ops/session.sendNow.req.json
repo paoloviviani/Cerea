@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "C→M",
+		"op": "session.sendNow"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.sendNow",
+		"args": {
+			"sessionId": "ses_01",
+			"id": "msg_c2"
+		}
+	}
+}

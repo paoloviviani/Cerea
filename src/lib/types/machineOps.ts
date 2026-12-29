@@ -138,6 +138,7 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 			text: str,
 			clientMessageId: str.optional(),
 			attachments: z.array(attachmentSchema).optional(),
+			delivery: z.enum(["steer", "queue"]).optional(),
 		}),
 		res: empty,
 	},
@@ -148,6 +149,7 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		res: empty,
 	},
 	"session.dequeue": { req: z.object({ sessionId: str, id: str }), res: empty },
+	"session.sendNow": { req: z.object({ sessionId: str, id: str }), res: empty },
 	"session.fork": {
 		req: z.object({ sessionId: str, messageId: str, title: str }),
 		res: sessionResult,

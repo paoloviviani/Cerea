@@ -57,6 +57,7 @@ export const POST = agentRoute(
 				await promptSession(link, deviceId, device, agentId, {
 					...sending,
 					text: text as string,
+					...(body.delivery ? { delivery: body.delivery } : {}),
 				});
 			}
 		} catch (err) {

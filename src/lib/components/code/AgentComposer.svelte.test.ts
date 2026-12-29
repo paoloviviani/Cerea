@@ -18,9 +18,11 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 }));
 
 const calls: string[] = [];
-const onsend = vi.fn(async (text: string) => {
-	calls.push(`send:${text}`);
-});
+const onsend = vi.fn(
+	async (text: string, _files?: File[], _pasted?: boolean, _delivery?: "steer" | "queue") => {
+		calls.push(`send:${text}`);
+	}
+);
 const onstop = vi.fn<() => Promise<boolean>>(async () => {
 	calls.push("stop");
 	return true;
@@ -36,7 +38,12 @@ function settingsContext(directPaste = false) {
 function mount(
 	running: boolean,
 	steer = true,
-	options: { modelIsMultimodal?: boolean; modelsFailure?: string } = {}
+	options: {
+		modelIsMultimodal?: boolean;
+		modelsFailure?: string;
+		queueSupported?: boolean;
+		steerCapable?: boolean;
+	} = {}
 ) {
 	return renderWithApp(
 		AgentComposer,
@@ -46,6 +53,8 @@ function mount(
 			agent: null,
 			running,
 			steerSupported: steer,
+			queueSupported: options.queueSupported ?? false,
+			steerCapable: options.steerCapable ?? false,
 			onsend,
 			onstop,
 			onchanged: () => {},
@@ -178,6 +187,25 @@ for (const [label, width] of [
 				.element(screen.getByPlaceholder("Follow up with the agent…"))
 				.toHaveValue("new direction");
 			expect(onsend).not.toHaveBeenCalled();
+		});
+
+		it("Add to queue sends with queue delivery and keeps queuing consecutive follow-ups", async () => {
+			await browserPage.viewport(width, 800);
+			const screen = await mount(true, true, { queueSupported: true, steerCapable: true });
+			const box = screen.getByPlaceholder("Follow up with the agent…");
+			await box.fill("queued first");
+			await screen.getByRole("button", { name: "More ways to send" }).click();
+			await screen.getByRole("menuitem", { name: "Add to queue" }).click();
+			await vi.waitFor(() => expect(onsend).toHaveBeenCalledTimes(1));
+			expect(onsend.mock.calls[0][0]).toBe("queued first");
+			expect(onsend.mock.calls[0][3]).toBe("queue");
+
+			// Second follow-up while the turn still runs stays in queue mode on Send.
+			await box.fill("queued second");
+			await screen.getByRole("button", { name: "Send message" }).click();
+			await vi.waitFor(() => expect(onsend).toHaveBeenCalledTimes(2));
+			expect(onsend.mock.calls[1][0]).toBe("queued second");
+			expect(onsend.mock.calls[1][3]).toBe("queue");
 		});
 	});
 }

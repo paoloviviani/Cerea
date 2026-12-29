@@ -79,6 +79,7 @@
 		CodeApiError,
 		cancelAgent,
 		dequeueAgentMessage,
+		sendQueuedAgentMessageNow,
 		listAgents,
 		fetchAgentHistory,
 		fetchSubagentTimeline,
@@ -308,6 +309,7 @@
 	let lastCompaction = $state<AgentCompactionUpdate | null>(null);
 	/** Follow-ups the machine holds for the running turn (`queued` frames; capability `queue`). */
 	let queued = $state<Array<{ id: string; text: string; files?: number }>>([]);
+	let sendingNowId = $state<string | null>(null);
 	async function cancelQueued(id: string) {
 		try {
 			await dequeueAgentMessage(deviceId, agentId, id);
@@ -316,6 +318,19 @@
 			if (!(e instanceof CodeApiError && e.status === 404)) {
 				errorToast.set(e instanceof Error ? e.message : String(e));
 			}
+		}
+	}
+	async function sendQueuedNow(id: string) {
+		if (sendingNowId) return;
+		sendingNowId = id;
+		try {
+			await sendQueuedAgentMessageNow(deviceId, agentId, id);
+		} catch (e) {
+			if (!(e instanceof CodeApiError && e.status === 404)) {
+				errorToast.set(e instanceof Error ? e.message : String(e));
+			}
+		} finally {
+			if (sendingNowId === id) sendingNowId = null;
 		}
 	}
 
@@ -622,6 +637,24 @@
 			.find((d) => d.id === deviceId)
 			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
 		return Boolean(caps?.steer || caps?.queue);
+	});
+	let queueSupported = $derived.by(() => {
+		const caps = codeDeviceList.devices
+			.find((d) => d.id === deviceId)
+			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
+		return Boolean(caps?.queue);
+	});
+	let steerCapable = $derived.by(() => {
+		const caps = codeDeviceList.devices
+			.find((d) => d.id === deviceId)
+			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
+		return Boolean(caps?.steer);
+	});
+	let queueSendNowSupported = $derived.by(() => {
+		const caps = codeDeviceList.devices
+			.find((d) => d.id === deviceId)
+			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
+		return Boolean(caps?.queueSendNow);
 	});
 	/** The capability alone, whatever git says: for a computer that lists the files itself. */
 	let revertFilesSupported = $derived.by(() => {
@@ -1690,7 +1723,12 @@
 	// strip simply carries the pills.
 	let workspaceName = $derived(workspace?.name ?? "");
 
-	async function handleSend(text: string, files: File[] = [], pasted?: boolean) {
+	async function handleSend(
+		text: string,
+		files: File[] = [],
+		pasted?: boolean,
+		delivery?: "steer" | "queue"
+	) {
 		// The composer already refuses to submit on a known-expired
 		// enrollment; this is the backstop for a send that raced ahead of
 		// the probe's answer (Enter fired before `enrollmentExpired` landed).
@@ -1704,7 +1742,7 @@
 		// The send is the request to see the exchange — same contract as chat.
 		column?.notifySend();
 		try {
-			await deliver(text, files, pasted);
+			await deliver(text, files, pasted, delivery);
 		} catch (err) {
 			pending = false;
 			// A 401 here is the forwarder's own word that the daemon's
@@ -1733,12 +1771,18 @@
 		if (sending.has(messageId)) sending.set(messageId, true);
 	}
 
-	async function deliver(text: string, files: File[], pasted?: boolean) {
+	async function deliver(
+		text: string,
+		files: File[],
+		pasted?: boolean,
+		delivery?: "steer" | "queue"
+	) {
 		const [computer, session] = [deviceId, agentId];
 		const key = JSON.stringify([
 			computer,
 			session,
 			text,
+			delivery ?? "",
 			files.map((file) => [file.name, file.size, file.lastModified]),
 		]);
 		const again = unanswered?.key === key ? unanswered.messageId : null;
@@ -1758,7 +1802,7 @@
 		try {
 			// Files go up first; the message takes them.
 			if (files.length) uploads = await uploadFiles(files);
-			await sendFollowUp(computer, session, text, messageId, uploads, pasted);
+			await sendFollowUp(computer, session, text, messageId, uploads, pasted, delivery);
 			uploadsSent(uploads);
 			unanswered = null;
 		} catch (err) {
@@ -2224,7 +2268,11 @@
 						onclosed={(answer, key) => composerQuotes.add(key, answer)}
 					/>
 				{/if}
-				<QueuedMessages {queued} oncancel={cancelQueued} />
+				<QueuedMessages
+					queued={queued.map((item) => (item.id === sendingNowId ? { ...item, busy: true } : item))}
+					oncancel={cancelQueued}
+					onsendnow={queueSendNowSupported ? sendQueuedNow : undefined}
+				/>
 				<AgentComposer
 					compact={embedded}
 					{deviceId}
@@ -2257,6 +2305,8 @@
 					{revertSupported}
 					{unrevertSupported}
 					{steerSupported}
+					{queueSupported}
+					{steerCapable}
 					onundo={openUndoConfirm}
 					onnew={openNewAgentDialog}
 					mimeTypes={filesSupported ? [...AGENT_ATTACHMENT_MIME_ALLOWLIST] : []}

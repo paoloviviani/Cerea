@@ -198,9 +198,11 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		// galopin's own tools are installed only with a ToolsDir; a prompt sent
 		// mid-turn is steered into the running turn (delivery "steer").
 		AgentTools: b.toolsEnabled(), Steer: true,
-		// A steered prompt waits in opencode's inbox until the engine takes it: it is shown as
-		// waiting and can be withdrawn (session.dequeue) until then.
-		Queue: true,
+		// A steered or queued prompt waits in opencode's inbox until the engine takes it:
+		// it is shown as waiting, can be withdrawn (session.dequeue), or forced to run
+		// right away (session.sendNow).
+		Queue:        true,
+		QueueSendNow: true,
 		// A grant needs the tools and rules galopin composes itself.
 		CoordinationGrant: false,
 		// The schedule tools are installed with the others.
@@ -553,7 +555,11 @@ func (b *Backend) Prompt(ctx context.Context, workspaceDir string, sessionID str
 		}
 	}
 	messageID := mintMessageID()
-	body := map[string]any{"id": messageID, "text": prompt.Text, "delivery": "steer"}
+	delivery := "steer"
+	if prompt.Delivery == "queue" {
+		delivery = "queue"
+	}
+	body := map[string]any{"id": messageID, "text": prompt.Text, "delivery": delivery}
 	if len(prompt.Attachments) > 0 {
 		files := make([]map[string]any, 0, len(prompt.Attachments))
 		for _, a := range prompt.Attachments {
@@ -594,7 +600,7 @@ func (b *Backend) queuedID(inboxID string) string {
 	return inboxID
 }
 
-// Dequeue implements backend.Dequeuer: it cancels a steered prompt opencode has not delivered yet.
+// Dequeue implements backend.Dequeuer: it cancels a waiting prompt opencode has not delivered yet.
 // id is the clientMessageId the prompt was sent with.
 func (b *Backend) Dequeue(ctx context.Context, _ string, sessionID, id string) error {
 	b.asm.mu.Lock()
@@ -613,6 +619,74 @@ func (b *Backend) Dequeue(ctx context.Context, _ string, sessionID, id string) e
 }
 
 var _ backend.Dequeuer = (*Backend)(nil)
+
+// SendQueuedNow implements backend.QueuePromoter: stops the currently running turn
+// and sends the chosen queued prompt immediately while preserving any other waiting
+// prompts in their original order.
+func (b *Backend) SendQueuedNow(ctx context.Context, workspaceDir, sessionID, id string) error {
+	b.asm.mu.Lock()
+	entries := b.asm.waitingEntries(sessionID)
+	b.asm.mu.Unlock()
+
+	var target *waitingEntry
+	var others []waitingEntry
+	for i := range entries {
+		if target == nil && b.queuedID(entries[i].inboxID) == id {
+			e := entries[i]
+			target = &e
+			continue
+		}
+		others = append(others, entries[i])
+	}
+	if target == nil {
+		return backend.ErrNotQueued
+	}
+
+	targetClientID := b.queuedID(target.inboxID)
+	otherClientIDs := make([]string, len(others))
+	for i, o := range others {
+		otherClientIDs[i] = b.queuedID(o.inboxID)
+	}
+
+	// Cancel target and remaining inbox items before interrupting so nothing
+	// races with the interrupt or gets double-delivered, then interrupt the active turn.
+	base := "/api/session/" + url.PathEscape(sessionID)
+	for _, e := range entries {
+		if err := b.doJSON(ctx, http.MethodDelete, base+"/inbox/"+url.PathEscape(e.inboxID), nil, nil); err != nil && !notFound(err) {
+			return err
+		}
+	}
+	if err := b.Cancel(ctx, workspaceDir, sessionID); err != nil {
+		return err
+	}
+
+	sendRaw := func(entry waitingEntry, clientID, delivery string) error {
+		msgID := mintMessageID()
+		body := map[string]any{"id": msgID, "text": entry.text, "delivery": delivery}
+		if len(entry.files) > 0 {
+			body["files"] = entry.files
+		}
+		if clientID != "" && clientID != entry.inboxID {
+			b.recordExactClientMessageID(msgID, clientID)
+			b.claimPendingClientMessageID(sessionID, msgID, clientID)
+		}
+		return b.doJSON(ctx, http.MethodPost, base+"/prompt", body, nil)
+	}
+
+	// Send the chosen message immediately to start the next turn right away.
+	if err := sendRaw(*target, targetClientID, "steer"); err != nil {
+		return err
+	}
+	// Re-enqueue any other waiting messages in their original order behind it.
+	for i, other := range others {
+		if err := sendRaw(other, otherClientIDs[i], "queue"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var _ backend.QueuePromoter = (*Backend)(nil)
 
 func (b *Backend) Cancel(ctx context.Context, _ string, sessionID string) error {
 	base := "/api/session/" + url.PathEscape(sessionID)
@@ -1152,6 +1226,37 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir string, sessionID
 					tr.Questions = append(tr.Questions, backend.QuestionRequest{ID: q.id, Questions: q.questions, CallID: q.callID})
 				}
 			}
+		}
+	}
+	// Pending inbox items: prompts waiting in opencode's inbox survive reloads/reconnects.
+	var inboxRaw []any
+	if err := b.doData(ctx, http.MethodGet, "/api/session/"+url.PathEscape(sessionID)+"/inbox", nil, &inboxRaw); err == nil && len(inboxRaw) > 0 {
+		var seeded []waitingEntry
+		for _, rawItem := range asMaps(inboxRaw) {
+			if getStr(rawItem, "type") != "user" {
+				continue
+			}
+			itemID := getStr(rawItem, "id")
+			if itemID == "" {
+				continue
+			}
+			p := getMap(rawItem, "payload")
+			files := getSlice(p, "files")
+			text := getStr(p, "text")
+			seeded = append(seeded, waitingEntry{
+				inboxID:  itemID,
+				text:     text,
+				files:    files,
+				delivery: getStr(rawItem, "delivery"),
+			})
+			tr.Queued = append(tr.Queued, backend.QueuedPrompt{
+				ID:    b.queuedID(itemID),
+				Text:  text,
+				Files: len(files),
+			})
+		}
+		if len(seeded) > 0 {
+			b.asm.seedInbox(sessionID, seeded)
 		}
 	}
 	return tr, nil

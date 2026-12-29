@@ -56,4 +56,20 @@ describe("QueuedMessages in a chat", () => {
 		});
 		expect(document.querySelectorAll("button")).toHaveLength(1);
 	});
+
+	it("offers Send now when onsendnow is provided and disables it while busy", async () => {
+		const onsendnow = vi.fn();
+		await renderWithApp(QueuedMessages, {
+			queued: [
+				{ id: "c1", text: "first queued" },
+				{ id: "c2", text: "sending right now", busy: true },
+			],
+			oncancel: vi.fn(),
+			onsendnow,
+		});
+		const buttons = browserPage.getByRole("button", { name: "Send now" });
+		await buttons.first().click();
+		expect(onsendnow).toHaveBeenCalledWith("c1");
+		await expect.element(buttons.nth(1)).toBeDisabled();
+	});
 });

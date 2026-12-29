@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
+	import LucideArrowUp from "~icons/lucide/arrow-up";
 	import LucideClock from "~icons/lucide/clock";
 	import LucidePencil from "~icons/lucide/pencil";
 	import LucideX from "~icons/lucide/x";
@@ -23,11 +24,14 @@
 		/** Withdraws one; the list itself comes back on the stream. */
 		oncancel: (id: string) => void;
 		onedit?: (id: string) => void;
+		/** Forces one queued message to send right away, stopping the running turn. */
+		onsendnow?: (id: string) => void;
 		/** The words of a chat: what the message waits for, and what cancelling is called. */
 		label?: string;
 		waiting?: string;
 		cancelLabel?: string;
 		editLabel?: string;
+		sendNowLabel?: string;
 		/** What a message of files alone shows. */
 		filesLabel?: (count: number) => string;
 	}
@@ -36,10 +40,12 @@
 		queued,
 		oncancel,
 		onedit,
+		onsendnow,
 		label = m["code.queued.label"](),
 		waiting = m["code.queued.waiting"](),
 		cancelLabel = m["code.queued.cancel"](),
 		editLabel = "",
+		sendNowLabel = m["code.queued.send_now"](),
 		filesLabel,
 	}: Props = $props();
 </script>
@@ -59,6 +65,19 @@
 				<LucideClock class="size-3.5 flex-none" aria-hidden="true" />
 				<span class="min-w-0 flex-1 truncate" title={shown}>{shown}</span>
 				<span class="flex-none text-xs max-sm:sr-only">{waiting}</span>
+				{#if onsendnow}
+					<button
+						type="button"
+						class="flex-none rounded-full p-1 text-ink-muted hover:bg-hover hover:text-ink disabled:opacity-40"
+						aria-label={sendNowLabel}
+						title={sendNowLabel}
+						data-testid="queued-send-now"
+						disabled={item.busy}
+						onclick={() => onsendnow(item.id)}
+					>
+						<LucideArrowUp class="size-3.5" />
+					</button>
+				{/if}
 				{#if onedit}
 					<button
 						type="button"

@@ -301,7 +301,7 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		Diff: true, HistoryPaging: true, Usage: true, Compact: b.cfg.CompactCommand != "", Permissions: true,
 		Efforts: b.cfg.Efforts,
 		// Queue: a prompt sent mid-turn waits and is sent when the turn ends (queue.go).
-		Queue: true,
+		Queue: true, QueueSendNow: true,
 		// Revert/Fork/Children: the engine's own rewind, fork and subagent reports (rewind.go).
 		Revert: b.cfg.Rewind, RevertFiles: b.cfg.Rewind, RevertPreview: b.cfg.Rewind, Fork: b.cfg.Fork, Children: b.cfg.Subagents,
 		Images: images, Files: embedded, Worktrees: false,

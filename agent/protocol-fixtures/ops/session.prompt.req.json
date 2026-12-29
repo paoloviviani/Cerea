@@ -12,6 +12,7 @@
 			"sessionId": "ses_01",
 			"text": "fix it",
 			"clientMessageId": "cm_01",
+			"delivery": "queue",
 			"attachments": [
 				{
 					"type": "file",

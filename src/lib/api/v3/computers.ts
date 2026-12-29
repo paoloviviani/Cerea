@@ -53,6 +53,9 @@ const engineCapabilities = z
 		efforts: z.boolean().describe("A thinking effort can be set."),
 		steer: z.boolean().describe("A message sent during a turn joins it."),
 		queue: z.boolean().describe("A message sent during a turn waits for it to end."),
+		queueSendNow: z
+			.boolean()
+			.describe("A waiting message in the queue can be forced to send right away."),
 		showUser: z.boolean().describe("The agent can show the user a file."),
 	})
 	.meta({ id: "ComputerEngineCapabilities" });

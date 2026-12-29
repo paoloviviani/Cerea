@@ -142,3 +142,45 @@ func (b *Backend) Dequeue(_ context.Context, workspaceDir, sessionID, id string)
 }
 
 var _ backend.Dequeuer = (*Backend)(nil)
+
+// SendQueuedNow implements backend.QueuePromoter: moves the chosen waiting prompt
+// to the front of the queue and cancels the running turn without clearing the rest
+// of the queue, so the chosen prompt starts immediately when the cancel settles.
+func (b *Backend) SendQueuedNow(ctx context.Context, workspaceDir, sessionID, id string) error {
+	st, ok := b.reg.get(sessionID)
+	if !ok {
+		return backend.ErrNotQueued
+	}
+	st.mu.Lock()
+	idx := -1
+	for i, q := range st.queue {
+		if q.id == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		st.mu.Unlock()
+		return backend.ErrNotQueued
+	}
+	if idx > 0 {
+		chosen := st.queue[idx]
+		reordered := make([]queuedPrompt, 0, len(st.queue))
+		reordered = append(reordered, chosen)
+		reordered = append(reordered, st.queue[:idx]...)
+		reordered = append(reordered, st.queue[idx+1:]...)
+		st.queue = reordered
+	}
+	views := queueViews(st)
+	busy := st.busy
+	draining := st.draining
+	st.mu.Unlock()
+	b.emitQueue(workspaceDir, sessionID, views)
+	if !busy && !draining {
+		go b.drainQueue(workspaceDir, st)
+		return nil
+	}
+	return b.cancelTurn(ctx, workspaceDir, sessionID, false)
+}
+
+var _ backend.QueuePromoter = (*Backend)(nil)

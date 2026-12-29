@@ -521,11 +521,60 @@ type inboxItem struct {
 	sessionID string
 	text      string
 	files     []any
+	delivery  string
 	// synthetic marks a message opencode (or a plugin) injected rather than a
 	// person typed: a subagent's report to its parent.
 	synthetic bool
 	// seq orders the waiting prompts: the order they were enqueued in.
 	seq int
+}
+
+// waitingEntry carries the full inbox record needed to promote or re-enqueue a waiting prompt.
+type waitingEntry struct {
+	inboxID  string
+	text     string
+	files    []any
+	delivery string
+	seq      int
+}
+
+// waitingEntries lists session sid's undelivered user prompts with full payloads, oldest first.
+// Callers hold st.mu.
+func (st *asmState) waitingEntries(sid string) []waitingEntry {
+	var out []waitingEntry
+	for id, it := range st.inbox {
+		if it.sessionID == sid && !it.synthetic && it.text != "\x00preface" {
+			out = append(out, waitingEntry{
+				inboxID:  id,
+				text:     it.text,
+				files:    it.files,
+				delivery: it.delivery,
+				seq:      it.seq,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].seq < out[j].seq })
+	return out
+}
+
+// seedInbox records inbox items read from GET /api/session/:id/inbox when Transcript runs,
+// so waiting prompts survive a reconnect or page reload.
+func (st *asmState) seedInbox(sid string, items []waitingEntry) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, it := range items {
+		if _, exists := st.inbox[it.inboxID]; exists {
+			continue
+		}
+		st.inboxSeq++
+		st.inbox[it.inboxID] = inboxItem{
+			sessionID: sid,
+			text:      it.text,
+			files:     it.files,
+			delivery:  it.delivery,
+			seq:       st.inboxSeq,
+		}
+	}
 }
 
 // queueFrame is the adapter's own frame (never an opencode one): the user prompts of session sid
@@ -600,7 +649,13 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 			p := getMap(item, "payload")
 			st.mu.Lock()
 			st.inboxSeq++
-			st.inbox[getStr(d, "inboxID")] = inboxItem{sessionID: sid, text: getStr(p, "text"), files: getSlice(p, "files"), seq: st.inboxSeq}
+			st.inbox[getStr(d, "inboxID")] = inboxItem{
+				sessionID: sid,
+				text:      getStr(p, "text"),
+				files:     getSlice(p, "files"),
+				delivery:  getStr(item, "delivery"),
+				seq:       st.inboxSeq,
+			}
 			st.mu.Unlock()
 			return []frame{st.queueFrameFor(sid)}
 		} else if getStr(item, "type") == "synthetic" {
@@ -655,6 +710,17 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 			return nil
 		}
 		return []frame{st.queueFrameFor(sid)}
+
+	case "session.inbox.delivery.changed":
+		id := getStr(d, "inboxID")
+		delivery := getStr(d, "delivery")
+		st.mu.Lock()
+		if it, ok := st.inbox[id]; ok {
+			it.delivery = delivery
+			st.inbox[id] = it
+		}
+		st.mu.Unlock()
+		return nil
 
 	case "session.execution.started":
 		return []frame{{"session.status", map[string]any{"sessionID": sid, "status": map[string]any{"type": "busy"}}}}
