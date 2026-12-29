@@ -3,7 +3,6 @@ package files
 import (
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 	"unsafe"
 
@@ -19,14 +18,16 @@ const aclAttr = ""
 // them).
 func keptAttr(string) bool { return true }
 
-// keepCreated gives the file tmpName in dir the creation date of old.
-func keepCreated(dir *os.Root, old fs.FileInfo, tmpName string) {
+// keepCreated gives tmp the creation date of old. It goes by the open file, as
+// the attributes do: the name of a folder opened inside a root is not a path.
+// golang.org/x/sys has no Fsetattrlist, so this is the system call itself.
+func keepCreated(old fs.FileInfo, tmp *os.File) {
 	st, ok := old.Sys().(*syscall.Stat_t)
 	if !ok {
 		return
 	}
 	created := unix.Timespec{Sec: st.Birthtimespec.Sec, Nsec: st.Birthtimespec.Nsec}
 	list := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_CRTIME}
-	buf := unsafe.Slice((*byte)(unsafe.Pointer(&created)), unsafe.Sizeof(created))
-	_ = unix.Setattrlist(filepath.Join(dir.Name(), tmpName), &list, buf, unix.FSOPT_NOFOLLOW)
+	_, _, _ = unix.Syscall6(unix.SYS_FSETATTRLIST, tmp.Fd(), uintptr(unsafe.Pointer(&list)),
+		uintptr(unsafe.Pointer(&created)), unsafe.Sizeof(created), 0, 0)
 }

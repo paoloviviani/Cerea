@@ -16,7 +16,7 @@ import (
 // is what base was when it was checked. It is best effort: a file that cannot be
 // opened for reading, or an attribute that cannot be copied, does not stop the
 // save.
-func keepAttrs(dir *os.Root, base string, old fs.FileInfo, tmp *os.File, tmpName string) {
+func keepAttrs(dir *os.Root, base string, old fs.FileInfo, tmp *os.File) {
 	// Never a link's target, and never waiting on a pipe put in the file's place.
 	f, err := dir.OpenFile(base, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -28,7 +28,7 @@ func keepAttrs(dir *os.Root, base string, old fs.FileInfo, tmp *os.File, tmpName
 		return
 	}
 	copyXattrs(int(f.Fd()), int(tmp.Fd()))
-	keepCreated(dir, info, tmpName)
+	keepCreated(info, tmp)
 }
 
 func copyXattrs(from, to int) {

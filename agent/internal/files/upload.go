@@ -371,7 +371,7 @@ func (s *Service) UploadCommit(id string) (Entry, error) {
 		mode = info.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
 	}
 	if info != nil {
-		keepAttrs(u.dirRoot, u.base, info, u.tmp, u.tmpName)
+		keepAttrs(u.dirRoot, u.base, info, u.tmp)
 		if err := u.tmp.Chmod(mode); err != nil {
 			return Entry{}, err
 		}

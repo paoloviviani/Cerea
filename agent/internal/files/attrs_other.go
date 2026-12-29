@@ -8,4 +8,4 @@ import (
 )
 
 // keepAttrs does nothing here: only Linux and macOS attributes are copied.
-func keepAttrs(*os.Root, string, fs.FileInfo, *os.File, string) {}
+func keepAttrs(*os.Root, string, fs.FileInfo, *os.File) {}

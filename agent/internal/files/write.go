@@ -166,7 +166,7 @@ func (s *Service) write(root, rel string, body []byte, baseRevision *string, lim
 	if info != nil {
 		// Before the mode, which may leave the file read-only, and with it closed
 		// to new attributes. The mode agrees with a copied access list.
-		keepAttrs(dirRoot, base, info, tmp, tmpName)
+		keepAttrs(dirRoot, base, info, tmp)
 		if err := tmp.Chmod(mode); err != nil {
 			_ = tmp.Close()
 			return Entry{}, err

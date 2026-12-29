@@ -16,4 +16,4 @@ func keptAttr(name string) bool {
 }
 
 // keepCreated does nothing: Linux has no way to set a file's creation date.
-func keepCreated(*os.Root, fs.FileInfo, string) {}
+func keepCreated(fs.FileInfo, *os.File) {}
