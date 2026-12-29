@@ -19,6 +19,7 @@
 		type RiskTag,
 	} from "#lib/utils/approvalSummary.ts";
 	import { shownArguments } from "#lib/utils/askMetadata.ts";
+	import { visibleText } from "#lib/utils/visibleText.ts";
 	import type { PermissionClass } from "#lib/types/machineProtocol.ts";
 	import type { RelayCardView } from "#lib/types/CodeRelay.ts";
 	import { isDetailsOpen, setDetailsOpen } from "#lib/stores/approvalDetails.ts";
@@ -135,7 +136,7 @@
 	 * ("Subagent ‹title›"), since the tool and its args alone do not say
 	 * which session is blocked on this click.
 	 */
-	let subagentLabel = $derived(askedByLabel(request));
+	let subagentLabel = $derived(visibleText(askedByLabel(request) ?? ""));
 
 	/** Set when the machine said the ask was already answered (by itself, for a
 	 * subagent its root allows, or by another client): not an error, and the
@@ -342,9 +343,9 @@
 		<dl class="mt-2 space-y-1 text-sm" data-testid="command-facts">
 			{#each summary.facts as fact, i (i)}
 				<div class="flex flex-wrap gap-x-2">
-					<dt class="text-xs font-medium text-ink-faint">{fact.label}</dt>
+					<dt class="text-xs font-medium text-ink-faint">{visibleText(fact.label)}</dt>
 					<dd class="max-h-24 min-w-0 overflow-y-auto wrap-anywhere whitespace-pre-wrap text-ink">
-						{fact.value}
+						{visibleText(fact.value)}
 					</dd>
 				</div>
 			{/each}
@@ -384,11 +385,11 @@
 					class="shrink-0 text-sm font-medium text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 				>
 					{#if subagentLabel}·
-					{/if}{settledLabel}
+					{/if}{visibleText(settledLabel)}
 				</span>
 				<code
 					class="min-w-0 shrink truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
-					>{browse ? browse.sentence : (webRead?.title ?? toolApproval.tool)}</code
+					>{visibleText(browse ? browse.sentence : (webRead?.title ?? toolApproval.tool))}</code
 				>
 				<LucideChevronRight
 					class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {showArgs
@@ -404,9 +405,9 @@
 					{m["chat.approval.arguments"]()}
 				</div>
 				<pre
-					class="overflow-x-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{acpCommand
-						? exactText
-						: argsJson}</pre>
+					class="overflow-x-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{visibleText(
+						acpCommand ? exactText : argsJson
+					)}</pre>
 				{#if acpCommand}{@render commandFacts()}{/if}
 			</div>
 		{/if}
@@ -429,22 +430,26 @@
 					class="min-w-0 text-sm font-medium wrap-anywhere text-ink"
 					data-testid="approval-title"
 					>{#if subagentLabel}{subagentLabel} ·
-					{/if}{browse
-						? browse.sentence
-						: relay
-							? relayFacts
-								? relayTitle
-								: m["chat.approval.relay.unapprovable_title"]()
-							: summary
-								? summary.title
-								: galopin
-									? m["chat.approval.agent_action"]()
-									: m["chat.approval.schedule.title"]()}</span
+					{/if}{visibleText(
+						browse
+							? browse.sentence
+							: relay
+								? relayFacts
+									? relayTitle
+									: m["chat.approval.relay.unapprovable_title"]()
+								: summary
+									? summary.title
+									: galopin
+										? m["chat.approval.agent_action"]()
+										: m["chat.approval.schedule.title"]()
+					)}</span
 				>
 				{#if !summary && !browse && !relay}
 					<span class="text-xs text-ink-faint">
 						<Rich
-							parts={m["chat.approval.wants_to_call"].parts({ tool: toolApproval.tool })}
+							parts={m["chat.approval.wants_to_call"].parts({
+								tool: visibleText(toolApproval.tool),
+							})}
 							tags={{ code }}
 						/>
 					</span>
@@ -470,15 +475,15 @@
 			{#if request.secretValue}
 				<p class="mt-2 text-sm font-medium text-danger" data-testid="secret-value-note">
 					{m["chat.approval.secret_value"]({
-						key: request.secretValue.key,
-						file: request.secretValue.file,
+						key: visibleText(request.secretValue.key),
+						file: visibleText(request.secretValue.file),
 					})}
 				</p>
 			{/if}
 
 			{#if request.reviewNote}
 				<p class="mt-2 text-sm text-ink-faint" data-testid="review-note">
-					{request.reviewNote}
+					{visibleText(request.reviewNote)}
 				</p>
 			{/if}
 
@@ -498,7 +503,7 @@
 						<span class="text-xs font-medium text-ink-faint"
 							>{m["chat.approval.browse.site"]()}</span
 						>
-						<span class="min-w-0 break-all text-ink">{browse.site}</span>
+						<span class="min-w-0 break-all text-ink">{visibleText(browse.site)}</span>
 					</div>
 					{#if browse.url}
 						<div class="flex flex-wrap gap-x-2">
@@ -506,7 +511,7 @@
 								>{m["chat.approval.browse.page"]()}</span
 							>
 							<span class="min-w-0 break-all text-ink" data-testid="browse-approval-url"
-								>{browse.url}</span
+								>{visibleText(browse.url)}</span
 							>
 						</div>
 					{/if}
@@ -534,7 +539,7 @@
 									{m["chat.approval.fact.from"]()}
 								</dt>
 								<dd class="min-w-0 text-ink" data-testid="relay-from">
-									{relayWhereOf(relayFacts.caller)}
+									{visibleText(relayWhereOf(relayFacts.caller))}
 								</dd>
 							</div>
 							<div class="flex flex-wrap gap-x-2">
@@ -542,7 +547,7 @@
 									{m["chat.approval.fact.to"]()}
 								</dt>
 								<dd class="min-w-0 text-ink" data-testid="relay-to">
-									{relayWhereOf(relayFacts.target)}
+									{visibleText(relayWhereOf(relayFacts.target))}
 								</dd>
 							</div>
 							{#if relayFacts.target.session}
@@ -551,7 +556,7 @@
 										{m["chat.approval.relay.state"]()}
 									</dt>
 									<dd class="min-w-0 text-ink" data-testid="relay-state">
-										{relayStateOf(relayFacts.target)}
+										{visibleText(relayStateOf(relayFacts.target))}
 									</dd>
 								</div>
 							{/if}
@@ -570,13 +575,13 @@
 									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.fact.title"]()}
 									</dt>
-									<dd class="min-w-0 text-ink">{relayFacts.title}</dd>
+									<dd class="min-w-0 text-ink">{visibleText(relayFacts.title ?? "")}</dd>
 								</div>
 								<div class="flex flex-wrap gap-x-2">
 									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.fact.mode"]()}
 									</dt>
-									<dd class="min-w-0 text-ink">{relayFacts.mode}</dd>
+									<dd class="min-w-0 text-ink">{visibleText(relayFacts.mode ?? "")}</dd>
 								</div>
 								<p class="text-xs text-ink-muted" data-testid="relay-starts-on-ask">
 									{m["chat.approval.relay.starts_on_ask"]()}
@@ -592,7 +597,7 @@
 									<dd class="min-w-0 text-ink">
 										<pre
 											class="mt-1 max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-sans text-sm whitespace-pre-wrap text-ink-muted"
-											data-testid="relay-body">{relayBodyShown}</pre>
+											data-testid="relay-body">{visibleText(relayBodyShown)}</pre>
 										{#if relayFacts.op !== "spawn" && relayBody.length > RELAY_PREVIEW}
 											<button
 												type="button"
@@ -626,7 +631,7 @@
 						</p>
 						{#if relay.reason}
 							<p class="text-xs text-ink-faint" data-testid="relay-reason">
-								{relay.reason}
+								{visibleText(relay.reason)}
 							</p>
 						{/if}
 					{/if}
@@ -638,13 +643,15 @@
 				>
 					{#each shownFacts as fact (fact.label)}
 						<div class={fact.long ? "" : "flex flex-wrap gap-x-2"}>
-							<dt class="text-xs font-medium text-ink-faint">{fact.label}</dt>
+							<dt class="text-xs font-medium text-ink-faint">{visibleText(fact.label)}</dt>
 							<dd class="min-w-0 text-ink">
 								{#if fact.long}
 									<pre
-										class="mt-1 max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-sans text-sm whitespace-pre-wrap text-ink-muted">{fact.value}</pre>
+										class="mt-1 max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-sans text-sm whitespace-pre-wrap text-ink-muted">{visibleText(
+											fact.value
+										)}</pre>
 								{:else}
-									{fact.value}
+									{visibleText(fact.value)}
 								{/if}
 							</dd>
 						</div>
@@ -654,7 +661,7 @@
 				{#if webRead}
 					<div class="mt-2 space-y-1 text-sm" data-testid="web-approval">
 						<p class="max-h-24 overflow-y-auto break-all text-ink" data-testid="web-approval-url">
-							{webRead.detail}
+							{visibleText(webRead.detail ?? "")}
 						</p>
 						{#if webRead.reason}
 							<p class="text-xs text-ink-faint" data-testid="web-approval-reason">
@@ -680,12 +687,16 @@
 					<div class="mt-1 space-y-1" data-testid="approval-details">
 						<div class="text-xs text-ink-faint">
 							<Rich
-								parts={m["chat.approval.wants_to_call"].parts({ tool: toolApproval.tool })}
+								parts={m["chat.approval.wants_to_call"].parts({
+									tool: visibleText(toolApproval.tool),
+								})}
 								tags={{ code }}
 							/>
 						</div>
 						<pre
-							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-ink-muted">{exactText}</pre>
+							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-ink-muted">{visibleText(
+								exactText
+							)}</pre>
 					</div>
 				{/if}
 			{/if}

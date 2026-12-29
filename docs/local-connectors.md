@@ -194,8 +194,9 @@ galopin files remove ~/Documents
 
 The list belongs to the profile it was paired in, and works while the app or `galopin run` is running.
 A folder that has gone away shows **Not found**. A coding-agent computer also lists its active
-workspaces, read only. What the assistant can do in these folders is in
-[Connectors](connectors.md#folders-you-share-from-the-desktop-app).
+workspaces, read only. The Library folder (macOS) or AppData (Windows) is left out of a shared home
+folder; to use something in it, such as iCloud Drive, share that folder itself. What the assistant
+can do in these folders is in [Connectors](connectors.md#folders-you-share-from-the-desktop-app).
 
 ## Running it as a service
 

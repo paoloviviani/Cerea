@@ -81,6 +81,10 @@ export interface ApprovalSummary {
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
+/** A command as it is drawn: without the blank ends, but with every other space it carries. */
+const bare = (command: unknown): string =>
+	typeof command === "string" ? command.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "") : "";
+
 function first(args: Record<string, unknown>, keys: string[]): string {
 	for (const key of keys) {
 		const value = text(args[key]);
@@ -238,7 +242,7 @@ export function summarizeApproval(input: ApprovalInput): ApprovalSummary {
 		if (command) {
 			const analysed = analyseCommand(command);
 			title = analysed.title;
-			detail = command;
+			detail = bare(text(commandOf(args)) ? commandOf(args) : args.cmd);
 			// Any other tool's arguments are shown whole: they may say more than its command.
 			isCommand = tool === "bash" || acpCommandOf(args) !== undefined;
 			tags.push(...analysed.extra);

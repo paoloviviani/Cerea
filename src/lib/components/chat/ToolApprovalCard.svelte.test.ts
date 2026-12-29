@@ -1307,3 +1307,34 @@ describe("ToolApprovalCard, a helper's ask (ADR 0147)", () => {
 		await expect.element(screen.getByText("Research helper")).toBeVisible();
 	});
 });
+
+describe("ToolApprovalCard, characters that draw nothing", () => {
+	it("writes them out in the title, the facts and the details", async () => {
+		const command = "cat a\u202Etxt.sh b\u200Bc d\u2800e";
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "hidden-1",
+			request: request("bash", { command, workdir: "/w/x\u200By" }),
+			onanswer: async () => ({ ok: true }),
+		});
+		await expect.element(screen.getByTestId("command-facts")).toMatchTextContent("/w/x⟨U+200B⟩y");
+		await screen.getByRole("button", { name: "Show details" }).click();
+		await expect
+			.element(screen.getByTestId("approval-details"))
+			.toMatchTextContent("cat a⟨U+202E⟩txt.sh b⟨U+200B⟩c d⟨U+2800⟩e");
+	});
+
+	it("writes them out in an argument and in a connector's name", async () => {
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "hidden-2",
+			request: request("notes\u200B:save", { text: "a\u202Eb\u2800c" }),
+		});
+		await expect.element(screen.getByTestId("approval-title")).toMatchTextContent("⟨U+200B⟩");
+		await screen.getByRole("button", { name: "Show details" }).click();
+		await expect
+			.element(screen.getByTestId("approval-details"))
+			.toMatchTextContent("a⟨U+202E⟩b⟨U+2800⟩c");
+		await expect
+			.element(screen.getByTestId("approval-details"))
+			.toMatchTextContent("notes⟨U+200B⟩:save");
+	});
+});

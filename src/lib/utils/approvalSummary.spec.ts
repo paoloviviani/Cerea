@@ -262,3 +262,10 @@ describe("summarizeApproval", () => {
 		});
 	});
 });
+
+describe("the command as drawn", () => {
+	it("keeps a space other than the plain one at its end, and drops blank ends", () => {
+		const summary = summarizeApproval({ tool: "bash", args: { command: " ls a\u00A0\n" } });
+		expect(summary.detail).toBe("ls a\u00A0");
+	});
+});

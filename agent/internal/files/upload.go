@@ -332,8 +332,8 @@ func (s *Service) UploadChunk(id string, offset int64, content string) (int64, e
 // UploadCommit finishes the upload: the bytes received must be exactly the
 // size declared. The target is checked again right before the rename (a file
 // that appeared, or changed, since the start is a *ConflictError and nothing is
-// replaced), then the temp file replaces it atomically, keeping an existing
-// file's mode.
+// replaced), then the temp file replaces it atomically, keeping of an existing
+// file what Write keeps.
 func (s *Service) UploadCommit(id string) (Entry, error) {
 	s.up.mu.Lock()
 	u := s.up.byID[id]
@@ -371,6 +371,7 @@ func (s *Service) UploadCommit(id string) (Entry, error) {
 		mode = info.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
 	}
 	if info != nil {
+		keepAttrs(u.dirRoot, u.base, info, u.tmp, u.tmpName)
 		if err := u.tmp.Chmod(mode); err != nil {
 			return Entry{}, err
 		}

@@ -67,7 +67,8 @@ func DecodeContent(content, encoding string) ([]byte, error) {
 // Write replaces (or creates) one file with body, atomically: the bytes go to
 // a temp file in the same directory, are synced, and are renamed over the
 // target, so a reader (the agent, an editor, a build) sees the old file or
-// the new one, never half of it. An existing file keeps its mode.
+// the new one, never half of it. An existing file keeps its mode and, as far as
+// keepAttrs can, its extended attributes and creation date.
 //
 // baseRevision is the revision the caller read: the write happens only while
 // the file is still at it, and answers a *ConflictError otherwise. nil means
@@ -163,6 +164,9 @@ func (s *Service) write(root, rel string, body []byte, baseRevision *string, lim
 		return Entry{}, err
 	}
 	if info != nil {
+		// Before the mode, which may leave the file read-only, and with it closed
+		// to new attributes. The mode agrees with a copied access list.
+		keepAttrs(dirRoot, base, info, tmp, tmpName)
 		if err := tmp.Chmod(mode); err != nil {
 			_ = tmp.Close()
 			return Entry{}, err

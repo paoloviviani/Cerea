@@ -116,6 +116,8 @@ offers nothing.
 - Files whose names start with a dot are not listed, searched or read.
 - galopin's own folder is never part of a shared folder: the assistant does not see it, also when you
   share a folder that holds it.
+- The Library folder (macOS) or AppData (Windows) is left out of a shared home folder; to use
+  something in it, such as iCloud Drive, share that folder itself.
 - Office and PDF files arrive as files of the chat. To keep one in a knowledge base, ask the assistant
   to [add it](knowledge.md).
 - Nothing here asks beyond your **Asking before acting** setting.

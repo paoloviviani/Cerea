@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -230,6 +231,25 @@ func (mc *machine) opMcpInner(ctx context.Context, op string, args json.RawMessa
 // whole, up to filesconn.MaxDocumentBytes, which is a third larger as base64.
 const filesMaxMessage = filesconn.MaxDocumentBytes*4/3 + 1<<20
 
+// appDataDirs are the folders under home where the apps of goos keep their
+// data. Linux has none of its own: those are dot folders, which are never shown.
+func appDataDirs(home, goos string) []string {
+	name := map[string]string{"darwin": "Library", "windows": "AppData"}[goos]
+	if home == "" || name == "" {
+		return nil
+	}
+	return []string{filepath.Join(home, name)}
+}
+
+// userHome is the user's home folder, "" when it cannot be told.
+func userHome() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
 // filesBuiltin is the built-in connector cerea-files (PROTOCOL.md §10.8, ADR 0138): the
 // folders of files.json beside credentials.json, plus (on an agent pairing) the active
 // workspaces, read-only. The list is read on every call, so a change needs no restart.
@@ -263,6 +283,8 @@ func (mc *machine) filesBuiltin(stateDir string, own []string) *mcpconn.Builtin 
 		UndoDir: filepath.Join(stateDir, "undo"),
 		// Never part of a shared folder.
 		Own: own,
+		// Left out of a shared folder that holds it, such as the home folder.
+		AppData: appDataDirs(userHome(), runtime.GOOS),
 		// The Playwright engine's download folder, read only, for read_download (ADR 0144).
 		Downloads: func() string {
 			out := pathsFor(stateDir).pwOut

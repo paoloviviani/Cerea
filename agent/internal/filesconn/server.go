@@ -69,6 +69,11 @@ type Options struct {
 	// Own are galopin's own folders and files (credentials, configuration):
 	// no tool reaches them, whatever is shared. UndoDir is always among them.
 	Own []string
+	// AppData are the folders where the computer's apps keep their data
+	// (~/Library on macOS, ~/AppData on Windows). They are left out of a shared
+	// folder that holds them, as Own is; a shared folder that is one, or lies
+	// inside it, is served as any other.
+	AppData []string
 }
 
 // Server is the connector.
@@ -275,6 +280,23 @@ func (s *Server) guard() *guard {
 	return newGuard(append([]string{s.o.UndoDir}, s.o.Own...))
 }
 
+// guardIn is guard for a path in the shared folder at root (realRoot with its
+// links resolved): the app data folders that do not cover the folder itself are
+// added.
+func (s *Server) guardIn(root, realRoot string) *guard {
+	paths := append([]string{s.o.UndoDir}, s.o.Own...)
+	info, err := os.Stat(realRoot)
+	for _, p := range s.o.AppData {
+		data := newGuard([]string{p})
+		// Spelled inside it but leading above it, the folder still holds it.
+		if data.covers(realRoot) || (data.covers(root) && err == nil && !data.within(info)) {
+			continue
+		}
+		paths = append(paths, p)
+	}
+	return newGuard(paths)
+}
+
 // resolve maps an absolute path to its root, applying every rule that is not
 // the file layer's own: the root's write flag, dot names (as spelled and as
 // resolved through symlinks), and the deny list on both.
@@ -326,8 +348,9 @@ func (s *Server) resolve(p string, write bool) (resolved, error) {
 	if err1 != nil || err2 != nil {
 		return resolved{}, notFound(abs)
 	}
-	// galopin's own, as spelled or as reached, is not there for any tool.
-	own := s.guard()
+	// galopin's own, and the app data left out of this folder, as spelled or as
+	// reached, are not there for any tool.
+	own := s.guardIn(root.Path, realRoot)
 	if own.reaches(abs) {
 		return resolved{}, notFound(abs)
 	}
