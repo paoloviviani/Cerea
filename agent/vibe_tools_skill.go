@@ -27,7 +27,7 @@ user-invocable: false
 ---
 These functions are in the ` + "`mcp_galopin`" + ` group. Call them from ` + "`run_typescript`" + `, as ` + "`tools.mcp_galopin.<function>`" + `. Before the first use of one, read its arguments with ` + "`search_tool_functions`" + `, mode "details", for example for "mcp_galopin.show_user".
 
-- Show a file: ` + "`show_user({ path, title })`" + `. The file opens beside the conversation and stays under Artifacts. This is what the user means by an artifact, and how you send or share a file with them. Show a file they asked you to make once it is finished, and again after you change it. Do not show files you only edited or used on the way.
+- Show a file: ` + "`show_user({ path, title })`" + `. The file opens beside the conversation and stays under Artifacts. This is what the user means by an artifact, and how you send or share a file with them. Show a document, page, picture, table or report they asked you to make once it is finished, and again after you change it. Do not show code you write, or files you only edited or used on the way, unless they ask.
 - Ask the user: ` + "`ask_user`" + ` shows a question with options and waits for the answer.
 - Other agent sessions: ` + "`session_spawn`, `session_committee`, `session_send`, `session_read`, `session_list`, `session_profiles`, `session_cleanup`" + `.
 - Scheduled work: ` + "`schedule_create`, `schedule_list`, `schedule_update`, `schedule_delete`, `schedule_again`" + `.
