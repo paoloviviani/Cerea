@@ -10,7 +10,7 @@ package main
 //	GALOPIN_OPENCODE_IT=1 GALOPIN_GOOSE_IT=1 GALOPIN_VIBE_IT=1 GALOPIN_VIBE_BIN=<vibe-acp> \
 //	go test -count=1 -timeout 90m -v -run TestShowHabitLive .
 //
-// To compare with older wording, check out mcp_tools.go, internal/mcpserve/mcpserve.go,
+// To compare with the wording before the skill of vibe_tools_skill.go, check out mcp_tools.go, internal/mcpserve/mcpserve.go,
 // internal/backend/opencode/tools.go and engines/vibe.json from that commit and run again.
 
 import (
@@ -61,6 +61,8 @@ func liveModel(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The engines inherit the environment, and their commands are approved.
+	t.Setenv("SHOW_HABIT_KEY_FILE", "")
 	to, err := url.Parse(strings.TrimSuffix(base, "/"))
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +91,8 @@ type habitEngine struct {
 	b      backend.Backend
 	events <-chan backend.BackendEvent
 	work   string
-	mode   string
+	// create starts a session; nil for the backend's own CreateSession.
+	create func(title string) backend.Session
 }
 
 // offerShowUser gives an ACP engine galopin's tools; only show_user answers.
@@ -133,7 +136,7 @@ func TestShowHabitLive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return habitEngine{b: r.oc, events: events, work: r.work, mode: "build"}
+			return habitEngine{b: r.oc, events: events, work: r.work, create: func(title string) backend.Session { return r.session(title, "build") }}
 		}},
 	}
 	for _, e := range engines {
@@ -145,9 +148,14 @@ func TestShowHabitLive(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 				defer cancel()
-				s, err := h.b.CreateSession(ctx, h.work, backend.CreateSessionOptions{Title: c.name, ModeID: h.mode})
-				if err != nil {
-					t.Fatal(err)
+				var s backend.Session
+				if h.create != nil {
+					s = h.create(c.name)
+				} else {
+					var err error
+					if s, err = h.b.CreateSession(ctx, h.work, backend.CreateSessionOptions{Title: c.name}); err != nil {
+						t.Fatal(err)
+					}
 				}
 				for i, prompt := range c.prompts {
 					if err := h.b.Prompt(ctx, h.work, s.ID, backend.Prompt{Text: prompt}); err != nil {
@@ -155,7 +163,10 @@ func TestShowHabitLive(t *testing.T) {
 					}
 					for busy := true; busy; {
 						select {
-						case ev := <-h.events:
+						case ev, ok := <-h.events:
+							if !ok {
+								t.Fatal("the engine stopped before the turn ended")
+							}
 							if ev.SessionID != s.ID {
 								continue
 							}
@@ -178,7 +189,7 @@ func TestShowHabitLive(t *testing.T) {
 					for _, m := range tr.Messages {
 						for _, p := range m.Parts {
 							if backend.IsShowUserTool(p.Tool) {
-								shown = append(shown, truncate(fmt.Sprint(p.Input), 120))
+								shown = append(shown, truncate(fmt.Sprintf("%v %s %s", p.Input, p.ToolStatus, p.ToolError), 160))
 							}
 							if p.Type == backend.PartText && m.Message.Role == "assistant" {
 								last = p.Text
