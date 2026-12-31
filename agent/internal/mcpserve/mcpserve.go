@@ -96,7 +96,7 @@ func (s *Server) Mint(base string) *Grant {
 	g.URL = strings.TrimSuffix(base, "/") + PathPrefix + g.endpoint
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.mcp = mcp.NewServer(&mcp.Implementation{Name: "galopin", Version: s.version}, &mcp.ServerOptions{
-		Instructions: "galopin's coordination tools for this session: list, read, spawn and message other sessions on this machine, and manage schedules. Calls may wait for the person's approval.",
+		Instructions: "galopin's tools for this session: show the person a file you made as an artifact, ask them a question, start, read and message other sessions, manage schedules, call the connectors they switched on, and turn documents and recordings into text. Calls may wait for the person's approval.",
 	})
 	for _, t := range s.tools {
 		t := t

@@ -14,10 +14,11 @@ import { test, expect, E2E_APP_BASE, openComputers, sidebarComputer } from "./fi
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 import { paneButton } from "./codePanes";
 
-/** A page, and a text file: the second opens as one of the kinds only a `view` names. */
+/** A page, a text file (one of the kinds only a `view` names) and a Word document (a download). */
 const SHOWN = [
 	{ path: "luma.html", title: "Luma" },
 	{ path: "notes.txt", title: "Notes", note: "Two lines" },
+	{ path: "report.docx" },
 ];
 /** How each engine's model calls the tool: Vibe's writes a program. */
 const callsOf = (name: string) =>
@@ -71,6 +72,7 @@ test.describe("a shown file gets its card on a real engine", () => {
 			});
 			writeFileSync(join(machine.workspace, "luma.html"), "<h1>Luma is here</h1>");
 			writeFileSync(join(machine.workspace, "notes.txt"), "one\ntwo\n");
+			writeFileSync(join(machine.workspace, "report.docx"), Buffer.from("PK\u0003\u0004\0"));
 			await mockOpenAI.setDefaultScenario({
 				toolCalls: [...engine.calls],
 				content: ["Have a look."],
@@ -100,9 +102,11 @@ test.describe("a shown file gets its card on a real engine", () => {
 			}
 			const card = page.getByRole("button", { name: "Open file: Luma" });
 			const notes = page.getByRole("button", { name: "Open file: Notes" });
+			const report = page.getByRole("button", { name: "Open report.docx in panel" });
 			await expect(page.getByText("Have a look.")).toBeVisible({ timeout: 60_000 });
 			await expect(card).toBeVisible();
 			await expect(notes).toBeVisible();
+			await expect(report).toBeVisible();
 			await (await paneButton(page, "Artifacts")).click();
 			await expect(page.getByTestId("code-artifact")).toHaveCount(SHOWN.length);
 

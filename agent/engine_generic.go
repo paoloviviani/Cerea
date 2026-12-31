@@ -192,6 +192,11 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			removeVibeInstructions(home, logf)
 			cfg.BeforeSession = vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf)
 			cfg.AfterSession = func() { removeVibeInstructions(home, logf) }
+		case "vibe-skill":
+			// Vibe runs without it: only its model is not told what galopin's tools are for.
+			if err := writeVibeToolsSkill(home, cfg.Tools); err != nil {
+				logf("vibe: the skill for galopin's tools: %v", err)
+			}
 		}
 	}
 	return nil
