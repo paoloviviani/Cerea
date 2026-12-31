@@ -89,7 +89,7 @@ func newVibeRigEfforts(t *testing.T, pol policy.Policy, mistral bool, declared [
 	// (only VIBE_, MISTRAL_ and the other provider prefixes are).
 	t.Setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
 
-	mock := httptest.NewServer(mockllm.New())
+	mock := httptest.NewServer(itModel())
 	t.Cleanup(mock.Close)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

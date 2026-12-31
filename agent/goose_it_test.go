@@ -59,7 +59,7 @@ func newGooseRigVia(t *testing.T, via **shim) *gooseRig {
 	t.Setenv("GOOSE_PATH_ROOT", "")
 	t.Setenv("TMPDIR", t.TempDir())
 
-	mock := httptest.NewServer(mockllm.New())
+	mock := httptest.NewServer(itModel())
 	t.Cleanup(mock.Close)
 	port := mock.Listener.Addr().(*net.TCPAddr).Port
 
