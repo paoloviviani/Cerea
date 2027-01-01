@@ -62,6 +62,8 @@ type sessionState struct {
 	// pinnedOn the process they were put on the gateway's under (pin.go).
 	agentProvider, agentModel string
 	pinnedOn                  *rpcConn
+	// usedShell: a shell, or a subagent that may have, ran in it.
+	usedShell bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
 	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// the person's choice ("" for the model's default): see efforts.go.

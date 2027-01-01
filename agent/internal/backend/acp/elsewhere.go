@@ -132,7 +132,8 @@ func (b *Backend) closeIfIdle(ctx context.Context, st *sessionState) {
 	defer b.loadMu.Unlock()
 	st.mu.Lock()
 	idle := st.active && st.parentID == "" && !st.busy && !st.draining && !st.rewinding && !st.replaying &&
-		len(st.queue) == 0 && len(st.pending) == 0 && time.Since(st.usedAt) >= b.cfg.IdleClose
+		len(st.queue) == 0 && len(st.pending) == 0 &&
+		!(b.cfg.KeepShellSessions && st.usedShell) && time.Since(st.usedAt) >= b.cfg.IdleClose
 	if idle {
 		st.active = false
 	}

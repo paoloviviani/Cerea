@@ -139,10 +139,9 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 	// galopin's own record, kept where Cerea's setup keeps it, so that a session
 	// put on Plan there is not forgotten here.
 	cfg.PlanPath = filepath.Join(home, planSessionsFile)
-	if m.ID == engineVibe && userVibeShellTools() {
-		// Closing a session ends the background commands it started.
-		cfg.IdleClose = 0
-	}
+	// Closing a session ends the background commands it started. Their config,
+	// their environment or a project can turn the shell that leaves them on.
+	cfg.KeepShellSessions = m.ID == engineVibe
 	acpBackend := backendacp.New(cfg)
 	if err := acpBackend.Start(ctx); err != nil {
 		_ = acpBackend.Stop()

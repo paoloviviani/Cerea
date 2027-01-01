@@ -74,6 +74,9 @@ type Config struct {
 	// ones it holds; ElsewhereWindow is how recent another program's change to a
 	// session must be to be told (an agent that takes no lock). 0: neither.
 	IdleClose, ElsewhereWindow time.Duration
+	// KeepShellSessions leaves open a session in which a shell may have left a
+	// command running, which closing it would end.
+	KeepShellSessions bool
 	// Shadow names a server of the agent's own settings to replace, in galopin's
 	// sessions, with the one at url ("": none). DropExtension names those to take
 	// out of a session once open (goose, which keeps both of one name).

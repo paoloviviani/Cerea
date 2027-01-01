@@ -344,6 +344,8 @@ func (b *Backend) handleToolCall(st *sessionState, upd map[string]any) {
 	st.mu.Lock()
 	st.rememberCall(callID, upd)
 	replaying := st.replaying
+	// A replayed call's commands ended with the process that ran it.
+	st.usedShell = st.usedShell || !replaying && mayLeaveACommand(upd)
 	msgID := ""
 	if _, ok := st.partIndex[partID]; ok {
 		msgID = st.messages[st.partOwner[partID]].Message.ID
@@ -542,6 +544,15 @@ var ownShowUserNames = []string{
 	"mcp__galopin__show_user",
 	"mcp_galopin_show_user",
 	"mcp_galopin.show_user",
+}
+
+// mayLeaveACommand says a call could leave a command running after its turn.
+// Vibe does not say which of its two shells ran.
+func mayLeaveACommand(upd map[string]any) bool {
+	meta := getMap(upd, "_meta")
+	name := getStr(meta, "tool_name")
+	return getStr(meta, "effect_kind") == "shell" || getStr(upd, "kind") == "execute" ||
+		name == "task" || strings.HasPrefix(name, "bash")
 }
 
 // isOwnShowUser says whether a call is galopin's show_user. Vibe says which tool ran in

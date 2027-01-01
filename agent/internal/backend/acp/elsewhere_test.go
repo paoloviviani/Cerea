@@ -232,3 +232,31 @@ func TestOwnWritesSurviveARestart(t *testing.T) {
 		t.Error("with nothing of ours kept it is another program's")
 	}
 }
+
+// A session that ran a shell stays open where closing would end what it left
+// running; one that did not is closed.
+func TestASessionThatRanAShellIsKeptOpen(t *testing.T) {
+	var at atomic.Int64
+	b, fa := newTestBackendCfg(t, false, func(c *Config) { c.IdleClose, c.KeepShellSessions = time.Minute, true }, listing("sess-1", &at))
+	ctx := context.Background()
+	s, err := b.CreateSession(ctx, "/w", backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := b.reg.get(s.ID)
+	b.handleToolCall(st, map[string]any{"toolCallId": "c1", "status": "completed", "_meta": map[string]any{"tool_name": "bash", "effect_kind": "shell"}})
+	past(st)
+	b.closeIfIdle(ctx, st)
+	if len(fa.called("session/close")) != 0 {
+		t.Fatal("closed a session that ran a shell")
+	}
+	st.mu.Lock()
+	st.usedShell = false
+	st.mu.Unlock()
+	b.handleToolCall(st, map[string]any{"toolCallId": "c2", "status": "completed", "_meta": map[string]any{"tool_name": "read_file"}})
+	past(st)
+	b.closeIfIdle(ctx, st)
+	if len(fa.called("session/close")) != 1 {
+		t.Fatal("a session with no shell was kept open")
+	}
+}
