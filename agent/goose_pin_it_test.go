@@ -54,7 +54,7 @@ func delegating(t *testing.T, cases map[string]string) (url string, asked *atomi
 		name, call := "", ""
 		for _, tool := range req.Tools {
 			switch n := tool.Function.Name; {
-			case n == "delegate" && args != "" && !done:
+			case args != "" && !done && (n == "shell" && strings.HasPrefix(args, `{"command"`) || n == "delegate" && !strings.HasPrefix(args, `{"command"`)):
 				name, call = n, args
 			case strings.HasSuffix(n, "final_output") && strings.Contains(last, "MUST call"):
 				name, call = n, `{"summary":"done"}`

@@ -172,14 +172,15 @@ On Cerea's settings, a session started elsewhere, and the subagents in it, are
 put on the gateway's provider, one of Pystino's models and the asking mode
 before they are loaded. A session that cannot be is not opened, and says so.
 goose may still ask the session's former provider for its list of models while
-it opens the session. A command you had approved in the terminal, whose result
-was never saved, may run again as the session opens.
+it opens the session. A session that stopped in the middle of a turn in the
+terminal, at an approval or a tool still running, is not opened, because goose
+would go on with that turn: continue it in the terminal first. One cut short
+while Cerea ran it opens as before.
 
 A recipe can make goose run things without asking, so on Cerea's settings:
 
 - A session whose recipe, or a subagent's, checks its own work (`retry`) can be
-  read and not continued: continue it in the terminal. With a turn still waiting
-  there for an approval, it is not opened.
+  read and not continued: continue it in the terminal.
 - A session whose recipe brings extensions of its own that are programs is not
   opened.
 

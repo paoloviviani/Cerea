@@ -244,7 +244,9 @@ func (r *storedRig) exists(name string) bool {
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
-func TestGooseSessionsLeftWaitingAreReadOnTheGatewayIT(t *testing.T) {
+// A turn a terminal left at a tool call is not opened: goose would go on with
+// it, running an approved command again.
+func TestGooseTurnsLeftByATerminalAreNotResumedIT(t *testing.T) {
 	for name, c := range map[string]struct {
 		say, until string
 		allow      int
@@ -256,33 +258,89 @@ func TestGooseSessionsLeftWaitingAreReadOnTheGatewayIT(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newStoredRig(t)
-			r.command["wait"] = "touch " + filepath.Join(r.ws, "unapproved")
-			r.command["slow"] = "touch " + filepath.Join(r.ws, "slow") + "; sleep 8"
-			r.command["subwait"] = "touch " + filepath.Join(r.ws, "unapproved")
-			r.command["subslow"] = "touch " + filepath.Join(r.ws, "sub") + "; sleep 8"
+			r.command["wait"] = "echo r >> " + filepath.Join(r.ws, "unapproved")
+			r.command["slow"] = "echo r >> " + filepath.Join(r.ws, "slow") + "; sleep 8"
+			r.command["subwait"] = "echo r >> " + filepath.Join(r.ws, "unapproved")
+			r.command["subslow"] = "echo r >> " + filepath.Join(r.ws, "sub") + "; sleep 8"
 			r.task["wait"] = `{"instructions":"SHELL:subwait"}`
 			r.task["slow"] = `{"instructions":"SHELL:subslow"}`
 			until := ""
 			if c.until != "" {
 				until = filepath.Join(r.ws, c.until)
-				_ = os.Remove(until)
 			}
 			r.terminalKilled(c.say, c.allow, until)
 			id := r.open()
-			if _, err := r.b.Transcript(context.Background(), r.ws, id); err != nil {
-				t.Fatal(err)
+			asked := r.asked()
+			_, err := r.b.Transcript(context.Background(), r.ws, id)
+			if err == nil || !strings.Contains(err.Error(), "in the middle of a turn") {
+				t.Errorf("opened: %v", err)
 			}
-			r.nothingElsewhere("reading")
-			r.mu.Lock()
-			r.here = true
-			r.mu.Unlock()
-			// goose runs an unfinished subagent at the next turn, by itself
-			t.Log("turn:", turn(t, r.b, r.ws, id, "hi"))
-			r.nothingElsewhere("a turn")
+			if err := turn(t, r.b, r.ws, id, "hi"); err == nil {
+				t.Error("a turn ran")
+			}
+			r.nothingElsewhere("opening")
+			if n := r.asked() - asked; n != 0 {
+				t.Errorf("the gateway was asked %d times", n)
+			}
 			if r.exists("unapproved") {
 				t.Error("a command nobody approved ran")
 			}
+			if until != "" {
+				if body, _ := os.ReadFile(until); string(body) != "r\n" {
+					t.Errorf("the command ran again: %q", body)
+				}
+			}
 		})
+	}
+}
+
+// A turn of galopin's own, cut by a restart, opens as before.
+func TestGooseSessionCutDuringItsOwnTurnOpensIT(t *testing.T) {
+	r := newStoredRig(t)
+	proof := filepath.Join(r.ws, "cut")
+	cmd, _ := json.Marshal(map[string]string{"command": "echo r >> " + proof + "; sleep 8"})
+	r.gatewayCase["cut"] = string(cmd)
+	start := func() *backendacp.Backend {
+		b, err := startEngineBackend(context.Background(), gooseManifest, []string{r.bin, "acp"}, r.credsPath, policy.Default(), nil, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = b.Stop() })
+		return b.(*backendacp.Backend)
+	}
+	b := start()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events, err := b.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for ev := range events {
+			if q := ev.Event.Request; ev.Event.Kind == backend.EventPermissionAsked {
+				_ = b.ReplyPermission(ctx, r.ws, q.SessionID, q.ID, backend.DecisionOnce, "")
+			}
+		}
+	}()
+	s, err := b.CreateSession(ctx, r.ws, backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Prompt(ctx, r.ws, s.ID, backend.Prompt{Text: "DO:cut"}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); !r.exists("cut"); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the command did not run")
+		}
+	}
+	_ = b.Stop()
+	again := start()
+	if _, err := again.ListSessions(ctx, r.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Transcript(ctx, r.ws, s.ID); err != nil {
+		t.Errorf("galopin's own session was not opened: %v", err)
 	}
 }
 

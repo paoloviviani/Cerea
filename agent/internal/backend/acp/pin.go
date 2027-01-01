@@ -11,11 +11,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"galopin/internal/backend"
+	"galopin/internal/fsutil"
 )
 
 // errNotFound is ACP's code for a session that does not exist.
@@ -27,7 +31,7 @@ const errNotPinned = backend.NotSentError("This session could not be moved to Py
 const (
 	errNotPrepared = backend.NotSentError("This session cannot be opened here: it could not be moved to Pystino's models and the asking mode first.")
 	errOwnCommands = backend.NotSentError("This session cannot be opened here: its recipe brings extensions that run a command as soon as it opens. Continue it in the terminal.")
-	errOwnRetry    = backend.NotSentError("This session cannot be opened here: its recipe runs shell commands by itself, and a turn is waiting to resume. Continue it in the terminal.")
+	errMidTurn     = backend.NotSentError("This session cannot be opened here: it stopped in the middle of a turn in the terminal, which would resume as it opens. Continue it in the terminal first.")
 )
 
 // retryRefusal is why a turn of a session whose recipe checks its own work does
@@ -191,13 +195,26 @@ func (b *Backend) noteDelegation(st *sessionState, part *backend.Part) {
 
 // storedSession is what goose's export says of a session, read without loading it.
 type storedSession struct {
-	Recipe *struct {
+	Provider string `json:"provider_name"`
+	Mode     string `json:"goose_mode"`
+	Recipe   *struct {
 		Retry      any `json:"retry"`
 		Extensions []struct {
 			Type string `json:"type"`
 		} `json:"extensions"`
 	} `json:"recipe"`
 	Conversation []struct {
+		Role     string `json:"role"`
+		Created  int64  `json:"created"`
+		Metadata struct {
+			UserVisible bool `json:"userVisible"`
+			Operations  struct {
+				Subagent struct {
+					Delivered string   `json:"delivered"`
+					Cancelled []string `json:"cancelled"`
+				} `json:"foreground_subagent"`
+			} `json:"operations"`
+		} `json:"metadata"`
 		Content []struct {
 			Type string `json:"type"`
 			ID   string `json:"id"`
@@ -207,8 +224,10 @@ type storedSession struct {
 			} `json:"data"`
 			ToolResult struct {
 				Value struct {
-					Meta struct {
-						Subagent string `json:"subagent_session_id"`
+					IsError bool `json:"isError"`
+					Meta    struct {
+						Delegated bool   `json:"foreground_subagent"`
+						Subagent  string `json:"subagent_session_id"`
 					} `json:"_meta"`
 				} `json:"value"`
 			} `json:"toolResult"`
@@ -228,21 +247,59 @@ func (s storedSession) subagents() (ids []string) {
 	return ids
 }
 
-// waiting says a tool call asked to be approved and has no result: goose resumes
-// that turn as the session loads.
-func (s storedSession) waiting() bool {
-	asked := map[string]bool{}
-	for _, m := range s.Conversation {
+// turn is where the last turn begins, and when: at the last message of the
+// user's that is shown and answers no tool call.
+func (s storedSession) turn() (start int, at int64) {
+	for i := len(s.Conversation) - 1; i >= 0; i-- {
+		m := s.Conversation[i]
+		answer := false
+		for _, c := range m.Content {
+			answer = answer || c.Type == "toolResponse"
+		}
+		if m.Role == "user" && m.Metadata.UserVisible && !answer {
+			return i, m.Created
+		}
+	}
+	return 0, 0
+}
+
+// midTurn says the last turn stopped with a tool call that waits: for its
+// approval, or for its result.
+func (s storedSession) midTurn() bool {
+	start, _ := s.turn()
+	open := map[string]bool{}
+	for _, m := range s.Conversation[start:] {
 		for _, c := range m.Content {
 			switch {
+			case c.Type == "toolRequest":
+				open[c.ID] = true
 			case c.Type == "actionRequired" && c.Data.ActionType == "toolConfirmation":
-				asked[c.Data.ID] = true
+				open[c.Data.ID] = true
 			case c.Type == "toolResponse":
-				delete(asked, c.ID)
+				delete(open, c.ID)
 			}
 		}
 	}
-	return len(asked) > 0
+	return len(open) > 0
+}
+
+// pending are the subagents goose runs again at the next turn: delegated, and
+// their end neither delivered nor cancelled.
+func (s storedSession) pending() map[string]bool {
+	ids := map[string]bool{}
+	for _, m := range s.Conversation {
+		note := m.Metadata.Operations.Subagent
+		delete(ids, note.Delivered)
+		for _, id := range note.Cancelled {
+			delete(ids, id)
+		}
+		for _, c := range m.Content {
+			if r := c.ToolResult.Value; r.Meta.Delegated && !r.IsError && r.Meta.Subagent != "" {
+				ids[r.Meta.Subagent] = true
+			}
+		}
+	}
+	return ids
 }
 
 // ownCommands says the recipe brings an extension that is a program of its own,
@@ -297,9 +354,13 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 		return errNotPrepared
 	}
 	var (
-		ids              []string // the session first
-		retry, waitingOn bool
-		seen             = map[string]bool{}
+		ids          []string // the session first
+		retry, ours  bool
+		seen         = map[string]bool{}
+		pending      map[string]bool
+		asGalopinSet = func(s storedSession) bool {
+			return s.Provider == b.cfg.PinProvider && (b.cfg.ForceMode == "" || s.Mode == b.cfg.ForceMode)
+		}
 	)
 	for next := []string{st.id}; len(next) > 0; next = next[1:] {
 		id := next[0]
@@ -319,12 +380,16 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 		}
 		retry = retry || s.Recipe != nil && s.Recipe.Retry != nil
 		if id == st.id {
-			waitingOn = s.waiting()
+			_, at := s.turn()
+			ours, pending = b.turns.ran(id, at), s.pending()
+		}
+		// goose goes on with a turn that stopped at a tool call: only with one
+		// galopin ran itself, on the gateway and asking
+		if (id == st.id || pending[id]) && s.midTurn() && !(ours && asGalopinSet(s)) {
+			b.cfg.Logf("acp: session %s: not loaded: %s stopped in the middle of a turn elsewhere", st.id, id)
+			return errMidTurn
 		}
 		ids, next = append(ids, id), append(next, s.subagents()...)
-	}
-	if retry && waitingOn {
-		return errOwnRetry
 	}
 	want := b.wantModel(st)
 	if want == "" {
@@ -383,4 +448,43 @@ func (b *Backend) prepare(ctx context.Context, conn *rpcConn, id string, subagen
 		}
 	}
 	return nil
+}
+
+// turnLog is when galopin last started a turn in each session, kept across
+// restarts: the proof that a turn cut short was galopin's own.
+type turnLog struct {
+	mu   sync.Mutex
+	path string // "": in memory
+	at   map[string]int64
+}
+
+func (l *turnLog) load(path string) {
+	l.path, l.at = path, map[string]int64{}
+	if body, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(body, &l.at) // unreadable: no turn is known
+	}
+}
+
+func (l *turnLog) started(id string, logf func(string, ...any)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.at[id] = time.Now().Unix()
+	if l.path == "" {
+		return
+	}
+	body, err := json.Marshal(l.at)
+	if err == nil {
+		err = fsutil.WriteFileAtomic(l.path, body, 0o600)
+	}
+	if err != nil {
+		logf("acp: keeping the record of turns: %v", err)
+	}
+}
+
+// ran says the turn that began at that time is the one galopin started.
+func (l *turnLog) ran(id string, began int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	at, ok := l.at[id]
+	return ok && began >= at-2 && began <= at+30
 }
