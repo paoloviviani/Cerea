@@ -362,7 +362,9 @@ func TestAPairedAgentTooOldIsSaidToBeUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &agentStarter{credsPath: filepath.Join(dir, "credentials.json"), paired: engineOpencode,
-		configured: func(context.Context, agentFound) (runningBackend, error) { return &fxRunningBackend{&fxStubBackend{}}, nil }}
+		configured: func(context.Context, agentFound) (runningBackend, error) {
+			return &fxRunningBackend{&fxStubBackend{}}, nil
+		}}
 	_, _, detail, err := s.start(context.Background(), agentFound{engine: engineOpencode, cmd: []string{bin}, own: true})
 	want := "opencode 2.4.3 is older than galopin was tested with (" + testedVersion(engineOpencode) + "). It is used, but update it."
 	if err != nil || detail != want {

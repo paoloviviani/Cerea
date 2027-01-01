@@ -147,6 +147,23 @@ func TestOpenElsewhereByTime(t *testing.T) {
 	check("changed since our turn", true)
 }
 
+// Reading a session is not a write of ours: it cannot hide a terminal's.
+func TestOpeningASessionHidesNoChange(t *testing.T) {
+	var at atomic.Int64
+	at.Store(time.Now().Unix())
+	b, _ := newTestBackendCfg(t, false, func(c *Config) { c.ElsewhereWindow = 2 * time.Minute }, listing("ext", &at))
+	ctx := context.Background()
+	if _, _, err := b.ListSessionsComplete(ctx, "/w"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Transcript(ctx, "/w", "ext"); err != nil {
+		t.Fatal(err)
+	}
+	if !b.OpenElsewhere(ctx, "/w", "ext") {
+		t.Error("opening it hid the change")
+	}
+}
+
 // Vibe's answer for a session another Vibe has open.
 func TestALockedSessionCannotBeForced(t *testing.T) {
 	old := openBusyDelays
@@ -172,16 +189,29 @@ func TestALockedSessionCannotBeForced(t *testing.T) {
 func TestOwnWritesSurviveARestart(t *testing.T) {
 	var at atomic.Int64
 	plan := filepath.Join(t.TempDir(), "plan.json")
+	var fake *fakeAgent // the last one started
 	start := func() *Backend {
-		b, _ := newTestBackendCfg(t, false, func(c *Config) {
+		b, fa := newTestBackendCfg(t, false, func(c *Config) {
 			c.ElsewhereWindow, c.PlanPath = 2*time.Minute, plan
 		}, listing("sess-1", &at))
+		fake = fa
 		return b
 	}
 	ctx := context.Background()
 	first := start()
-	if _, err := first.CreateSession(ctx, "/w", backend.CreateSessionOptions{}); err != nil {
+	// Only a turn of ours is a write: this one is over when it is idle again.
+	if err := first.Prompt(ctx, "/w", "sess-1", backend.Prompt{Text: "x"}); err != nil {
 		t.Fatal(err)
+	}
+	pr := <-fake.promptReqs
+	fake.respond(pr.id, map[string]any{"stopReason": "end_turn"})
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if got, err := first.GetSession(ctx, "/w", "sess-1"); err == nil && got.Status == backend.StatusIdle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the turn did not end")
+		}
 	}
 	at.Store(time.Now().Unix())
 	if start().OpenElsewhere(ctx, "/w", "sess-1") {
