@@ -294,6 +294,8 @@ type engineTemplateData struct {
 	UserProviders string
 	UserModels    []vibeUserModel
 	AllowedIDs    []string
+	// SessionDir is where Vibe keeps sessions, "" for its own default.
+	SessionDir string
 	// SkillPaths are the folders Vibe loads the user's own skills from.
 	SkillPaths []string
 	// WebSearch leaves Vibe's web_search tool on: with the engine's own providers,

@@ -116,9 +116,6 @@ type runOptions struct {
 	agentUnavailable string
 	opencodeBin      string
 	opencodeConfig   string
-	// ownStore gives opencode a database of galopin's: set for one that is only
-	// discovered. Once there is one it stays in use.
-	ownStore bool
 	// userSetup runs opencode on the user's own setup, with offerConfig's
 	// gateway provider offered beside theirs.
 	userSetup   bool
@@ -672,12 +669,7 @@ func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol po
 		// galopin's own agent-coordination tools are installed unless the
 		// machine's policy opts out; denied leaves OPENCODE_CONFIG_DIR alone.
 		toolsDir := agentToolsDir(pol, stateDir)
-		db := opencodeDB(stateDir, opts.ownStore)
-		if db == "" {
-			if err := os.WriteFile(filepath.Join(stateDir, sharedOpencodeMark), nil, 0o600); err != nil {
-				logf("warning: %v", err)
-			}
-		}
+		db := opencodeDB(stateDir)
 		ocBackend := backendopencode.New(backendopencode.Config{
 			Bin:         opts.opencodeBin,
 			DB:          db,

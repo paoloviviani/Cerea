@@ -12,6 +12,9 @@ managed_shell_tools_enabled = false
 applied_migrations = ["bash_read_only_defaults_v1"]
 outside_workdir = "ask"
 default_approval_policy = {{toml .SafeMode}}
+{{if .SessionDir}}# The user's own session store: one list, here and in a terminal.
+session_logging = { save_dir = {{toml .SessionDir}} }
+{{end -}}
 {{if .SkillPaths}}# The user's own skills, the first of a name winning. A repository's are not loaded.
 skill_paths = {{tomls .SkillPaths}}
 {{end -}}

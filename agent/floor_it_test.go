@@ -1,10 +1,16 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	backendopencode "galopin/internal/backend/opencode"
 	"galopin/internal/permrules"
 )
 
@@ -83,4 +89,55 @@ func TestFloorEveryAgentAsksAndReadOnlyAgentsKeepTheirDenies(t *testing.T) {
 		t.Errorf("zed write: ask=%v part=%+v, want its own deny", ask, part)
 	}
 	r.idle(z, mark)
+}
+
+// An "always" the user once answered, in the database now shared with them, is
+// left where it is, and the same call still asks here.
+func TestASavedApprovalIsKeptAndStillAsked(t *testing.T) {
+	var cfg backendopencode.Config
+	r := newPermRig(t, permRigOpts{file: map[string]any{"bash": "ask"}, saveConfig: &cfg})
+	s := r.session("saved", "build")
+	r.setMode(s, "ask")
+	call := map[string]any{"command": "touch one", "description": "x"}
+	ask, _, mark := r.tryCall(s, "bash", call)
+	if ask == nil {
+		t.Fatal("no ask")
+	}
+	// As the user's own terminal answers it.
+	api := func(method, path, body string) string {
+		req, _ := http.NewRequestWithContext(r.ctx, method, fmt.Sprintf("http://127.0.0.1:%d%s", r.port, path), strings.NewReader(body))
+		req.SetBasicAuth("opencode", r.password)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		out, _ := io.ReadAll(res.Body)
+		if res.StatusCode >= 300 {
+			t.Fatalf("%s %s: %s %s", method, path, res.Status, out)
+		}
+		return string(out)
+	}
+	api(http.MethodPost, "/api/session/"+s.ID+"/permission/"+ask.ID+"/reply", `{"decision":"always"}`)
+	r.idle(s, mark)
+	saved := "/api/permission/saved?location[directory]=" + url.QueryEscape(r.work)
+	if !strings.Contains(api(http.MethodGet, saved, ""), "touch") {
+		t.Fatalf("nothing was saved: %s", api(http.MethodGet, saved, ""))
+	}
+	again, _, mark := r.tryCall(s, "bash", call)
+	if again == nil {
+		t.Fatal("ran without asking on the saved approval")
+	}
+	r.reply(s, again.ID, "once")
+	r.idle(s, mark)
+	// A start of galopin's leaves it too.
+	_ = r.oc.Stop()
+	r.oc = backendopencode.New(cfg)
+	if err := r.oc.Start(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := api(http.MethodGet, saved, ""); !strings.Contains(got, "touch") {
+		t.Errorf("the user's approval is gone: %s", got)
+	}
 }

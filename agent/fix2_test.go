@@ -149,29 +149,6 @@ func TestAProbeThatHangsIsRememberedForAWhile(t *testing.T) {
 	}
 }
 
-func TestOpencodeOncePairedKeepsItsStore(t *testing.T) {
-	root := t.TempDir()
-	state, creds := filepath.Join(root, "state"), filepath.Join(root, "cfg", "credentials.json")
-	if opencodeWasPaired(state, creds) {
-		t.Fatal("never paired")
-	}
-	if err := os.MkdirAll(state, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(state, sharedOpencodeMark), "")
-	if !opencodeWasPaired(state, creds) {
-		t.Error("it ran here as the pairing's")
-	}
-	os.Remove(filepath.Join(state, sharedOpencodeMark))
-	if err := os.MkdirAll(filepath.Dir(creds), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, defaultOpencodeConfigPath(creds), "{}")
-	if !opencodeWasPaired(state, creds) {
-		t.Error("enroll wrote its config")
-	}
-}
-
 func TestTheVersionWarningSurvivesARecovery(t *testing.T) {
 	h, backs := fakeHost(t, engineOpencode, []string{engineOpencode}, nil)
 	start := h.start

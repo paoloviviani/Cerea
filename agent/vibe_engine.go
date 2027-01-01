@@ -6,7 +6,7 @@ package main
 //	<state dir>/vibe/                 VIBE_HOME of the supervised vibe-acp
 //	  config.toml                     galopin's provider, the gateway's models,
 //	                                  telemetry off, the tool-permission floor
-//	  logs/session/                   Vibe's own session store (galopin's, not shared)
+//	  (sessions are the user's own store, see carry.go)
 //	  trusted_folders.toml            Vibe's own, left empty: no repository is trusted
 //
 // Everything Vibe reads that could change what it does (its config, its trust
@@ -169,6 +169,37 @@ func withVibeSkills() func(*engineTemplateData) {
 	}
 }
 
+func withVibeSessions(home string) func(*engineTemplateData) {
+	return func(d *engineTemplateData) { d.SessionDir = vibeSessionStore(home) }
+}
+
+// pinVibeSessions makes an existing config.toml name the session store: a config
+// a skipped model refresh left may predate it.
+func pinVibeSessions(home string) error {
+	path := filepath.Join(home, "config.toml")
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out := vibeSessionLine.ReplaceAllString(string(body), "")
+	if dir := vibeSessionStore(home); dir != "" {
+		// Before the first table: a key after one would belong to it.
+		line := "session_logging = { save_dir = " + tomlString(dir) + " }\n"
+		if loc := tomlTable.FindStringIndex(out); loc != nil {
+			out = out[:loc[0]] + line + out[loc[0]:]
+		} else {
+			out += line
+		}
+	}
+	if out == string(body) {
+		return nil
+	}
+	return writeFileAtomic(path, []byte(out), 0o600)
+}
+
 // vibeModel is one entry of the generated models list.
 type vibeModel struct {
 	ID      string
@@ -276,7 +307,7 @@ func writeVibeEngineConfig(home string, creds *credentials, models []gatewayMode
 // writeVibeEngineConfigWith is writeVibeEngineConfig for a machine whose policy may
 // keep Vibe's own providers, with the models in own, and with them web_search (webSearch, ignored without them).
 func writeVibeEngineConfigWith(home string, creds *credentials, models []gatewayModel, own vibeOwnList, webSearch bool) error {
-	if err := vibeManifest.writeConfig(home, creds, models, withVibeMistral(own, webSearch), withVibeSkills()); err != nil {
+	if err := vibeManifest.writeConfig(home, creds, models, withVibeMistral(own, webSearch), withVibeSkills(), withVibeSessions(home)); err != nil {
 		return err
 	}
 	return writeVibeExtras(home, vibeModels(models), own)
@@ -382,8 +413,9 @@ var (
 	vibeModelName = regexp.MustCompile(`(?m)^name = (.*)$`)
 	vibeAllowed   = regexp.MustCompile(`(?m)^allowed_models = .*$`)
 
-	tomlTable      = regexp.MustCompile(`(?m)^\s*\[`)
-	vibeShellTools = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=.*\n?`)
+	tomlTable       = regexp.MustCompile(`(?m)^\s*\[`)
+	vibeShellTools  = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=.*\n?`)
+	vibeSessionLine = regexp.MustCompile(`(?m)^session_logging = .*\n`)
 )
 
 // pinVibeShellTools makes an existing config.toml say managed_shell_tools_enabled = false.

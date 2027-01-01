@@ -237,29 +237,13 @@ func gooseUserConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "goose"), nil
 }
 
-// ownGooseSessionsMark says goose's store under galopin's root is galopin's own,
-// and stays so.
+// ownGooseSessionsMark says the store under galopin's root is galopin's own, as
+// it once was for a goose only discovered; carry.go moves it to the user's.
 const ownGooseSessionsMark = "own-sessions"
-
-// keepOwnGooseSessions gives a goose that is only discovered a session store of
-// its own, not the user's. One linked to the user's store by an earlier pairing
-// keeps that link: its sessions are there.
-func keepOwnGooseSessions(root string) error {
-	sessions := filepath.Join(root, "data", "sessions")
-	if fi, err := os.Lstat(sessions); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return nil
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.MkdirAll(sessions, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(root, "data", ownGooseSessionsMark), nil, 0o600)
-}
 
 // linkGooseSessions makes <root>/data/sessions a symlink to the user's own
 // session store, so galopin's sessions and the user's are one list; unless this
-// root has had a store of its own.
+// root still has a store of its own.
 func linkGooseSessions(root string) error {
 	if _, err := os.Stat(filepath.Join(root, "data", ownGooseSessionsMark)); err == nil {
 		return nil

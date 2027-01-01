@@ -20,30 +20,15 @@ import (
 // credentials, for an opencode that is not the pairing's engine.
 const agentOpencodeConfigName = "opencode-agent.json"
 
-// agentOpencodeDB is the database of an opencode that is not the pairing's: the
-// user's own holds their sessions and saved approvals, which are not galopin's
-// to read, delete or obey.
+// agentOpencodeDB is the database galopin once kept apart for an opencode that
+// was not the pairing's; carry.go moves its sessions to the user's own.
 const agentOpencodeDB = "opencode-agent.db"
 
-// sharedOpencodeMark records that opencode ran here on the user's own database,
-// as the pairing's: its sessions are there, should it later be only discovered.
-const sharedOpencodeMark = "opencode-shared"
-
-// opencodeWasPaired says opencode was once the pairing's here: it ran so, or
-// enroll wrote its config.
-func opencodeWasPaired(stateDir, credsPath string) bool {
-	for _, p := range []string{filepath.Join(stateDir, sharedOpencodeMark), defaultOpencodeConfigPath(credsPath)} {
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// opencodeDB is the database to run opencode on, "" for the user's own.
-func opencodeDB(stateDir string, own bool) string {
+// opencodeDB is the database to run opencode on, "" for the user's own: the
+// old one only while its sessions could not be carried over.
+func opencodeDB(stateDir string) string {
 	path := filepath.Join(stateDir, agentOpencodeDB)
-	if _, err := os.Stat(path); err != nil && !own {
+	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
 	return path
@@ -110,6 +95,8 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 	opts := s.opts
 	home, _ := os.UserHomeDir()
 	protect := diffProtect(machineProtected(home, s.stateDir, s.credsPath, opts.issuedConfig))
+	// Before anything reads or writes the store.
+	carrySessions(ctx, f.engine, f.cmd, s.credsPath, s.stateDir)
 	switch f.engine {
 	case engineOpencode:
 		pol := s.pol
@@ -121,7 +108,6 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 				return nil, err
 			}
 		}
-		opts.ownStore = f.engine != s.paired && !opencodeWasPaired(s.stateDir, s.credsPath)
 		if f.userSetup {
 			// The config written above is only where the gateway's provider is read.
 			opts.userSetup, opts.offerConfig, opts.opencodeConfig = true, opts.opencodeConfig, ""
@@ -138,11 +124,6 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 		if f.engine == s.paired {
 			s.refresh(ctx, f.engine)
 		} else {
-			if f.engine == engineGoose {
-				if err := keepOwnGooseSessions(gooseRootFor(s.credsPath)); err != nil {
-					return nil, err
-				}
-			}
 			if err := s.writeEngineConfig(ctx, f.engine); err != nil {
 				return nil, err
 			}

@@ -1,11 +1,7 @@
 package opencode
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,28 +211,5 @@ func TestEveryAgentBlockEndsWithTheMachineDenies(t *testing.T) {
 	}
 	if d := machineDenies(floorBackend(true).cfg, nil); strings.Join(d, " ") != "execute" {
 		t.Errorf("the plugin denies %v on a machine with subagents and no file denies", d)
-	}
-}
-
-// opencode 2's saved ("always") approvals are project-wide standing allows beneath galopin's
-// selector and ceiling: the floor check reports and deletes them.
-func TestSavedApprovalsAreReportedAndDeleted(t *testing.T) {
-	var deleted []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/permission/saved":
-			_, _ = io.WriteString(w, `{"data":[{"id":"psv_1","action":"shell","resource":"make *"}]}`)
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/permission/saved/"):
-			deleted = append(deleted, strings.TrimPrefix(r.URL.Path, "/api/permission/saved/"))
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	b := fakeServerBackend(t, srv)
-	got := b.dropSavedApprovals(context.Background())
-	if len(got) != 1 || got[0] != "saved:bash make *" || len(deleted) != 1 || deleted[0] != "psv_1" {
-		t.Errorf("reported %v, deleted %v", got, deleted)
 	}
 }

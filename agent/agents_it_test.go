@@ -449,9 +449,9 @@ func TestThreeAgentsIT(t *testing.T) {
 	}
 }
 
-// A discovered opencode keeps its sessions and approvals in a database of
-// galopin's, and the user's is not so much as created.
-func TestDiscoveredOpencodeHasItsOwnStoreIT(t *testing.T) {
+// A database galopin kept apart is copied into the user's own, with the
+// session's id and folder, and kept.
+func TestOpencodeSessionsAreCarriedOverIT(t *testing.T) {
 	if os.Getenv("GALOPIN_AGENTS_IT") != "1" {
 		t.Skip("set GALOPIN_AGENTS_IT=1 (opencode on PATH) to run")
 	}
@@ -472,6 +472,7 @@ func TestDiscoveredOpencodeHasItsOwnStoreIT(t *testing.T) {
 	for _, name := range []string{"OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_DB"} {
 		t.Setenv(name, "")
 	}
+	os.Unsetenv("OPENCODE_DB") // opencode does not start on an empty one
 	state := filepath.Join(root, "state")
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
@@ -479,18 +480,37 @@ func TestDiscoveredOpencodeHasItsOwnStoreIT(t *testing.T) {
 	pol := policy.Default()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	b, err := startBackend(ctx, &runOptions{opencodeBin: bin, ownStore: true}, state, pol, policy.NewLive(pol.Permission), t.Logf)
+	db := filepath.Join(state, agentOpencodeDB)
+	writeFile(t, db, "")
+	start := func() runningBackend {
+		b, err := startBackend(ctx, &runOptions{opencodeBin: bin}, state, pol, policy.NewLive(pol.Permission), t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	ws := t.TempDir()
+	apart := start()
+	made, err := apart.CreateSession(ctx, ws, backend.CreateSessionOptions{Title: "it"})
+	apart.Stop()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Stop()
-	if _, err := b.CreateSession(ctx, t.TempDir(), backend.CreateSessionOptions{Title: "it"}); err != nil {
-		t.Fatal(err)
+	for range 2 { // and nothing to do the second time
+		if err := carryOpencodeSessions(ctx, bin, state); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(state, agentOpencodeDB)); err != nil {
-		t.Errorf("galopin's database: %v", err)
+	if _, err := os.Stat(db); err == nil {
+		t.Error("galopin's database is still in use")
 	}
-	if m, _ := filepath.Glob(filepath.Join(root, "data", "opencode", "*.db")); len(m) != 0 {
-		t.Errorf("the user's database was made: %v", m)
+	if _, err := os.Stat(db + carriedSuffix); err != nil {
+		t.Errorf("the source was not kept: %v", err)
+	}
+	mine := start()
+	defer mine.Stop()
+	got, err := mine.ListSessions(ctx, ws)
+	if err != nil || len(got) != 1 || got[0].ID != made.ID || got[0].Title != "it" {
+		t.Errorf("the user's sessions of %s = %+v %v, want %s", ws, got, err, made.ID)
 	}
 }

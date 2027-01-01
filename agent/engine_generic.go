@@ -182,6 +182,9 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// rewritten while Vibe runs: a new session reads it again, an open one when told to
 		cfg.ModelsCurrent, cfg.ReloadCommand = true, "/reload"
 		// a skipped or failed model refresh leaves an older config.toml
+		if err := pinVibeSessions(home); err != nil {
+			return fmt.Errorf("naming Vibe's session store: %w", err)
+		}
 		if err := pinVibeShellTools(home); err != nil {
 			return fmt.Errorf("turning Vibe's managed shell tools off: %w", err)
 		}
