@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -520,5 +522,67 @@ func TestMachineUpgradeHasItsOwnOpTimeout(t *testing.T) {
 	}
 	if got := opTimeout(cfg, "session.list"); got != cfg.DefaultOpTimeout {
 		t.Fatalf("other ops keep the default, got %s", got)
+	}
+}
+
+// welcome.features.ownModels reaches the machine before anything that came
+// with the welcome; a welcome awaiting confirmation that leaves it out says
+// nothing.
+func TestWelcomeCarriesOwnModels(t *testing.T) {
+	for _, c := range []struct {
+		name, status string
+		features     map[string]any
+		want         []string
+	}{
+		{"off", "paired", map[string]any{"ownModels": false}, []string{"false"}},
+		{"older Cerea", "paired", nil, []string{"none"}},
+		{"pending, silent", "pending", nil, nil},
+		{"pending, off", "pending", map[string]any{"ownModels": false}, []string{"false"}},
+	} {
+		got := make(chan string, 4)
+		welcomed := make(chan struct{})
+		srv := newFakeCereaServer(t, func(sc *serverConn, _ *http.Request) {
+			sc.readType("hello")
+			welcome := map[string]any{"type": "welcome", "deviceId": "d", "status": c.status}
+			if c.features != nil {
+				welcome["features"] = c.features
+			}
+			sc.send(welcome)
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		l := New(Config{
+			CereaOrigin: srv.URL, MachineID: "m", MachineName: "n", Cred: &fakeCred{token: "t"},
+			Hello:   func() Hello { return Hello{} },
+			Handler: &fakeHandler{calls: make(chan string, 1)},
+			OnOwnModels: func(v *bool) {
+				if v == nil {
+					got <- "none"
+					return
+				}
+				got <- strconv.FormatBool(*v)
+			},
+			OnWelcome: func() {
+				select {
+				case welcomed <- struct{}{}:
+				default:
+				}
+			},
+		})
+		done := make(chan struct{})
+		go func() { defer close(done); _ = l.Run(ctx) }()
+		select {
+		case <-welcomed:
+		case <-time.After(4 * time.Second):
+			t.Fatalf("%s: never welcomed", c.name)
+		}
+		cancel()
+		<-done
+		var seen []string
+		if len(got) > 0 {
+			seen = []string{<-got}
+		}
+		if !slices.Equal(seen, c.want) {
+			t.Errorf("%s: told %v, want %v", c.name, seen, c.want)
+		}
 	}
 }

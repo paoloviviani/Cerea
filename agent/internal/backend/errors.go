@@ -5,6 +5,10 @@ import (
 	"errors"
 )
 
+// ErrNoPlan refuses Plan where it cannot be guaranteed (Capabilities.NoPlan).
+var ErrNoPlan = errors.New("This agent's own settings can let it change things without asking, so Plan cannot be guaranteed here. " +
+	"Use Ask, or use Cerea's settings for this agent.")
+
 // ErrSessionBusy is returned by a backend whose Prompt cannot run while the
 // session is mid-turn (the ACP adapter: a second session/prompt would
 // overwrite the turn ids the first one is still streaming under). Backends

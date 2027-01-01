@@ -30,10 +30,12 @@ func enginesOf(backs ...backend.Backend) *engineSet {
 	return e
 }
 
-// add puts a backend that became ready into the set.
+// add puts a backend that became ready into the set, in the place of an earlier
+// one of the same id (an agent started again).
 func (e *engineSet) add(b backend.Backend, rank func(backend.Backend) int) {
+	id := b.ID()
 	e.mu.Lock()
-	e.list = append(e.list, b)
+	e.list = append(slices.DeleteFunc(e.list, func(o backend.Backend) bool { return o.ID() == id }), b)
 	e.mu.Unlock()
 	e.arrange(rank)
 }

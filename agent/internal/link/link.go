@@ -106,6 +106,9 @@ type PolicyInfo struct {
 	Permission      PermissionInfo `json:"permission"`
 	WorkspaceRoots  []string       `json:"workspaceRoots"`
 	AllowFreeModels bool           `json:"allowFreeModels"`
+	// OwnModelsPaired: the computer was paired with "Force Pystino models" off.
+	// AllowFreeModels is what holds now: paired so and allowed by Cerea.
+	OwnModelsPaired bool `json:"ownModelsPaired,omitempty"`
 	// Files and FileWrite are not settings: a computer that runs coding agents
 	// always sends "read" and "allowed", a connectors-only one "off" and
 	// "denied" (PROTOCOL.md §5). An older Cerea requires these words.
@@ -219,7 +222,10 @@ type Config struct {
 	// OnWelcome, when set, runs as each connection's welcome arrives, on the same goroutine as
 	// Hello.
 	OnWelcome func()
-	Handler   Handler
+	// OnOwnModels, when set, is told welcome.features.ownModels (nil: not sent),
+	// before anything that came with the welcome is handled.
+	OnOwnModels func(*bool)
+	Handler     Handler
 	// Binary is consulted for every inbound binary frame (term.input,
 	// term.ack). Left nil on a build/config with no terminal support, in
 	// which case inbound binary frames are simply dropped.
@@ -719,6 +725,7 @@ func (l *Link) runConn(connCtx context.Context, conn *websocket.Conn, connCancel
 		Status   string `json:"status"`
 		Features struct {
 			MachineCalls []string `json:"machineCalls"`
+			OwnModels    *bool    `json:"ownModels"`
 		} `json:"features"`
 	}
 	// A server may put a frame of its own (a req about a session it is
@@ -755,6 +762,10 @@ func (l *Link) runConn(connCtx context.Context, conn *websocket.Conn, connCancel
 			return fmt.Errorf("expected welcome, got %q", head.Type)
 		}
 		early = append(early, raw)
+	}
+	// A welcome still awaiting confirmation says nothing by leaving it out.
+	if l.cfg.OnOwnModels != nil && (welcome.Features.OwnModels != nil || welcome.Status == "paired") {
+		l.cfg.OnOwnModels(welcome.Features.OwnModels)
 	}
 	l.setPaired(welcome.Status == "paired")
 	l.mu.Lock()

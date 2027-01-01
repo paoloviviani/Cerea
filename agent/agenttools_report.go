@@ -700,7 +700,7 @@ func (at *agentTools) flush(spawner string) {
 	// report is what A is waiting for), so it is reported too. Set before the
 	// Prompt: the busy event can arrive before it returns.
 	wasPending := at.markDeliveryTurn(spawner)
-	if err := at.mc.backFor(spawner).Prompt(ctx, dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
+	if err := at.mc.send(ctx, at.mc.backFor(spawner), dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
 		at.unmarkDeliveryTurn(spawner, wasPending)
 		if errors.Is(err, backend.ErrNotSent) {
 			// not a try: it stays queued, for later and the next idle

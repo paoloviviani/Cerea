@@ -51,6 +51,9 @@ func inferOwnProviders(pol *policy.Policy, creds *credentials, protected decide.
 	pol.AllowEngineProviders = &kept
 }
 
+// ownModelsFileName keeps welcome.features.ownModels in the state directory.
+const ownModelsFileName = "own-models"
+
 // loadMachinePolicy is policy.json as `run` and `policy show` read it: with what an older
 // one leaves to the pairing's opencode.json, and whether a project's own setup loads.
 // creds may be nil.
@@ -59,6 +62,7 @@ func loadMachinePolicy(stateDir string, creds *credentials) (policy.Policy, erro
 	if err != nil {
 		return pol, err
 	}
+	pol.Cerea = policy.LoadOwnModelsGate(filepath.Join(stateDir, ownModelsFileName))
 	home, _ := os.UserHomeDir()
 	inferOwnProviders(&pol, creds, decide.NewProtected(home, stateDir))
 	if creds != nil && creds.Mode != modeConnectors {
@@ -73,8 +77,8 @@ func loadMachinePolicy(stateDir string, creds *credentials) (policy.Policy, erro
 func applyProjectRules(pol *policy.Policy, engine string) {
 	opencode := engine == "" || engine == engineOpencode
 	current := pol.PairingRules >= policy.CurrentPairingRules
-	pol.ProjectConfigOff = opencode && pol.OwnProviders() && !current
-	pol.UnpinnedProject = opencode && pol.OwnProviders() && current
+	pol.ProjectConfigOff = opencode && pol.OwnPaired() && !current
+	pol.UnpinnedProject = opencode && pol.OwnPaired() && current
 	if pol.ProjectConfigOff {
 		fmt.Fprintln(os.Stderr, "warning: a project's own setup is not loaded on this computer, because it keeps opencode's own providers "+
 			"and was paired before this was allowed. Pair this computer again to load it.")

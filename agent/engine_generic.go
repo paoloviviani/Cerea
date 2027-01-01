@@ -118,6 +118,52 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 	return acpBackend, nil
 }
 
+// startUserEngine starts an ACP engine on the user's own setup (ADR 0180): their
+// program, configuration home, environment, keys, sign-in, MCP servers and
+// skills, as if started in a terminal. Nothing of theirs is written. galopin
+// adds its tools to each session and decides the asks the agent raises.
+func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, credsPath string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
+	home := m.homeFor(credsPath)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, err
+	}
+	cfg := m.userConfig(cmd, pol, protect, logf)
+	cfg.Env = os.Environ()
+	// galopin's own record, kept where Cerea's setup keeps it, so that a session
+	// put on Plan there is not forgotten here.
+	cfg.PlanPath = filepath.Join(home, planSessionsFile)
+	acpBackend := backendacp.New(cfg)
+	if err := acpBackend.Start(ctx); err != nil {
+		_ = acpBackend.Stop()
+		return nil, fmt.Errorf("starting %s: %w", m.DisplayName, err)
+	}
+	return acpBackend, nil
+}
+
+// userConfig is the ACP backend's Config on the user's own setup: no mode is
+// hidden or forced, and no model is the gateway's.
+func (m *engineManifest) userConfig(cmd []string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) backendacp.Config {
+	return backendacp.Config{
+		Command:         cmd,
+		StartupTimeout:  90 * time.Second,
+		Tools:           pol.AgentToolsAllowed(),
+		Protect:         protect,
+		SessionMeta:     m.Flags.SessionMeta,
+		CompactCommand:  m.Flags.CompactCommand,
+		Efforts:         m.Flags.Efforts,
+		MCPHTTP:         m.Flags.MCPHTTP,
+		Rewind:          m.Flags.Rewind,
+		Fork:            m.Flags.Fork,
+		DeleteExtension: m.Flags.DeleteExtension,
+		Subagents:       m.Flags.Subagents,
+		HiddenCommands:  m.Flags.HiddenCommands,
+		FreeModes:       append([]string{m.Modes.Safe}, m.Modes.Hidden...),
+		// Their own "always allow" runs a call without an ask in any mode.
+		NoPlan: true,
+		Logf:   func(format string, args ...any) { logf(format, args...) },
+	}
+}
+
 // prepare runs the manifest's model source and named extensions on cfg: the only
 // engine-private code on the start path.
 func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) error {
@@ -163,6 +209,11 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			}
 			cfg.ErrorHint = vibeErrorHint
 			cfg.ModelErrorHint = vibeModelErrorHint(home)
+		} else if pol.OwnPaired() {
+			// Cerea switched outside models off: a config the refresh did not rewrite still has them.
+			if err := dropVibeMistral(home); err != nil {
+				return fmt.Errorf("taking Vibe's own models out of its config: %w", err)
+			}
 		}
 	}
 	for _, e := range m.Extensions {

@@ -271,6 +271,11 @@ func (a *auditLogger) agentsSetDefault(engine string) {
 	a.write(map[string]any{"action": "agents.setDefault", "engine": engine})
 }
 
+// agentsSetSetup records whose settings an agent was put on.
+func (a *auditLogger) agentsSetSetup(engine, setup string) {
+	a.write(map[string]any{"action": "agents.setSetup", "engine": engine, "setup": setup})
+}
+
 // profilesSet records the machine's delegate profiles being replaced from the
 // panel: how many there are and which is the default ("" for none). Model ids
 // are not secret but are not needed in the row.

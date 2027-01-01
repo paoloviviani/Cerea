@@ -379,7 +379,7 @@ func (at *agentTools) coordSend(ctx context.Context, a coordArgs) (any, *link.Op
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := at.mc.backFor(a.SessionID).Prompt(ctx, target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := at.mc.send(ctx, at.mc.backFor(a.SessionID), target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the message was not accepted: %v", err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, a.SessionID, "ok")
@@ -471,7 +471,7 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := back.Prompt(ctx, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := at.mc.send(ctx, back, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, child.ID, "ok")

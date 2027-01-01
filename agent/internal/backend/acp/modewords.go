@@ -40,3 +40,8 @@ func (b *Backend) LacksMode(ctx context.Context, workspaceDir, sessionID, modeID
 
 // SafeMode implements backend.OwnModes.
 func (b *Backend) SafeMode() string { return b.cfg.ForceMode }
+
+// Restricts implements backend.OwnModes.
+func (b *Backend) Restricts(mode string) bool {
+	return mode != "" && mode != "build" && mode != b.cfg.ForceMode && !slices.Contains(b.cfg.FreeModes, mode)
+}

@@ -122,11 +122,19 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 			}
 		}
 		opts.ownStore = f.engine != s.paired && !opencodeWasPaired(s.stateDir, s.credsPath)
-		ignoreUnpinnedProjectConfig(&pol, opts.opencodeConfig, logf)
+		if f.userSetup {
+			// The config written above is only where the gateway's provider is read.
+			opts.userSetup, opts.offerConfig, opts.opencodeConfig = true, opts.opencodeConfig, ""
+		} else {
+			ignoreUnpinnedProjectConfig(&pol, opts.opencodeConfig, logf)
+		}
 		opts.backendKind, opts.opencodeBin = "opencode", f.cmd[0]
 		return startBackend(ctx, &opts, s.stateDir, pol, s.live, logf)
 	default:
 		m := manifestEngine(f.engine)
+		if f.userSetup {
+			return startUserEngine(ctx, m, f.cmd, s.credsPath, s.pol, protect, logf)
+		}
 		if f.engine == s.paired {
 			s.refresh(ctx, f.engine)
 		} else {
@@ -173,7 +181,7 @@ func refreshAtStart(ctx context.Context, engine string, opts *runOptions, creds 
 // keepVibeOwnModels refreshes the user's own Mistral models while Vibe runs.
 // Once per run of galopin, not once per try at starting Vibe.
 func keepVibeOwnModels(ctx context.Context, engine string, opts *runOptions, creds credentials, credsPath string, pol policy.Policy, sh *shim) {
-	if engine != engineVibe || opts.noRefreshModels || opts.noShim || !pol.OwnProviders() {
+	if engine != engineVibe || opts.noRefreshModels || opts.noShim || !pol.OwnPaired() {
 		return
 	}
 	go refreshVibeOwnModelsLoop(ctx, vibeHomeFor(credsPath), vibeOwnModelsEvery, func(ctx context.Context) error {

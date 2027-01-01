@@ -32,6 +32,10 @@ func (mc *machine) attach(ctx context.Context, b backend.Backend) {
 	}
 	mc.auditDroppedExceptions(b)
 	mc.trackBackend(ctx, b)
+	// An agent started again: what is held of its sessions is read anew.
+	for _, id := range mc.sessionsOf(b) {
+		mc.mat.Reseed(id)
+	}
 	mc.answerPendingOf(ctx, b)
 }
 
@@ -139,6 +143,49 @@ func (mc *machine) agentsAnswer() agentsAnswer {
 }
 
 func (mc *machine) opAgentsList() (any, *link.OpError) { return mc.agentsAnswer(), nil }
+
+// opAgentsSetSetup puts an agent on Cerea's settings or the user's own, and
+// restarts it (ADR 0180).
+func (mc *machine) opAgentsSetSetup(args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		Engine string `json:"engine"`
+		Setup  string `json:"setup"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	if mc.agents == nil {
+		return nil, opErrf("invalid", "this computer has no coding agent")
+	}
+	if why := mc.agents.setupRefusal(a.Engine, a.Setup); why != "" {
+		return nil, opErrf("invalid", "%s", why)
+	}
+	back, starting := mc.agents.backendOf(a.Engine)
+	if starting {
+		return nil, opErrf("conflict", "%s is starting. Try again in a moment.", agentName(a.Engine))
+	}
+	if back != nil && mc.agentBusy(back) {
+		return nil, opErrf("conflict", "A session of %s is working. Stop it or wait for it to finish, then try again.", agentName(a.Engine))
+	}
+	then, err := mc.agents.changeSetup(mc.runCtx(), a.Engine, a.Setup)
+	if err != nil {
+		return nil, opErrf("backend", "the setup could not be saved: %v", err)
+	}
+	if mc.audit != nil {
+		mc.audit.agentsSetSetup(a.Engine, a.Setup)
+	}
+	res := mc.agentsAnswer()
+	res.then = then
+	return res, nil
+}
+
+// runCtx outlives a request: what an op leaves running uses it.
+func (mc *machine) runCtx() context.Context {
+	if mc.ctx != nil {
+		return mc.ctx
+	}
+	return context.Background()
+}
 
 func (mc *machine) opAgentsSetDefault(args json.RawMessage) (any, *link.OpError) {
 	var a struct {

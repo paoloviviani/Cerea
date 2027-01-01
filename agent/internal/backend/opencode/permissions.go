@@ -455,7 +455,8 @@ func (b *Backend) updateSelector(_ context.Context, _, sessionID string, change 
 // parent denies and external_directory rules), so the banner stays for these
 // legacy sessions only, and the way out is a new session.
 func (b *Backend) prepareSession(ctx context.Context, dir, sessionID string) {
-	if b.cfg.Permissions == nil {
+	// A session on the user's own setup has the rules they gave it.
+	if b.cfg.Permissions == nil || b.cfg.UserSetup {
 		return
 	}
 	root := b.rootOf(sessionID)
@@ -594,6 +595,7 @@ func (b *Backend) AgentRules(ctx context.Context, workspaceDir, sessionID string
 	// denies what the machine denies whatever a rule says
 	denied := map[string]bool{}
 	var deniedKeys []string
+	held := b.held(b.rootOf(sessionID))
 	if b.cfg.Permissions != nil {
 		deniedKeys = machineDenies(b.cfg, fileDenies(b.cfg.ConfigPath))
 		for _, k := range deniedKeys {
@@ -603,7 +605,7 @@ func (b *Backend) AgentRules(ctx context.Context, workspaceDir, sessionID string
 	for _, r := range agentRules {
 		if denied[r.Permission] {
 			r.Action = permrules.Deny
-		} else if b.cfg.Permissions != nil && r.Action == permrules.Allow {
+		} else if held && r.Action == permrules.Allow {
 			r.Action = permrules.Ask
 		}
 		out.Rules = append(out.Rules, backend.SourcedRule{Rule: r, Source: backend.SourceDefault})

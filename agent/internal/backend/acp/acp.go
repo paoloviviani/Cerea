@@ -64,6 +64,12 @@ type Config struct {
 	HiddenModes []string
 	// ForceMode is the mode a session is put back in (see HiddenModes).
 	ForceMode string
+	// FreeModes are the engine's own modes on the user's own setup, which
+	// galopin neither hides nor counts as restricting anything.
+	FreeModes []string
+	// NoPlan says Plan cannot be guaranteed here: the user's own settings can
+	// let a call run without asking, whatever mode the session is in.
+	NoPlan bool
 	// Usage says the caller feeds token usage in with RecordUsage (goose reports
 	// none over ACP; galopin reads it off its own provider proxy). It turns the
 	// usage capability on.
@@ -300,7 +306,7 @@ func (b *Backend) Capabilities() backend.Capabilities {
 	// opencode's (permissions.go), so the Plan/Ask/Allow selector works here too.
 	return backend.Capabilities{
 		Diff: true, HistoryPaging: true, Usage: true, Compact: b.cfg.CompactCommand != "", Permissions: true,
-		Efforts: b.cfg.Efforts,
+		Efforts: b.cfg.Efforts, NoPlan: b.cfg.NoPlan,
 		// Queue: a prompt sent mid-turn waits and is sent when the turn ends (queue.go).
 		Queue: true,
 		// Revert/Fork/Children: the engine's own rewind, fork and subagent reports (rewind.go).

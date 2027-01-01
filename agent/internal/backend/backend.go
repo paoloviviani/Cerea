@@ -60,6 +60,9 @@ type Capabilities struct {
 	// turn ends instead of refused (a backend without Steer), announced with `queue`
 	// events and cancellable with session.dequeue.
 	Queue bool `json:"queue"`
+	// NoPlan says Plan cannot be guaranteed for this agent's sessions (the
+	// hello sends it as capabilities.plan false).
+	NoPlan bool `json:"noPlan,omitempty"`
 	// CoordinationGrant is always false: session.grantCoordination is deprecated
 	// and ignored (PROTOCOL.md §6), so the capability is not offered: an older
 	// Cerea then shows no working switch.
@@ -466,6 +469,9 @@ type OwnModes interface {
 	LacksMode(ctx context.Context, workspaceDir, sessionID, modeID string) (bool, error)
 	// SafeMode is the engine's mode that asks before changing anything, "" if unknown.
 	SafeMode() string
+	// Restricts says a session in this mode may do less than one that asks, so
+	// that a session it starts must not be given more.
+	Restricts(mode string) bool
 }
 
 // RuleHost is the optional "permissions" capability: a ROOT session's selector

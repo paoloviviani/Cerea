@@ -146,6 +146,8 @@ type agentFound struct {
 	engine string
 	cmd    []string
 	own    bool
+	// userSetup runs it on the user's own setup (ADR 0180), not Cerea's.
+	userSetup bool
 }
 
 // findAgent looks for an engine: its override variable, then galopin's pinned
@@ -161,6 +163,15 @@ func findAgent(engine string) (agentFound, bool) {
 		if engineRefusal(engine) != nil {
 			return agentFound{}, false
 		}
+	}
+	return ownAgent(engine)
+}
+
+// ownAgent is the user's own install of an engine, ready to run.
+func ownAgent(engine string) (agentFound, bool) {
+	m := manifestEngine(engine)
+	if m != nil && engineRefusal(engine) != nil {
+		return agentFound{}, false
 	}
 	p := userInstall(engine)
 	if p == "" {

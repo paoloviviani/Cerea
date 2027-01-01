@@ -119,6 +119,10 @@ type runOptions struct {
 	// ownStore gives opencode a database of galopin's: set for one that is only
 	// discovered. Once there is one it stays in use.
 	ownStore bool
+	// userSetup runs opencode on the user's own setup, with offerConfig's
+	// gateway provider offered beside theirs.
+	userSetup   bool
+	offerConfig string
 	// issuedConfig is the opencode.json enroll wrote for this pairing, "" when none.
 	issuedConfig    string
 	acpCommand      string
@@ -399,6 +403,9 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	defer cancelAgents()
 	agents := newAgentHost(stateDir, paired)
 	agents.discovering = discover
+	if discover {
+		agents.ownAllowed, agents.ownKnown = pol.OwnProviders, pol.Cerea.Known
+	}
 	agents.skill = func(engine string, b runningBackend) bool {
 		return delegationSkillFor(engine, credsPath, pol.AgentToolsAllowed() && b.Capabilities().AgentTools)
 	}
@@ -434,6 +441,14 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 			}
 		}
 	} else if back, err = startBackend(agentCtx, opts, stateDir, pol, live, logf); err == nil {
+		agents.start = func(ctx context.Context, _ agentFound) (runningBackend, string, string, error) {
+			refreshAtStart(ctx, paired, opts, *creds, credsPath, pol, sh)
+			b, err := startBackend(ctx, opts, stateDir, pol, live, logf)
+			if err != nil {
+				return nil, "", "", err
+			}
+			return b, b.Version(), "", nil
+		}
 		agents.adopt(paired, back)
 		logf("%s started (backend %s %s)", opts.backendKind, back.ID(), back.Version())
 	}
@@ -465,7 +480,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	}
 
 	mc := newMachine(reg, back, mat, pol)
-	mc.agents = agents
+	mc.agents, mc.ctx = agents, agentCtx
 	mc.installAgentTools() // again: with discovery, for the agents still to come
 	mc.wireUsage = func(b backend.Backend) {
 		if ab, ok := b.(*backendacp.Backend); ok && agents.engineOf(b) == engineGoose {
@@ -536,11 +551,12 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 			h.PairingCode = pair.code
 			return h
 		},
-		OnWelcome: pair.welcomed,
-		Handler:   mc,
-		Binary:    mc,
-		Mcp:       mc,
-		Logf:      func(format string, args ...any) { logf(format, args...) },
+		OnWelcome:   pair.welcomed,
+		OnOwnModels: func(word *bool) { mc.ownModelsWord(agentCtx, word) },
+		Handler:     mc,
+		Binary:      mc,
+		Mcp:         mc,
+		Logf:        func(format string, args ...any) { logf(format, args...) },
 	})
 	mc.AttachLink(lnk)
 	go watchRemoteUpgrade(ctx, mc.policyPath, pol, policyPollEvery, func() {
@@ -561,9 +577,9 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 
 	var others *sync.WaitGroup
 	agents.changed = func() { mc.agentsChanged(agentCtx) }
+	agents.attach, agents.busy, agents.retire = mc.attach, mc.agentBusy, mc.retireAgent
 	go agents.watch(agentCtx)
 	if discover {
-		agents.attach = mc.attach
 		others = agents.startRest(agentCtx)
 	}
 	if mc.agentTools != nil {
@@ -676,6 +692,10 @@ func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol po
 			// A project's own opencode config loads, except where the policy keeps it off.
 			ProjectConfig:   pol.ProjectConfigAllowed(),
 			UnpinnedProject: pol.UnpinnedProject,
+			UserSetup:       opts.userSetup,
+			OfferConfig:     opts.offerConfig,
+			// paired with opencode's own providers, and Cerea turned them off
+			ForceGateway: pol.Cerea.Off() && (pol.OwnPaired() || pol.AllowFreeModels),
 			// Background subagents need the experimental env flag, only when
 			// the machine allows background subagents (enroll's default; --no-background-subagents turns it off).
 			BackgroundSubagents: pol.BackgroundSubagentsAllowed(),
@@ -765,6 +785,8 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{
 		// agents: the agents.* ops, and profiles that name their agent.
 		"agents": true,
+		// agentSetup: agents.setSetup and agents.tools.
+		"agentSetup": true,
 		// fileWrite: this build implements files.write.
 		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "fileTransfer": true, "folderDownload": true, "browserStage": true, "terminal": terminal.Supported,
 		// Delegate profiles (PROTOCOL.md §6): the profiles.list/set ops, with
@@ -814,6 +836,7 @@ func backendInfo(back backend.Backend) link.BackendInfo {
 			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
 			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
 			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
+			"plan":          !caps.NoPlan,
 			"scheduleTools": caps.ScheduleTools, "scheduleAgain": caps.ScheduleAgain, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
 		},
 	}
@@ -845,6 +868,7 @@ func buildHelloBase(pol policy.Policy) link.Hello {
 			Permission:          permissionInfo(pol),
 			WorkspaceRoots:      roots,
 			AllowFreeModels:     pol.OutsideModelsAllowed(), // own providers count too
+			OwnModelsPaired:     pol.OwnPaired(),
 			Files:               filesRead,
 			FileDeny:            orEmptyStrings(pol.EffectiveFileDeny()),
 			FileWrite:           fileWriteAllowed,
@@ -1126,6 +1150,12 @@ func runConnectorsOnly(ctx context.Context, opts *runOptions, creds *credentials
 				h.Machine.Capabilities["agents"] = true
 			}
 			return h
+		},
+		// Remembered also while no agent could be started.
+		OnOwnModels: func(word *bool) {
+			if _, err := pol.Cerea.Set(word); err != nil {
+				logf("warning: could not remember what the administrator allows: %v", err)
+			}
 		},
 		Handler: mc,
 		Mcp:     mc,

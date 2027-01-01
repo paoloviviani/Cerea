@@ -88,13 +88,18 @@ func TestHelloAdvertisesEveryCapability(t *testing.T) {
 		if key == "" || key == "-" {
 			t.Fatalf("capability field %s carries no json name", field.Name)
 		}
+		want := true
+		// Said the other way round: what can be offered.
+		if field.Name == "NoPlan" {
+			key, want = "plan", false
+		}
 		got, ok := caps[key]
 		if !ok {
 			t.Errorf("hello capabilities miss %q (field %s): %v", key, field.Name, caps)
 			continue
 		}
-		if !got {
-			t.Errorf("backend reports %q true but the hello sends it false", key)
+		if got != want {
+			t.Errorf("backend reports %s true but the hello sends %q %v", field.Name, key, got)
 		}
 	}
 	if len(caps) != typ.NumField() {

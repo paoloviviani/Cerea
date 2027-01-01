@@ -33,6 +33,7 @@ func refreshVibeConfig(ctx context.Context, creds *credentials, credsPath string
 	// The machine's choice to keep Vibe's own providers lives in its policy, beside the
 	// credentials; an unreadable policy is the closed default, never a failed refresh.
 	pol, _ := policy.Load(policyPathFor(credsPath))
+	pol.Cerea = policy.LoadOwnModelsGate(filepath.Join(filepath.Dir(policyPathFor(credsPath)), ownModelsFileName))
 	old, _ := readVibeModels(path)
 	diff := vibeModelsDiff(old, vm)
 	var own vibeOwnList

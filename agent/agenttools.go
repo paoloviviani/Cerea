@@ -556,8 +556,11 @@ func (at *agentTools) crossMode(tc *toolCaller, from, to backend.Backend, asked 
 	if at.mc.rootState(rules, tc.session.ID).Mode == permrules.Deny || current == "plan" || asked == "plan" {
 		return "plan", false, true, nil
 	}
-	own, hasOwn := from.(backend.OwnModes)
-	if current != "" && current != "build" && !(hasOwn && current == own.SafeMode()) {
+	restricted := current != "" && current != "build"
+	if own, ok := from.(backend.OwnModes); ok {
+		restricted = own.Restricts(current)
+	}
+	if restricted {
 		return "", false, false, refuse("no session was created: this session is in the mode %q, which %s has no equal of", current, agentName(at.mc.engineOf(to)))
 	}
 	if asked == "" || asked == "inherit" || asked == "build" {
@@ -753,7 +756,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	}
 	if lacks {
 		caller := tc.session.ModeID
-		escalates = asked == "build" && caller != "" && caller != "build" && caller != back.(backend.OwnModes).SafeMode()
+		escalates = asked == "build" && back.(backend.OwnModes).Restricts(caller)
 		childMode = asked
 	}
 	// An agent with no plan mode of its own is held on Plan by createSession.
@@ -936,7 +939,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if spec.group != "" {
 		at.joinGroup(child.ID, spec.group)
 	}
-	if err := back.Prompt(ctx, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
+	if err := at.mc.send(ctx, back, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
 		return "", child.ID, refuse("the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	result := map[string]any{
@@ -1186,7 +1189,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	if waiting != nil {
 		prompt.ClientMessageID = waiting.ID // how the message is known again
 	}
-	if err := at.mc.backFor(targetID).Prompt(ctx, target.ws.Path, targetID, prompt); err != nil {
+	if err := at.mc.send(ctx, at.mc.backFor(targetID), target.ws.Path, targetID, prompt); err != nil {
 		if waiting != nil {
 			at.dropAsk(targetID, waiting)
 		}

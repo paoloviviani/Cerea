@@ -427,6 +427,25 @@ var protoSchemaAllowed = func() map[string]string {
 			[]string{"op.agents.list.res.agents required-go", "op.agents.setDefault.res.agents required-go"},
 		},
 		{
+			"galopin always sends it; optional in the schema, which also reads an older galopin",
+			[]string{
+				"op.agents.list.res.agents.setup required-go",
+				"op.agents.list.res.agents.canChangeSetup required-go",
+				"op.agents.list.res.agents.tools required-go",
+				"op.agents.setDefault.res.agents.setup required-go",
+				"op.agents.setDefault.res.agents.canChangeSetup required-go",
+				"op.agents.setDefault.res.agents.tools required-go",
+				"op.agents.setSetup.res.agents required-go",
+				"op.agents.setSetup.res.agents.setup required-go",
+				"op.agents.setSetup.res.agents.canChangeSetup required-go",
+				"op.agents.setSetup.res.agents.tools required-go",
+				"op.agents.tools.res.agents required-go",
+				"op.agents.tools.res.agents.setup required-go",
+				"op.agents.tools.res.agents.canChangeSetup required-go",
+				"op.agents.tools.res.agents.tools required-go",
+			},
+		},
+		{
 			"galopin sends it; Cerea does not read it, so the schema does not name it yet (the field is " +
 				"documented in PROTOCOL.md where noted there). Adding it to the zod schema is a one-line change " +
 				"that gives the type an optional field: left for the owner, as a type change.",

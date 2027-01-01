@@ -638,7 +638,7 @@ type (
 // production type only so a test can name it would change galopin for no behaviour.
 func resultTarget(op string) any {
 	switch op {
-	case "agents.list", "agents.setDefault":
+	case "agents.list", "agents.setDefault", "agents.setSetup", "agents.tools":
 		return &agentsAnswer{}
 	case "workspace.list":
 		return &struct {
@@ -1115,6 +1115,7 @@ func (b *fxStubBackend) Subscribe(context.Context) (<-chan backend.BackendEvent,
 // refuses for a reason of this rig's, not of the shape: the worktree needs a
 // real git repo to branch from.
 var reqExceptions = map[string]string{
+	"ops/agents.setSetup.req.json":           "the rig's computer has no Vibe",
 	"ops/workspace.create.req.worktree.json": "needs a real git repository to branch from",
 	"ops/git.status.req.json":                "the rig's workspace is a plain folder: the git ops refuse it by design (git_dispatch_test.go runs them on real repositories)",
 	"ops/git.diff.req.json":                  "same: a plain folder is no repository",

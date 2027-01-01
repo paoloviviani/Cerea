@@ -553,3 +553,29 @@ func TestVibeModelErrorHintOnlyForOwnModels(t *testing.T) {
 		t.Errorf("another error: %q", got)
 	}
 }
+
+// With outside models switched off in Cerea, a config left by an earlier run loses them at start.
+func TestVibeStartDropsOwnModelsWhenCereaDisallowsThem(t *testing.T) {
+	home := t.TempDir()
+	own := "[[models]]\nname = \"mine\"\nprovider = " + tomlString(vibeMistralProvider) + "\n"
+	path := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(path, []byte("allowed_models = [\"mine\"]\n\n"+own), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	gate := policy.LoadOwnModelsGate(filepath.Join(t.TempDir(), ownModelsFileName))
+	if _, err := gate.Set(&no); err != nil {
+		t.Fatal(err)
+	}
+	paired := true
+	pol := policy.Default()
+	pol.AllowEngineProviders, pol.Cerea = &paired, gate
+	cfg := backendacp.Config{}
+	if err := vibeManifest.prepare(&cfg, home, pol, nil, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(path)
+	if strings.Contains(string(body), "\"mine\"") {
+		t.Errorf("config keeps the user's own model:\n%s", body)
+	}
+}
