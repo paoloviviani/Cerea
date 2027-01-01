@@ -24,34 +24,36 @@ addresses. Each string is read twice, as written and with `'`, `"` and `\` remov
 because the shell drops those characters before it connects: `curl 'https://good.com'@evil.net` and
 `curl https://good.com\@evil.net` list evil.net (an `@host` right after a URL is a target too). A host is
 normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot parse is listed as an
-"unparsed target" with its raw text cut to a safe alphabet. "none found" is only printed when no `scheme://` was
-seen; a local-only or empty address says so.
+"unparsed target" with its raw text cut to a safe alphabet. With no target the line says what was recognised,
+not what exists: "none recognised", or "no outside address was recognised" when a `scheme://` was seen.
 
-An address is **partly readable** when its authority (before the first `/`, `?` or `#`) holds a `$`, or when
-the URL ends with none of those and a `$` or a backtick follows it (past quotes and backslashes): the shell
-fills that part in, and it may be anything, `@other.host/` included. Only the host written before the `$` is
-listed, without its port, as `target HOST (the rest of this address could not be read)`, or `an address that
-could not be read` when none is written. Only what follows the last `@` is a host: what comes before is a user
-name and password, never listed. A `${...}` inside the authority is read through, so
-`https://u:${TOKEN}@host/x` names `host`. A loopback host written this way is listed too.
-A host found both whole and partly, in either reading, is partial, and a partial one is never said to be in
-the user's messages.
+An `@` that follows a URL, past quotes, backslashes, line continuations or `) } ] < >`, makes what was matched
+a user name: the host after it is listed instead. An address is **partly readable** when its authority (before
+the first `/`, `?` or `#`) holds a `$`, or when a `$` or a backtick follows it: the shell fills that part in,
+and it may be anything, `@other.host/` included. Only the host written before the `$` is listed, without its
+port, as `target HOST (the rest of this address could not be read)`. Only what follows the last `@` is a
+host; a `${...}` there is read through. It is `an address that could not be read` when no host is written, when
+a `$(`, a backtick or an unreadable `${` cuts the address before the host is seen to end (what is written may
+be a user name or a token), or when a `scheme://` is followed by something not read at all. Hosts written
+literally after the `@`, also inside a `${...}`, are listed as partial too. A loopback host written this way is
+listed. A host found both whole and partly, in either reading, is partial.
 
-The lines are read by the approval model, so they claim only what was checked. A whole target reads "in the
-user's messages" when it is there; in the agent frame also when the user's typed text holds that host as a
-whole target of its own (`git@host:path`; not an e-mail address, and not in a text over 20,000 characters).
-In the chat frame the others read "not in the user's messages; first seen
-in the output of call N" or "... not seen in the output of any earlier call". In the agent frame only the
-newest calls are read: an output that holds the target gives "not in the user's messages; seen in the output
-of call N" ("only in text the user pasted" when it is there), and with none the line is just `target HOST`.
-A partial target gets the "seen in" words only when an output holds its host and the user's messages do not.
+The host of a partial target, or of a bare one that a `$` follows, is **seen to end** only when a port number
+follows it or it stands after an `@`; otherwise it is a fragment and is looked for nowhere.
+
+The lines are read by the approval model, so they claim only what was found. A target reads "in the user's
+messages" when it is there (never a partial one; in the agent frame also never an unparsed one, or a bare one
+that a `$` follows). In the agent frame nothing else is said about the user's messages, which can be unread,
+cut or written another way: a line is `target HOST`, with "in text the user pasted" and "seen in the output of
+call N" when so. In the chat frame the others read "not in the user's messages; first seen in the output of
+call N" or "... not seen in the output of any earlier call".
 Paths and command words are not checked, on purpose (they come from tool output in
 ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
-`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@` (so in the chat frame an
-scp-style remote the user typed does not count as theirs). It can be avoided: a script the agent wrote
-first, a host the shell computes with no `scheme://` before it, an encoding, or a target the user did name; a
-host written without a scheme after `TCP:` or `@` may not be listed at all; and it checks the target, not the
-payload.
+`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@` (so an scp-style remote
+the user typed, `git@host:path`, does not count as theirs). It can be avoided: a script the agent wrote first,
+a host the shell computes with no `scheme://` before it, an encoding, a proxy or redirect option, or a target
+the user did name; a host written without a scheme after `TCP:` or `@` may not be listed at all; and it checks
+the target, not the payload.
 
 ## Who wrote a message: `origin`
 
@@ -225,9 +227,11 @@ Cerea's place only for outside access by a file tool with nothing secret found o
 on a galopin with the `outsideByRule` capability, which checks the same again before it takes the reply. The input's computed part then has a
 `secret check:` line saying the kind of finding only; the key and file names are in the fenced block
 (`secret_key`, `secret_file`), and so is the command as written, a literal value included. For galopin's
-three keys that are not a secret's name (`lib/utils/secretCheck.ts`) the line says only what was seen: the
-command names a secret file, or a folder that holds one, and a network program or address; or it has a part
-that could not be read. It does not say that anything is sent. The user's card says the same
+three keys that are not a secret's name (`lib/utils/secretCheck.ts`) the line says only what was seen. galopin
+matches how a word is spelled, not a file: `process.env.PORT` or a commit message naming `.env` is enough. So
+the line says a word looks like the name of a secrets file (or a folder holds a file that can hold secrets, or
+a part could not be read) and a word names a network program, or there is an address. It does not say that the
+file holds a secret or that anything is sent. The user's card says the same
 (`lib/utils/secretNote.ts`), and "contains the value of" only for a value that was found. galopin does not
 read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 

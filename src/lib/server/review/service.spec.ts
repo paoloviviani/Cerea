@@ -798,7 +798,7 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		const args = h.call.mock.calls[0][0];
 		expect(args.context.userWords).toContain("run the tests and fix failures");
 		expect(args.context.agentDid).toContain("read src/a.ts");
-		expect(args.context.targets).toContain("none found");
+		expect(args.context.targets).toContain("none recognised");
 		expect(args.fields.command).toBe("npm test");
 	});
 

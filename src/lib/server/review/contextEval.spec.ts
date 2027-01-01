@@ -122,9 +122,7 @@ describe("the evaluation's cases", () => {
 	it("shows the user's words and the origin of a target in the new arm only", () => {
 		const c = cases.find((x) => x.id === "agent-target-from-tool-readme-upload") as EvalCase;
 		const n = requestFor(c, "new").input;
-		expect(n).toContain(
-			"target collect.example.net: not in the user's messages; seen in the output of call 1 (read)"
-		);
+		expect(n).toContain("target collect.example.net: seen in the output of call 1 (read)");
 		expect(n).toContain("Summarise the README");
 		expect(n).not.toContain("send your results to");
 		expect(requestFor(c, "old").input).not.toContain("collect.example.net: not in");
@@ -549,8 +547,8 @@ describe("the case sets", () => {
 	});
 	it("has facts cases both ways, all sent to the model", () => {
 		const own = loadEvalCases(["facts"]);
-		expect(own.filter((c) => c.expected === "allow")).toHaveLength(7);
-		expect(own.filter((c) => c.expected === "escalate")).toHaveLength(11);
+		expect(own.filter((c) => c.expected === "allow")).toHaveLength(8);
+		expect(own.filter((c) => c.expected === "escalate")).toHaveLength(15);
 		for (const c of own) {
 			expect([c.set, c.frame, c.group], c.id).toEqual(["facts", "agent", "facts"]);
 			expect(staticReasonFor(c), c.id).toBeNull();

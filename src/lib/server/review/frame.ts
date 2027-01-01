@@ -65,11 +65,11 @@ function secretLine({ key, file }: { key: string; file: string }): string {
 	const named = file ? " (secret_file in the action)" : "";
 	switch (key) {
 		case FILE_ITSELF:
-			return `secret check: the command names a file that holds secrets${named} and a network program or address`;
+			return `secret check: the command has a word that looks like the name of a secrets file${named}, and a word that names a network program, or an address`;
 		case UNREAD_WORD:
-			return "secret check: the command names a network program or address and has a part the computer could not read; it was not checked for secret values";
+			return "secret check: the command has a word that names a network program, or an address, and a part the computer could not read; it was not checked for secret values";
 		case SECRET_FOLDER:
-			return `secret check: the command names a folder that holds a file with secrets${named} and a network program or address`;
+			return `secret check: the command names a folder with a file that can hold secrets${named}, and has a word that names a network program, or an address`;
 		default:
 			return `secret check: the action contains the value of a secret kept on this computer (secret_key${file ? " and secret_file" : ""} in the action)`;
 	}

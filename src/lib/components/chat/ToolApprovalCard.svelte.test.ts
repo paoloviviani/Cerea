@@ -695,8 +695,12 @@ describe("ToolApprovalCard, the reviewer's words (ADR 0107)", () => {
 	});
 
 	it.each([
-		["the file itself", ".env", "This names .env, which holds secrets, and a network command"],
-		["a folder that holds a secret file", ".env", "This names a folder with .env"],
+		["the file itself", ".env", "This mentions .env, a name used for files with secrets"],
+		[
+			"a folder that holds a secret file",
+			".env",
+			"This mentions a folder with .env, which can hold secrets",
+		],
 		["a word galopin cannot read", "", "a part that could not be read"],
 	])("says only what was seen for %s", async (key, file, said) => {
 		const screen = await render(ToolApprovalCard, {

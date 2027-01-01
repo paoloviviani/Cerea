@@ -332,8 +332,8 @@ On **Ask** and **Auto**, galopin checks outgoing commands and tool calls in two 
   value) and cannot be remembered.
 - **The file itself.** A command that sends out and names a `.env` or credential file, or sends a
   folder holding one, raises a card. So does an outgoing command with a part galopin cannot read,
-  unless Secret rules apply. The card says what was seen, for example that the command names `.env` and
-  a network command or address: check what it sends and where.
+  unless Secret rules apply. The card says what was seen, for example that the command mentions `.env`
+  and has a word that names a network command: check whether it sends anything, and where.
 
 On Ask the card comes to you. On Auto [your approval model decides](#auto), and without one you do.
 

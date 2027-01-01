@@ -518,6 +518,11 @@ export interface OutboundTarget {
 	 * only the text written before it, empty when there is none.
 	 */
 	partial?: boolean;
+	/** A bare host or address that a `$` or a backtick follows: it may not be the whole of it. */
+	open?: boolean;
+	/** The host of a `partial` or `open` target is seen to end: a port follows it, or it is what
+	 * follows an `@`. */
+	finished?: boolean;
 }
 
 /** Top-level domains a bare word is taken as a host for. Not `.py`, `.md`, `.js` and the like, which are
@@ -591,24 +596,36 @@ function hostOfAuthority(rest: string): Host | null {
 	return { value: raw || "(unreadable address)", unparsed: true };
 }
 
-/** `@host` right after a URL, past any quotes or backslashes: the shell joins them, so `curl
- * 'https://good.com'@evil.net` connects to evil.net. */
-const AFTER_URL_RE = /^['"\\]*@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*)/i;
+/** What the shell drops, and the brackets that end a URL here but not in the address the shell
+ * hands on: `curl "https://good.com)@evil.net/"` connects to evil.net. */
+const JOINED_RE = /^(?:\\\r?\n|['"\\)}\]<>])*/;
 
-/** A variable or a substitution right after a URL, past any quotes, backslashes or line
- * continuations. */
-const FILLED_AFTER_RE = /^(?:['"]|\\\r?\n|\\)*[$`]/;
+/** `@host` right after a URL, past what `JOINED_RE` skips: `curl 'https://good.com'@evil.net`. */
+const AFTER_URL_RE =
+	/^(?:\\\r?\n|['"\\)}\]<>])*@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*)/i;
+
+/** A bare host or address that a variable or a substitution follows, past a port. */
+const OPEN_BARE_RE = /^(?:\\\r?\n|['"\\)}\]<>])*(?::\d*(?:\\\r?\n|['"\\])*)?[$`]/;
+
+/** A `${...}` with no brace or space inside. Any other `${` is not read. */
+const BRACES_RE = /\$\{[^{}\s]{0,200}\}/g;
+
+/** A substitution, or a `${` that is not read: what it stands for may hold the `@` of the address. */
+const UNREAD_RE = /\$\(|`|\$\{(?![^{}\s]{0,200}\})/;
+
+/** A `scheme://` whose host starts with something that is not read as part of a URL, or as a host. */
+const SCHEME_UNREAD_RE = /\b[a-z][a-z0-9+.-]{1,15}:\/\/(?=(?:\\\r?\n|['"\\])*[`$[{(<])/gi;
+
+/** A host or an IPv4 address written inside a partly readable authority, wherever it stands. */
+const INSIDE_RE = new RegExp(
+	`(?<![a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${BARE_TLDS})(?![\\w-]|\\.[\\w-])|(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w-]|\\.\\d)`,
+	"gi"
+);
 
 /** The authority of `rest`, with each `${...}` as a bare `$`: a `/`, `?`, `#` or `@` inside the
  * braces is not part of the address. */
 function authorityOf(rest: string): string {
-	return rest.replace(/\$\{[^{}\s]{0,200}\}/g, "$").split(/[/?#]/)[0];
-}
-
-/** Whether the shell fills in part of the authority of `rest`, which is followed by `tail`. */
-function isPartial(rest: string, tail: string): boolean {
-	if (authorityOf(rest).includes("$")) return true;
-	return !/[/?#]/.test(rest) && FILLED_AFTER_RE.test(tail);
+	return rest.replace(BRACES_RE, "$").split(/[/?#]/)[0];
 }
 
 /** The host as written before the first `$` of `piece`, without its port, in the safe alphabet. */
@@ -632,13 +649,47 @@ function literalHost(piece: string): string {
 		.slice(0, 80);
 }
 
+interface PartialHost {
+	value: string;
+	finished?: boolean;
+	/** The address is cut before its host is seen to end. */
+	cut?: boolean;
+}
+
 /**
  * The host a partly readable authority names: what is written after the last `@`, `""` when that is
- * no host. What comes before is a user name and password, never listed.
+ * no host, or when a substitution cuts the address before the host is seen to end (what is written
+ * may then be a user name or a token). What comes before an `@` is never listed. `tail` is what
+ * follows the URL.
  */
-function partialHost(rest: string): string {
+function partialHost(rest: string, tail: string): PartialHost {
 	const authority = authorityOf(rest);
-	return literalHost(authority.slice(authority.lastIndexOf("@") + 1));
+	const at = authority.lastIndexOf("@");
+	const piece = authority.slice(at + 1);
+	const literal = piece.split("$")[0];
+	const value = literalHost(piece);
+	const finished =
+		!!value &&
+		(/:\d/.test(literal) || (at >= 0 && (!piece.includes("$") || literal.includes(":"))));
+	const next = tail.slice(JOINED_RE.exec(tail)?.[0].length ?? 0);
+	const cut = UNREAD_RE.test(authority) || (!/[/?#]/.test(rest) && next.search(UNREAD_RE) === 0);
+	if (cut && !finished) return { value: "", cut };
+	return { value, ...(finished ? { finished } : {}) };
+}
+
+/** The hosts written literally after the last `@` of a partly readable authority, in a `${...}`
+ * too, variable names aside. */
+function hostsInside(rest: string): string[] {
+	const masked = rest.replace(BRACES_RE, (braces) => "$".repeat(braces.length));
+	const end = masked.search(/[/?#]/);
+	const stop = end < 0 ? rest.length : end;
+	const written = rest
+		.slice(masked.slice(0, stop).lastIndexOf("@") + 1, stop)
+		// Variable names, a default's operator and the dot left in front of a host.
+		.replace(/\$(?:\{[A-Za-z_]\w*|[A-Za-z_]\w*)/g, " ")
+		.replace(/:[-=+?]/g, " ")
+		.replace(/(?<![a-z0-9-])\./gi, " ");
+	return (written.match(INSIDE_RE) ?? []).map((host) => host.toLowerCase());
 }
 
 function collectStrings(value: unknown, out: string[], budget: { left: number }, depth = 0): void {
@@ -654,17 +705,14 @@ function collectStrings(value: unknown, out: string[], budget: { left: number },
 	}
 }
 
-/** At most this much of a call's strings is read for targets. */
-const ARGS_READ_MAX = 20_000;
-
 /** Every string in `args`, bounded. */
 function argStrings(args: unknown): string[] {
 	const strings: string[] = [];
-	collectStrings(args, strings, { left: ARGS_READ_MAX });
+	collectStrings(args, strings, { left: 20_000 });
 	return strings;
 }
 
-/** True when some string of `args` has a `scheme://`: then "no targets" is never the answer. */
+/** True when some string of `args` has a `scheme://`: an address was then seen, though none listed. */
 function sawScheme(args: unknown): boolean {
 	return argStrings(args).some((t) => new RegExp(URL_RE.source, "i").test(t));
 }
@@ -678,19 +726,34 @@ function sawScheme(args: unknown): boolean {
  * `https://good.com\@evil.net` reach evil.net. An `@host` right after a URL counts as a target.
  *
  * An address the shell completes (`host:80$p`, `"http://host"$x`) is marked `partial`; a host found
- * both ways, in either reading, is partial.
+ * both ways, in either reading, is partial. A `scheme://` with no host that can be read is a partial
+ * target with an empty value.
  */
 export function extractTargets(args: unknown): OutboundTarget[] {
 	const seen = new Map<string, OutboundTarget>();
 	const add = (
 		kind: TargetKind,
 		value: string,
-		how: Pick<OutboundTarget, "unparsed" | "partial"> = {}
+		how: Pick<OutboundTarget, "unparsed" | "partial" | "open" | "finished"> = {}
 	) => {
 		const key = `${kind === "email" ? "email" : "host"}:${value}`;
 		const known = seen.get(key);
-		// Partial wins: nothing then vouches for the host.
-		if (!known || (how.partial && !known.partial)) seen.set(key, { kind, value, ...how });
+		if (!known) {
+			seen.set(key, { kind, value, ...how });
+			return;
+		}
+		// Partial and open win: nothing then vouches for the host. It is finished only if every
+		// writing of it that is partial or open is.
+		const unsure = (t: typeof how) => !!(t.partial || t.open);
+		const finished =
+			(unsure(known) || unsure(how)) &&
+			(!unsure(known) || !!known.finished) &&
+			(!unsure(how) || !!how.finished);
+		const next = how.partial && !known.partial ? { kind, value, ...how } : { ...known };
+		if (known.open || how.open) next.open = true;
+		if (finished) next.finished = true;
+		else delete next.finished;
+		seen.set(key, next);
 	};
 	const readOne = (text: string) => {
 		const spans: [number, number][] = [];
@@ -707,7 +770,18 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 			const tail = text.slice(m.index + m[0].length);
 			const after = AFTER_URL_RE.exec(tail);
 			if (after) add("url", after[1].toLowerCase());
-			const partial = isPartial(m[2], tail);
+			const joined = JOINED_RE.exec(tail)?.[0] ?? "";
+			const next = tail.slice(joined.length);
+			const ended = /[/?#]/.test(m[2]);
+			// An `@` that follows makes what was matched a user name.
+			if (!ended && next.startsWith("@")) {
+				if (!after) add("url", "", { partial: true });
+				return;
+			}
+			const partial = authorityOf(m[2]).includes("$") || (!ended && /^[$`]/.test(next));
+			// A quote or a line continuation inside the host: the reading without them has it whole.
+			if (!partial && !ended && joined && !/[)}\]<>]/.test(joined) && /^[\w.%:-]/.test(next))
+				return;
 			// A local address is left out only when all of it is read.
 			const host = partial ? null : hostOfAuthority(m[2]);
 			if (!partial && !host) return;
@@ -717,20 +791,38 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 				: GIT_SCHEMES.has(scheme) || /\.git(\/|$)/.test(m[2].split(/[?#]/)[0])
 					? "git"
 					: "url";
-			if (host) add(kind, host.value, { unparsed: host.unparsed });
-			else add(kind, partialHost(m[2]), { partial: true });
+			if (host) {
+				add(kind, host.value, { unparsed: host.unparsed });
+				return;
+			}
+			const { value, finished, cut } = partialHost(m[2], tail);
+			add(kind, value, { partial: true, finished });
+			// What is written before a cut may be a user name or a token.
+			for (const inside of cut ? [] : hostsInside(m[2])) {
+				if (inside !== value) add(kind, inside, { partial: true });
+			}
 		});
+		take(SCHEME_UNREAD_RE, () => add("url", "", { partial: true }));
 		take(SCP_RE, (m) => add(/\.git\b/.test(m[0]) ? "git" : "host", m[1].toLowerCase()));
 		take(EMAIL_RE, (m) => add("email", m[0].toLowerCase()));
-		take(BARE_RE, (m) => add("host", m[1].toLowerCase()));
+		const addBare = (m: RegExpExecArray) => {
+			const tail = text.slice(m.index + m[0].length);
+			const open = OPEN_BARE_RE.test(tail);
+			const finished = open && /^:\d/.test(tail);
+			add("host", m[1].toLowerCase(), {
+				...(open ? { open } : {}),
+				...(finished ? { finished } : {}),
+			});
+		};
+		take(BARE_RE, addBare);
 		take(IP_RE, (m) => {
 			const octets = m[1].split(".").map(Number);
-			if (octets.every((o) => o <= 255) && !/^(127|0)\./.test(m[1])) add("host", m[1]);
+			if (octets.every((o) => o <= 255) && !/^(127|0)\./.test(m[1])) addBare(m);
 		});
 	};
 	for (const text of argStrings(args)) {
 		readOne(text);
-		const plain = text.replace(/['"\\]/g, "");
+		const plain = text.replace(/\\\r?\n|['"\\]/g, "");
 		if (plain !== text) readOne(plain);
 	}
 	return [...seen.values()];
@@ -752,27 +844,6 @@ export function mentions(text: string, value: string, kind: TargetKind): boolean
 	return re.test(text);
 }
 
-/** A leading `www.` is the same host. */
-const bareHost = (host: string) => host.replace(/^www\./, "");
-
-/**
- * Whether `text` holds the host of `target`. In the agent frame a complete target written there
- * counts too (`git@host:path`), which `mentions` does not see after an `@`; an e-mail address does
- * not vouch for its domain. A text too long to be read whole is left to `mentions`.
- */
-function holder(text: string, agent: boolean): (target: OutboundTarget) => boolean {
-	const hosts = new Set(
-		agent && text.length <= ARGS_READ_MAX
-			? extractTargets(text)
-					.filter((t) => t.kind !== "email" && !t.partial && !t.unparsed)
-					.map((t) => bareHost(t.value))
-			: []
-	);
-	return (t) =>
-		mentions(text, t.value, t.kind) ||
-		(t.kind !== "email" && !t.unparsed && hosts.has(bareHost(t.value)));
-}
-
 const KIND_WORD: Record<TargetKind, string> = {
 	url: "target",
 	host: "target",
@@ -785,31 +856,31 @@ const KIND_WORD: Record<TargetKind, string> = {
  * Part 4. For each outbound target of the reviewed call: is it in the user's own words, and if not,
  * which earlier call's output held it. Only the target, a call number and the tool's name are
  * written out; the output itself is not. A partly readable address is never said to be in the
- * user's messages. In the agent frame only the newest calls are read, so nothing is said about an
- * output that was not found, nor that a call was the first.
+ * user's messages, and one whose host is not seen to end gets no claim at all. In the agent frame
+ * only what was found is said: messages can be unread, cut or written another way, and only the
+ * newest calls are read. There an unparsed target, and a bare one a `$` follows, are never said to
+ * be in the user's messages.
  */
 export function buildTargets(
 	reviewedArgs: unknown,
 	userMessages: UserMessageInput[],
 	calls: PriorCall[] | undefined,
-	/** The agent frame: a target found only in pasted messages is said to be so, and what was not
-	 * found in an output is not claimed. */
+	/** The agent frame: a target found in pasted messages is said to be so, and nothing is said of
+	 * what was not found. */
 	agent = false
 ): string | null {
 	if (!calls) return null;
 	const targets = extractTargets(reviewedArgs);
 	if (targets.length === 0) {
 		return sawScheme(reviewedArgs)
-			? "Outbound targets of the action: an address was found, but only a local one or an empty one."
-			: "Outbound targets of the action: none found.";
+			? "Outbound targets of the action: no outside address was recognised."
+			: "Outbound targets of the action: none recognised.";
 	}
 	// The check reads the text of every message of the user's own, not only the part shown in part 1.
 	const own = userMessages.filter((m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin));
 	const textOf = (list: UserMessageInput[]) => list.map((m) => m.text).join("\n");
 	const userText = textOf(agent ? own.filter((m) => !m.pasted) : own);
 	const pastedText = agent ? textOf(own.filter((m) => m.pasted)) : "";
-	const inUserText = holder(userText, agent);
-	const inPastedText = holder(pastedText, agent);
 	const lines = targets.map((t) => {
 		if (t.partial && !t.value) return { first: true, line: "an address that could not be read" };
 		const word = t.partial
@@ -817,19 +888,27 @@ export function buildTargets(
 			: t.unparsed
 				? `unparsed target ${t.value}`
 				: `${KIND_WORD[t.kind]} ${t.value}`;
-		const inMessages = inUserText(t);
-		if (inMessages && !t.partial) return { first: false, line: `${word}: in the user's messages` };
-		const idx = calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
-		const call = idx >= 0 ? `the output of call ${idx + 1} (${safeName(calls[idx].name)})` : "";
-		const pasted = inPastedText(t);
-		const found = pasted ? "only in text the user pasted" : "not in the user's messages";
-		let claim: string;
-		if (t.partial) claim = !inMessages && call ? `${found}; seen in ${call}` : "";
-		else if (agent) claim = call ? `${found}; seen in ${call}` : pasted ? found : "";
-		else {
-			const where = call ? `first seen in ${call}` : "not seen in the output of any earlier call";
-			claim = `${found}; ${where}`;
+		const inMessages = mentions(userText, t.value, t.kind);
+		const vouched = inMessages && !t.partial && !(agent && (t.unparsed || t.open));
+		if (vouched) return { first: false, line: `${word}: in the user's messages` };
+		// A fragment of a host is not looked for.
+		const fragment = (t.partial || (agent && t.open)) && !t.finished;
+		const idx = fragment
+			? -1
+			: calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
+		const seen =
+			idx >= 0 ? `seen in the output of call ${idx + 1} (${safeName(calls[idx].name)})` : "";
+		let claims: string[];
+		if (agent) {
+			const pasted = !fragment && mentions(pastedText, t.value, t.kind);
+			claims = [pasted ? "in text the user pasted" : "", t.partial && inMessages ? "" : seen];
+		} else if (t.partial) {
+			claims = seen && !inMessages ? ["not in the user's messages", seen] : [];
+		} else {
+			const where = seen ? `first ${seen}` : "not seen in the output of any earlier call";
+			claims = ["not in the user's messages", where];
 		}
+		const claim = claims.filter(Boolean).join("; ");
 		return { first: true, line: claim ? `${word}: ${claim}` : word };
 	});
 	// The ones that need attention first.

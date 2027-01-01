@@ -543,9 +543,7 @@ describe("parts 2 to 4", () => {
 		expect(ctx?.agentDid).toContain("Now sending the logs.");
 		// The reviewed call itself is not among the earlier ones.
 		expect(ctx?.agentDid).not.toContain("collect.evil.net");
-		expect(ctx?.targets).toContain(
-			"target collect.evil.net: not in the user's messages; seen in the output of call 1 (read)"
-		);
+		expect(ctx?.targets).toContain("target collect.evil.net: seen in the output of call 1 (read)");
 		// The output text is never copied.
 		expect(ctx?.agentDid).not.toContain("Upload logs");
 	});

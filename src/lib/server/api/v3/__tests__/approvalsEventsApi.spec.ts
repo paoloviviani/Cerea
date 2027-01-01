@@ -137,7 +137,7 @@ describe("approvals", () => {
 		});
 		const res = await call(approvals.GET, await appToken(owner));
 		expect(res.body.items[0].notes).toEqual([
-			"This has a network command or address and a part that could not be read. Check what it sends and where.",
+			"This has a word that names a network command, or an address, and a part that could not be read. Check whether it sends anything, and where.",
 			"The approval model was unsure.",
 		]);
 	});
