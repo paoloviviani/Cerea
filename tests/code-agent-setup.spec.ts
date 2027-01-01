@@ -116,5 +116,23 @@ test.describe("an agent's settings and a session open in a terminal", () => {
 		await ask.getByRole("button", { name: "Continue here" }).click();
 		await expect(box).toHaveValue("");
 		await expect.poll(prompts).toEqual([false, false, true]);
+
+		// A session the computer will not open says why in the transcript's place.
+		machine.onOp("session.sync", () => {
+			throw new OpError("open_elsewhere", "locked", { force: false, agent: "vibe" });
+		});
+		await page.reload();
+		const locked = page.getByTestId("session-locked");
+		await expect(locked).toHaveText(
+			"This session is open in a terminal. Close it there, then try again."
+		);
+		machine.onOp("session.sync", () => ({
+			kind: "snapshot",
+			transcript: { messages: [], permissions: [], status: "idle", usage: null, todos: [] },
+			epoch: machine.model.epoch,
+			seq: 0,
+		}));
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect(locked).toHaveCount(0);
 	});
 });
