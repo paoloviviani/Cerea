@@ -649,7 +649,7 @@ func (at *agentTools) flush(spawner string) {
 	rs.mu.Unlock()
 
 	ctx := context.Background()
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	var dir string
 	found := false
 	if err == nil {
@@ -659,16 +659,18 @@ func (at *agentTools) flush(spawner string) {
 			}
 		}
 	}
-	if err == nil && !found {
+	if err == nil && !found && whole {
 		at.dropSpawner(spawner, "spawner is gone or archived")
 		return
 	}
-	if err != nil {
+	if err != nil || !found {
 		// Could not tell: nothing else wakes an idle spawner, so retry.
 		at.scheduleRetry(spawner)
 		return
 	}
-	at.prune(all)
+	if whole {
+		at.prune(all)
+	}
 	texts := make([]string, len(items))
 	for i, it := range items {
 		texts[i] = it.Text
@@ -684,7 +686,7 @@ func (at *agentTools) flush(spawner string) {
 	preface := prefaceFor(items)
 	// Whether it can be sent is asked first, which may take a while: the mark
 	// below must not stand meanwhile, over a turn whose report is still due.
-	if sc, ok := at.mc.back.(backend.SendChecker); ok {
+	if sc, ok := at.mc.backFor(spawner).(backend.SendChecker); ok {
 		if err := sc.CheckSend(ctx, dir); errors.Is(err, backend.ErrNotSent) {
 			at.retryRefused(spawner, err)
 			return
@@ -698,7 +700,7 @@ func (at *agentTools) flush(spawner string) {
 	// report is what A is waiting for), so it is reported too. Set before the
 	// Prompt: the busy event can arrive before it returns.
 	wasPending := at.markDeliveryTurn(spawner)
-	if err := at.mc.back.Prompt(ctx, dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
+	if err := at.mc.backFor(spawner).Prompt(ctx, dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
 		at.unmarkDeliveryTurn(spawner, wasPending)
 		if errors.Is(err, backend.ErrNotSent) {
 			// not a try: it stays queued, for later and the next idle
@@ -760,13 +762,21 @@ func (at *agentTools) dropSpawner(spawner, why string) {
 // while galopin was down is reported now, and queues left by the last process
 // are delivered to spawners that are idle.
 func (at *agentTools) recover(ctx context.Context) {
+	at.recoverMu.Lock() // at start, and again as each agent becomes ready
+	defer at.recoverMu.Unlock()
 	rs := at.reports
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	if err != nil {
 		at.retryAsks(ctx)
 		return
 	}
-	at.prune(all)
+	// Only a whole listing says a session is gone. (An agent that becomes ready
+	// later runs this again.)
+	if whole {
+		at.prune(all)
+	} else {
+		at.retryAsks(ctx)
+	}
 	status := map[string]backend.SessionStatus{}
 	for _, l := range all {
 		status[l.s.ID] = l.s.Status
@@ -796,7 +806,7 @@ func (at *agentTools) recover(ctx context.Context) {
 		msgID, text := at.finalMessage(ctx, c.id)
 		rs.mu.Lock()
 		rec := rs.Delegates[c.id]
-		fresh := rec != nil && msgID != "" && msgID != rec.LastReported
+		fresh := rec != nil && rec.Pending && msgID != "" && msgID != rec.LastReported
 		if fresh {
 			rec.Pending = false
 		}

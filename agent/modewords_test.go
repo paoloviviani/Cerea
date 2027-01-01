@@ -45,7 +45,7 @@ func ownModesRig(t *testing.T) (*coordRig, *ownModes) {
 	r := newCoordRig(t, nil)
 	b := &ownModes{coordBackend: r.cb}
 	r.cb.modes = []backend.Mode{{ID: "approve"}, {ID: "chat"}}
-	r.mc.back = b
+	r.mc.useBack(b)
 	return r, b
 }
 
@@ -187,7 +187,7 @@ func (b *forking) Fork(ctx context.Context, dir, _, _, title string) (backend.Se
 func TestForkOfAPlanSessionIsOnPlan(t *testing.T) {
 	r, own := ownModesRig(t)
 	b := &forking{own}
-	r.mc.back = b
+	r.mc.useBack(b)
 	_ = b.SetPermissionMode(context.Background(), "", "caller", permrules.Deny)
 	res, oe := coordHandle(r, "session.fork", map[string]any{"sessionId": "caller"})
 	if oe != nil {
@@ -221,7 +221,7 @@ func TestAnEngineThatDidNotTakeItsPlanModeIsHeld(t *testing.T) {
 			r, own := ownModesRig(t)
 			r.cb.modes = []backend.Mode{{ID: "approve"}, {ID: "plan"}}
 			b := &planningEngine{own, took}
-			r.mc.back = b
+			r.mc.useBack(b)
 			_ = b.SetPermissionMode(context.Background(), "", "caller", permrules.Allow)
 			return r, b
 		}

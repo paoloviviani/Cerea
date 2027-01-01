@@ -16,7 +16,7 @@ import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { acceptMachineConnection, isMachineOnline } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { PATCH as devicesPATCH } from "../../../../routes/api/v2/code/devices/+server";
-import { FakeMachine } from "../../../../../tests/fake-machine";
+import { AGENT_IDS, FakeMachine, type FakeMachineOptions } from "../../../../../tests/fake-machine";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { saveUserReviewSettings } from "#lib/server/agentReview.ts";
 import { getEnabledBuiltinTools } from "./index";
@@ -89,7 +89,10 @@ afterAll(async () => {
 });
 
 /** Pair a fake machine to `owner` (the principal the connection authenticates as). */
-async function pairFor(owner: Awaited<ReturnType<typeof createTestUser>>): Promise<FakeMachine> {
+async function pairFor(
+	owner: Awaited<ReturnType<typeof createTestUser>>,
+	options: FakeMachineOptions = {}
+): Promise<FakeMachine> {
 	principal = {
 		userId: owner.user._id,
 		sub: owner.user.hfUserId,
@@ -98,7 +101,7 @@ async function pairFor(owner: Awaited<ReturnType<typeof createTestUser>>): Promi
 		machineId: randomUUID(),
 		machineName: "build box",
 	};
-	const m = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {}, {});
+	const m = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {}, options);
 	machines.push(m);
 	const { deviceId: id } = await m.hello();
 	const res = await testRequest(devicesPATCH, {
@@ -648,6 +651,63 @@ describe("agent_start", () => {
 			expect(machine.model.sessions.find((x) => x.id === out.sessionId)?.modelId).toBe(
 				"pystino/gamma"
 			);
+		});
+	});
+
+	describe("on a computer with several agents", () => {
+		const start = (more: Record<string, unknown> = {}) =>
+			run(AGENT_START_TOOL_NAME, { deviceId, workspaceId: "ws1", prompt: "x", ...more });
+		const created = () => ops("session.create")[0].args as { backend?: string; modelId?: string };
+		const profile = (over: Record<string, unknown>) => {
+			machine.model.delegateProfiles = {
+				default: "usual",
+				profiles: { usual: { model: "pystino/mock-model", ...over } },
+			};
+		};
+
+		beforeEach(async () => {
+			machine = await pairFor(person, {
+				agents: [{ engine: "opencode", default: true }, { engine: "goose" }],
+			});
+			deviceId = machine.deviceId as string;
+			machine.model.models = [
+				{ id: "pystino/mock-model", label: "Mock", providerId: "pystino", isDefault: true },
+			];
+		});
+
+		it("lists them, default first", async () => {
+			const out = parse(await run(AGENT_SESSIONS_TOOL_NAME, {}));
+			const listed = (out.machines as { id: string; agents?: unknown }[]).find(
+				(m) => m.id === deviceId
+			);
+			expect(listed?.agents).toEqual([
+				{ name: "opencode", default: true },
+				{ name: "goose", default: false },
+			]);
+		});
+
+		it("starts on the agent named", async () => {
+			expect(parse(await start({ agent: "Goose" })).agent).toBe("goose");
+			expect(created().backend).toBe(AGENT_IDS.goose);
+		});
+
+		it("starts on the default profile's agent when none is named", async () => {
+			profile({ engine: "goose" });
+			parse(await start());
+			expect(created().backend).toBe(AGENT_IDS.goose);
+		});
+
+		it("does not take another agent's profile model", async () => {
+			profile({ engine: "goose" });
+			parse(await start({ agent: "opencode" }));
+			expect(created().backend).toBe(AGENT_IDS.opencode);
+			expect(created().modelId).toBeUndefined();
+		});
+
+		it("names the agents there are when it has no such one", async () => {
+			const error = errorOf(await start({ agent: "claude" }));
+			expect(error).toContain('It has: "opencode", "goose"');
+			expect(ops("session.create")).toHaveLength(0);
 		});
 	});
 

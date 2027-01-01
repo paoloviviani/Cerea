@@ -32,7 +32,8 @@ func diffFor(t *testing.T, mc *machine, sessionID string) map[string]any {
 	return out
 }
 
-// session.diff shows of each file what session.changes shows of it.
+// session.diff shows of each file what session.changes shows of it: everything
+// but galopin's own (ADR 0180).
 func TestSessionDiffHidesWhatSessionChangesHides(t *testing.T) {
 	for _, sub := range []string{"", "nested"} {
 		mc := newTestMachine(t, &fakeBackend{})
@@ -83,7 +84,7 @@ func TestSessionDiffHidesWhatSessionChangesHides(t *testing.T) {
 			if d["before"] != c["before"] || d["after"] != c["after"] {
 				t.Errorf("%q %s: diff %v, changes %v", sub, n, d, c)
 			}
-			hidden := n != "nested/plain.txt"
+			hidden := n == "nested/own/state.json" || n == "nested/link.json"
 			for _, side := range []string{"before", "after"} {
 				text, _ := d[side].(string)
 				if hidden && (text == "old nested/own/state.json\n" || text == "new nested/own/state.json\n") {
@@ -91,8 +92,10 @@ func TestSessionDiffHidesWhatSessionChangesHides(t *testing.T) {
 				}
 			}
 		}
-		if got := fileNamed(diff, "nested/plain.txt")["before"]; got != "old nested/plain.txt\n" {
-			t.Errorf("%q plain before = %v", sub, got)
+		for _, n := range []string{"nested/plain.txt", "nested/.env", "nested/id_rsa"} {
+			if got := fileNamed(diff, n)["before"]; got != "old "+n+"\n" {
+				t.Errorf("%q %s before = %v", sub, n, got)
+			}
 		}
 		if got := fileNamed(diff, "nested/own/state.json")["before"]; got == "old nested/own/state.json\n" {
 			t.Errorf("%q own file shown", sub)
@@ -117,12 +120,12 @@ func TestSessionDiffFiltersTheEnginesDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := diffFor(t, mc, "s1")
-	for _, n := range []string{"state/credentials.json", "id_rsa", ".env"} {
-		if f := fileNamed(res, n); f == nil || f["before"] == "old" || f["after"] == "new" {
+	if f := fileNamed(res, "state/credentials.json"); f == nil || f["before"] == "old" || f["after"] == "new" {
+		t.Errorf("own file = %v", f)
+	}
+	for _, n := range []string{"id_rsa", ".env", "a.txt"} {
+		if f := fileNamed(res, n); f["before"] != "old" || f["after"] != "new" {
 			t.Errorf("%s = %v", n, f)
 		}
-	}
-	if f := fileNamed(res, "a.txt"); f["before"] != "old" || f["after"] != "new" {
-		t.Errorf("a.txt = %v", f)
 	}
 }

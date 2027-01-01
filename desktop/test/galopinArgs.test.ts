@@ -52,7 +52,6 @@ describe("galopin command lines", () => {
 			agent: true,
 			engine: "goose",
 			defaultGroup: true,
-			noTerminal: true,
 			workspaceRoots: ["/work/a"],
 		});
 		expect(a).toEqual([
@@ -62,7 +61,6 @@ describe("galopin command lines", () => {
 			"--engine",
 			"goose",
 			"--default-group",
-			"--no-terminal",
 			"--workspace-root",
 			"/work/a",
 		]);
@@ -80,7 +78,7 @@ describe("galopin command lines", () => {
 	});
 
 	it("names the chosen engine, opencode included, so a goose or Vibe pairing switches", () => {
-		for (const engine of ["opencode", "goose", "vibe"] as const) {
+		for (const engine of ["auto", "opencode", "goose", "vibe"] as const) {
 			const a = enrollArgs(addr, { agent: true, engine }, true);
 			expect(a.slice(a.indexOf("--engine"))).toEqual(["--engine", engine]);
 		}

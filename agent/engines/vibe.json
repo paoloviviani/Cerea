@@ -57,5 +57,5 @@
 		"hidden_commands": ["reload"]
 	},
 	"model_source": "vibe-config-toml",
-	"extensions": ["vibe-efforts", "vibe-trust", "vibe-instructions", "vibe-skill"]
+	"extensions": ["vibe-efforts", "vibe-trust", "vibe-instructions"]
 }

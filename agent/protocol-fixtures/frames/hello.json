@@ -22,6 +22,7 @@
 		"backends": [
 			{
 				"id": "opencode",
+				"engine": "opencode",
 				"version": "1.18.32",
 				"capabilities": {
 					"diff": true,
@@ -69,6 +70,7 @@
 				"browserStage": true,
 				"terminal": true,
 				"delegateProfiles": true,
+				"agents": true,
 				"mcp": true,
 				"relayedCoordination": true,
 				"relayedByRule": true,

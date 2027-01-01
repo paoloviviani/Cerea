@@ -1,0 +1,165 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { page as browserPage } from "vitest/browser";
+import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
+import ComputerAgents from "./ComputerAgents.svelte";
+import type { CodeDeviceView } from "#lib/codeApi.ts";
+
+/** The Computers page's "Agents and profiles" block: what it shows folded and open, and what its
+ * menus send. */
+const api = vi.hoisted(() => ({
+	getInstalledAgents: vi.fn(),
+	setDefaultAgent: vi.fn(),
+	getDelegateProfiles: vi.fn(),
+	setDelegateProfiles: vi.fn(),
+	listProviderModels: vi.fn(),
+}));
+
+vi.mock("$env/dynamic/public", () => ({
+	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
+}));
+
+vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
+	...api,
+}));
+
+const VIBE = "acp:@mistralai/mistral-vibe";
+const agent = (over: Record<string, unknown>) => ({
+	default: false,
+	state: "ready",
+	skill: true,
+	...over,
+});
+
+const device = {
+	id: "d1",
+	name: "workstation",
+	online: true,
+	backends: [
+		{ id: "opencode", engine: "opencode", capabilities: {} },
+		{ id: VIBE, engine: "vibe", capabilities: {} },
+	],
+	machine: { capabilities: { agents: true, delegateProfiles: true } },
+} as unknown as CodeDeviceView;
+
+const onrequest = vi.fn();
+const mount = () => renderWithApp(ComputerAgents, { device, onrequest }, undefined);
+
+beforeEach(() => {
+	localStorage.clear();
+	onrequest.mockReset();
+	api.getInstalledAgents
+		.mockReset()
+		.mockResolvedValue([
+			agent({ engine: "opencode", name: "opencode", engineId: "opencode", default: true }),
+			agent({ engine: "vibe", name: "Mistral Vibe", engineId: VIBE, version: "3.2.9" }),
+			agent({ engine: "goose", name: "goose", state: "failed", detail: "goose did not start." }),
+		]);
+	api.setDefaultAgent.mockReset().mockResolvedValue([]);
+	api.getDelegateProfiles.mockReset().mockResolvedValue({
+		default: "quick",
+		profiles: [
+			{ name: "quick", model: "gw/nano", engine: "vibe" },
+			{ name: "second", model: "gw/deep" },
+		],
+	});
+	api.setDelegateProfiles.mockReset().mockImplementation(async (_id, set) => set);
+	api.listProviderModels.mockReset().mockResolvedValue({
+		models: [
+			{ id: "gw/nano", label: "Nano" },
+			{ id: "gw/deep", label: "Deep" },
+		],
+	});
+});
+
+const block = () => browserPage.getByTestId("computer-agents-block");
+
+describe("ComputerAgents", () => {
+	it("starts folded, with the agents, the failed one marked and the number of profiles", async () => {
+		await browserPage.viewport(1200, 800);
+		mount();
+		await expect.element(block()).toMatchTextContent("2 profiles");
+		await expect.element(block()).toMatchTextContent("Mistral Vibe");
+		await expect.element(block()).toMatchTextContent("Failed");
+		expect(browserPage.getByTestId("computer-agent").elements()).toHaveLength(0);
+	});
+
+	it("opens, is remembered, and shows each agent and profile", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await screen.getByRole("button", { name: /Mistral Vibe/ }).click();
+		expect(localStorage.getItem("codeAgentsOpen:d1")).toBe("1");
+		await expect.element(block()).toMatchTextContent("3.2.9 · Set up by Cerea");
+		await expect.element(block()).toMatchTextContent("goose did not start.");
+		await expect.element(block()).toMatchTextContent("Mistral Vibe · Nano");
+		await expect.element(block()).toMatchTextContent("opencode · Deep");
+		// The default agent and a failed one offer no "Make default".
+		expect(screen.getByRole("button", { name: "Actions for opencode" }).elements()).toHaveLength(0);
+		expect(screen.getByRole("button", { name: "Actions for goose" }).elements()).toHaveLength(0);
+	});
+
+	it("makes an agent the default", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Actions for Mistral Vibe" }).click();
+		await browserPage.getByRole("menuitem", { name: "Make default" }).click();
+		expect(api.setDefaultAgent).toHaveBeenCalledWith("d1", "vibe");
+	});
+
+	it("changes the set as it is now, not as it was when the page read it", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		const screen = await mount();
+		await expect.element(block()).toMatchTextContent("Mistral Vibe · Nano");
+		api.getDelegateProfiles.mockResolvedValue({
+			default: "quick",
+			profiles: [
+				{ name: "quick", model: "gw/nano", engine: "vibe" },
+				{ name: "second", model: "gw/deep", engine: "opencode" },
+				{ name: "added-elsewhere", model: "gw/deep", engine: "opencode" },
+			],
+		});
+		await screen.getByRole("button", { name: "Actions for profile second" }).click();
+		await browserPage.getByRole("menuitem", { name: "Make default" }).click();
+		await vi.waitFor(() => expect(api.setDelegateProfiles).toHaveBeenCalled());
+		expect(api.setDelegateProfiles.mock.calls[0][1]).toMatchObject({ default: "second" });
+		expect(api.setDelegateProfiles.mock.calls[0][1].profiles).toHaveLength(3);
+	});
+
+	it("reads again while an agent is starting, and stops once it is ready", async () => {
+		await browserPage.viewport(1200, 800);
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		try {
+			const starting = agent({ engine: "goose", name: "goose", state: "starting" });
+			api.getInstalledAgents.mockResolvedValue([starting]);
+			mount();
+			await vi.waitFor(() => expect(api.getInstalledAgents).toHaveBeenCalled());
+			await expect.element(block()).toMatchTextContent("2 profiles");
+			api.getInstalledAgents.mockResolvedValue([{ ...starting, state: "ready" }]);
+			await vi.advanceTimersByTimeAsync(4000);
+			const calls = api.getInstalledAgents.mock.calls.length;
+			expect(calls).toBeGreaterThanOrEqual(2);
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(api.getInstalledAgents.mock.calls.length).toBeLessThanOrEqual(calls + 1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("edits, adds and removes profiles", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		const screen = await mount();
+		await screen.getByRole("button", { name: "New profile" }).click();
+		expect(onrequest).toHaveBeenLastCalledWith({ kind: "profiles", device, edit: {} });
+		await screen.getByRole("button", { name: "Actions for profile quick" }).click();
+		await browserPage.getByRole("menuitem", { name: "Remove" }).click();
+		await browserPage.getByRole("button", { name: "Remove", exact: true }).click();
+		await vi.waitFor(() => expect(api.setDelegateProfiles).toHaveBeenCalled());
+		expect(api.setDelegateProfiles.mock.calls[0][1]).toEqual({
+			default: null,
+			profiles: [{ name: "second", model: "gw/deep" }],
+		});
+	});
+});

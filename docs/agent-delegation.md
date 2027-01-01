@@ -13,8 +13,8 @@
 | [Handoff, second opinion, committee](#handoff-second-opinion-and-committee) | Ready-made ways to use delegates                             |
 | [From a chat](#starting-agents-from-the-chat)                               | The chat starts or prompts a session on your computer        |
 
-The session tools are on by default. A computer set up with `--no-agent-tools` (or
-`galopin policy set --no-agent-tools`) has none of them.
+The session tools are on once a computer is paired. After
+`galopin policy set --no-agent-tools` on the computer, it has none of them.
 
 ## Subagents
 
@@ -24,7 +24,7 @@ own transcript.
 With opencode, subagents run in the background: the parent's turn can end while they work, and the panel
 shows each as running, waiting for you or done. When one finishes it reports to the parent in a marked
 automatic message, which starts a new turn if the parent is idle. **Stop** interrupts the parent only;
-stop a child from its own row. A computer set up with `--no-background-subagents` has no subagents at all.
+stop a child from its own row. After `galopin policy set --no-background-subagents`, a computer has no subagents at all.
 
 A subagent has no permission selector of its own: it follows the main session's step from its first
 call. Its selector is shown disabled.
@@ -94,18 +94,23 @@ With more than one computer, an agent can list, read, message and start sessions
 
 ## Delegate profiles
 
-A **profile** is a name and a model, nothing else: it says which model a delegate runs on. A computer has up to
-32, one of which can be the default.
+A **profile** is a name, a model and, on a computer with [several agents](agent-engines.md), the agent: it says
+what a delegate runs on. A computer has up to 32, one of which can be the default.
 
-To set them, open the computer's **⋯** menu in the sidebar and choose **Profiles**. Each row has
-**Default**, **Name** (lowercase letters, digits, `_`, `-`, up to 32 characters) and **Model**. **Save** replaces
-the whole set. The dialog is read-only, and says why, when the computer is offline, has no agent tools or runs an
-old galopin.
+To set them, open **Agents and profiles** on the computer's card on the **Computers** page: **New profile**, or
+**⋯** on a profile to edit it, make it the default or remove it. With an older galopin, use the computer's **⋯** menu
+in the sidebar, **Profiles**. Each row has **Default**, **Name** (lowercase letters, digits, `_`, `-`, up to 32
+characters), the agent where there are several, and **Model**. **Save** replaces the whole set. The dialog is read-only, and says why, when the computer is offline, has no agent tools or runs an
+old galopin, or when its profiles could not be read. If one agent's models cannot be read, the dialog says so and
+that agent's profiles stay as they are.
 
-A named profile runs the delegate on its model; no name uses the default; with no default the delegate uses the
-spawner's model. A chat that [starts a session](#starting-agents-from-the-chat) on the computer uses its default
+A profile keeps the agent it was saved with: changing the computer's default agent moves none.
+
+A named profile runs the delegate on its agent and model; no name uses the default; with no default the delegate
+uses the spawner's agent and model. A chat that [starts a session](#starting-agents-from-the-chat) on the computer uses its default
 too, unless you ask for another model. A wrong name or an unavailable model refuses the start and lists the profiles. A profile changes
-the model only, never what the delegate may do.
+the agent and the model only, never what the delegate may do. A profile is also offered in the **Agent** list of a
+[new session](agents-panel.md#sessions).
 
 ## Handoff, second opinion and committee
 
@@ -134,8 +139,10 @@ and delete one it started.
   computer and one workspace it uses those).
 - It starts the session and returns at once. The chat keeps a card with its state, [**Follow here**](agents-panel.md#follow-a-session-from-a-chat) and **Open session**;
   sessions are also listed under **Background work**, or **Completed** once finished, in the chat's [**In this chat** panel](artifacts.md#the-artifacts-panel).
+- On a computer with several [agents](agent-engines.md), it uses the one you ask for, else the default profile's,
+  else the computer's default.
 - The model is the one you ask for. If you name none, it is the computer's default
-  [profile](#delegate-profiles), your own providers' models included; with no default profile, the **Model**
+  [profile](#delegate-profiles) (when the session runs on that profile's agent), your own providers' models included; with no default profile, the **Model**
   under **New coding sessions**; with neither, the computer's own default.
 - It begins in the step set under **New coding sessions** (**Begin in**). The chat never changes an existing
   session's permission step, and cannot choose yours, except to start on Plan.

@@ -24,6 +24,45 @@ oc_ready=
 goose_ready=
 vibe_ready=
 
+# $2 is the agent $1 names, and not another program of that name (pressly/goose, a
+# database tool, is also "goose"). It is run with homes of its own to write in.
+is_agent() {
+	case "$1" in
+		opencode) "$2" --help </dev/null 2>&1 | grep -qi 'opencode' ;;
+		vibe-acp) VIBE_HOME="$tmp/probe" "$2" --help </dev/null 2>&1 | grep -qi 'mistral vibe' ;;
+		goose) GOOSE_PATH_ROOT="$tmp/probe" "$2" acp --help </dev/null 2>&1 | grep -qi 'acp agent' ;;
+	esac
+}
+
+# A coding agent is already on this computer: on PATH, where installers put them, or
+# galopin's own copy. In a container only opencode counts of the user's own, as for
+# 'galopin run'. GALOPIN_SYSTEM_BINS replaces the system folders (tests only).
+agent_here() {
+	agents="opencode vibe-acp goose"
+	if upgrade_in_container; then agents=opencode; fi
+	for a in $agents; do
+		p=$(command -v "$a" 2>/dev/null) && is_agent "$a" "$p" && return 0
+		for d in "$HOME/.local/bin" "$HOME/.opencode/bin" ${GALOPIN_SYSTEM_BINS-/opt/homebrew/bin /usr/local/bin}; do
+			[ -f "$d/$a" ] && [ -x "$d/$a" ] && is_agent "$a" "$d/$a" && return 0
+		done
+	done
+	[ -x "$dir/galopin-goose/goose" ] || [ -x "$dir/galopin-vibe/venv/bin/vibe-acp" ]
+}
+
+# auto: galopin pairs with what is here, so opencode is installed only when nothing is.
+chosen=$engine
+if [ "$engine" = auto ]; then
+	if [ -n "$upgrade" ]; then
+		engine_set=""
+	elif [ -n "$withopencode" ] || ! agent_here; then
+		engine=opencode
+		withopencode=1
+	else
+		engine=none
+		printf 'A coding agent is already installed here, so none is installed.\n'
+	fi
+fi
+
 if [ -n "$upgrade" ]; then
 	upgrade_precheck
 	case "$engine" in opencode | goose | vibe | none) ;; *) fail "--engine must be opencode, goose or vibe" ;; esac
@@ -189,5 +228,5 @@ fi
 # Named whenever it was chosen, opencode too: a computer paired before keeps its old engine when
 # enroll is not told one. Not named when nobody chose, for the same reason.
 engineflag=""
-if [ -n "$engine_set" ]; then engineflag=" --engine $engine"; fi
+if [ -n "$engine_set" ]; then engineflag=" --engine $chosen"; fi
 @NEXT@

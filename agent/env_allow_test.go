@@ -118,7 +118,7 @@ func TestTheOwnersFileDenyListsAreUnchanged(t *testing.T) {
 			t.Errorf("the explorer's list no longer hides %s", rel)
 		}
 	}
-	def := policy.Default().EffectivePromptFileDeny()
+	def := policy.PromptSecretDeny
 	for _, rel := range []string{".env", "sub/.env", ".env.local"} {
 		if !files.MatchDeny(def, rel) {
 			t.Errorf("an @file reference may now read %s", rel)

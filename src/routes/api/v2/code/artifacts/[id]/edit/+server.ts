@@ -9,7 +9,7 @@
  * Answers `{saved: true, artifact}`; `{saved: false, reason: "unchanged"}` when nothing differs; or
  * a refusal with its status: 409 `conflict` (the file changed on the computer, or a newer version
  * exists: never overwritten; `revision` is what is there now), 503 `offline` (the computer is not
- * connected: nothing is queued), 403 `disabled` (writing files is off here), 403 `secret`,
+ * connected: nothing is queued), 403 `disabled` (writing files is off here),
  * 413 `too_large`, 409 `cap`, 422 `unsupported` (also a file that is not UTF-8), 502 `failed`, and
  * 500 `not_recorded` (the computer has the edit, Cerea could not record it: `revision` is what the
  * computer holds). Audited as the explorer's saves are: `files.write` (outcome `ok` or the
@@ -36,7 +36,6 @@ const MAX_BODY_BYTES = 4 * AGENT_COPY_TEXT_MAX;
 const STATUS: Record<EditRefusal, number> = {
 	not_found: 404,
 	unsupported: 422,
-	secret: 403,
 	too_large: 413,
 	cap: 409,
 	disabled: 403,

@@ -76,7 +76,7 @@ func parseAskUser(raw []byte) ([]backend.QuestionItem, error) {
 
 // askUser implements ask_user: it holds the call until the person answers or dismisses.
 func (at *agentTools) askUser(ctx context.Context, tc *toolCaller, call backend.ToolCall) (string, error) {
-	host, ok := at.mc.back.(backend.QuestionHost)
+	host, ok := at.mc.backFor(tc.session.ID).(backend.QuestionHost)
 	if !ok {
 		return "", refuse("this agent cannot ask the person questions through galopin")
 	}

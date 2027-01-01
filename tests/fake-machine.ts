@@ -75,6 +75,9 @@ export interface FakeMachineModel {
 	 * set this directly rather than the fake walking a real filesystem. */
 	directories: Directory[];
 	sessions: Session[];
+	/** Engines whose sessions `session.list` cannot list: it leaves them out, answers
+	 * `complete: false` and names them. */
+	unlisted?: FakeAgent["engine"][];
 	/** Per-session transcript, for `session.sync`'s snapshot branch. */
 	transcripts: Map<string, Transcript>;
 	/** Per-session epoch/seq, for tagging pushed events (spec §7). */
@@ -110,7 +113,12 @@ export interface FakeMachineModel {
 	coordination: Map<string, string[]>;
 	/** The machine's delegate profiles (`profiles.list` / `profiles.set`),
 	 * in the wire's own shape. */
-	delegateProfiles: { default: string | null; profiles: Record<string, { model: string }> };
+	delegateProfiles: {
+		default: string | null;
+		profiles: Record<string, { model: string; engine?: string }>;
+	};
+	/** The models of one agent, where they differ from `models` (by backend id). */
+	backendModels: Map<string, Model[]>;
 	/** Every relayed `coord.send` this machine took (ADR 0121): what a peer delivered to it. */
 	coordInbox: Array<Record<string, unknown>>;
 }
@@ -135,6 +143,7 @@ export function emptyModel(): FakeMachineModel {
 		savedApprovals: [],
 		coordination: new Map(),
 		delegateProfiles: { default: null, profiles: {} },
+		backendModels: new Map(),
 		coordInbox: [],
 	};
 }
@@ -157,6 +166,10 @@ export interface FakeMachineOptions {
 	/** Whether this galopin knows the `profiles.*` ops (default true): false
 	 * answers both `unsupported`, as a galopin from before them does. */
 	delegateProfiles?: boolean;
+	/** A galopin that runs several agents (capability `agents`): `agents.*` answer from this, the
+	 * hello's backends are its ready ones (the default first) unless `backends` is given, and
+	 * `session.create` takes only those. */
+	agents?: FakeAgent[];
 	/** MCP servers this machine serves (§10): `mcp.list/open/close/login/loginComplete` and the
 	 * `mcp` frames are answered for them. A connectors machine also sets `machine.mode`. */
 	mcp?: FakeMcpOptions;
@@ -233,6 +246,28 @@ export const BACKEND_WITHOUT_COORDINATION: Backend = {
 	capabilities: { ...DEFAULT_BACKEND.capabilities, coordinationGrant: undefined },
 };
 
+/** One agent a fake machine found (`agents.list`). */
+export interface FakeAgent {
+	engine: "opencode" | "vibe" | "goose";
+	default?: boolean;
+	state?: "ready" | "starting" | "failed";
+	version?: string;
+	detail?: string;
+	skill?: boolean;
+}
+
+const AGENT_NAMES = { opencode: "opencode", vibe: "Mistral Vibe", goose: "goose" };
+export const AGENT_IDS = {
+	opencode: "opencode",
+	vibe: "acp:@mistralai/mistral-vibe",
+	goose: "acp:goose",
+};
+
+/** The backend a running agent reports in `hello`. */
+export function agentBackend(engine: FakeAgent["engine"]): Backend {
+	return { ...DEFAULT_BACKEND, id: AGENT_IDS[engine], engine };
+}
+
 const DEFAULT_POLICY: Policy = {
 	workspaceRoots: [],
 	allowFreeModels: false,
@@ -302,6 +337,41 @@ export class FakeMachine {
 		await this.opened;
 	}
 
+	/** What `hello` reports: the running agents, the default first. */
+	private backends(): Backend[] {
+		if (this.options.backends) return this.options.backends;
+		const agents = this.options.agents;
+		if (!agents) {
+			return [
+				this.options.coordinationGrant === false ? BACKEND_WITHOUT_COORDINATION : DEFAULT_BACKEND,
+			];
+		}
+		return agents
+			.filter((a) => (a.state ?? "ready") === "ready")
+			.sort((a, b) => Number(b.default ?? false) - Number(a.default ?? false))
+			.map((a) => agentBackend(a.engine));
+	}
+
+	private listedAgents() {
+		const running = this.backends();
+		return {
+			agents: (this.options.agents ?? []).map((a) => {
+				const state = a.state ?? "ready";
+				const backend = state === "ready" ? AGENT_IDS[a.engine] : undefined;
+				return {
+					engine: a.engine,
+					name: AGENT_NAMES[a.engine],
+					...(backend ? { backend } : {}),
+					version: a.version ?? "1.0.0",
+					default: backend !== undefined && running[0]?.id === backend,
+					state,
+					...(a.detail ? { detail: a.detail } : {}),
+					skill: a.skill ?? state === "ready",
+				};
+			}),
+		};
+	}
+
 	/** Send `hello` and wait for `welcome`. */
 	async hello(): Promise<{ deviceId: string; status: "pending" | "paired" }> {
 		await this.opened;
@@ -315,10 +385,21 @@ export class FakeMachine {
 				hostname: this.options.hostname ?? "fake-machine",
 				...(this.options.agentUpgrade ? { upgrade: this.options.agentUpgrade } : {}),
 			},
-			backends: this.options.backends ?? [
-				this.options.coordinationGrant === false ? BACKEND_WITHOUT_COORDINATION : DEFAULT_BACKEND,
-			],
-			...(this.options.machine ? { machine: this.options.machine } : {}),
+			backends: this.backends(),
+			...(this.options.agents
+				? {
+						machine: {
+							...this.options.machine,
+							capabilities: {
+								delegateProfiles: true,
+								...this.options.machine?.capabilities,
+								agents: true,
+							},
+						},
+					}
+				: this.options.machine
+					? { machine: this.options.machine }
+					: {}),
 			policy: this.options.policy ?? DEFAULT_POLICY,
 			credential: { state: this.options.credentialState ?? "ok" },
 			...(this.options.pairingCode ? { pairingCode: this.options.pairingCode } : {}),
@@ -803,11 +884,14 @@ export class FakeMachine {
 			}
 			case "session.list": {
 				const { workspaceId } = (args as { workspaceId?: string }) ?? {};
-				const sessions = workspaceId
-					? model.sessions.filter((s) => s.workspaceId === workspaceId)
-					: model.sessions;
+				const unlisted = model.unlisted;
+				const lacking = new Set(unlisted?.map((engine) => AGENT_IDS[engine]));
+				const sessions = model.sessions.filter(
+					(s) => (!workspaceId || s.workspaceId === workspaceId) && !lacking.has(s.backend)
+				);
 				return {
 					sessions: sessions.map((s) => ({ ...s, permissionMode: rootModeOf(model, s) })),
+					...(unlisted ? { complete: false, unlisted } : {}),
 				};
 			}
 			case "session.get": {
@@ -823,11 +907,14 @@ export class FakeMachine {
 					modeId?: string;
 					modelId?: string;
 				};
+				if (backend && this.options.agents && !this.backends().some((b) => b.id === backend)) {
+					throw new OpError("not_found", `no such agent "${backend}"`);
+				}
 				const now = new Date().toISOString();
 				const session: Session = {
 					id: randomUUID(),
 					workspaceId,
-					backend: backend ?? "opencode",
+					backend: backend ?? this.backends()[0]?.id ?? "opencode",
 					title: title ?? "New session",
 					status: "idle",
 					pendingPermissions: 0,
@@ -1067,15 +1154,32 @@ export class FakeMachine {
 				// is a not_found the caller retries once without (as the model lists
 				// do). Stand that in, so a caller that forgets the workspace cannot
 				// pass here by the fake ignoring its arguments.
-				const workspaceId = (args as { workspaceId?: string } | undefined)?.workspaceId;
+				const { workspaceId, backend } = (args ?? {}) as {
+					workspaceId?: string;
+					backend?: string;
+				};
 				if (workspaceId !== undefined && !model.workspaces.some((w) => w.id === workspaceId)) {
 					throw new OpError("not_found", `no such workspace "${workspaceId}"`);
 				}
-				return { models: model.models };
+				return { models: model.backendModels.get(backend ?? "") ?? model.models };
 			}
 			// The real galopin validates the same way (PROTOCOL.md §6 "Delegate
 			// profiles"): name pattern, at most 32, each model one it offers, the
 			// default one of the profiles; a refusal changes nothing.
+			case "agents.list":
+			case "agents.setDefault": {
+				const agents = this.options.agents;
+				if (!agents) throw new OpError("unsupported", `unknown op "${op}"`);
+				if (op === "agents.setDefault") {
+					const { engine } = args as { engine: string };
+					const chosen = agents.find((a) => a.engine === engine);
+					if (!chosen || (chosen.state ?? "ready") !== "ready") {
+						throw new OpError("invalid", `${engine} is not ready`);
+					}
+					for (const agent of agents) agent.default = agent === chosen;
+				}
+				return this.listedAgents();
+			}
 			case "profiles.list":
 			case "profiles.set": {
 				if (this.options.delegateProfiles === false) {
@@ -1084,7 +1188,7 @@ export class FakeMachine {
 				if (op === "profiles.list") return model.delegateProfiles;
 				const a = args as {
 					default: string | null;
-					profiles: Record<string, { model?: string }>;
+					profiles: Record<string, { model?: string; engine?: string }>;
 				};
 				const names = Object.keys(a.profiles ?? {});
 				if (names.length > 32) throw new OpError("invalid", "at most 32 profiles");
@@ -1093,7 +1197,13 @@ export class FakeMachine {
 						throw new OpError("invalid", `profile name "${name}" is not valid`);
 					}
 					const id = a.profiles[name]?.model;
-					if (!id || !model.models.some((m) => m.id === id)) {
+					const engine = a.profiles[name]?.engine;
+					const backend = engine ? agentBackend(engine as FakeAgent["engine"]).id : undefined;
+					if (backend && !this.backends().some((b) => b.id === backend)) {
+						throw new OpError("invalid", `profile "${name}": agent "${engine}" is not running`);
+					}
+					const offered = model.backendModels.get(backend ?? "") ?? model.models;
+					if (!id || !offered.some((m) => m.id === id)) {
 						throw new OpError("invalid", `profile "${name}": model "${id}" is not offered`);
 					}
 				}
@@ -1106,7 +1216,13 @@ export class FakeMachine {
 				model.delegateProfiles = {
 					default: a.default,
 					profiles: Object.fromEntries(
-						names.map((n) => [n, { model: String(a.profiles[n].model) }])
+						names.map((n) => [
+							n,
+							{
+								model: String(a.profiles[n].model),
+								...(a.profiles[n].engine ? { engine: a.profiles[n].engine } : {}),
+							},
+						])
 					),
 				};
 				return model.delegateProfiles;

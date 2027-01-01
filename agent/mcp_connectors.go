@@ -257,7 +257,7 @@ func (mc *machine) filesBuiltin(stateDir string, own []string) *mcpconn.Builtin 
 			}
 			return filesconn.Roots(cfg, ws)
 		},
-		Deny:    mc.pol.EffectiveFileDeny(),
+		Deny:    mc.pol.ModelFileDeny(),
 		Version: agentVersion,
 		// The files a change replaced, for Cerea's Undo.
 		UndoDir: filepath.Join(stateDir, "undo"),

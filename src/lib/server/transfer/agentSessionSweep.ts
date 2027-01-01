@@ -11,7 +11,8 @@
  *
  * Two things keep it from deleting what a user still has:
  * - a machine that is offline, or whose listing says it is not complete, changes nothing (neither
- *   starts nor advances a clock);
+ *   starts nor advances a clock). Where the listing says which engines it lacks (`unlisted`), that
+ *   holds only for their sessions, and for those whose agent was never seen;
  * - after the days have passed, the machine is asked for the session itself: only a `not_found`
  *   deletes. A session the listing leaves out but the machine still knows (one cut off a long
  *   listing) starts over.
@@ -25,7 +26,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import type { Session } from "#lib/types/machineProtocol.ts";
-import { isSessionAlreadyGone } from "#lib/server/code/sessionRemoval.ts";
+import { isSessionAlreadyGone, listingMayLack } from "#lib/server/code/sessionRemoval.ts";
 import {
 	clearScopeMissing,
 	deleteDeviceScopes,
@@ -33,6 +34,7 @@ import {
 	listAgentScopes,
 	markScopeMissing,
 	pruneScopeMissing,
+	setScopeAgent,
 } from "./fileRegistry";
 
 export const MISSING_DAYS = 7;
@@ -55,7 +57,11 @@ export async function deviceIsUsable(userId: OwnerKey, deviceId: string): Promis
 
 /** What the sweep asks of a machine. */
 export interface SweepLink {
-	sessionList(): Promise<{ sessions: Pick<Session, "id">[]; complete?: boolean | null }>;
+	sessionList(): Promise<{
+		sessions: (Pick<Session, "id"> & { backend?: string })[];
+		complete?: boolean | null;
+		unlisted?: string[];
+	}>;
 	sessionGet(args: { sessionId: string }): Promise<unknown>;
 }
 
@@ -73,7 +79,7 @@ export interface SweepResult {
 	devicesRemoved: number;
 	/** Scopes newly found missing. */
 	marked: number;
-	/** Devices skipped (offline, listing failed or not complete). */
+	/** Devices skipped (offline, listing failed or not complete with no word on whose). */
 	skipped: number;
 }
 
@@ -101,16 +107,17 @@ export async function sweepAgentSessions(
 			continue;
 		}
 		const link = world.link(deviceId);
-		let listed: Set<string>;
+		let listing: Awaited<ReturnType<SweepLink["sessionList"]>>;
+		let listed: Map<string, string | undefined>;
 		try {
-			const listing = await link.sessionList();
+			listing = await link.sessionList();
 			// `complete: false` is the machine saying the listing was cut (a page limit): a session
 			// missing from it is not known to be gone. Absent means no cut is reported.
-			if (listing.complete === false) {
+			if (listing.complete === false && !listing.unlisted?.length) {
 				result.skipped++;
 				continue;
 			}
-			listed = new Set(listing.sessions.map((s) => s.id));
+			listed = new Map(listing.sessions.map((s) => [s.id, s.backend]));
 		} catch {
 			result.skipped++;
 			continue;
@@ -122,9 +129,12 @@ export async function sweepAgentSessions(
 				sessionId: row.sessionId,
 			};
 			if (listed.has(row.sessionId)) {
+				const backend = listed.get(row.sessionId);
+				if (backend && backend !== row.backend) await setScopeAgent(row.userId, scope, backend);
 				if (row.missingSince) await clearScopeMissing(row.userId, scope);
 				continue;
 			}
+			if (listingMayLack(listing, row.backend)) continue;
 			if (!row.missingSince) {
 				await markScopeMissing(row.userId, scope, now);
 				result.marked++;

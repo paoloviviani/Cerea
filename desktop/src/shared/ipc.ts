@@ -8,7 +8,8 @@ export const TOOLS = ["opencode", "goose", "vibe", "claude"] as const;
 export type Tool = (typeof TOOLS)[number];
 /** The engines galopin keeps its own pinned copy of, beside its binary (`galopin engine install`). */
 export type OwnEngine = "goose" | "vibe";
-export const ENGINES = ["opencode", "goose", "vibe"] as const;
+/** What a pairing can name; `auto` is whichever agents are on the computer. */
+export const ENGINES = ["auto", "opencode", "goose", "vibe"] as const;
 export type Engine = (typeof ENGINES)[number];
 export const PANES = ["browser", "galopin", "server"] as const;
 export type Pane = (typeof PANES)[number];
@@ -73,8 +74,6 @@ export interface PairOptions {
 	flow?: "auto" | "device" | "loopback";
 	group?: string;
 	defaultGroup?: boolean;
-	noTerminal?: boolean;
-	allowProjectConfig?: boolean;
 	workspaceRoots?: string[];
 	safeDirs?: string[];
 }
@@ -233,8 +232,6 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 				"flow",
 				"group",
 				"defaultGroup",
-				"noTerminal",
-				"allowProjectConfig",
 				"workspaceRoots",
 				"safeDirs",
 			]);
@@ -243,9 +240,7 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 			if (o.flow !== undefined)
 				p.flow = oneOf(o.flow, ["auto", "device", "loopback"] as const, "flow");
 			if (o.group !== undefined) p.group = arg(o.group, "group", 200);
-			for (const k of ["defaultGroup", "noTerminal", "allowProjectConfig"] as const) {
-				if (o[k] !== undefined) p[k] = bool(o[k], k);
-			}
+			if (o.defaultGroup !== undefined) p.defaultGroup = bool(o.defaultGroup, "defaultGroup");
 			if (o.workspaceRoots !== undefined)
 				p.workspaceRoots = pathList(o.workspaceRoots, "workspaceRoots");
 			if (o.safeDirs !== undefined) p.safeDirs = pathList(o.safeDirs, "safeDirs");

@@ -64,9 +64,11 @@ export async function requireDrivable(
 	device: Pick<CodeDevice, "policy">,
 	modelId: string,
 	workspaceId: string | undefined,
-	subject?: string
+	subject?: string,
+	/** The session's agent; absent, the computer's default. */
+	backend?: string
 ): Promise<void> {
-	const check = await modelDrivable(link, device, modelId, workspaceId);
+	const check = await modelDrivable(link, device, modelId, workspaceId, backend);
 	if (check.ok) return;
 	const code =
 		check.reason === "policy"
@@ -85,19 +87,28 @@ export async function createSession(
 	device: CodeDevice,
 	input: {
 		workspaceId: string;
-		provider: string;
+		/** The agent; absent, the computer's default. */
+		provider?: string;
 		modeId: string;
 		modelId?: string;
 		title?: string;
 	}
 ): Promise<Session> {
 	if (input.modelId) {
-		await requireDrivable(link, deviceId, device, input.modelId, input.workspaceId);
+		await requireDrivable(
+			link,
+			deviceId,
+			device,
+			input.modelId,
+			input.workspaceId,
+			undefined,
+			input.provider
+		);
 	}
 	const { session } = await callOp(() =>
 		link.sessionCreate({
 			workspaceId: input.workspaceId,
-			backend: input.provider,
+			...(input.provider ? { backend: input.provider } : {}),
 			modeId: input.modeId,
 			...(input.modelId ? { modelId: input.modelId } : {}),
 			...(input.title ? { title: input.title } : {}),
@@ -154,7 +165,15 @@ export async function setSessionModel(
 ): Promise<void> {
 	// The offer is per workspace: check the model against the session's own.
 	const { session } = await callOp(() => link.sessionGet({ sessionId }));
-	await requireDrivable(link, deviceId, device, modelId, session.workspaceId);
+	await requireDrivable(
+		link,
+		deviceId,
+		device,
+		modelId,
+		session.workspaceId,
+		undefined,
+		session.backend
+	);
 	await callOp(() => link.sessionSetModel({ sessionId, modelId }));
 }
 

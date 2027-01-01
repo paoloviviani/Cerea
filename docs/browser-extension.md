@@ -49,6 +49,9 @@ To chat in the side panel, you also need to be signed in to Cerea in this browse
 with goes on to Cerea for that by itself. If you are signed out of Cerea later, the panel offers to sign
 in.
 
+If the browser takes back the extension's access to Cerea or its sign-in page (for example, site access
+set to **On click**), the panel shows **Allow access**. You stay signed in.
+
 ## The Cerea tab group
 
 ![The extension's panel: a chat with an approval card for a browser action.](assets/screenshots/browser-extension-panel.webp){ loading=lazy width=360 }

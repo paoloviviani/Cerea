@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findOfferedModel, resolveActiveModel } from "./activeModel";
+import { findOfferedModel, findProfileModel, resolveActiveModel } from "./activeModel";
 
 const MODELS = [
 	{ id: "pystino/coder-large", isDefault: true },
@@ -58,5 +58,20 @@ describe("findOfferedModel", () => {
 
 	it("passes over another provider's model under the same id", () => {
 		expect(findOfferedModel(models, "openai/gpt-4o")).toBe(models[4]);
+	});
+});
+
+describe("findProfileModel", () => {
+	const models = [
+		{ id: "pystino/deep", providerId: "pystino" },
+		{ id: "mistral/flash", providerId: "mistral" },
+		{ id: "nano" },
+	];
+
+	it("takes the computer's own id, else the other form of a gateway model's", () => {
+		expect(findProfileModel(models, "mistral/flash")?.id).toBe("mistral/flash");
+		expect(findProfileModel(models, "deep")?.id).toBe("pystino/deep");
+		expect(findProfileModel(models, "pystino/nano")?.id).toBe("nano");
+		expect(findProfileModel(models, "gone")).toBeUndefined();
 	});
 });

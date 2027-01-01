@@ -198,7 +198,7 @@ func (at *agentTools) remoteList(ctx context.Context, tc *toolCaller, wantComput
 	if tc.session.ParentID != "" || at.mc.mat.RootOf(tc.session.ID) != tc.session.ID {
 		return nil, nil, ""
 	}
-	if rh, ok := at.mc.back.(backend.RuleHost); ok {
+	if rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost); ok {
 		if act, _ := decide.CoordinationFor(at.mc.decidePolicy(rh), at.mc.rootState(rh, tc.session.ID), "session_list", false, "", true); act == permrules.Deny {
 			return nil, nil, ""
 		}
@@ -234,7 +234,7 @@ func (at *agentTools) remoteList(ctx context.Context, tc *toolCaller, wantComput
 // relayGate is the decision for a relayed call: refuses on Plan or a local deny
 // of agents, a card otherwise (decide.CoordinationFor with relayed=true).
 func (at *agentTools) relayGate(tc *toolCaller, tool string) error {
-	rh, ok := at.mc.back.(backend.RuleHost)
+	rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost)
 	if !ok {
 		return nil // no permission state: a card is the safe reading
 	}

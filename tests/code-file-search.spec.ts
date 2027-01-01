@@ -32,7 +32,7 @@ test.describe("the /code explorer: search and live refresh", () => {
 	async function openFiles(page: Page, db: Db, sessionId: string): Promise<Machine> {
 		const sub = `e2e-${randomUUID()}`;
 		await seedUser(db, sessionId, sub);
-		const started = await startMachine({ sub });
+		const started = await startMachine({ sub, policy: { fileDeny: ["hidden.key"] } });
 		machine = started;
 		const repo = started.workspace;
 		mkdirSync(join(repo, "src"));
@@ -44,7 +44,7 @@ test.describe("the /code explorer: search and live refresh", () => {
 		writeFileSync(join(repo, "notes.txt"), "first version\n");
 		writeFileSync(join(repo, ".gitignore"), "ignored/\n");
 		writeFileSync(join(repo, "ignored", "hidden.ts"), "const needle = 'ignored';\n");
-		writeFileSync(join(repo, "server.key"), "needle=denied-secret\n");
+		writeFileSync(join(repo, "hidden.key"), "needle=denied-secret\n");
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
@@ -96,7 +96,10 @@ test.describe("the /code explorer: search and live refresh", () => {
 		await page.keyboard.press("ControlOrMeta+p");
 		await page.getByTestId("search-input").fill("hidden.ts");
 		await expect(page.getByTestId("search-none")).toBeVisible({ timeout: 30_000 });
-		await page.getByTestId("search-input").fill("server.key");
+		// A file it does offer in between, so the next "none" is a new answer.
+		await page.getByTestId("search-input").fill("notes");
+		await expect(page.getByTestId("search-file")).toHaveCount(1, { timeout: 30_000 });
+		await page.getByTestId("search-input").fill("hidden.key");
 		await expect(page.getByTestId("search-none")).toBeVisible({ timeout: 30_000 });
 	});
 
@@ -108,7 +111,7 @@ test.describe("the /code explorer: search and live refresh", () => {
 		await openFiles(page, db, session.sessionId);
 		await page.keyboard.press("ControlOrMeta+Shift+f");
 		await page.getByTestId("search-input").fill("needle");
-		// Only the real source file: not the ignored one, not the hidden key.
+		// Only the real source file: not the ignored one, not the one its owner hides.
 		await expect(page.getByTestId("search-group")).toHaveCount(1, { timeout: 30_000 });
 		await expect(page.getByTestId("search-group")).toContainText("app.ts");
 		await expect(page.getByTestId("file-search")).not.toContainText("denied-secret");

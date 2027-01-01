@@ -115,7 +115,7 @@ func TestVibeEngineReadsAFileBundledWithASkill(t *testing.T) {
 		t.Fatalf("read_file ran without asking (reply %q)", reply)
 	}
 	protected := decide.NewProtected(user, r.stateDir, vibeHomeFor(r.credsPath))
-	req := (&machine{back: r.b}).askRequest(r.work, asks[0])
+	req := (&machine{engines: enginesOf(r.b)}).askRequest(r.work, asks[0])
 	if req.Key != "read" || !slices.Contains(req.Patterns, bundled) {
 		t.Fatalf("ask = %q %v, want a read of %s", req.Key, req.Patterns, bundled)
 	}

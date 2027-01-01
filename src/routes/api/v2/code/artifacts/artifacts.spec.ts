@@ -621,13 +621,13 @@ describe("the user's edit, written back to the computer (ADR 0150 item 4)", () =
 		expect(pulls).toEqual([]);
 	});
 
-	it("never writes a secret path, even one that is a kind that is edited", async () => {
+	it("writes the user's edit of a secret file like any other (ADR 0180)", async () => {
 		const secret = await ready_(writable, "app/.env.md");
 		acceptPull();
 		const res = await edit(alice, secret._id.toHexString(), body());
-		expect(res.status).toBe(403);
-		expect((await res.json()).reason).toBe("secret");
-		expect(pulls).toEqual([]);
+		expect(res.status).toBe(200);
+		expect((await res.json()).saved).toBe(true);
+		expect(pulls).toHaveLength(1);
 	});
 
 	it("takes only the text kinds, up to the item 3 cap", async () => {

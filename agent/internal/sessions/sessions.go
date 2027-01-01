@@ -62,6 +62,8 @@ type SyncResult struct {
 type heldAsk struct {
 	holds int
 	gone  bool
+	// session is whose ask it is, "" when the holder did not say.
+	session string
 }
 
 // sessionState is the materializer's per-session working state: the
@@ -221,7 +223,12 @@ func (s *sessionState) snapshot() backend.Transcript {
 // Materializer is the whole per-machine event pipeline: one per running
 // agent, wrapping exactly one backend.Backend.
 type Materializer struct {
-	back   backend.Backend
+	// sources are the backends whose events and transcripts it reads, by id;
+	// first is the one a session nothing has named is read from.
+	sources map[string]Source
+	first   string
+	// owner is the source that named each session (guarded by mu).
+	owner  map[string]string
 	policy policy.Policy
 	// live is the permission part of the policy as it stands now: it can only
 	// tighten while the process runs (policy.Live).
@@ -269,6 +276,13 @@ type Materializer struct {
 	outCh chan Envelope
 }
 
+// Source is what the materializer needs of a backend.
+type Source interface {
+	ID() string
+	Subscribe(ctx context.Context) (<-chan backend.BackendEvent, error)
+	Transcript(ctx context.Context, workspaceDir, sessionID string) (backend.Transcript, error)
+}
+
 // New builds a Materializer over b, gated by pol (read once at
 // construction — a policy change requires a restart, same as any other
 // enroll-time setting).
@@ -280,14 +294,20 @@ func New(b backend.Backend, pol policy.Policy) *Materializer {
 		// depends on; there is no degraded mode worth offering.
 		panic(fmt.Sprintf("sessions: minting epoch: %v", err))
 	}
-	return &Materializer{
-		back:     b,
+	m := &Materializer{
+		sources:  map[string]Source{},
+		owner:    map[string]string{},
 		policy:   pol,
 		live:     policy.NewLive(pol.Permission),
 		epoch:    epoch,
 		sessions: map[string]*sessionState{},
 		outCh:    make(chan Envelope, 4096),
 	}
+	if b != nil {
+		m.first = b.ID()
+		m.sources[m.first] = b
+	}
+	return m
 }
 
 func randomEpoch() (string, error) {
@@ -320,6 +340,9 @@ func (m *Materializer) Events() <-chan Envelope { return m.outCh }
 func (m *Materializer) Track(workspaceDir string, sess backend.Session) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, ok := m.sources[sess.Backend]; ok {
+		m.owner[sess.ID] = sess.Backend
+	}
 	if st, exists := m.sessions[sess.ID]; exists {
 		if st.deleted {
 			return
@@ -352,6 +375,9 @@ func (m *Materializer) addLocked(workspaceDir string, sess backend.Session, seq 
 // one holding a transcript, is dropped, whether or not a delete was confirmed.
 func (m *Materializer) TrackNew(workspaceDir string, sess backend.Session) {
 	m.mu.Lock()
+	if _, ok := m.sources[sess.Backend]; ok {
+		m.owner[sess.ID] = sess.Backend
+	}
 	old, exists := m.sessions[sess.ID]
 	if !exists || !(old.deleted || old.seeded || len(old.messages) > 0) {
 		m.mu.Unlock()
@@ -650,14 +676,38 @@ func (m *Materializer) Status(sessionID string) (backend.SessionStatus, bool) {
 	return st.status, true
 }
 
-// Start begins consuming the backend's event stream in a goroutine, until
-// ctx is cancelled or the backend's subscription itself ends (the backend
-// doc's "fatal, needs a new epoch" case — Start returns nothing to signal
-// that beyond the goroutine simply stopping; a caller that needs to notice
-// should watch the same ctx, or wrap this backend in one that surfaces the
-// failure some other way).
+// Start begins consuming every source's event stream, each in its own
+// goroutine, until ctx is cancelled or that source's subscription ends. One
+// ending stops only its own goroutine: the other sources go on.
 func (m *Materializer) Start(ctx context.Context) error {
-	ch, err := m.back.Subscribe(ctx)
+	m.mu.Lock()
+	sources := make(map[string]Source, len(m.sources))
+	for id, src := range m.sources {
+		sources[id] = src
+	}
+	m.mu.Unlock()
+	for id, src := range sources {
+		if err := m.consume(ctx, id, src); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AddSource subscribes one more backend, at any time.
+func (m *Materializer) AddSource(ctx context.Context, src Source) error {
+	id := src.ID()
+	m.mu.Lock()
+	m.sources[id] = src
+	if m.first == "" {
+		m.first = id
+	}
+	m.mu.Unlock()
+	return m.consume(ctx, id, src)
+}
+
+func (m *Materializer) consume(ctx context.Context, id string, src Source) error {
+	ch, err := src.Subscribe(ctx)
 	if err != nil {
 		return fmt.Errorf("subscribing to backend: %w", err)
 	}
@@ -670,11 +720,67 @@ func (m *Materializer) Start(ctx context.Context) error {
 				if !ok {
 					return
 				}
-				m.ApplyBackendEvent(ctx, be)
+				m.applyFrom(ctx, id, be)
 			}
 		}
 	}()
 	return nil
+}
+
+// Source is the id of the backend a session belongs to: the one that named it,
+// else the one that named its parent; "" when nothing did.
+func (m *Materializer) Source(sessionID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sourceLocked(sessionID)
+}
+
+func (m *Materializer) sourceLocked(sessionID string) string {
+	seen := map[string]bool{}
+	for id := sessionID; id != "" && !seen[id]; {
+		if src := m.owner[id]; src != "" {
+			return src
+		}
+		seen[id] = true
+		st, ok := m.sessions[id]
+		if !ok {
+			break
+		}
+		id = st.parentID
+	}
+	return ""
+}
+
+// SetSource records the backend a session belongs to, for one that is named
+// before it is tracked (a session just created).
+func (m *Materializer) SetSource(sessionID, source string) {
+	if sessionID == "" || source == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.owner[sessionID] = source
+}
+
+// transcript reads a session's transcript from the backend that owns it.
+func (m *Materializer) transcript(ctx context.Context, workspaceDir, sessionID string) (backend.Transcript, error) {
+	m.mu.Lock()
+	src, ok := m.sources[m.sourceLocked(sessionID)]
+	if !ok {
+		src = m.sources[m.first]
+	}
+	m.mu.Unlock()
+	if src == nil {
+		return backend.Transcript{}, ErrUnknownSession
+	}
+	return src.Transcript(ctx, workspaceDir, sessionID)
+}
+
+// applyFrom is ApplyBackendEvent for an event a source delivered: the session
+// is that source's, known before anything decides about the event.
+func (m *Materializer) applyFrom(ctx context.Context, source string, be backend.BackendEvent) {
+	m.SetSource(be.SessionID, source)
+	m.applyBackendEvent(ctx, be, true)
 }
 
 // ApplyBackendEvent processes one raw backend event: translating it (the
@@ -690,7 +796,7 @@ func (m *Materializer) ApplyBackendEvent(ctx context.Context, be backend.Backend
 // are counted per id and a mark already made is kept: the same ask passing the
 // filter twice must not forget that it was answered. The holder ends each hold
 // with ReleaseAsk or DropHeld.
-func (m *Materializer) HoldAsk(id string) {
+func (m *Materializer) HoldAsk(id string, session ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.held == nil {
@@ -702,6 +808,9 @@ func (m *Materializer) HoldAsk(id string) {
 		m.held[id] = h
 	}
 	h.holds++
+	if len(session) > 0 {
+		h.session = session[0]
+	}
 }
 
 // DropHeld ends a hold whose ask was decided without a card (answered).
@@ -884,7 +993,7 @@ func (m *Materializer) resync(ctx context.Context, workspaceDir, sessionID strin
 	if !ok {
 		return
 	}
-	tr, err := m.back.Transcript(ctx, workspaceDir, sessionID)
+	tr, err := m.transcript(ctx, workspaceDir, sessionID)
 	if err != nil {
 		return
 	}
@@ -1356,7 +1465,7 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 	m.mu.Unlock()
 
 	if needsSeed {
-		tr, err := m.back.Transcript(ctx, workspaceDir, sessionID)
+		tr, err := m.transcript(ctx, workspaceDir, sessionID)
 		if err != nil {
 			return SyncResult{}, fmt.Errorf("fetching transcript for %s: %w", sessionID, err)
 		}
@@ -1911,12 +2020,23 @@ func (m *Materializer) withdrawLocked(st *sessionState) []Envelope {
 //
 // Every ask goes first, then the turns from the deepest sub-agent up: a
 // consumer that sees a parent end has already seen its sub-agents end.
-func (m *Materializer) WithdrawPending() {
+func (m *Materializer) WithdrawPending() { m.withdrawPending("") }
+
+// WithdrawPendingOf is WithdrawPending for one backend's sessions: another
+// one's process is still there.
+func (m *Materializer) WithdrawPendingOf(source string) { m.withdrawPending(source) }
+
+func (m *Materializer) withdrawPending(source string) {
 	m.mu.Lock()
 	for _, h := range m.held {
-		h.gone = true // an ask held for its tree is gone with the process too
+		if source == "" || len(m.sources) == 1 || h.session == "" || m.sourceLocked(h.session) == source {
+			h.gone = true // an ask held for its tree is gone with the process too
+		}
 	}
 	states := m.deepestFirstLocked()
+	if source != "" && len(m.sources) > 1 {
+		states = slices.DeleteFunc(states, func(st *sessionState) bool { return m.sourceLocked(st.sessionID) != source })
+	}
 	var envs []Envelope
 	for _, st := range states {
 		envs = append(envs, m.withdrawLocked(st)...)

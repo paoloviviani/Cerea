@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"galopin/internal/files"
 	"galopin/internal/policy"
 )
 
@@ -34,6 +35,16 @@ func ownWorkspace(t *testing.T, f *fakeTransferCerea) (*machine, string, string,
 	}
 	mc.ownPaths = ownPaths(state, filepath.Join(state, "credentials.json"), filepath.Join(state, "mcp.json"))
 	return mc, wsID, dir, audit
+}
+
+// ownRevision is a file's revision as the computer has it: files.stat refuses galopin's own.
+func ownRevision(t *testing.T, dir, rel string) string {
+	t.Helper()
+	e, err := files.New(nil).Stat(dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.Revision
 }
 
 // ownSpellings are the ways the tests name the state folder.

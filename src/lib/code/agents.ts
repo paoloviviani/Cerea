@@ -53,7 +53,10 @@ import type {
 	AgentModelItem,
 } from "#lib/api/v3/agentSessions.ts";
 import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
-import type { getAgentProfilesEndpoint } from "#lib/api/v3/agentSettings.ts";
+import type {
+	getAgentProfilesEndpoint,
+	listInstalledAgentsEndpoint,
+} from "#lib/api/v3/agentSettings.ts";
 import type { getAgentRulesEndpoint } from "#lib/api/v3/agentApprovals.ts";
 import type {
 	AgentStreamUpdate,
@@ -398,6 +401,21 @@ export async function listProviderModels(
 	return { models, hidden };
 }
 
+export type InstalledAgent = z.output<typeof listInstalledAgentsEndpoint.response>["items"][number];
+
+/** The agents galopin found on the computer. An older galopin answers 404. */
+export async function getInstalledAgents(deviceId: string): Promise<InstalledAgent[]> {
+	return (await agentV3<{ items: InstalledAgent[] }>(`/agents/installed?${where(deviceId)}`)).items;
+}
+
+export async function setDefaultAgent(deviceId: string, engine: string): Promise<InstalledAgent[]> {
+	const set = await agentV3<{ items: InstalledAgent[] }>("/agents/installed", {
+		method: "PUT",
+		body: { computerId: deviceId, engine },
+	});
+	return set.items;
+}
+
 /** The machine's delegate profiles (a name and a model each, one default). A
  * galopin that predates them answers 404, an offline one 502. */
 export async function getDelegateProfiles(deviceId: string): Promise<DelegateProfiles> {
@@ -415,7 +433,11 @@ export async function setDelegateProfiles(
 		body: {
 			computerId: deviceId,
 			defaultProfile: set.default,
-			profiles: set.profiles.map(({ name, model }) => ({ name, modelId: model })),
+			profiles: set.profiles.map(({ name, model, engine }) => ({
+				name,
+				modelId: model,
+				...(engine ? { engine } : {}),
+			})),
 		},
 		badInput: profilesSet.bodyError,
 	});
@@ -426,7 +448,11 @@ type Profiles = z.output<typeof getAgentProfilesEndpoint.response>;
 
 const profilesOf = ({ defaultProfile, profiles }: Profiles): DelegateProfiles => ({
 	default: defaultProfile,
-	profiles: profiles.map(({ name, modelId }) => ({ name, model: modelId })),
+	profiles: profiles.map(({ name, modelId, engine }) => ({
+		name,
+		model: modelId,
+		...(engine ? { engine } : {}),
+	})),
 });
 
 /** A new coding session on the daemon, scoped to one of its workspaces. */

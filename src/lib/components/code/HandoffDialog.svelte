@@ -10,6 +10,7 @@
 	navigates to whatever session comes back.
 -->
 <script lang="ts">
+	import { backendOf } from "#lib/utils/computerAgents.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { dropsText, pastesWords, restoresText } from "#lib/utils/pastedText.ts";
 	import { onMount, untrack } from "svelte";
@@ -117,11 +118,14 @@
 		const token = ++listsToken;
 		listsBusy = true;
 		listsFailure = null;
+		// The session's agent where that computer runs it, else its default.
+		const target = codeDeviceList.devices.find((d) => d.id === nextDevice);
+		const agentId = backendOf(target, provider)?.id ?? provider;
 		try {
 			const [wsResult, modesResult, modelsResult] = await Promise.all([
 				listWorkspaces(nextDevice),
-				listProviderModes(nextDevice, provider),
-				listProviderModels(nextDevice, provider),
+				listProviderModes(nextDevice, agentId),
+				listProviderModels(nextDevice, agentId),
 			]);
 			if (token !== listsToken) return;
 			workspaces = wsResult.workspaces;

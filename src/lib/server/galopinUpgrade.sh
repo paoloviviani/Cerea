@@ -51,9 +51,10 @@ upgrade_newer() {
 	}'
 }
 
-# The bare release number of the opencode at $1: 1.x prints "1.19.3", 2.x "opencode v2.6.0".
+# The bare release number of the opencode at $1: 1.x prints "1.19.3", 2.x "opencode v2.6.0",
+# in colour where the environment forces it (FORCE_COLOR).
 upgrade_opencode_version() {
-	"$1" --version 2>/dev/null </dev/null | head -n 1 | sed 's/^opencode v//' || true
+	"$1" --version 2>/dev/null </dev/null | head -n 1 | sed -e "s/$(printf '\033')\[[0-9;]*m//g" -e 's/^opencode v//' || true
 }
 
 # One line per process of this user: "<pid> <executable> <argv0> <argv1> ...". The executable
@@ -353,7 +354,7 @@ upgrade_engines() {
 				dogoose=
 				say "goose $nowv is newer than the $goose_pinned this Cerea pins; it is left alone."
 			fi
-		elif command -v goose >/dev/null 2>&1; then
+		elif p=$(command -v goose 2>/dev/null) && is_agent goose "$p"; then
 			dogoose=
 			say "Note: goose at $(command -v goose) was not installed by galopin, so it is left alone; the version this Cerea pins is $goose_pinned."
 		fi

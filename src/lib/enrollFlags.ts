@@ -8,9 +8,8 @@
  * compares this copy with that file, so the two cannot drift apart silently;
  * it also checks that every `exposed: true` flag has a dialog control
  * (`codeEnrollPolicy.ts`'s `FLAG_CONTROLS`) and that the dialog's defaults
- * print exactly what they should: `enroll`'s own defaults print nothing, and
- * the one deliberate divergence — `default-group`, whose dialog control
- * starts ticked — prints its flag (see `codeEnrollPolicy.ts`).
+ * print exactly what they should: `enroll`'s own defaults print nothing,
+ * except billing and the engine, which are always named (see `codeEnrollPolicy.ts`).
  *
  * `kind` is how the flag takes its value: `bool` (present or absent), `int`,
  * `string`, `list` (repeatable, one value each) or `keyAction` (repeatable
@@ -18,9 +17,9 @@
  * two key/action flags that is the empty list, and what enroll then does
  * (the default ceiling, `bash=ask` and `session_spawn=ask`) is the ceiling
  * table's business (`codeEnrollPolicy.ts`, `DEFAULT_CEILING`). The retired
- * `--allow-auto-accept` and `--allow-free-models` are registered by enroll
- * (they say that they do nothing) and listed by the agent's file as `retired`;
- * they are not here.
+ * `--allow-auto-accept`, `--allow-free-models` and the options ADR 0180 removed
+ * (`--no-terminal` and the like) are still registered by enroll, which ignores
+ * or refuses them, and listed by the agent's file as `retired`; they are not here.
  */
 export type EnrollFlagKind = "bool" | "int" | "string" | "list" | "keyAction";
 
@@ -40,7 +39,6 @@ export const ENROLL_FLAGS: readonly EnrollFlag[] = [
 	{ flag: "device-endpoint", kind: "string", default: "", exposed: false },
 	{ flag: "discover", kind: "bool", default: true, exposed: false },
 	{ flag: "gateway", kind: "string", default: "", exposed: false },
-	{ flag: "group", kind: "string", default: "", exposed: false },
 	{ flag: "group-choice-cmd", kind: "list", default: [], exposed: false },
 	{ flag: "issuer", kind: "string", default: "", exposed: false },
 	{ flag: "loopback", kind: "bool", default: false, exposed: false },
@@ -48,28 +46,16 @@ export const ENROLL_FLAGS: readonly EnrollFlag[] = [
 	{ flag: "output", kind: "string", default: "", exposed: false },
 	{ flag: "shim-port", kind: "int", default: 41871, exposed: false },
 	{ flag: "yes", kind: "bool", default: false, exposed: false },
-	// On by default since enroll turned them on; the dialog's control for each
-	// is its --no-* negation below, so these spellings only restate the default.
-	{ flag: "allow-background-subagents", kind: "bool", default: true, exposed: false },
 	{ flag: "allow-remote-upgrade", kind: "bool", default: true, exposed: false },
 	{ flag: "no-remote-upgrade", kind: "bool", default: false, exposed: false },
-	{ flag: "allow-command-shell", kind: "bool", default: true, exposed: false },
-	{ flag: "allow-terminal", kind: "bool", default: true, exposed: false },
 	// Machine policy: one control each in the dialog.
 	{ flag: "allow-opencode-provider", kind: "bool", default: false, exposed: true },
-	{ flag: "allow-project-config", kind: "bool", default: false, exposed: true },
 	{ flag: "default-group", kind: "bool", default: false, exposed: true },
+	{ flag: "group", kind: "string", default: "", exposed: true },
 	// ADR 0110: the coding engine, opencode (default), goose or vibe (Mistral Vibe).
 	{ flag: "engine", kind: "string", default: "opencode", exposed: true },
 	{ flag: "file-deny", kind: "list", default: [], exposed: true },
-	{ flag: "max-terminals", kind: "int", default: 8, exposed: true },
 	{ flag: "connectors-only", kind: "bool", default: false, exposed: false },
-	{ flag: "no-agent-tools", kind: "bool", default: false, exposed: true },
-	{ flag: "no-vibe-search", kind: "bool", default: false, exposed: true },
-	{ flag: "no-background-subagents", kind: "bool", default: false, exposed: true },
-	{ flag: "no-command-shell", kind: "bool", default: false, exposed: true },
-	{ flag: "no-default-file-deny", kind: "bool", default: false, exposed: true },
-	{ flag: "no-terminal", kind: "bool", default: false, exposed: true },
 	// ADR 0109: machine limits are gone. `--limit` is retired (accepted and ignored with a warning,
 	// listed `retired` by the agent's file, so not here); permission-max and permission-rule stay
 	// one more release, ignored, and the dialog prints none of them.

@@ -529,15 +529,30 @@ func TestEnvFilesShownInTheExplorerButNeverPulledIntoAPrompt(t *testing.T) {
 			t.Errorf("DefaultFileDeny still holds %q", g)
 		}
 	}
-	got := Policy{}.EffectivePromptFileDeny()
-	if len(got) < 2 || got[0] != ".env" || got[1] != ".env.*" {
-		t.Errorf("EffectivePromptFileDeny() = %v, want the .env patterns first", got)
+	if PromptSecretDeny[0] != ".env" || PromptSecretDeny[1] != ".env.*" {
+		t.Errorf("PromptSecretDeny = %v, want the .env patterns first", PromptSecretDeny)
 	}
-	// --no-default-file-deny drops the whole built-in secret list, prompts included
-	// (the owner's explicit, amber choice; as before .env left the explorer list).
-	dropped := Policy{NoDefaultFileDeny: true, FileDeny: []string{"*.secret"}}.EffectivePromptFileDeny()
-	if len(dropped) != 1 || dropped[0] != "*.secret" {
-		t.Errorf("EffectivePromptFileDeny(no defaults) = %v, want only the owner's globs", dropped)
+}
+
+// A policy.json that dropped the built-in list keeps none of that choice (ADR 0180).
+func TestNoDefaultFileDenyIsIgnoredAndDropped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(path, []byte(`{"noDefaultFileDeny":true,"fileDeny":["!*.pem","*.secret"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.ModelFileDeny()
+	if len(got) != 2+len(DefaultFileDeny) || got[len(got)-1] != DefaultFileDeny[len(DefaultFileDeny)-1] {
+		t.Errorf("ModelFileDeny = %v, want the built-in list after the owner's", got)
+	}
+	if err := SaveKeepingUnknown(path, p); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "noDefaultFileDeny") {
+		t.Errorf("not dropped: %s", b)
 	}
 }
 

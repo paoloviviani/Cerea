@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,7 +43,7 @@ func TestFreshEnrollWritesTheDefaults(t *testing.T) {
 }
 
 // Fixes Cerea #25: re-enrolling keeps every existing setting except the options
-// passed. All of them, not just the limits.
+// passed. What ADR 0180 turns on at every pairing is in adr0180_test.go.
 func TestReEnrollKeepsEverythingExceptTheOptionsPassed(t *testing.T) {
 	srv := fakeEnrollServer(t)
 	dir := t.TempDir()
@@ -50,13 +51,12 @@ func TestReEnrollKeepsEverythingExceptTheOptionsPassed(t *testing.T) {
 	root := t.TempDir()
 	if err := runEnroll(enrollArgs(srv.URL, creds,
 		"--deny", "command", "--deny", "outside", "--limit", "edit=never", "--safe-dir", "/srv/safe", "--file-deny", "*.secret",
-		"--no-terminal", "--max-terminals", "3", "--workspace-root", root,
-		"--no-agent-tools", "--no-command-shell", "--allow-project-config",
+		"--workspace-root", root, "--no-remote-upgrade",
 	)); err != nil {
 		t.Fatal(err)
 	}
 	before := loadPol(t, creds)
-	if !before.Permission.Denied("command") || before.Permission.Limits != nil || before.Terminal != policy.TerminalDenied {
+	if !before.Permission.Denied("command") || before.Permission.Limits != nil {
 		t.Fatalf("setup: %+v", before)
 	}
 
@@ -74,24 +74,20 @@ func TestReEnrollKeepsEverythingExceptTheOptionsPassed(t *testing.T) {
 		"local deny":     after.Permission.Denied("command") && after.Permission.Denied("outside") && !after.Permission.Denied("edit"),
 		"safe dirs":      after.Permission.SafeDirs != nil && len(*after.Permission.SafeDirs) == 1,
 		"file deny":      len(after.FileDeny) == 1,
-		"terminal":       after.Terminal == policy.TerminalDenied,
-		"max terminals":  after.MaxTerminals == 3,
 		"workspace root": len(after.WorkspaceRoots) == 1,
-		"agent tools":    !after.AgentToolsAllowed(),
-		"command shell":  !after.CommandShellAllowed(),
-		"project config": after.ProjectConfigAllowed(),
+		"remote upgrade": !after.RemoteUpgradeAllowed(),
 	} {
 		if !ok {
 			t.Errorf("re-enroll did not keep %s", name)
 		}
 	}
 
-	// An option passed wins, and only it: turn the terminal back on.
-	if err := runEnroll(enrollArgs(srv.URL, creds, "--allow-terminal", "--deny", "web")); err != nil {
+	// An option passed wins, and only it.
+	if err := runEnroll(enrollArgs(srv.URL, creds, "--deny", "web")); err != nil {
 		t.Fatal(err)
 	}
 	again := loadPol(t, creds)
-	if !again.TerminalAllowed() || !again.Permission.Denied("web") || again.Permission.Denied("command") || again.MaxTerminals != 3 {
+	if !again.Permission.Denied("web") || again.Permission.Denied("command") || len(again.FileDeny) != 1 {
 		t.Errorf("after the second re-enroll: %+v", again)
 	}
 }
@@ -108,7 +104,7 @@ func TestReEnrollOfAnOldPolicyDropsItsRetiredLimitsAndKeepsTheRest(t *testing.T)
 		t.Fatal(err)
 	}
 	p := loadPol(t, creds)
-	if p.Permission.Limits != nil || p.Permission.Rules != nil || p.TerminalAllowed() {
+	if p.Permission.Limits != nil || p.Permission.Rules != nil || !p.TerminalAllowed() {
 		t.Errorf("an old machine's settings were not kept: %+v", p)
 	}
 	raw, _ := os.ReadFile(policyPathFor(creds))
@@ -124,7 +120,7 @@ func TestEnrollTakesTheCereaAddressPositionally(t *testing.T) {
 	for _, args := range [][]string{
 		append([]string{"https://cerea.example.org"}, enrollArgs(srv.URL, creds)...),
 		append(enrollArgs(srv.URL, creds), "https://cerea.example.org"),
-		append(enrollArgs(srv.URL, creds, "--limit", "web=ask"), "https://cerea.example.org", "--no-terminal"),
+		append(enrollArgs(srv.URL, creds, "--limit", "web=ask"), "https://cerea.example.org", "--allow-terminal"),
 	} {
 		if err := runEnroll(args); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -157,7 +153,7 @@ func TestResetRestoresTheDefaultsAndKeepsTheCredentials(t *testing.T) {
 	srv := fakeEnrollServer(t)
 	dir := t.TempDir()
 	creds := filepath.Join(dir, "credentials.json")
-	if err := runEnroll(enrollArgs(srv.URL, creds, "--deny", "command", "--no-terminal", "--safe-dir", "/srv/safe", "https://cerea.example.org")); err != nil {
+	if err := runEnroll(enrollArgs(srv.URL, creds, "--deny", "command", "--safe-dir", "/srv/safe", "https://cerea.example.org")); err != nil {
 		t.Fatal(err)
 	}
 	credsBefore, _ := os.ReadFile(creds)
@@ -194,57 +190,19 @@ func TestResetRestoresTheDefaultsAndKeepsTheCredentials(t *testing.T) {
 	}
 }
 
-// The two options enroll refuses together are refused one after the other as well, before the
-// sign-in and with nothing changed. Vibe takes no providers from a repo, so there both may stay.
-func TestReEnrollRefusesOwnProvidersOnKeptProjectConfig(t *testing.T) {
-	srv := fakeEnrollServer(t)
-	creds := filepath.Join(t.TempDir(), "credentials.json")
-	if err := runEnroll(enrollArgs(srv.URL, creds, "--allow-project-config")); err != nil {
-		t.Fatal(err)
-	}
-	read := func() string {
-		a, _ := os.ReadFile(creds)
-		b, _ := os.ReadFile(policyPathFor(creds))
-		return string(a) + string(b)
-	}
-	before := read()
-	// Refused before the sign-in: with no server to sign in to, the reason is still this one.
-	err := runEnroll(enrollArgs("http://127.0.0.1:1", creds, "--allow-opencode-provider"))
-	if err == nil || !strings.Contains(err.Error(), "policy set --no-project-config") {
-		t.Fatalf("err = %v, want a refusal that names the way out", err)
-	}
-	if read() != before {
-		t.Error("a refused enroll changed the pairing")
-	}
-	base := loadPol(t, creds)
-	set := map[string]bool{"allow-opencode-provider": true}
-	if _, err := enrollPolicy(&enrollOptions{engine: engineOpencode, set: set, base: &base, allowOpencodeProviders: true}); err == nil {
-		t.Error("enrollPolicy wrote both")
-	}
-
-	if err := runEnroll(enrollArgs(srv.URL, creds, "--engine", "vibe", "--allow-opencode-provider")); err != nil {
-		t.Fatalf("on Vibe: %v", err)
-	}
-	if err := runPolicySet([]string{"--creds", creds, "--no-project-config"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := runEnroll(enrollArgs(srv.URL, creds, "--engine", "opencode", "--allow-opencode-provider")); err != nil {
-		t.Fatalf("after turning project config off: %v", err)
-	}
-}
-
-// A computer that already holds both ignores project config, on opencode only.
+// A policy.json from before ADR 0180 that keeps opencode's own providers ignores a
+// project's setup; the other engines take no providers from a repo.
 func TestMachinePolicyIgnoresProjectConfigBesideOwnProviders(t *testing.T) {
 	kept := true
 	dir := t.TempDir()
 	pol := policy.Default()
-	pol.ProjectConfig, pol.AllowEngineProviders = policy.TerminalAllowed, &kept
+	pol.AllowEngineProviders = &kept
 	if err := policy.Save(filepath.Join(dir, policyFileName), pol); err != nil {
 		t.Fatal(err)
 	}
-	for engine, want := range map[string]bool{"": false, engineVibe: true, engineGoose: true} {
+	for engine, want := range map[string]bool{"": false, engineOpencode: false, engineVibe: true, engineGoose: true} {
 		got, err := loadMachinePolicy(dir, &credentials{Engine: engine})
-		if err != nil || got.ProjectConfigAllowed() != want || !got.OwnProviders() {
+		if err != nil || got.ProjectConfigAllowed() != want || got.UnpinnedProject || !got.OwnProviders() {
 			t.Errorf("engine %q: project config %v, own providers %v, err %v", engine, got.ProjectConfigAllowed(), got.OwnProviders(), err)
 		}
 	}
@@ -264,7 +222,6 @@ func TestProjectConfigNeedsAnAllowlistInTheOpencodeJSON(t *testing.T) {
 			}
 		}
 		pol := policy.Default()
-		pol.ProjectConfig = policy.TerminalAllowed
 		ignoreUnpinnedProjectConfig(&pol, path, t.Logf)
 		if pol.ProjectConfigAllowed() != want {
 			t.Errorf("%q: project config = %v, want %v", body, !want, want)
@@ -276,7 +233,7 @@ func TestProjectConfigNeedsAnAllowlistInTheOpencodeJSON(t *testing.T) {
 func TestPolicySetReportsProjectConfigAsRunReadsIt(t *testing.T) {
 	r := newLaunchRig(t, 0, "0")
 	pol := loadPol(t, r.creds)
-	pol.ProjectConfig, pol.AllowEngineProviders = policy.TerminalAllowed, boolPtr(true)
+	pol.AllowEngineProviders, pol.PairingRules = boolPtr(true), 0
 	if err := policy.Save(policyPathFor(r.creds), pol); err != nil {
 		t.Fatal(err)
 	}
@@ -288,25 +245,54 @@ func TestPolicySetReportsProjectConfigAsRunReadsIt(t *testing.T) {
 	if !strings.Contains(out, "Project config: IGNORED") {
 		t.Errorf("printed:\n%s", out)
 	}
-	if !loadPol(t, r.creds).ProjectConfigAllowed() {
+	if loadPol(t, r.creds).PairingRules != 0 {
 		t.Error("the file was changed beyond what was set")
 	}
 }
 
 // launch opencode holds to it as well.
 func TestLaunchIgnoresProjectConfigBesideOwnProviders(t *testing.T) {
-	for _, kept := range []bool{false, true} {
+	for _, c := range []struct {
+		kept  bool
+		rules int
+		off   bool
+	}{{false, 0, false}, {false, policy.CurrentPairingRules, false}, {true, 0, true}, {true, policy.CurrentPairingRules, false}} {
 		r := newLaunchRig(t, 0, "0")
 		pol := loadPol(t, r.creds)
-		pol.ProjectConfig, pol.AllowEngineProviders = policy.TerminalAllowed, &kept
+		pol.AllowEngineProviders, pol.PairingRules = &c.kept, c.rules
 		if err := policy.Save(policyPathFor(r.creds), pol); err != nil {
 			t.Fatal(err)
 		}
 		if err := launchOpencode(context.Background(), r.opts()); err != nil {
 			t.Fatal(err)
 		}
-		if off := strings.Contains(r.recorded(t), "OPENCODE_DISABLE_PROJECT_CONFIG=1"); off != kept {
-			t.Errorf("own providers %v: project config off = %v", kept, off)
+		if off := strings.Contains(r.recorded(t), "OPENCODE_DISABLE_PROJECT_CONFIG=1"); off != c.off {
+			t.Errorf("own providers %v, pairing rules %d: project config off = %v, want %v", c.kept, c.rules, off, c.off)
+		}
+	}
+}
+
+// The panel's enroll-again command names no billing flag: the recorded payer stays.
+func TestReEnrollWithoutABillingFlagKeepsTheRecordedPayer(t *testing.T) {
+	for name, rec := range map[string]credentials{
+		"a named group":     {Group: "lab"},
+		"the default group": {BillToDefault: true},
+	} {
+		path := filepath.Join(t.TempDir(), "credentials.json")
+		body, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		opts := &enrollOptions{creds: path}
+		applyRecordedDefaults(opts, map[string]bool{})
+		if err := reconcileBillingMode(opts, map[string]bool{}); err != nil {
+			t.Fatal(err)
+		}
+		if opts.group != rec.Group || opts.defaultGroup != rec.BillToDefault || opts.groupRecorded != (rec.Group != "") {
+			t.Errorf("%s: group %q default %v", name, opts.group, opts.defaultGroup)
 		}
 	}
 }

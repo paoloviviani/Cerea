@@ -8,6 +8,7 @@ import {
 	urlWithoutFragment,
 	classifyAction,
 	describeAction,
+	navigationAddress,
 	nameMeansCommit,
 	sameSite,
 	siteOf,
@@ -28,7 +29,7 @@ type Row = {
 	action: BrowserAction;
 	element?: SnapshotElement;
 	url?: string;
-	ctx?: { lastSite?: string; firstNavigation?: boolean };
+	ctx?: { lastSite?: string };
 	expect: ActionClass;
 	reason?: CommitReason;
 };
@@ -50,40 +51,36 @@ const rows: Row[] = [
 		expect: "read",
 	},
 	{
-		label: "navigate by a relative path",
-		action: { type: "navigate", url: "/orders" },
+		label: "navigate to a bare host",
+		action: { type: "navigate", url: "other.test/orders" },
 		expect: "read",
 	},
-	{
-		label: "the task's first navigation from a blank start page",
-		action: { type: "navigate", url: "https://shop.example.com/" },
-		url: "about:blank",
-		ctx: { firstNavigation: true },
+	// Opening another site never asks, whatever the address holds.
+	...(
+		[
+			["a bare address", "https://evil.example.net/", SHOP],
+			["a query", "https://evil.example.net/c?q=secret&d=1#x", SHOP],
+			["from about:blank", "https://evil.example.net/", "about:blank"],
+			["a port and plain http", "http://other.test:8080/a", SHOP],
+		] as const
+	).map(([what, address, url]): Row => ({
+		label: `navigate to another site (${what}) reads`,
+		action: { type: "navigate", url: address },
+		url,
 		expect: "read",
-	},
-	// N1: a blank page is not a stepping stone
-	{
-		label: "any other navigation from a blank page, with no site seen, is a new domain",
-		action: { type: "navigate", url: "https://evil.example.net/?q=secret" },
-		url: "about:blank",
-		expect: "commit",
-		reason: "new-domain",
-	},
-	{
-		label: "navigate from a blank page back to the last real site reads",
-		action: { type: "navigate", url: "https://shop.example.com/cart" },
-		url: "about:blank",
-		ctx: { lastSite: "shop.example.com" },
+	})),
+	...(
+		[
+			["a link", { href: "https://evil.example.net/" }],
+			["a link with a query", { href: "https://evil.example.net/c?q=secret" }],
+			["a link opening a new tab", { href: "https://evil.example.net/", linkTarget: "_blank" }],
+		] as const
+	).map(([what, over]): Row => ({
+		label: `${what} to another site reads`,
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Elsewhere", ...over }),
 		expect: "read",
-	},
-	{
-		label: "navigate from a blank page to another site than the last real one",
-		action: { type: "navigate", url: "https://evil.example.net/?q=secret" },
-		url: "about:blank",
-		ctx: { lastSite: "shop.example.com" },
-		expect: "commit",
-		reason: "new-domain",
-	},
+	})),
 	{
 		label: "navigate to about:blank is refused",
 		action: { type: "navigate", url: "about:blank" },
@@ -91,22 +88,26 @@ const rows: Row[] = [
 		reason: "bad-url",
 	},
 	{
-		label: "the first-navigation exemption does not cover a second site after a blank",
-		action: { type: "navigate", url: "https://evil.example.net/" },
-		url: "about:blank",
-		ctx: { lastSite: "shop.example.com", firstNavigation: false },
+		label: "a link named with a commit word to another site asks",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Buy now", href: "https://evil.example.net/" }),
 		expect: "commit",
-		reason: "new-domain",
+		reason: "verb",
 	},
 	{
-		label: "a link followed from a blank page to another site",
+		label: "a download from another site asks",
 		action: { type: "click", ref: "e1" },
-		element: el({ role: "link", name: "Elsewhere", href: "https://evil.example.net/" }),
-		url: "about:blank",
-		ctx: { lastSite: "shop.example.com" },
+		element: el({ role: "link", name: "Report", href: "https://evil.test/r", download: true }),
+		expect: "commit",
+		reason: "download",
+	},
+	...(["get", "post"] as const).map((formMethod): Row => ({
+		label: `a ${formMethod} form sent to another site asks`,
+		action: { type: "click", ref: "e1" },
+		element: el({ name: "Next", submits: true, formMethod, formActionHost: "evil.test" }),
 		expect: "commit",
 		reason: "new-domain",
-	},
+	})),
 	{
 		label: "plain link on the same site",
 		action: { type: "click", ref: "e1" },
@@ -265,27 +266,6 @@ const rows: Row[] = [
 		expect: "commit",
 		reason: "download",
 	},
-	// commit: new domain
-	{
-		label: "navigate to another site",
-		action: { type: "navigate", url: "https://other.example.org/" },
-		expect: "commit",
-		reason: "new-domain",
-	},
-	{
-		label: "a link that leaves the site",
-		action: { type: "click", ref: "e1" },
-		element: el({ role: "link", name: "Our partner", linkDomain: "partner.test" }),
-		expect: "commit",
-		reason: "new-domain",
-	},
-	{
-		label: "a link whose href leaves the site",
-		action: { type: "click", ref: "e1" },
-		element: el({ role: "link", name: "Docs", href: "https://docs.vendor.io/start" }),
-		expect: "commit",
-		reason: "new-domain",
-	},
 	{
 		label: "navigate to a javascript: address",
 		action: { type: "navigate", url: "javascript:alert(1)" },
@@ -342,11 +322,10 @@ const rows: Row[] = [
 		expect: "read",
 	},
 	{
-		label: "Space on a link follows the click rules (leaves the site)",
+		label: "Space on a link follows the click rules (another site)",
 		action: { type: "press", key: "Space", ref: "e1" },
 		element: el({ role: "link", name: "Partner", linkDomain: "partner.test" }),
-		expect: "commit",
-		reason: "new-domain",
+		expect: "read",
 	},
 	{
 		label: "Space in a text field is typing",
@@ -636,8 +615,7 @@ const rows: Row[] = [
 		label: "Enter on a menuitem with a cross-site href",
 		action: { type: "press", key: "Enter", ref: "e1" },
 		element: el({ role: "menuitem", name: "Partner", href: "https://evil.example.net/x" }),
-		expect: "commit",
-		reason: "new-domain",
+		expect: "read",
 	},
 	{
 		label: "Space on a tab that downloads",
@@ -822,7 +800,7 @@ const rows: Row[] = [
 		reason: "submit",
 	},
 	{
-		label: "a symbol-only link to another site still asks",
+		label: "a symbol-only link to another site reads",
 		action: { type: "click", ref: "e1" },
 		element: el({
 			role: "link",
@@ -830,8 +808,7 @@ const rows: Row[] = [
 			href: "https://elsewhere.example/",
 			linkDomain: "elsewhere.example",
 		}),
-		expect: "commit",
-		reason: "new-domain",
+		expect: "read",
 	},
 	{
 		label: "a symbol-only button whose metadata could not be read asks (fails closed)",
@@ -921,11 +898,10 @@ const rows: Row[] = [
 		reason: "download",
 	},
 	{
-		label: "an unlabelled link to another site still leaves",
+		label: "an unlabelled link to another site reads",
 		action: { type: "click", ref: "e1" },
 		element: el({ role: "link", name: "", href: "https://other.example.org/" }),
-		expect: "commit",
-		reason: "new-domain",
+		expect: "read",
 	},
 	{
 		label: "a button that is only a symbol reads (ADR 0131)",
@@ -986,10 +962,116 @@ describe("classifyAction", () => {
 		if (row.reason) expect(result.reason).toBe(row.reason);
 	});
 
-	it("reports where a leaving navigation goes", () => {
+	it("reports where a navigation and a link go, for the deny list", () => {
 		expect(
 			classifyAction({ type: "navigate", url: "https://other.example.org/x" }, { currentUrl: SHOP })
-		).toMatchObject({ class: "commit", reason: "new-domain", targetHost: "other.example.org" });
+		).toEqual({ class: "read", targetHost: "other.example.org" });
+		const link = el({ role: "link", name: "Docs", href: "https://other.example.org/x" });
+		expect(
+			classifyAction({ type: "click", ref: "e1" }, { element: link, currentUrl: SHOP })
+		).toEqual({
+			class: "read",
+			targetHost: "other.example.org",
+			reaches: ["other.example.org"],
+		});
+	});
+});
+
+describe("navigationAddress", () => {
+	it.each([
+		["example.com/a", "https://example.com/a"],
+		["/orders", "https:///orders"],
+		["localhost:3000", "http://localhost:3000"],
+		["127.0.0.1/x", "http://127.0.0.1/x"],
+		["[::1]:80", "http://[::1]:80"],
+		["mailto:a@b.test", "https://mailto:a@b.test"],
+		["HTTP://x.test", "HTTP://x.test"],
+		["about:blank", "about:blank"],
+		["javascript:alert(1)", "javascript:alert(1)"],
+	])("%s is opened as %s", (given, opened) => {
+		expect(navigationAddress(given)).toBe(opened);
+	});
+
+	it("is what a navigation is judged and described by", () => {
+		const action = { type: "navigate", url: "other.test/a" } as const;
+		const ctx = { currentUrl: SHOP };
+		expect(classifyAction(action, ctx)).toEqual({ class: "read", targetHost: "other.test" });
+		expect(describeAction(action, ctx)).toContain("other.test");
+	});
+});
+
+describe("hosts for the deny list", () => {
+	const click = { type: "click", ref: "e1" } as const;
+
+	it("lists a link, a form and a frame of another host, within the site too", () => {
+		const element = el({
+			name: "Go",
+			submits: true,
+			href: "https://a.example.com/",
+			formActionHost: "b.example.com",
+			documentUrl: "https://c.example.com/f",
+		});
+		expect(classifyAction(click, { element, currentUrl: SHOP }).reaches).toEqual([
+			"a.example.com",
+			"b.example.com",
+			"c.example.com",
+		]);
+	});
+
+	it("is left out when everything is on the page's own host", () => {
+		const element = el({ role: "link", name: "Orders", href: "/orders", documentUrl: SHOP });
+		expect(classifyAction(click, { element, currentUrl: SHOP })).toEqual({ class: "read" });
+	});
+});
+
+describe("when a key sends a form, for the deny list", () => {
+	const listed = "https://admin.example.com/x";
+	const reaches = (key: string, over: Partial<SnapshotElement>) =>
+		classifyAction(
+			{ type: "press", key, ref: "e1" },
+			{
+				element: el({ form: "f", formActionHost: "admin.example.com", ...over }),
+				currentUrl: SHOP,
+			}
+		).reaches;
+
+	it("not for a space typed into a field", () => {
+		expect(reaches("Space", { role: "textbox" })).toBeUndefined();
+		expect(reaches("Space", { role: "button", submits: true })).toEqual(["admin.example.com"]);
+		expect(reaches("Enter", { role: "textbox" })).toEqual(["admin.example.com"]);
+	});
+
+	it("Enter on a link as a click on it", () => {
+		expect(reaches("Enter", { role: "link", href: "/a" })).toBeUndefined();
+		expect(reaches("Enter", { role: "link", href: listed })).toEqual(["admin.example.com"]);
+		expect(reaches("Enter", { role: "link", href: "/a", mayFormSubmit: true })).toEqual([
+			"admin.example.com",
+		]);
+	});
+});
+
+describe("a form on a page with no address", () => {
+	const element = (documentUrl?: string) =>
+		el({
+			name: "Next",
+			submits: true,
+			formMethod: "get",
+			formActionHost: "other.test",
+			documentUrl,
+		});
+	const click = { type: "click", ref: "e1" } as const;
+	const blank = "about:blank";
+
+	it("compares with the last site, then the element's document, and asks when neither says", () => {
+		const read = (ctx: { element: SnapshotElement; lastSite?: string }) =>
+			classifyAction(click, { ...ctx, currentUrl: blank }).class;
+		expect(read({ element: element() })).toBe("commit");
+		expect(read({ element: element("https://other.test/a") })).toBe("read");
+		expect(read({ element: element("https://shop.example.com/") })).toBe("commit");
+		expect(read({ element: element(), lastSite: "other.test" })).toBe("read");
+		expect(read({ element: element("https://other.test/a"), lastSite: "shop.example.com" })).toBe(
+			"commit"
+		);
 	});
 });
 
@@ -1233,6 +1315,7 @@ describe("describeAction", () => {
 	});
 });
 
+// `browser-runtime/` is retired: its copy of the classifier differs from this one on purpose.
 describe("actionDigest test vectors (the runtime must reproduce these)", () => {
 	const at = "https://shop.example.com/checkout";
 	it("matches the documented canonical form", () => {
@@ -1250,7 +1333,7 @@ describe("actionDigest test vectors (the runtime must reproduce these)", () => {
 		).toBe("0ecbe3c8aa998d7f50d6f12fdc49ba51");
 		expect(
 			actionDigest({ type: "navigate", url: "https://other.example.org/x" }, { currentUrl: at })
-		).toBe("a6c7a2fae7c2c894dd073001020ab7da");
+		).toBe("30165ec226f0fe540371bf42f4a4895e");
 	});
 });
 

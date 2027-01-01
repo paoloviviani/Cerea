@@ -46,7 +46,7 @@ func TestFilesDeleteAllowedWithAnOldOffPolicy(t *testing.T) {
 }
 
 func TestFilesDeleteConflictDeniedOutsideAndDirectory(t *testing.T) {
-	mc, wsID, dir, _ := writeMachine(t, policy.Default())
+	mc, wsID, dir, _ := writeMachine(t, hidingIDRSA())
 	ctx := context.Background()
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)

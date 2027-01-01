@@ -242,7 +242,7 @@ test.describe("the pair dialog's setup commands", () => {
 		expect(page.url()).toContain(`device=dev_new`);
 	});
 
-	test("terminals are on by default; turning them off adds --no-terminal on its own line", async ({
+	test("Force Pystino models is on by default; off keeps the engine's own providers", async ({
 		page,
 	}) => {
 		await openAgentsPanel(page);
@@ -251,20 +251,18 @@ test.describe("the pair dialog's setup commands", () => {
 		await expect(dialog).toBeVisible();
 
 		const commandBlock = page.getByTestId("galopin-enroll-command");
-		await expect(commandBlock).not.toContainText("terminal");
-		await expect(commandBlock).toContainText("&&\n~/.local/bin/galopin run");
+		await expect(commandBlock).not.toContainText("--allow-opencode-provider");
 
 		await dialog.getByTestId("enroll-advanced").locator("summary").click();
-		await dialog.getByRole("checkbox", { name: /Terminals/ }).uncheck();
-		// The billing box is ticked by default, so --default-group sits between
-		// --cerea and the terminal flag.
+		const force = dialog.getByRole("checkbox", { name: /Force Pystino models/ });
+		await expect(force).toBeChecked();
+		await force.uncheck();
 		await expect(commandBlock).toContainText(
-			`  --cerea '${E2E_APP_URL}' \\\n  --engine opencode \\\n  --default-group \\\n  --no-terminal &&\n~/.local/bin/galopin run`
+			`  --cerea '${E2E_APP_URL}' \\\n  --engine auto \\\n  --default-group \\\n  --allow-opencode-provider &&\n~/.local/bin/galopin run`
 		);
 
-		// Checking it again removes the flag: the checkbox is a live toggle.
-		await dialog.getByRole("checkbox", { name: /Terminals/ }).check();
-		await expect(commandBlock).not.toContainText("--no-terminal");
+		await force.check();
+		await expect(commandBlock).not.toContainText("--allow-opencode-provider");
 	});
 });
 

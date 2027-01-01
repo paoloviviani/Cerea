@@ -35,7 +35,7 @@ cat >/dev/null
 		t.Fatal(err)
 	}
 	start := func() runningBackend {
-		b, err := startEngineBackend(context.Background(), m, creds, policy.Default(), nil, t.Logf)
+		b, err := startEngineBackend(context.Background(), m, nil, creds, policy.Default(), nil, t.Logf)
 		if err != nil {
 			t.Fatal(err)
 		}

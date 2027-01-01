@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { App, STOPPED_DETAIL } from "../../sw/app.js";
-import { fakeChrome } from "./fake-chrome.js";
+import { event, fakeChrome } from "./fake-chrome.js";
 
 const BASE = "https://cerea.example.org";
 const settle = () => new Promise((r) => setImmediate(r));
-
-const event = () => {
-	const listeners = [];
-	return {
-		addListener: (fn) => listeners.push(fn),
-		fire: (...args) => listeners.forEach((fn) => fn(...args)),
-	};
-};
 
 /** The fake browser with what `App.listen` also needs. */
 function browser() {
@@ -48,10 +40,11 @@ afterEach(() => {
 });
 
 /** A signed-in extension, linked to a Cerea that the test plays. */
-async function start(api = browser(), { credential = {}, welcome = true } = {}) {
+async function start(api = browser(), { credential = {}, welcome = true, fetch } = {}) {
 	await api.storage.local.set({
 		cerea: { base: BASE, origin: BASE, issuer: "https://id.example.org", clientId: "c" },
 		auth: {
+			tokenEndpoint: "https://id.example.org/token",
 			accessToken: "a",
 			refreshToken: "r",
 			issuedAt: Date.now(),
@@ -75,13 +68,14 @@ async function start(api = browser(), { credential = {}, welcome = true } = {}) 
 			this.onmessage({ data: JSON.stringify(frame) });
 		}
 	}
-	const app = new App(api, { WebSocket: Socket });
+	const app = new App(api, { WebSocket: Socket, fetch });
 	apps.push(app);
 	await app.listen();
 	await settle();
 	/** Cerea's side of the handshake on the latest socket. */
 	const greet = async (welcomed = true) => {
 		const latest = sockets.at(-1);
+		if (!latest) return;
 		latest.onopen();
 		latest.receive({ type: "connected" });
 		if (welcomed) latest.receive({ type: "welcome", features: { browserPipe: 1 } });
@@ -265,4 +259,63 @@ test("without a Cerea the notice says whether the site answered", async () => {
 	assert.match(down.app.notice, /Could not reach Cerea/);
 	const off = await setUp("site.example.org", { [`/chat${CONFIG}`]: { available: false } });
 	assert.match(off.app.notice, /does not let you connect a browser/);
+});
+
+test("missing access is reported to the panel; when it is back the sign-in is renewed", async () => {
+	const ID = "https://id.example.org/*";
+	const CEREA = "https://cerea.example.org/*";
+	const api = browser();
+	api.permissions.take(ID);
+	api.permissions.take(CEREA);
+	const posted = [];
+	const fetch = async (url, init) => {
+		if (init?.method !== "POST") return new Response(JSON.stringify({ json: { id: "u" } }));
+		posted.push(new URLSearchParams(init.body).get("refresh_token"));
+		return new Response(
+			JSON.stringify({ access_token: "a2", refresh_token: "r2", expires_in: 1000 })
+		);
+	};
+	const expired = { issuedAt: Date.now() - 2000, expiresAt: Date.now() - 1000 };
+	const { app, sockets, port, view } = await start(api, { credential: expired, fetch });
+	const wait = async () => {
+		for (let i = 0; i < 20; i++) await settle();
+	};
+	const missing = await view();
+	assert.equal(missing.phase, "ready");
+	assert.deepEqual(missing.needsAccess, [ID, CEREA]);
+	assert.equal(missing.link.state, "waiting");
+	assert.deepEqual(posted, []);
+	assert.equal(sockets.length, 0);
+	assert.equal((await app.auth.credential()).refreshToken, "r");
+
+	api.permissions.give(ID);
+	api.permissions.give(CEREA);
+	await wait();
+	assert.deepEqual(posted, ["r"]);
+	// At once, not at the end of the retry's wait.
+	assert.equal(sockets.length, 1);
+	const back = await view();
+	assert.deepEqual(back.needsAccess, []);
+	assert.equal(back.cereaSession, true);
+	assert.equal(back.link.detail, undefined);
+
+	// Not through view(), which broadcasts by itself: the panel is told without being asked.
+	const received = [];
+	port.postMessage = (message) => received.push(message.state);
+	api.permissions.take(CEREA);
+	await wait();
+	assert.deepEqual(received.at(-1)?.needsAccess, [CEREA]);
+});
+
+test("access given back keeps the reason a stopped link shows", async () => {
+	const ID = "https://id.example.org/*";
+	const { api, socket, view } = await start();
+	socket.onclose({ code: 4409, reason: "" });
+	const before = (await view()).link;
+	assert.equal(before.state, "replaced");
+	assert.ok(before.detail);
+	api.permissions.take(ID);
+	api.permissions.give(ID);
+	for (let i = 0; i < 20; i++) await settle();
+	assert.deepEqual((await view()).link, before);
 });

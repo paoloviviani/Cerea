@@ -97,10 +97,19 @@ function fakeMachine(
 	deviceId = D1
 ) {
 	const pushed: Pushed[] = [];
+	/** The paths pushed as a page's own files, which galopin refuses secrets among. */
+	const bundled: string[] = [];
 	return {
 		pushed,
+		bundled,
 		link: {
-			filesPush: async (args: { ticket: string; path: string; maxBytes: number }) => {
+			filesPush: async (args: {
+				ticket: string;
+				path: string;
+				maxBytes: number;
+				bundled?: boolean;
+			}) => {
+				if (args.bundled) bundled.push(args.path);
 				pushed.push({ path: args.path, maxBytes: args.maxBytes });
 				const held = files[args.path];
 				if (held === undefined) throw new OpError("not_found", "no such file");
@@ -741,17 +750,31 @@ describe("one version for the same bytes, and every show it stands for", () => {
 });
 
 describe("refusals and reservations", () => {
-	it("never copies a secret path, and does not reserve or ask the machine", async () => {
+	it("copies a secret file the user opened: it is theirs (ADR 0180)", async () => {
 		const userId = new ObjectId();
-		const machine = fakeMachine({ ".env": "KEY=1", "keys/id_rsa": "x" });
-		for (const path of [".env", "keys/id_rsa"]) {
-			expect(await copy(machine.link, input(userId, { path, kind: "code" }))).toEqual({
-				copied: false,
-				reason: "unsupported",
+		const machine = fakeMachine({ ".env": "KEY=1", "keys/server.pem": "x" });
+		for (const path of [".env", "keys/server.pem"]) {
+			expect(await copy(machine.link, input(userId, { path, kind: "code" }))).toMatchObject({
+				copied: true,
 			});
 		}
-		expect(machine.pushed).toEqual([]);
-		expect(await collections.fileScopeUsage.countDocuments({})).toBe(0);
+		expect(machine.pushed.map((p) => p.path)).toEqual([".env", "keys/server.pem"]);
+		expect(machine.bundled).toEqual([]);
+	});
+
+	it("marks a page's own files as bundled, and never the page the user opened", async () => {
+		const userId = new ObjectId();
+		const machine = fakeMachine({ "site/index.html": "<p></p>", "site/style.css": "h1{}" });
+		await copy(
+			machine.link,
+			input(userId, {
+				path: "site/index.html",
+				kind: "html",
+				sources: ["site/style.css", "site/.env"],
+			})
+		);
+		expect(machine.pushed.map((p) => p.path)).toEqual(["site/style.css", "site/index.html"]);
+		expect(machine.bundled).toEqual(["site/style.css"]);
 	});
 
 	it("hands the reservation back once when handing back its excess fails after a good copy", async () => {
@@ -808,6 +831,7 @@ describe("the sweep of sessions gone from their machine", () => {
 			online: boolean;
 			listed: string[];
 			complete: boolean | undefined;
+			unlisted: string[];
 			listFails: boolean;
 			known: Set<string>;
 			deviceUsable: boolean;
@@ -820,8 +844,9 @@ describe("the sweep of sessions gone from their machine", () => {
 				calls.push("list");
 				if (opts.listFails) throw new OpError("unavailable", "x");
 				return {
-					sessions: opts.listed.map((id) => ({ id })),
+					sessions: opts.listed.map((id) => ({ id, backend: "opencode" })),
 					...(opts.complete !== undefined ? { complete: opts.complete } : {}),
+					...(opts.unlisted ? { unlisted: opts.unlisted } : {}),
 				};
 			},
 			sessionGet: async ({ sessionId }) => {
@@ -926,6 +951,22 @@ describe("the sweep of sessions gone from their machine", () => {
 			skipped: 1,
 		});
 		expect(await files(userId, "s1")).toBe(1);
+	});
+
+	it("goes on for the sessions of the agents a partial listing does not name", async () => {
+		const userId = new ObjectId();
+		await keep(userId, "s1");
+		await keep(userId, "s2");
+		const partial = (unlisted: string[]) => world({ complete: false, unlisted }).w;
+		// s1 is seen once, so its agent is known; s2 never is.
+		await sweepAgentSessions(world({ listed: ["s1"] }).w, T0);
+		expect(await sweepAgentSessions(partial(["opencode"]), T0)).toMatchObject({ marked: 0 });
+		expect(await sweepAgentSessions(partial(["goose"]), T0)).toMatchObject({ marked: 1 });
+		expect(
+			await sweepAgentSessions(partial(["goose"]), new Date(T0.getTime() + MISSING_DAYS * DAY))
+		).toMatchObject({ deleted: 1 });
+		expect(await files(userId, "s1")).toBe(0);
+		expect(await files(userId, "s2")).toBe(1);
 	});
 
 	it("keeps a session the listing leaves out but the machine still has (cut off a long listing)", async () => {

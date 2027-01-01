@@ -104,7 +104,6 @@ export type EditFailure =
 	| "conflict"
 	| "offline"
 	| "disabled"
-	| "secret"
 	| "too_large"
 	| "cap"
 	| "unsupported"
@@ -122,7 +121,6 @@ const FAILURES: Partial<Record<string, EditFailure>> = {
 	computer_offline: "offline",
 	refused_by_computer: "disabled",
 	not_supported_by_computer: "disabled",
-	forbidden: "secret",
 	file_too_large: "too_large",
 	body_too_large: "too_large",
 	limit_reached: "cap",

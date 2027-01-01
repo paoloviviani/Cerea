@@ -61,6 +61,11 @@ const engine = z
 	.object({
 		id: z.string(),
 		version: z.string(),
+		engine: z
+			.string()
+			.optional()
+			.describe("Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin."),
+		default: z.boolean().describe("A session that names no engine runs on this one."),
 		capabilities: engineCapabilities,
 	})
 	.meta({ id: "ComputerEngine" });
@@ -79,6 +84,11 @@ const machineCapabilities = z
 		terminal: z.boolean(),
 		sessionChanges: z.boolean().describe("It says what the agent changed in one turn."),
 		delegateProfiles: z.boolean(),
+		agents: z
+			.boolean()
+			.describe(
+				"It lists the agents it found (`GET /agents/installed`), and a profile can name one."
+			),
 	})
 	.meta({ id: "ComputerCapabilities" });
 

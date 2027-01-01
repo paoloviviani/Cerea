@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,9 +27,9 @@ import (
 // thing it may withdraw (an exception), and what a tightened policy sets in
 // motion.
 
-// ruleHost is the backend's permission surface, when it has one.
-func (mc *machine) ruleHost() (backend.RuleHost, bool) {
-	rh, ok := mc.back.(backend.RuleHost)
+// ruleHost is the permission surface of the session's backend, when it has one.
+func (mc *machine) ruleHost(sessionID string) (backend.RuleHost, bool) {
+	rh, ok := mc.backFor(sessionID).(backend.RuleHost)
 	return rh, ok
 }
 
@@ -54,7 +55,7 @@ func (mc *machine) decidePolicy(rh backend.RuleHost) decide.Policy {
 func (mc *machine) rootState(rh backend.RuleHost, sessionID string) decide.State {
 	root := mc.mat.RootOf(sessionID)
 	st := decide.State{Mode: rh.PermissionMode(root), Exceptions: rh.Exceptions(root)}
-	if ah, ok := mc.back.(backend.AutoHost); ok {
+	if ah, ok := mc.backFor(root).(backend.AutoHost); ok {
 		if m, auto := ah.AutoClasses(root); auto {
 			st.Auto, st.AutoRun, st.SecretRules = true, decide.AutoRunSet(m), decide.AutoSecretRules(m)
 		}
@@ -69,7 +70,7 @@ func (mc *machine) relayedByRule(sessionID string, req backend.PermissionRequest
 	if relayed, _ := req.Metadata["relay"].(bool); !relayed || !strings.HasPrefix(req.ID, "gp_") {
 		return false
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(sessionID)
 	if !ok || !mc.pol.RelayedCoordinationAllowed() || mc.decidePolicy(rh).Deny[decide.ClassAgents] {
 		return false
 	}
@@ -91,7 +92,7 @@ func (mc *machine) secretRulesRun(sessionID string, req backend.PermissionReques
 	if strings.HasPrefix(req.ID, "gp_") || req.Class != string(decide.ClassOutside) || req.SecretKey != "" {
 		return false
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(sessionID)
 	if !ok {
 		return false
 	}
@@ -136,7 +137,7 @@ func (mc *machine) decideAsk(rh backend.RuleHost, dir string, req backend.Permis
 		return decide.Result{Verdict: decide.Card, Step: "gp"}
 	}
 	res := decide.Decide(mc.decidePolicy(rh), st, mc.askRequest(dir, req))
-	if o, ok := mc.back.(interface {
+	if o, ok := mc.backFor(req.SessionID).(interface {
 		OwnAskUser(backend.PermissionRequest) bool
 	}); ok && o.OwnAskUser(req) && res.Step != "floor" && res.Step != "deny" && res.Step != "secret-value" {
 		// galopin's own question tool changes nothing: the card it raises is the interaction,
@@ -152,7 +153,7 @@ func (mc *machine) decideAsk(rh backend.RuleHost, dir string, req backend.Permis
 // command, the agent's full command line, which names what really runs.
 func (mc *machine) askRequest(dir string, req backend.PermissionRequest) decide.Request {
 	key, patterns := req.Tool, req.Patterns
-	if n, ok := mc.back.(backend.AskNormalizer); ok {
+	if n, ok := mc.backFor(req.SessionID).(backend.AskNormalizer); ok {
 		key, patterns = n.NormalizeAsk(req)
 	}
 	dr := decide.Request{Key: key, Patterns: patterns, Workspace: dir}
@@ -222,7 +223,7 @@ func (mc *machine) askClass(dir string, req backend.PermissionRequest) (string, 
 		}
 		return string(decide.ClassAgents), false, false
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(req.SessionID)
 	if !ok {
 		return "", false, false
 	}
@@ -244,7 +245,7 @@ func (mc *machine) askLeak(dir string, req backend.PermissionRequest) (string, s
 	if strings.HasPrefix(req.ID, "gp_") {
 		return req.SecretKey, req.SecretFile // set where galopin raised it
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(req.SessionID)
 	if !ok {
 		return "", ""
 	}
@@ -294,21 +295,17 @@ func metadataText(meta map[string]any) string {
 // and must not do I/O) and the ask is consumed — never materialised, so no
 // client sees it; card lets it through to the person.
 func (mc *machine) installPermissions() {
-	rh, ok := mc.ruleHost()
-	if !ok {
+	ruled := false
+	for _, b := range mc.backs() {
+		ruled = mc.wirePermissions(b) || ruled
+	}
+	if !ruled {
 		return
 	}
-	// Whatever the process held in memory dies with it, however it ended: the
-	// asks it was waiting on are gone, and a card for one would answer into
-	// nothing. A session's exceptions are not among what dies: they are
-	// galopin's own, kept in its overlay.
-	rh.OnProcessStart(func() {
-		mc.mat.WithdrawPending()
-	})
 	mc.mat.OnAskStamp(mc.askClass)
 	mc.mat.OnAskLeak(mc.askLeak)
 	mc.mat.OnAskFilter(func(dir string, req backend.PermissionRequest) bool {
-		rh, ok := mc.ruleHost()
+		rh, ok := mc.ruleHost(req.SessionID)
 		if !ok {
 			return false
 		}
@@ -316,7 +313,7 @@ func (mc *machine) installPermissions() {
 		// itself and read Ask: the ask is held while its record is read, then
 		// decided by the root's word (permissions_tree.go).
 		if !mc.mat.TreeKnown(req.SessionID) {
-			mc.mat.HoldAsk(req.ID)
+			mc.mat.HoldAsk(req.ID, req.SessionID)
 			go mc.decideHeldAsk(dir, req)
 			return true
 		}
@@ -329,6 +326,20 @@ func (mc *machine) installPermissions() {
 	})
 }
 
+// wirePermissions follows one backend's process: whatever it held in memory
+// dies with it, however it ended. The asks it was waiting on are gone, and a
+// card for one would answer into nothing. A session's exceptions are not among
+// what dies: they are galopin's own, kept in its overlay. False when the backend
+// has no permission rules.
+func (mc *machine) wirePermissions(b backend.Backend) bool {
+	rh, ok := b.(backend.RuleHost)
+	if ok {
+		id := b.ID()
+		rh.OnProcessStart(func() { mc.mat.WithdrawPendingOf(id) })
+	}
+	return ok
+}
+
 // answerAsk sends a decided ask's reply, audited as a galopin answer. The ask
 // was never materialised, so there is no card to withdraw.
 func (mc *machine) answerAsk(dir string, req backend.PermissionRequest, res decide.Result) {
@@ -339,7 +350,7 @@ func (mc *machine) answerAsk(dir string, req backend.PermissionRequest, res deci
 		d, msg = backend.DecisionReject, res.Reason
 		sent = backend.PolicyRefusalNote(res.Reason)
 	}
-	if err := mc.back.ReplyPermission(ctx, dir, req.SessionID, req.ID, d, sent); err != nil {
+	if err := mc.backFor(req.SessionID).ReplyPermission(ctx, dir, req.SessionID, req.ID, d, sent); err != nil {
 		if !backend.IsNotFound(err) && !errors.Is(err, backend.ErrPermissionGone) {
 			logf("permissions: could not answer ask %s (%s): %v", req.ID, d, err)
 		}
@@ -350,17 +361,23 @@ func (mc *machine) answerAsk(dir string, req backend.PermissionRequest, res deci
 	}
 }
 
-// answerPending decides what opencode still holds when galopin starts: an ask
+// answerPending decides what an agent still holds when galopin starts: an ask
 // raised while galopin was down stayed pending (the agent waits with no
 // timeout), and a card for it is shown or it is answered like a live one.
 func (mc *machine) answerPending(ctx context.Context) {
-	rh, ok := mc.ruleHost()
+	for _, b := range mc.backs() {
+		mc.answerPendingOf(ctx, b)
+	}
+}
+
+func (mc *machine) answerPendingOf(ctx context.Context, b backend.Backend) {
+	rh, ok := b.(backend.RuleHost)
 	if !ok {
 		return
 	}
 	pending, err := rh.PendingAsks(ctx)
 	if err != nil {
-		logf("permissions: could not list the asks opencode still holds: %v", err)
+		logf("permissions: could not list the asks %s still holds: %v", b.ID(), err)
 		return
 	}
 	for _, req := range pending {
@@ -436,7 +453,7 @@ func (mc *machine) opPermissionRules(ctx context.Context, args json.RawMessage) 
 	if operr != nil {
 		return nil, operr
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(a.SessionID)
 	if !ok {
 		return nil, opErrf("unsupported", "this backend has no permission rules to show")
 	}
@@ -518,7 +535,7 @@ func (mc *machine) opSessionSetPermissionMode(ctx context.Context, args json.Raw
 	if mc.mat.RootOf(a.SessionID) != a.SessionID {
 		return nil, opErrf("invalid", "a subagent follows its root: set the mode on session %s", mc.mat.RootOf(a.SessionID))
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(a.SessionID)
 	if !ok {
 		return nil, opErrf("unsupported", "this backend has no permission selector")
 	}
@@ -530,7 +547,7 @@ func (mc *machine) opSessionSetPermissionMode(ctx context.Context, args json.Raw
 		return nil, opErrf("invalid", "onlyIfAuto goes with autoClasses")
 	}
 	if auto {
-		ah, ok := mc.back.(backend.AutoHost)
+		ah, ok := mc.backFor(a.SessionID).(backend.AutoHost)
 		if !ok {
 			return nil, opErrf("unsupported", "this backend has no Auto selector")
 		}
@@ -568,7 +585,7 @@ func (mc *machine) opSessionSetPermissionMode(ctx context.Context, args json.Raw
 // anything). The reply releases the tool call waiting in the agent; the card
 // is then withdrawn and the materializer drops its own copy.
 func (mc *machine) rejectTreePending(dir, root string) {
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(root)
 	if !ok {
 		return
 	}
@@ -630,7 +647,7 @@ func (mc *machine) opPermissionSavedRemove(ctx context.Context, args json.RawMes
 	if operr != nil {
 		return nil, operr
 	}
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(a.SessionID)
 	if !ok {
 		return nil, opErrf("unsupported", "this backend has no exceptions")
 	}
@@ -661,7 +678,7 @@ func newExceptionID() string {
 // checked the ceiling does not cap the key.
 func (mc *machine) grantException(ctx context.Context, rh backend.RuleHost, dir, sessionID string, asked *backend.PermissionRequest, overAsk bool) (stored bool, note string, err error) {
 	key, askPatterns := asked.Tool, asked.Patterns
-	n, normalized := mc.back.(backend.AskNormalizer)
+	n, normalized := mc.backFor(sessionID).(backend.AskNormalizer)
 	if normalized {
 		key, askPatterns = n.NormalizeAsk(*asked)
 	}
@@ -901,14 +918,17 @@ func (mc *machine) policyTightened(ctx context.Context, ch policy.Change) {
 	if !ch.Tightened {
 		return
 	}
-	rh, ok := mc.ruleHost()
-	if !ok {
+	if !slices.ContainsFunc(mc.backs(), func(b backend.Backend) bool {
+		_, ok := b.(backend.RuleHost)
+		return ok
+	}) {
 		return
 	}
 	mc.audit.permissionTightened(false)
 	for _, id := range mc.mat.TrackedIDs() {
 		dir, ok := mc.mat.WorkspaceDir(id)
-		if !ok || dir == "" {
+		rh, ruled := mc.ruleHost(id)
+		if !ok || !ruled || dir == "" {
 			continue
 		}
 		for _, req := range mc.mat.PendingPermissionRequests(id) {
@@ -930,11 +950,10 @@ const policyPollEvery = 5 * time.Second
 // is ignored with a log line — a half-written edit must not loosen or break
 // anything — and one that loosens is ignored outright.
 func watchPolicy(ctx context.Context, path string, live *policy.Live, every time.Duration, apply func(policy.Change)) {
+	// The first look reads the file whatever its date: it may have changed since
+	// live was loaded from it.
 	var lastMod time.Time
 	var lastSize int64 = -1
-	if info, err := os.Stat(path); err == nil {
-		lastMod, lastSize = info.ModTime(), info.Size()
-	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {

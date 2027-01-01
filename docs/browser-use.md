@@ -78,11 +78,18 @@ web pages (`file:`, `data:`, `blob:`, `mailto:`).
 
 ## What asks
 
-| Kind       | Examples                                                                                                      | What happens |
-| ---------- | ------------------------------------------------------------------------------------------------------------- | ------------ |
-| **Read**   | Scroll, wait, screenshot, open or follow a link on the same site, submit a search form that only fetches      | Runs         |
-| **Input**  | Type in a field, choose an option                                                                             | Runs         |
-| **Commit** | Submit a form, a pay or delete button, a download, an upload, going to another site, accepting a confirmation | **Asks you** |
+| Kind       | Examples                                                                                                                                              | What happens |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **Read**   | Scroll, wait, screenshot, open a page or a new tab, follow a link (to another site too), submit a search form that only fetches and stays on the site | Runs         |
+| **Input**  | Type in a field, choose an option                                                                                                                     | Runs         |
+| **Commit** | Submit a form, a pay or delete button, a download, an upload, a form sent to another site, accepting a confirmation                                   | **Asks you** |
+
+Opening another site never asks, whatever the address holds. The risk: a page could trick the
+assistant into carrying something from the chat to another site in an address, and no card would stop
+that. An administrator can refuse sites (see [For administrators](#for-administrators)).
+
+A download asks when the link is marked as one. A page or a link that answers with a file instead
+downloads it without asking.
 
 A button asks when its name means pay, buy, order, send, delete, remove, save, confirm, approve,
 accept, post, share, reply, upload, publish or sign, or cancels something you have (a subscription,
@@ -98,7 +105,7 @@ order or booking). This works in English, Italian, Spanish, French and German.
   words or holds a link, or when the field is in a form that submits.
 - If the page changed and the element is gone, nothing is asked: the assistant looks at the page again.
 - A button that is only a symbol (an arrow, a chevron, a `⋯` menu) does not ask unless it submits a
-  form, downloads, leads to another site or is titled with one of those words.
+  form, downloads or is titled with one of those words.
 - Dragging, closing one of your own tabs, a script, and anything the browser cannot identify also ask.
 
 ![An approval card for a click, with a picture of the button and Allow again in this task.](assets/screenshots/browser-approval.webp){ loading=lazy }
@@ -123,11 +130,10 @@ one computer. If a reply pauses for another approval or a question, you are aske
 
 It is offered for:
 
-- a button or link that submits a form, has one of the words above, downloads or leads to another
-  site: the same button on the same kind of page, even for another item (`/entries/12/edit` and
+- a button or link that submits a form (to another site too), has one of the words above or
+  downloads: the same button on the same kind of page, even for another item (`/entries/12/edit` and
   `/entries/13/edit` are the same kind). It asks again if the form now does something else or has
   other fields;
-- opening another site: that site, from the site you were on;
 - accepting a page's question: the same question on the same site.
 
 It is **never** offered for anything that looks like money (a name, form or question such as "Pay",
@@ -188,9 +194,14 @@ Write one site per line or separate them with commas: a host (`shop.example.com`
 an IP address matches only itself.
 
 - The deny list wins.
+- Opening a site that is not denied never asks, in scheduled chats too, so the deny list is what
+  limits where the browser goes (see the risk under [What asks](#what-asks)).
+- The deny list checks the address asked for, not where the site then redirects. A page reached that
+  way is refused at the next action on it.
 - On an allowed site, commits run without asking in scheduled chats too, with nobody watching.
-- An allowed site does not cover uploads, closing a user's own tab, or a commit that leaves for another
-  site. A download, or a button or link that commits and leads elsewhere, needs both sites allowed.
+- An allowed site does not cover uploads or closing a user's own tab. A form sent to another site
+  needs the site it goes to allowed. A download, or a button or link that commits and leads elsewhere,
+  needs both sites allowed.
 
 Browsing acts on users' accounts, and their sign-ins stay in the browser on their computer:
 keep the lists tight. A browsing task also uses more tokens than a plain reply, because the chat's model

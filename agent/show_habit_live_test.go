@@ -12,8 +12,9 @@ package main
 //
 // One case, three times: -count=3 -run 'TestShowHabitLive/vibe/page'.
 //
-// To compare with the wording before the skill of vibe_tools_skill.go, check out mcp_tools.go, internal/mcpserve/mcpserve.go,
-// internal/backend/opencode/tools.go and engines/vibe.json from that commit and run again.
+// To compare with older wording, check out mcp_tools.go, internal/mcpserve/mcpserve.go,
+// internal/backend/opencode/tools.go and internal/delegation/TOOLS.md from that commit and
+// run again.
 
 import (
 	"bytes"
@@ -122,11 +123,13 @@ func TestShowHabitLive(t *testing.T) {
 	}{
 		{"vibe", func(t *testing.T) habitEngine {
 			r := newVibeRig(t)
+			delegationSkillFor(engineVibe, r.credsPath, true)
 			offerShowUser(t, r.b)
 			return habitEngine{b: r.b, events: r.events, work: r.work}
 		}},
 		{"goose", func(t *testing.T) habitEngine {
 			r := newGooseRig(t)
+			delegationSkillFor(engineGoose, r.credsPath, true)
 			offerShowUser(t, r.b)
 			return habitEngine{b: r.b, events: r.events, work: r.work}
 		}},

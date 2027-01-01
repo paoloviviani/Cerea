@@ -484,9 +484,9 @@ test.describe("owned machine agent: parity", () => {
 		session,
 		mockOpenAI,
 	}) => {
-		const m = await openSession(page, db, session.sessionId);
-		// A committed file then modified, a private key (redacted), a .env (shown since
-		// 0.38.1), and a link out of the root.
+		const m = await openSession(page, db, session.sessionId, { fileDeny: ["hidden.txt"] });
+		// A committed file then modified, a file its owner hides (redacted), a .env and a
+		// private key (both shown to the user), and a link out of the root.
 		writeFileSync(join(m.workspace, "app.ts"), "export const a = 1;\n");
 		const git = (...args: string[]) =>
 			execFileSync("git", [
@@ -502,7 +502,8 @@ test.describe("owned machine agent: parity", () => {
 		git("commit", "-q", "-m", "init");
 		writeFileSync(join(m.workspace, "app.ts"), "export const a = 2;\n");
 		writeFileSync(join(m.workspace, ".env"), "TOKEN=visible-value\n");
-		writeFileSync(join(m.workspace, "server.key"), "PRIVATE=hunter2\n");
+		writeFileSync(join(m.workspace, "server.key"), "KEY=shown-to-its-user\n");
+		writeFileSync(join(m.workspace, "hidden.txt"), "PRIVATE=hunter2\n");
 		symlinkSync("/etc/hostname", join(m.workspace, "escape"));
 
 		await (await paneButton(page, "Files", false)).click();
@@ -513,9 +514,10 @@ test.describe("owned machine agent: parity", () => {
 		await expect(row(".env")).toBeVisible();
 		await expect(row(".env").getByLabel("Hidden by this computer's policy")).toHaveCount(0);
 		await expect(row("server.key")).toBeVisible();
-		await expect(row("server.key").getByLabel("Hidden by this computer's policy")).toBeVisible();
+		await expect(row("server.key").getByLabel("Hidden by this computer's policy")).toHaveCount(0);
+		await expect(row("hidden.txt").getByLabel("Hidden by this computer's policy")).toBeVisible();
 
-		// Opening a file shows its content; the secret shows why it does not.
+		// Opening a file shows its content; the hidden one shows why it does not.
 		await row("app.ts").click();
 		await expect(page.getByTestId("file-viewer")).toContainText("export const a = 2;", {
 			timeout: 30_000,
@@ -529,6 +531,11 @@ test.describe("owned machine agent: parity", () => {
 		});
 		await page.getByTestId("code-files").getByRole("button", { name: "Back to files" }).click();
 		await row("server.key").click();
+		await expect(page.getByTestId("file-viewer")).toContainText("KEY=shown-to-its-user", {
+			timeout: 30_000,
+		});
+		await page.getByTestId("code-files").getByRole("button", { name: "Back to files" }).click();
+		await row("hidden.txt").click();
 		await expect(page.getByTestId("code-files")).toContainText("Hidden by this computer's policy");
 		await expect(page.getByTestId("code-files")).not.toContainText("hunter2");
 		await page.getByTestId("code-files").getByRole("button", { name: "Back to files" }).click();

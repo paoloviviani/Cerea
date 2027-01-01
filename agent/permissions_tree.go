@@ -29,7 +29,7 @@ const maxTreeDepth = 8
 // reject and once are answered, a card is let through to the person.
 func (mc *machine) decideHeldAsk(dir string, req backend.PermissionRequest) {
 	mc.learnTree(dir, req.SessionID)
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(req.SessionID)
 	if !ok {
 		mc.mat.ReleaseAsk(context.Background(), dir, req)
 		return
@@ -46,6 +46,7 @@ func (mc *machine) decideHeldAsk(dir string, req backend.PermissionRequest) {
 // learnTree reads the records that place a session in the tree, up to its top,
 // within the bound. One caller per session reads; the others wait for it.
 func (mc *machine) learnTree(dir, id string) {
+	back := mc.backFor(id) // a parent lives in the engine of the child that asked
 	mc.treeMu.Lock()
 	if ch, busy := mc.treeBusy[id]; busy {
 		mc.treeMu.Unlock()
@@ -77,7 +78,7 @@ func (mc *machine) learnTree(dir, id string) {
 		if top == id {
 			recDir = dir
 		}
-		if !mc.readRecord(recDir, top, deadline) {
+		if !mc.readRecord(back, recDir, top, deadline) {
 			logf("permissions: could not place session %s in the session tree within %s; its asks are decided as a top-level session's", top, wait)
 			mc.mat.MarkTreeKnown(dir, id)
 			return
@@ -92,10 +93,10 @@ func (mc *machine) learnTree(dir, id string) {
 
 // readRecord reads one session's record into the materializer, retrying until
 // deadline. False when it could not be read.
-func (mc *machine) readRecord(dir, id string, deadline time.Time) bool {
+func (mc *machine) readRecord(back backend.Backend, dir, id string, deadline time.Time) bool {
 	for {
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
-		s, err := mc.back.GetSession(ctx, dir, id)
+		s, err := back.GetSession(ctx, dir, id)
 		cancel()
 		if err == nil {
 			s.ID = id

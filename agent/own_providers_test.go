@@ -66,11 +66,11 @@ func TestOwnProvidersAloneAllowOutsideModels(t *testing.T) {
 	ctx := context.Background()
 	offer := offerBack{models: []backend.Model{{ID: "free/x", ProviderID: "mistral"}}}
 	pol := policy.Policy{AllowEngineProviders: boolPtr(true)}
-	mc := &machine{back: offer, pol: pol}
-	if !mc.modelAllowed(ctx, "", "free/x") {
+	mc := &machine{engines: enginesOf(offer), pol: pol}
+	if !mc.modelAllowed(ctx, mc.defaultBack(), "", "free/x") {
 		t.Error("the gate refused a model of the kept providers")
 	}
-	if got, hidden, err := mc.offeredModels(ctx, ""); err != nil || len(got) != 1 || hidden != 0 {
+	if got, hidden, err := mc.offeredModels(ctx, mc.defaultBack(), ""); err != nil || len(got) != 1 || hidden != 0 {
 		t.Errorf("offered = %v hidden = %d err = %v", got, hidden, err)
 	}
 	if !buildHelloBase(pol).Policy.AllowFreeModels {
@@ -79,25 +79,24 @@ func TestOwnProvidersAloneAllowOutsideModels(t *testing.T) {
 	if got := pol.FilterModelIDs([]string{"free/x"}); len(got) != 1 {
 		t.Errorf("FilterModelIDs = %v", got)
 	}
-	closed := &machine{back: offer, pol: policy.Policy{AllowEngineProviders: boolPtr(false)}}
-	if closed.modelAllowed(ctx, "", "free/x") || buildHelloBase(closed.pol).Policy.AllowFreeModels {
+	closed := &machine{engines: enginesOf(offer), pol: policy.Policy{AllowEngineProviders: boolPtr(false)}}
+	if closed.modelAllowed(ctx, closed.defaultBack(), "", "free/x") || buildHelloBase(closed.pol).Policy.AllowFreeModels {
 		t.Error("a machine without them allows them")
 	}
 }
 
-// --no-vibe-search is recorded, kept by a re-enroll that does not name it, and set by
-// policy set.
-func TestNoVibeSearchEnrollAndPolicySet(t *testing.T) {
+// Vibe's web search follows the web rule. `policy set --no-vibe-search` turns it off
+// and pairing again turns it back on.
+func TestVibeSearchPolicySetAndPairingAgain(t *testing.T) {
 	stubVibeSignIn(t, vibeSignIn{ok: true})
 	srv := fakeEnrollServer(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("VIBE_HOME", "")
 	creds := filepath.Join(t.TempDir(), "credentials.json")
 	cfg := filepath.Join(vibeHomeFor(creds), "config.toml")
-	enroll := func(extra ...string) policy.Policy {
+	enroll := func() policy.Policy {
 		t.Helper()
-		args := append([]string{"--engine", "vibe", "--allow-opencode-provider"}, extra...)
-		if err := runEnroll(enrollArgs(srv.URL, creds, args...)); err != nil {
+		if err := runEnroll(enrollArgs(srv.URL, creds, "--engine", "vibe", "--allow-opencode-provider")); err != nil {
 			t.Fatal(err)
 		}
 		return loadPol(t, creds)
@@ -113,22 +112,18 @@ func TestNoVibeSearchEnrollAndPolicySet(t *testing.T) {
 		t.Errorf("policy = %+v", p)
 	}
 	searchIs("ask")
-	if p := enroll("--no-vibe-search"); !p.NoVibeSearch || p.VibeSearchAllowed() || !p.OutsideModelsAllowed() {
-		t.Errorf("policy = %+v", p)
-	}
-	searchIs("never")
-	if p := enroll(); !p.NoVibeSearch {
-		t.Errorf("a re-enroll that does not name it dropped it: %+v", p)
-	}
-	if p := enroll("--no-vibe-search=false"); p.NoVibeSearch {
-		t.Errorf("--no-vibe-search=false left it on: %+v", p)
-	}
 	if err := runPolicy([]string{"set", "--no-vibe-search", "--creds", creds}); err != nil {
 		t.Fatal(err)
 	}
-	if p := loadPol(t, creds); !p.NoVibeSearch {
+	if p := loadPol(t, creds); !p.NoVibeSearch || p.VibeSearchAllowed() || !p.OutsideModelsAllowed() {
 		t.Errorf("policy set: %+v", p)
 	}
+	var again policy.Policy
+	out := captureStderr(t, func() { again = enroll() })
+	if again.NoVibeSearch || !strings.Contains(out, "web search was off on this computer and is now on") {
+		t.Errorf("pairing again: %+v\n%s", again, out)
+	}
+	searchIs("ask")
 }
 
 // `policy set` on an older computer leaves the choice unrecorded, so run still reads it
@@ -305,8 +300,8 @@ func TestEarlierAllowFreeModelsStillHonoured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mc := &machine{back: offerBack{models: []backend.Model{{ID: "opencode/free", ProviderID: "opencode"}}}, pol: pol}
-	if !mc.modelAllowed(context.Background(), "", "opencode/free") || !buildHelloBase(pol).Policy.AllowFreeModels {
+	mc := &machine{engines: enginesOf(offerBack{models: []backend.Model{{ID: "opencode/free", ProviderID: "opencode"}}}), pol: pol}
+	if !mc.modelAllowed(context.Background(), mc.defaultBack(), "", "opencode/free") || !buildHelloBase(pol).Policy.AllowFreeModels {
 		t.Error("an earlier choice is no longer honoured")
 	}
 	if !pinProviderAllowed("opencode/free", pol) {

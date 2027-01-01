@@ -103,7 +103,7 @@ export interface CopyShownInput {
 /**
  * The files of a page that may go with it: relative plain paths inside the shown file's folder,
  * never the shown file itself, never a secret path (`isSecretPath`, the rule the bundler already
- * applies, and galopin refuses them again), no repeats, at most `MANIFEST_MAX_FILES`.
+ * applies, and galopin refuses them again, the push being `bundled`): nobody chose these files, no repeats, at most `MANIFEST_MAX_FILES`.
  * Anything else is dropped rather than refused: the page then simply loads without it.
  */
 export function pageSources(path: string, sources: unknown): string[] {
@@ -140,8 +140,9 @@ export async function copyShownFile(
 	gate?: TransferGate
 ): Promise<CopyOutcome> {
 	const klass = copyClassOf(input.path, input.kind);
-	// A secret path is never copied (galopin refuses it again; this is the first line).
-	if (!klass || isSecretPath(input.path)) return { copied: false, reason: "unsupported" };
+	// The user asked for this file by opening it, so a secret file is copied like any other
+	// (ADR 0180). The files that go along with a page are not: `pageSources`.
+	if (!klass) return { copied: false, reason: "unsupported" };
 	const scope: FileScope = {
 		kind: "agentSession",
 		deviceId: input.deviceId,
@@ -186,7 +187,11 @@ export async function copyShownFile(
 		for (const rel of sources) {
 			if (room <= 0) break;
 			try {
-				const pushed = await pushFromMachine(link, { ...base, path: rel, maxBytes: room }, gate);
+				const pushed = await pushFromMachine(
+					link,
+					{ ...base, path: rel, maxBytes: room, bundled: true },
+					gate
+				);
 				files.push({ relPath: rel, sha256: pushed.sha256, size: pushed.size });
 				storedFiles += pushed.size;
 				room -= pushed.size;
@@ -387,8 +392,6 @@ export type EditRefusal =
 	| "not_found"
 	/** Not a kind that is edited and written back (markdown, a table), or no revision to guard the write with. */
 	| "unsupported"
-	/** The path is one that is never written (secret files). */
-	| "secret"
 	/** Over the text cap of item 3. */
 	| "too_large"
 	/** The session is at its copy caps: a saved edit is a copy in Cerea. */
@@ -507,8 +510,6 @@ export async function saveAgentEdit(
 	if (!base) return refuse("not_found");
 	if (!agentEditKindOf(file.path) || file.provenance.kind !== "machine")
 		return refuse("unsupported");
-	// First line; galopin refuses a secret path again (PROTOCOL §9.7).
-	if (isSecretPath(file.path)) return refuse("secret");
 	// Only the newest version is edited: a newer one means the file moved on under this edit.
 	const newest = file.versions.at(-1);
 	if (input.baseId ? newest !== base : newest?.sha256 !== base.sha256) return refuse("conflict");

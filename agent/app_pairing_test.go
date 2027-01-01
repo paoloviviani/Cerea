@@ -125,7 +125,7 @@ func TestEnrollAddsAgentsToTheAppsPairing(t *testing.T) {
 	app := writePairing(t, filepath.Join(root, "galopin-0123456789ab", "credentials.json"), modeConnectors, srv.URL, srv.URL+"/chat", subJWT("u1"))
 	dir := filepath.Dir(app)
 	pol := freshEnrollPolicy()
-	pol.Terminal = policy.TerminalDenied
+	pol.FileDeny = []string{"*.secret"}
 	if err := policy.Save(policyPathFor(app), pol); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestEnrollAddsAgentsToTheAppsPairing(t *testing.T) {
 		t.Fatalf("machine id = %q", id)
 	}
 	kept, err := policy.Load(policyPathFor(app))
-	if err != nil || kept.TerminalAllowed() {
+	if err != nil || len(kept.FileDeny) != 1 {
 		t.Fatalf("policy not kept: %+v %v", kept, err)
 	}
 	if !strings.Contains(readFile(t, policyPathFor(app)), "fromANewerGalopin") {

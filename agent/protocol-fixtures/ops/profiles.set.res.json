@@ -15,7 +15,8 @@
 					"model": "pystino/claude-haiku"
 				},
 				"deep": {
-					"model": "pystino/claude-opus"
+					"model": "pystino/claude-opus",
+					"engine": "opencode"
 				}
 			}
 		}

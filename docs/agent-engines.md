@@ -5,8 +5,11 @@
     Which program runs your agent sessions, how to choose it, and what each one
     can do. Pair a computer first: [Getting started](agent-machines.md).
 
-A computer runs one **engine**. opencode is the default. You can also use goose,
-Mistral Vibe, or Claude Code with your own subscription.
+A computer can run several agents. galopin finds opencode, Mistral Vibe and goose,
+starts each one it finds, and offers them all: you pick one when you start a
+session. One of them is the **default**. All of them use your gateway and follow
+the same permission rules. You can also use Claude Code with your own
+subscription.
 
 |                    | opencode        | goose            | Mistral Vibe                          | Claude Code (your subscription) |
 | ------------------ | --------------- | ---------------- | ------------------------------------- | ------------------------------- |
@@ -24,18 +27,28 @@ agent: on them **Plan** is the permission step alone, and galopin refuses every 
 
 ## Choosing an engine
 
-Choose it when you pair: in **Pair a computer**, **Advanced**, **Coding engine**.
-On the command line it is `galopin enroll --engine goose` or `--engine vibe`.
-The choice is kept when you enroll again without `--engine`; to go back, pass
-`--engine opencode` (or pick it in the dialog's command). The
-[desktop app](agent-machines.md#on-a-mac) asks for the engine
-when you add coding agents.
+When you pair, **Pair a computer** asks what to **Install and configure**.
+**Automatic**, the default, uses the agents already on the computer and installs
+opencode if there are none. You can also name one to be installed. On the command
+line it is `galopin enroll --engine auto`, `goose`, `vibe` or `opencode`; without
+`--engine`, a computer paired before keeps its choice. The
+[desktop app](agent-machines.md#on-a-mac) asks when you add coding agents.
 
-The engine is installed by the pairing command, or later by
-`galopin engine install goose` or `galopin engine install vibe`. goose and Vibe
-are pinned releases that sit beside galopin. A goose or Vibe you installed
-yourself is never used or changed. To force another binary (a build you are
-testing), set `GALOPIN_GOOSE_BIN` or `GALOPIN_VIBE_BIN`; `run` warns each time.
+For each agent galopin runs the first it finds of: the binary named by
+`GALOPIN_GOOSE_BIN` or `GALOPIN_VIBE_BIN`, the pinned copy beside galopin
+(`galopin engine install goose` or `vibe`), and your own install. Your own
+install is never updated or changed, and galopin writes its configuration
+elsewhere. A version newer than the tested one runs, with a warning on the
+computer's card; an older one is not run, and the card says which version is
+needed. An agent installed while galopin runs is found within a minute or so.
+
+On the **Computers** page, a computer's **Agents and profiles** block lists its
+agents, with their versions and any problem. An agent's **⋯** menu has **Make
+default**. New sessions, [delegate profiles](agent-delegation.md#delegate-profiles)
+and [schedules](schedules.md) can each name another one.
+
+A computer in a container and a cloud environment run opencode only. This needs
+an up-to-date galopin: an older one runs the single agent it was paired with.
 
 ## opencode
 
@@ -58,22 +71,22 @@ opencode's own automations are off in galopin's sessions: Cerea's
 
 A cloned repository is someone else's input. It can carry an `opencode.json`, an
 `.opencode/` folder (commands, agents, plugins, connectors) and an `AGENTS.md`.
-An `opencode.json` could send your prompts and attached files to a stranger's
-server, and plugins run as you. So galopin **ignores** all of it by default, and
-the panel says so on such a workspace.
+galopin **loads** them, as opencode itself would.
 
-To load it on computers whose repositories you trust, enroll with
-`--allow-project-config` (the dialog's **Use a project's own opencode setup**).
-galopin still pins the gateway, so a repository's settings cannot redirect your
-prompts: a request to another address stops with an error, and attempts are logged.
-opencode's image, video and classify tools are not available then.
-Plugins still run as you, with everything your account can reach.
+With **Force Pystino models** on (the default), galopin pins the gateway, so a
+repository's settings cannot redirect your prompts: a request to another address
+stops with an error, and attempts are logged. opencode's image, video and
+classify tools are not available then.
+
+A computer paired before this, keeping opencode's own providers, goes on ignoring
+a repository's setup until it is paired again.
 
 !!! warning
 
-    `enroll` refuses this together with `--allow-opencode-provider`: galopin could
-    not pin the gateway, and a repository could send your prompts to its own
-    provider.
+    Plugins run as you, with everything your account can reach, as soon as a
+    session starts. With **Force Pystino models** off, a repository's settings
+    can also send your prompts and attached files to another server. Open only
+    projects you trust.
 
 ### Skills from your own folders
 
@@ -161,8 +174,7 @@ A Vibe session can read the files bundled with a skill in `~/.vibe/skills/`, one
 command cannot use them, and opencode sessions cannot read them. Put a skill with scripts to run in `~/.agents/skills/` or `~/.claude/skills/`.
 
 A repository's own `.vibe/` is never loaded. Its `AGENTS.md` (or `CLAUDE.md`, up
-to 32 KiB) is read only with `--allow-project-config`, and a change to it reaches
-the next session.
+to 32 KiB) is read, and a change to it reaches the next session.
 
 ### Using your own Mistral plan
 
@@ -282,8 +294,8 @@ turned on pay-as-you-go.
 - **Web search.** With your own providers kept, Vibe can search the web with your Mistral
   account, whichever model the session uses. Each search follows the
   [**Fetch or search the web**](agent-permissions.md) rule: Plan refuses it, Ask shows you the
-  query, Allow runs it, and Auto runs it. It needs the sign-in above. To turn it off, tick **Disable Vibe's web search**, or
-  enroll with `--no-vibe-search`.
+  query, Allow runs it, and Auto runs it. It needs the sign-in above. To turn it off, run
+  `galopin policy set --no-vibe-search` on the computer.
 
 ## Claude Code with your own subscription
 

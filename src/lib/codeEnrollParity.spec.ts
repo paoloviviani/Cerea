@@ -188,17 +188,15 @@ function actualOf(enrolled: Enrolled) {
 		workspaceRoots: (policy.workspaceRoots as string[] | null) ?? [],
 		allowFreeModels: policy.allowFreeModels === true,
 		fileDeny: (policy.fileDeny as string[] | undefined) ?? [],
-		noDefaultFileDeny: policy.noDefaultFileDeny === true,
 		terminal: word("terminal", "denied"),
 		maxTerminals: (policy.maxTerminals as number | undefined) ?? 8,
 		commandShell: word("commandShell", "denied"),
 		agentTools: word("agentTools", "allowed"),
-		projectConfig: word("projectConfig", "denied"),
 		backgroundSubagents: word("backgroundSubagents", "denied"),
+		pairingRules: policy.pairingRules,
 		opencodeBuiltinProviders: opencode
 			? opencode.enabled_providers === undefined
 			: policy.allowEngineProviders === true,
-		noVibeSearch: policy.noVibeSearch === true,
 	};
 }
 
@@ -212,25 +210,8 @@ describe.skipIf(!HAVE_BINARY)(
 	() => {
 		const scenarios: Array<[string, EnrollPolicyChoices]> = [
 			["nothing touched", defaultPolicyChoices()],
-			["terminal with a cap", choose({ allowTerminal: true, maxTerminals: 3 })],
-			[
-				"terminals, command shell and background subagents off",
-				choose({
-					allowTerminal: false,
-					allowCommandShell: false,
-					allowBackgroundSubagents: false,
-				}),
-			],
-			["trust repos", choose({ allowProjectConfig: true })],
-			[
-				"the Advanced switches",
-				choose({
-					allowCommandShell: false,
-					allowBackgroundSubagents: false,
-					noAgentTools: true,
-					allowOpencodeProvider: true,
-				}),
-			],
+			["Force Pystino models off", choose({ allowOpencodeProvider: true })],
+			["a named group", choose({ group: "parity" })],
 			[
 				"a workspace root with spaces and a glob that must not expand",
 				choose({
@@ -238,26 +219,7 @@ describe.skipIf(!HAVE_BINARY)(
 					fileDeny: ["*.pem", "config/prod?.yml"],
 				}),
 			],
-			["secret list dropped", choose({ noDefaultFileDeny: true })],
-			[
-				"Vibe with its own providers and no web search",
-				choose({ engine: "vibe", allowOpencodeProvider: true, noVibeSearch: true }),
-			],
-			[
-				"everything at once",
-				choose({
-					allowTerminal: true,
-					maxTerminals: 2,
-					allowProjectConfig: true,
-					allowCommandShell: true,
-					allowBackgroundSubagents: true,
-					noAgentTools: true,
-					// not allowOpencodeProvider: galopin refuses it together with project config
-					workspaceRoots: ["/a b"],
-					fileDeny: ["*.secret"],
-					noDefaultFileDeny: true,
-				}),
-			],
+			["Vibe with its own providers", choose({ engine: "vibe", allowOpencodeProvider: true })],
 		];
 
 		for (const [label, choices] of scenarios) {
@@ -266,7 +228,8 @@ describe.skipIf(!HAVE_BINARY)(
 				async () => {
 					const enrolled = await enrollWith(choices);
 					expect(actualOf(enrolled)).toEqual(promisedPolicy(choices));
-					expect(enrolled.engine).toBe(choices.engine);
+					// `auto` is resolved by `enroll`: opencode, where no agent is installed.
+					expect(enrolled.engine).toBe(choices.engine === "auto" ? "opencode" : choices.engine);
 					// Files have no setting: nothing about them is written.
 					expect(enrolled.policy).not.toHaveProperty("files");
 					expect(enrolled.policy).not.toHaveProperty("fileWrite");
@@ -275,16 +238,20 @@ describe.skipIf(!HAVE_BINARY)(
 			);
 		}
 
-		it("pairing again changes the engine to the one chosen, opencode included, and keeps the other settings", async () => {
+		it("pairing again changes the engine to the one chosen, and keeps folders and hidden files as the command says", async () => {
 			const dir = mkdtempSync(join(scratch, "machine-"));
 			const before = await enrollWith(
-				choose({ engine: "vibe", allowTerminal: false, allowProjectConfig: true }),
+				choose({ engine: "vibe", fileDeny: ["*.secret"], workspaceRoots: ["/a"] }),
 				dir
 			);
 			expect(before.engine).toBe("vibe");
 			const after = await enrollWith(defaultPolicyChoices(), dir);
 			expect(after.engine).toBe("opencode");
-			expect(actualOf(after)).toMatchObject({ terminal: "denied", projectConfig: "allowed" });
+			expect(actualOf(after)).toMatchObject({
+				workspaceRoots: ["/a"],
+				fileDeny: ["*.secret"],
+				terminal: "allowed",
+			});
 		}, 60_000);
 	}
 );

@@ -68,7 +68,7 @@ func TestFilesWriteAllowedWithAnOldOffPolicy(t *testing.T) {
 }
 
 func TestFilesWriteSavesAndAuditsWithoutContent(t *testing.T) {
-	mc, wsID, dir, auditPath := writeMachine(t, policy.Default())
+	mc, wsID, dir, auditPath := writeMachine(t, hidingIDRSA())
 	ctx := context.Background()
 
 	base := revisionOf(t, mc, wsID, "main.go")

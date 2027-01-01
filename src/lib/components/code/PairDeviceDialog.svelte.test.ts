@@ -9,17 +9,28 @@ import { ENROLL_FLAGS } from "#lib/enrollFlags.ts";
 import { FLAG_CONTROLS, exposedFlags } from "#lib/codeEnrollPolicy.ts";
 
 /**
- * The enrollment dialog prints the command a person runs on their machine,
- * and offers every enroll flag that sets machine policy so nobody edits the
- * printed command by hand. Pinned here: every exposed flag has a control; the
- * untouched dialog prints exactly the defaults — `enroll`'s own, plus the one
- * deliberate divergence, Bill to my default group ticked; each control emits
- * exactly its flag; there are no machine limits, so no `--limit` (ADR 0109);
- * Advanced is collapsed by default yet never hides a choice from the preview;
- * and no word of auto-accept survives.
+ * The enrollment dialog prints the command a person runs on their machine. Pinned here
+ * (ADR 0180): it offers what to install and configure, and under Advanced the billing group,
+ * Force Pystino models, workspace folders and hidden files, and nothing else; the untouched
+ * dialog installs opencode and bills the default group; each control changes exactly its part
+ * of the command; Advanced is collapsed by default yet never hides a choice from the preview.
  */
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
+}));
+
+/** What `GET /api/v3/billing-accounts` answers; null: it fails. */
+const accounts = vi.hoisted(() => ({
+	list: [] as Array<{ id: string; isDefault: boolean }> | null,
+	/** Set to keep the answer waiting. */
+	wait: undefined as Promise<void> | undefined,
+}));
+vi.mock("#lib/utils/apiV3Pages.ts", () => ({
+	apiV3All: async (path: string) => {
+		await accounts.wait;
+		if (path !== "/billing-accounts" || !accounts.list) throw new Error("unavailable");
+		return accounts.list;
+	},
 }));
 
 const listed = vi.hoisted(() => ({ devices: [] as Array<Record<string, unknown>> }));
@@ -46,6 +57,7 @@ const ORIGIN = "https://chat.example";
 
 afterEach(async () => {
 	listed.devices = [];
+	Object.assign(accounts, { list: [], wait: undefined });
 	Object.assign(codes, { next: [], asked: 0 });
 	await unmountRendered();
 	clearCodeDeviceList();
@@ -69,22 +81,12 @@ function command(screen: Screen): string {
 	return screen.getByTestId("galopin-enroll-command").element().textContent?.trim() ?? "";
 }
 
-/** The command an untouched dialog prints: the plain enroll one plus
- * `--default-group`, the one policy flag the dialog ticks by default. */
+/** The command an untouched dialog prints: the computer's own agents and the default group. */
 const PLAIN = buildEnrollCommand({
 	origin: ORIGIN,
 	issuer: ISSUER,
 	gatewayOrigin: GATEWAY,
-	engine: "opencode",
-});
-/** The command with no policy flag at all: what the dialog prints with the
- * billing box unticked — the one control whose default is not enroll's own. */
-const BARE = buildEnrollCommand({
-	origin: ORIGIN,
-	issuer: ISSUER,
-	gatewayOrigin: GATEWAY,
-	engine: "opencode",
-	billToDefault: false,
+	engine: "auto",
 });
 
 /** Advanced's own toggle (other text mentions "Advanced" too). */
@@ -97,7 +99,7 @@ async function openAdvanced(screen: Screen) {
 	if (!(details.element() as HTMLDetailsElement).open) {
 		toggleAdvanced(screen);
 	}
-	await expect.element(screen.getByTestId("enroll-no-default-file-deny")).toBeVisible();
+	await expect.element(screen.getByTestId("enroll-file-deny")).toBeVisible();
 }
 
 /** The part of the command after `--cerea '<origin>'`, up to the run step,
@@ -165,225 +167,241 @@ describe("PairDeviceDialog", () => {
 		expect(long).toContain("--default-group");
 	});
 
-	it("opens with every default, and prints exactly the defaults: the engine and --default-group, nothing else", async () => {
+	it("opens on Automatic and billing the default group, and prints exactly that", async () => {
 		await browserPage.viewport(1200, 1000);
 		const screen = await mount();
 		await expect.element(screen.getByText("Pair a computer")).toBeVisible();
 		expect(command(screen)).toBe(PLAIN);
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-		await openAdvanced(screen);
-		await expect.element(screen.getByTestId("enroll-bill-to-default")).toBeChecked();
+		expect(command(screen)).toContain("install.sh' | sh -s -- --engine auto &&\n");
+		expect(policyPart(screen)).toBe("--engine auto --default-group");
+		await expect.element(screen.getByTestId("enroll-install")).toHaveValue("auto");
 	});
 
-	it("no longer says the options are fixed limits (ADR 0109)", async () => {
-		const screen = await mount();
-		await expect.element(screen.getByTestId("enroll-policy")).toBeVisible();
-		expect(screen.getByTestId("enroll-fixed-note").elements()).toHaveLength(0);
-		expect(document.body.textContent).not.toContain("will ever allow");
-	});
-
-	it("mentions no auto-accept, no responder, anywhere", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		const text = screen.container.textContent ?? "";
-		expect(text).not.toMatch(/auto-accept|auto accept|responder/i);
-		expect(screen.getByRole("checkbox", { name: /auto-accept/i }).elements()).toHaveLength(0);
-	});
-
-	it("keeps the plain-words sentences for the two it had: the project's own setup, Install opencode", async () => {
+	it("says what pairing turns on, and how to turn one off", async () => {
 		const screen = await mount();
 		await expect
-			.element(screen.getByRole("checkbox", { name: /Use a project's own opencode setup/ }))
-			.toBeVisible();
-		await expect.element(screen.getByRole("checkbox", { name: /Install opencode/ })).toBeVisible();
-		expect(screen.getByTestId("enroll-allow-project-config").element()).not.toBeChecked();
+			.element(screen.getByTestId("pair-allows"))
+			.toMatchTextContent(/terminals.*galopin policy set.*own opencode setup is always loaded/);
+	});
+
+	it("says a project's own setup is loaded for opencode alone", async () => {
+		const screen = await mount();
+		const allows = screen.getByTestId("pair-allows");
+		await expect.element(allows).toMatchTextContent(/opencode setup is always loaded/);
+		for (const engine of ["vibe", "goose"]) {
+			await screen.getByTestId("enroll-install").selectOptions(engine);
+			expect(allows.element().textContent, engine).not.toContain("opencode setup");
+		}
+	});
+
+	it("offers no command to copy while the billing groups are being read", async () => {
+		let answer = () => {};
+		accounts.wait = new Promise<void>((resolve) => (answer = resolve));
+		accounts.list = [{ id: "only", isDefault: true }];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("pair-reading-groups")).toBeVisible();
+		expect(screen.getByTestId("galopin-enroll-command").elements()).toHaveLength(0);
+		answer();
+		await expect.element(screen.getByTestId("galopin-enroll-command")).toBeVisible();
 	});
 });
 
-describe("every exposed flag has a control", () => {
-	it("the control table is exactly the exposed flags, and each control is on the screen", async () => {
+describe("the options are these and no others (ADR 0180)", () => {
+	it("every exposed flag has a control on the screen", async () => {
+		accounts.list = [
+			{ id: "lab", isDefault: true },
+			{ id: "other", isDefault: false },
+		];
 		expect(Object.keys(FLAG_CONTROLS).sort()).toEqual(exposedFlags().sort());
 		const screen = await mount();
 		await openAdvanced(screen);
-		// Vibe's web search switch shows for Vibe with its own providers.
-		await screen.getByTestId("enroll-engine").selectOptions("vibe");
-		await screen.getByTestId("enroll-allow-opencode-provider").click();
-		// Terminals are on by default, so their cap is on the screen too.
-		for (const testid of Object.values(FLAG_CONTROLS)) {
+		for (const testid of new Set(Object.values(FLAG_CONTROLS))) {
 			await expect.element(screen.getByTestId(testid)).toBeInTheDocument();
 		}
 	});
 
-	it("none of the connection plumbing has one", async () => {
+	it("has no control for what pairing turns on or for what was removed, and no connection plumbing", async () => {
 		const screen = await mount();
 		await openAdvanced(screen);
+		for (const gone of [
+			"enroll-allow-terminal",
+			"enroll-max-terminals",
+			"enroll-terminal-deployment-off",
+			"enroll-allow-command-shell",
+			"enroll-allow-background-subagents",
+			"enroll-no-agent-tools",
+			"enroll-allow-project-config",
+			"enroll-no-vibe-search",
+			"enroll-no-default-file-deny",
+			"enroll-bill-to-default",
+			"enroll-install-opencode",
+			"enroll-engine",
+			"enroll-limits",
+		]) {
+			expect(screen.getByTestId(gone).elements(), gone).toHaveLength(0);
+		}
+		// The only boxes and lists left: Force Pystino models, and the two lists.
+		expect(screen.getByTestId("enroll-policy").getByRole("checkbox").elements()).toHaveLength(1);
 		const text = screen.container.textContent ?? "";
+		expect(text).not.toMatch(/auto-accept|auto accept|responder/i);
 		for (const flag of ENROLL_FLAGS.filter((f) => !f.exposed)) {
 			expect(text, flag.flag).not.toContain(`--${flag.flag}`);
 		}
 	});
 });
 
-describe("each control emits exactly its flag", () => {
-	const checkboxes: Array<[string, string, string, boolean]> = [
-		// testid, flag, label, needs Advanced open. Terminals, the command shell and
-		// background subagents are on by default: clicking turns them off. The
-		// billing box is not here: it is ticked by default, so clicking REMOVES
-		// its flag, and it has its own test below.
-		["enroll-allow-terminal", "--no-terminal", "terminals off", true],
-		["enroll-allow-project-config", "--allow-project-config", "trust repos", false],
-		["enroll-allow-command-shell", "--no-command-shell", "command shell off", true],
-		["enroll-allow-background-subagents", "--no-background-subagents", "background off", true],
-		["enroll-no-agent-tools", "--no-agent-tools", "no agent tools", true],
-		["enroll-allow-opencode-provider", "--allow-opencode-provider", "opencode provider", true],
-		["enroll-no-default-file-deny", "--no-default-file-deny", "no default deny", true],
+describe("Install and configure", () => {
+	it("sits outside Advanced, with Automatic, opencode, Mistral Vibe, goose and an already-installed entry", async () => {
+		const screen = await mount();
+		const select = screen.getByRole("combobox", { name: /Install and configure/ });
+		await expect.element(select).toBeVisible();
+		expect(
+			[...(select.element() as HTMLSelectElement).options].map((option) => option.value)
+		).toEqual(["auto", "opencode", "vibe", "goose", "none"]);
+		expect(screen.getByTestId("enroll-advanced").element().contains(select.element())).toBe(false);
+	});
+
+	const choices: Array<[string, string, string]> = [
+		["vibe", "sh -s -- --engine vibe &&\n", "--engine vibe --default-group"],
+		["goose", "sh -s -- --engine goose &&\n", "--engine goose --default-group"],
+		["none", "sh -s -- --engine opencode &&\n", "--engine opencode --default-group"],
 	];
-	for (const [testid, flag, label, advanced] of checkboxes) {
-		it(`${label}: clicking adds ${flag} and nothing else, clicking again removes it`, async () => {
+	for (const [value, install, policy] of choices) {
+		it(`${value}: changes the install line and --engine`, async () => {
 			const screen = await mount();
-			if (advanced) await openAdvanced(screen);
-			await screen.getByTestId(testid).click();
-			// --default-group was already there: the billing box is ticked
-			// before the click, and stays ticked.
-			expect(policyPart(screen)).toBe(`--engine opencode --default-group ${flag}`);
-			await screen.getByTestId(testid).click();
+			await screen.getByTestId("enroll-install").selectOptions(value);
+			await expect.element(screen.getByTestId("enroll-install")).toHaveValue(value);
+			expect(command(screen)).toContain(install);
+			expect(command(screen)).not.toContain("--with-opencode");
+			expect(policyPart(screen)).toBe(policy);
+			await screen.getByTestId("enroll-install").selectOptions("auto");
 			expect(command(screen)).toBe(PLAIN);
 		});
 	}
+});
 
-	it("bill to my default group: ticked by default; unticking removes --default-group alone, ticking again restores it", async () => {
+describe("Bill to group", () => {
+	it("is absent with one group, and the default is billed", async () => {
+		accounts.list = [{ id: "only", isDefault: true }];
 		const screen = await mount();
 		await openAdvanced(screen);
-		await expect.element(screen.getByTestId("enroll-bill-to-default")).toBeChecked();
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-		await screen.getByTestId("enroll-bill-to-default").click();
-		expect(policyPart(screen)).toBe("--engine opencode");
-		expect(command(screen)).toBe(BARE);
-		await screen.getByTestId("enroll-bill-to-default").click();
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
+		await new Promise((r) => setTimeout(r, 100));
+		expect(screen.getByTestId("enroll-group").elements()).toHaveLength(0);
 		expect(command(screen)).toBe(PLAIN);
 	});
 
-	it("offers no control over files: they can always be browsed and edited", async () => {
+	it("is absent when the groups cannot be loaded, and the dialog still works", async () => {
+		accounts.list = null;
 		const screen = await mount();
 		await openAdvanced(screen);
-		expect(screen.getByTestId("enroll-no-files").elements()).toHaveLength(0);
-		expect(screen.getByTestId("enroll-allow-file-write").elements()).toHaveLength(0);
+		await new Promise((r) => setTimeout(r, 100));
+		expect(screen.getByTestId("enroll-group").elements()).toHaveLength(0);
+		expect(command(screen)).toBe(PLAIN);
 	});
 
-	it("Install opencode has the served installer fetch the pinned release, and is not a policy flag", async () => {
-		const screen = await mount();
-		await screen.getByTestId("enroll-install-opencode").click();
-		expect(command(screen)).toContain(
-			"install.sh' | sh -s -- --engine opencode --with-opencode &&\n"
-		);
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-	});
-
-	it("the engine: opencode by default, and named; goose adds --engine goose and swaps the install line", async () => {
+	it("with several, lists the default first and selected; another prints --group for it", async () => {
+		accounts.list = [
+			{ id: "alpha", isDefault: false },
+			{ id: "lab", isDefault: true },
+			{ id: "zeta", isDefault: false },
+		];
 		const screen = await mount();
 		await openAdvanced(screen);
-		const engine = screen.getByTestId("enroll-engine");
-		await expect.element(engine).toHaveValue("opencode");
-		expect(command(screen)).toContain("install.sh' | sh -s -- --engine opencode &&");
-		await engine.selectOptions("goose");
-		expect(command(screen)).toContain("install.sh' | sh -s -- --engine goose &&");
+		const select = screen.getByTestId("enroll-group");
+		await expect.element(select).toHaveValue("");
+		const options = [...(select.element() as HTMLSelectElement).options];
+		expect(options.map((option) => option.value)).toEqual(["", "alpha", "zeta"]);
+		expect(options[0].textContent?.trim()).toBe("lab (your default group)");
+		expect(command(screen)).toBe(PLAIN);
+		await select.selectOptions("zeta");
+		expect(policyPart(screen)).toBe("--engine auto --group 'zeta'");
+		await select.selectOptions("");
+		expect(command(screen)).toBe(PLAIN);
+	});
+
+	it("with several and no default, asks outside Advanced and offers no command until chosen", async () => {
+		accounts.list = [
+			{ id: "alpha", isDefault: false },
+			{ id: "zeta", isDefault: false },
+		];
+		codes.next = [`cerea_pc_${"a".repeat(43)}`];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("pair-choose-group")).toBeVisible();
+		for (const testid of ["galopin-enroll-command", "galopin-enroll-command-explicit"]) {
+			expect(screen.getByTestId(testid).elements(), testid).toHaveLength(0);
+		}
+		const select = screen.getByTestId("enroll-group");
+		await expect.element(select).toBeVisible();
+		expect(screen.getByTestId("enroll-advanced").element().contains(select.element())).toBe(false);
+		await select.selectOptions("zeta");
+		expect(screen.getByTestId("pair-choose-group").elements()).toHaveLength(0);
+		expect(policyPart(screen)).toBe("--engine auto --group 'zeta'");
+		expect(command(screen)).not.toContain("--default-group");
+		expect(screen.getByTestId("enroll-advanced-count").elements()).toHaveLength(0);
+	});
+});
+
+describe("Force Pystino models", () => {
+	it("is on by default; off prints --allow-opencode-provider", async () => {
+		const screen = await mount();
+		await openAdvanced(screen);
+		const force = screen.getByRole("checkbox", { name: /Force Pystino models/ });
+		await expect.element(force).toBeChecked();
+		expect(command(screen)).toBe(PLAIN);
+		await force.click();
+		expect(policyPart(screen)).toBe("--engine auto --default-group --allow-opencode-provider");
+		await force.click();
+		expect(command(screen)).toBe(PLAIN);
+	});
+
+	it("says for Vibe who signs in and who pays", async () => {
+		const screen = await mount();
+		await openAdvanced(screen);
+		const label = () => screen.getByTestId("enroll-force-pystino").element().closest("label");
+		expect(label()?.textContent).toContain("opencode's free models");
+		await screen.getByTestId("enroll-install").selectOptions("vibe");
+		const text = label()?.textContent ?? "";
+		expect(text).not.toContain("opencode");
+		expect(text).toContain("galopin launch vibe -- --setup");
+		expect(text).toContain("your own Mistral account");
+		expect(text).toContain("system keyring");
+		expect(text).toContain("not tracked here");
+		expect(text).toContain("Mistral's terms");
+	});
+
+	it("is absent for goose, and a choice made before is not printed", async () => {
+		const screen = await mount();
+		await openAdvanced(screen);
+		await screen.getByTestId("enroll-force-pystino").click();
+		await screen.getByTestId("enroll-install").selectOptions("goose");
+		await expect.element(screen.getByTestId("enroll-force-pystino")).not.toBeInTheDocument();
 		expect(policyPart(screen)).toBe("--engine goose --default-group");
-		await engine.selectOptions("opencode");
-		expect(command(screen)).toBe(PLAIN);
 	});
+});
 
-	it("max terminals: shown while terminals are on, emitted when not 8", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		const number = screen.getByTestId("enroll-max-terminals");
-		await expect.element(number).toHaveValue(8);
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-		await number.fill("3");
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --max-terminals 3");
-		await number.fill("8");
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-		// An unusable number says so, and the command keeps the default rather
-		// than print a flag enroll would refuse.
-		await number.fill("0");
-		await expect.element(screen.getByTestId("enroll-max-terminals-problem")).toBeVisible();
-		expect(policyPart(screen)).toBe("--engine opencode --default-group");
-		// Turning terminals off hides the cap and forgets it in the command.
-		await number.fill("3");
-		await screen.getByTestId("enroll-allow-terminal").click();
-		expect(screen.getByTestId("enroll-max-terminals").elements()).toHaveLength(0);
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --no-terminal");
-	});
-
-	it("workspace roots: a repeatable list, one flag per entry, blank rows ignored", async () => {
+describe("folders and hidden files", () => {
+	it("workspace folders: one flag per entry, quoted, blank rows ignored", async () => {
 		const screen = await mount();
 		await openAdvanced(screen);
 		const list = screen.getByTestId("enroll-workspace-roots");
 		await list.getByRole("button", { name: "Add" }).click();
 		await list.getByRole("button", { name: "Add" }).click();
-		await list.getByRole("textbox", { name: "Workspace folders. 1" }).fill("/srv/a");
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --workspace-root '/srv/a'");
-		await list.getByRole("textbox", { name: "Workspace folders. 2" }).fill("/srv/b");
+		await list.getByRole("textbox", { name: "Workspace folders. 1" }).fill("/home/me/my projects");
 		expect(policyPart(screen)).toBe(
-			"--engine opencode --default-group --workspace-root '/srv/a' --workspace-root '/srv/b'"
+			"--engine auto --default-group --workspace-root '/home/me/my projects'"
 		);
+		await list.getByRole("textbox", { name: "Workspace folders. 2" }).fill("/srv/b");
 		await list.getByRole("button", { name: "Remove workspace folders. 1" }).click();
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --workspace-root '/srv/b'");
+		expect(policyPart(screen)).toBe("--engine auto --default-group --workspace-root '/srv/b'");
 	});
 
-	it("file deny: a repeatable glob list", async () => {
+	it("hide files: a repeatable glob list, quoted", async () => {
 		const screen = await mount();
 		await openAdvanced(screen);
 		const list = screen.getByTestId("enroll-file-deny");
 		await list.getByRole("button", { name: "Add" }).click();
-		await list.getByRole("textbox", { name: "Hide files. 1" }).fill("*.secret");
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --file-deny '*.secret'");
-	});
-
-	it("the old fixed-answer checkboxes and the dead secrets control are gone", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		for (const gone of [
-			"enroll-fixed-answers",
-			"enroll-allow-outside-project",
-			"enroll-allow-secret-reads",
-			"enroll-ceiling",
-		]) {
-			expect(screen.getByTestId(gone).elements(), gone).toHaveLength(0);
-		}
-		await expect
-			.element(screen.getByText("Agents may read secret files without asking."))
-			.not.toBeInTheDocument();
-		expect(command(screen)).toBe(PLAIN);
-	});
-});
-
-describe("no machine limits (ADR 0109)", () => {
-	it("has no limits table, no commands pills and no limit warning, in the common part or under Advanced", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		for (const gone of [
-			"enroll-limits",
-			"enroll-limits-note",
-			"enroll-limit-rows",
-			"enroll-limit-command",
-			"enroll-limit-edit",
-			"enroll-command-run-warning",
-		]) {
-			expect(screen.getByTestId(gone).elements(), gone).toHaveLength(0);
-		}
-		expect(document.body.textContent).not.toMatch(
-			/What this machine lets|Never refuses|Stop the turn/
-		);
-	});
-
-	it("prints no --limit and no old alias flag, whatever is chosen", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		await screen.getByTestId("enroll-allow-command-shell").click();
-		await screen.getByTestId("enroll-no-agent-tools").click();
-		expect(command(screen)).not.toContain("--limit");
-		expect(command(screen)).not.toContain("permission-");
+		await list.getByRole("textbox", { name: "Hide files. 1" }).fill("config/*.pem");
+		expect(policyPart(screen)).toBe("--engine auto --default-group --file-deny 'config/*.pem'");
 	});
 });
 
@@ -399,153 +417,17 @@ describe("Advanced", () => {
 	it("keeps a non-default value in the preview after it is collapsed again, and counts it", async () => {
 		const screen = await mount();
 		await openAdvanced(screen);
-		await screen.getByTestId("enroll-allow-command-shell").click();
-		await screen.getByTestId("enroll-no-default-file-deny").click();
-		// Collapse it.
-		toggleAdvanced(screen);
-		expect((screen.getByTestId("enroll-advanced").element() as HTMLDetailsElement).open).toBe(
-			false
-		);
-		expect(policyPart(screen)).toBe(
-			"--engine opencode --default-group --no-command-shell --no-default-file-deny"
-		);
-		await expect
-			.element(screen.getByTestId("enroll-advanced-count"))
-			.toMatchTextContent("2 changed");
-	});
-
-	it("shows a list value typed under Advanced in the preview while collapsed", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
+		await screen.getByTestId("enroll-force-pystino").click();
 		const list = screen.getByTestId("enroll-workspace-roots");
 		await list.getByRole("button", { name: "Add" }).click();
 		await list.getByRole("textbox", { name: "Workspace folders. 1" }).fill("/srv/a");
 		toggleAdvanced(screen);
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --workspace-root '/srv/a'");
-	});
-});
-
-describe("quoting in the preview", () => {
-	it("a path with spaces is one argument", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		const list = screen.getByTestId("enroll-workspace-roots");
-		await list.getByRole("button", { name: "Add" }).click();
-		await list.getByRole("textbox", { name: "Workspace folders. 1" }).fill("/home/me/my projects");
 		expect(policyPart(screen)).toBe(
-			"--engine opencode --default-group --workspace-root '/home/me/my projects'"
+			"--engine auto --default-group --allow-opencode-provider --workspace-root '/srv/a'"
 		);
-	});
-
-	it("a glob with * is quoted so the shell leaves it alone", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		const list = screen.getByTestId("enroll-file-deny");
-		await list.getByRole("button", { name: "Add" }).click();
-		await list.getByRole("textbox", { name: "Hide files. 1" }).fill("config/*.pem");
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --file-deny 'config/*.pem'");
-	});
-});
-
-describe("project config and opencode's own providers", () => {
-	it("cannot both be on: galopin refuses the pair, so the dialog never prints it", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		await screen.getByTestId("enroll-allow-project-config").click();
-		expect(screen.getByTestId("enroll-allow-opencode-provider").element()).toBeDisabled();
-		await screen.getByTestId("enroll-allow-project-config").click();
-		await screen.getByTestId("enroll-allow-opencode-provider").click();
-		expect(screen.getByTestId("enroll-allow-project-config").element()).toBeDisabled();
-	});
-});
-
-describe("keeping the engine's own providers", () => {
-	it("names Vibe with the Vibe engine, says who signs in and who pays, and prints the one flag", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		const control = () =>
-			screen.getByTestId("enroll-allow-opencode-provider").element().closest("label");
-		expect(control()?.textContent).toContain("opencode");
-		await screen.getByTestId("enroll-engine").selectOptions("vibe");
-		const text = control()?.textContent ?? "";
-		expect(text).toContain("Vibe");
-		expect(text).not.toContain("opencode");
-		expect(text).toContain("galopin launch vibe -- --setup");
-		expect(text).toContain("your own Mistral account");
-		expect(text).toContain("system keyring");
-		expect(text).toContain("not tracked here");
-		expect(text).not.toContain("deployment");
-		expect(text).toContain("Mistral's terms");
-		await screen.getByTestId("enroll-allow-opencode-provider").click();
-		expect(policyPart(screen)).toBe("--engine vibe --default-group --allow-opencode-provider");
-		// Vibe's web search switch sits under its own providers, and prints only then.
-		await screen.getByTestId("enroll-no-vibe-search").click();
-		expect(policyPart(screen)).toContain("--allow-opencode-provider --no-vibe-search");
-		await screen.getByTestId("enroll-allow-opencode-provider").click();
-		await expect.element(screen.getByTestId("enroll-no-vibe-search")).not.toBeInTheDocument();
-		expect(policyPart(screen)).not.toContain("--no-vibe-search");
-		// goose has no providers of its own to keep: no control, and a tick made before is not printed.
-		await screen.getByTestId("enroll-allow-opencode-provider").click();
-		expect(policyPart(screen)).toContain("--allow-opencode-provider");
-		await screen.getByTestId("enroll-engine").selectOptions("goose");
 		await expect
-			.element(screen.getByTestId("enroll-allow-opencode-provider"))
-			.not.toBeInTheDocument();
-		expect(policyPart(screen)).not.toContain("--allow-opencode-provider");
-	});
-
-	it("is the only way to other models: no free models option, and opencode's text includes them", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		await expect.element(screen.getByTestId("enroll-allow-free-models")).not.toBeInTheDocument();
-		expect(screen.container.textContent).not.toContain("Allow free models");
-		const control = screen.getByTestId("enroll-allow-opencode-provider");
-		expect(control.element().closest("label")?.textContent).toContain("opencode's free models");
-		await control.click();
-		expect(policyPart(screen)).toBe("--engine opencode --default-group --allow-opencode-provider");
-	});
-});
-
-describe("the risky ones read as risky", () => {
-	it("terminal, trusting repos, the command shell, and dropping the secret list carry the warning tone", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		for (const testid of [
-			"enroll-allow-terminal",
-			"enroll-allow-project-config",
-			"enroll-allow-command-shell",
-			"enroll-no-default-file-deny",
-		]) {
-			const label = screen.getByTestId(testid).element().closest("label");
-			expect(label?.querySelector('[data-risky="true"]'), testid).not.toBeNull();
-		}
-		for (const testid of [
-			"enroll-allow-background-subagents",
-			"enroll-no-agent-tools",
-			"enroll-install-opencode",
-		]) {
-			const label = screen.getByTestId(testid).element().closest("label");
-			expect(label?.querySelector('[data-risky="true"]'), testid).toBeNull();
-		}
-	});
-});
-
-describe("the deployment's terminal switch", () => {
-	it("says the terminal is off for this deployment when it is", async () => {
-		const screen = await mount({ codeTerminalEnabled: false });
-		await openAdvanced(screen);
-		await expect
-			.element(screen.getByTestId("enroll-terminal-deployment-off"))
-			.toMatchTextContent("Terminal is off for this deployment");
-	});
-
-	it("says nothing extra when the deployment offers terminals", async () => {
-		const screen = await mount({ codeTerminalEnabled: true });
-		await openAdvanced(screen);
-		await expect.element(screen.getByTestId("enroll-allow-terminal")).toBeInTheDocument();
-		expect(
-			screen.container.querySelector("[data-testid='enroll-terminal-deployment-off']")
-		).toBeNull();
+			.element(screen.getByTestId("enroll-advanced-count"))
+			.toMatchTextContent("2 changed");
 	});
 });
 
@@ -553,7 +435,7 @@ describe("the deployment's terminal switch", () => {
  * The Docker switch: "On this computer" (the default) or "In a Docker
  * container", which prints one `docker run` of this release's image. The
  * flags are the same either way; what only makes sense on a computer (the
- * download, installing opencode, the goose engine) is not offered in Docker.
+ * download, choosing what to install) is not offered in Docker.
  */
 describe("the Docker switch", () => {
 	const NATIVE = "On this computer";
@@ -601,12 +483,16 @@ describe("the Docker switch", () => {
 		const screen = await mount();
 		await expect
 			.element(screen.getByTestId("pair-again-note"))
-			.toMatchTextContent(/keeps its other settings.*galopin reset/);
+			.toMatchTextContent(/keeps the other settings.*galopin reset/);
+		// The list is given once, in the paragraph the note follows.
+		const again = screen.getByTestId("pair-again-note").element();
+		expect(screen.getByTestId("pair-allows").element().contains(again)).toBe(true);
+		expect(again.textContent).not.toContain("terminals");
 		// A container keeps them only with its volume, and has no galopin at hand to reset.
 		await chooseDocker(screen);
 		await expect
 			.element(screen.getByTestId("pair-again-note"))
-			.toMatchTextContent(/keeps its other settings/);
+			.toMatchTextContent(/keeps the other settings/);
 		await expect.element(screen.getByTestId("pair-again-note")).not.toMatchTextContent(/reset/);
 		await screen.getByTestId("pair-docker-keep").click();
 		expect(screen.getByTestId("pair-again-note").elements()).toHaveLength(0);
@@ -616,7 +502,7 @@ describe("the Docker switch", () => {
 		const screen = await mount();
 		await chooseDocker(screen);
 		const text = command(screen);
-		expect(text).toBe(dockerCommand({ billToDefault: true }));
+		expect(text).toBe(dockerCommand());
 		expect(text.startsWith("docker run -it --rm")).toBe(true);
 		expect(text).toContain(`${GALOPIN_IMAGE}:${APP_VERSION} `);
 		expect(text).toContain("--hostname sandbox");
@@ -640,70 +526,35 @@ describe("the Docker switch", () => {
 		expect(command(screen)).toBe(PLAIN);
 	});
 
-	it("what only makes sense on a computer is hidden in Docker: the download, Install opencode, the goose engine", async () => {
+	it("what only makes sense on a computer is hidden in Docker: the download and what to install", async () => {
 		const screen = await mount();
 		await expect.element(screen.getByText("Download manually")).toBeVisible();
-		await expect.element(screen.getByTestId("enroll-install-opencode")).toBeVisible();
-		await openAdvanced(screen);
-		expect(screen.getByRole("option", { name: "goose" }).elements()).toHaveLength(1);
+		await screen.getByTestId("enroll-install").selectOptions("vibe");
 
 		await chooseDocker(screen);
 		expect(screen.getByText("Download manually").elements()).toHaveLength(0);
 		expect(screen.getByTestId("pair-download").elements()).toHaveLength(0);
-		expect(screen.getByTestId("enroll-install-opencode").elements()).toHaveLength(0);
-		expect(screen.getByRole("checkbox", { name: /Install opencode/ }).elements()).toHaveLength(0);
-		expect(screen.getByRole("option", { name: "goose" }).elements()).toHaveLength(0);
-		expect(screen.getByRole("option", { name: "Mistral Vibe" }).elements()).toHaveLength(0);
-		await expect.element(screen.getByTestId("enroll-engine")).toHaveValue("opencode");
-		// Nor does the engine's help text talk about a goose that is not in the image.
-		expect(screen.getByTestId("enroll-advanced").element().textContent).not.toMatch(/goose|vibe/i);
+		expect(screen.getByTestId("enroll-install").elements()).toHaveLength(0);
+		// The image carries opencode only: a choice made before does not leak into its command.
+		expect(policyPart(screen)).toBe("--engine opencode --default-group");
 
 		await chooseNative(screen);
 		await expect.element(screen.getByText("Download manually")).toBeVisible();
-		await expect.element(screen.getByTestId("enroll-install-opencode")).toBeVisible();
-		expect(screen.getByRole("option", { name: "goose" }).elements()).toHaveLength(1);
+		await expect.element(screen.getByTestId("enroll-install")).toBeVisible();
 	});
 
-	it("a goose choice never leaks into the Docker command: it is reset to opencode, and stays so on the way back", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		await screen.getByTestId("enroll-engine").selectOptions("goose");
-		expect(command(screen)).toContain("--engine goose");
-
-		await chooseDocker(screen);
-		expect(command(screen)).not.toContain("goose");
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true }));
-		await expect.element(screen.getByTestId("enroll-engine")).toHaveValue("opencode");
-
-		await chooseNative(screen);
-		await expect.element(screen.getByTestId("enroll-engine")).toHaveValue("opencode");
-		expect(command(screen)).toBe(PLAIN);
-	});
-
-	it("Mistral Vibe is offered on the computer, prints --engine vibe and the Vibe install line, and never reaches Docker", async () => {
-		const screen = await mount();
-		await openAdvanced(screen);
-		expect(screen.getByRole("option", { name: "Mistral Vibe" }).elements()).toHaveLength(1);
-		await screen.getByTestId("enroll-engine").selectOptions("vibe");
-		expect(command(screen)).toContain("install.sh' | sh -s -- --engine vibe &&");
-		expect(policyPart(screen)).toBe("--engine vibe --default-group");
-		await chooseDocker(screen);
-		expect(command(screen)).not.toContain("vibe");
-		expect(screen.getByRole("option", { name: "Mistral Vibe" }).elements()).toHaveLength(0);
-		await chooseNative(screen);
-		await expect.element(screen.getByTestId("enroll-engine")).toHaveValue("opencode");
-		await screen.getByTestId("enroll-engine").selectOptions("opencode");
-		expect(command(screen)).toBe(PLAIN);
-	});
-
-	it("Install opencode ticked on the computer adds nothing in Docker", async () => {
-		const screen = await mount();
-		await screen.getByTestId("enroll-install-opencode").click();
-		expect(command(screen)).toContain("--with-opencode");
-		await chooseDocker(screen);
-		expect(command(screen)).not.toContain("--with-opencode");
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true }));
-	});
+	for (const choice of ["goose", "vibe", "none"]) {
+		it(`${choice} chosen on the computer never reaches the Docker command`, async () => {
+			const screen = await mount();
+			await screen.getByTestId("enroll-install").selectOptions(choice);
+			await chooseDocker(screen);
+			expect(command(screen)).toBe(dockerCommand());
+			await chooseNative(screen);
+			await expect
+				.element(screen.getByTestId("enroll-install"))
+				.toHaveValue(choice === "none" ? "none" : "auto");
+		});
+	}
 
 	it("the computer name: shown only in Docker, 'sandbox' to start with, cleaned into --hostname", async () => {
 		const screen = await mount();
@@ -712,7 +563,7 @@ describe("the Docker switch", () => {
 		await expect.element(name).toHaveValue("sandbox");
 		await name.fill("My Build_Box 2");
 		expect(command(screen)).toContain("--hostname my-build-box-2 \\\n");
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true, name: "my-build-box-2" }));
+		expect(command(screen)).toBe(dockerCommand({ name: "my-build-box-2" }));
 		// A shell metacharacter never reaches the command.
 		await name.fill("x; rm -rf /");
 		expect(command(screen)).toContain("--hostname x-rm-rf ");
@@ -741,7 +592,7 @@ describe("the Docker switch", () => {
 		await chooseDocker(screen);
 		const keep = screen.getByTestId("pair-docker-keep");
 		await expect.element(keep).toBeChecked();
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true }));
+		expect(command(screen)).toBe(dockerCommand());
 		expect(command(screen)).toContain("-v galopin-sandbox:/home/galopin");
 		await expect
 			.element(screen.getByTestId("pair-docker-keep-note"))
@@ -749,12 +600,12 @@ describe("the Docker switch", () => {
 
 		await keep.click();
 		await expect.element(keep).not.toBeChecked();
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true, keepPairing: false }));
+		expect(command(screen)).toBe(dockerCommand({ keepPairing: false }));
 		expect(command(screen)).not.toContain("-v galopin-");
 		expect(screen.getByTestId("pair-docker-keep-note").elements()).toHaveLength(0);
 
 		await keep.click();
-		expect(command(screen)).toBe(dockerCommand({ billToDefault: true }));
+		expect(command(screen)).toBe(dockerCommand());
 		await expect.element(screen.getByTestId("pair-docker-keep-note")).toBeVisible();
 	});
 
@@ -780,33 +631,25 @@ describe("the Docker switch", () => {
 		expect(command(screen)).toContain('-v "$PWD":/workspace');
 	});
 
-	it("the policy flags are the same in both modes, whatever is chosen", async () => {
+	it("the policy flags are the same in both modes, but the image's one engine", async () => {
+		accounts.list = [
+			{ id: "lab", isDefault: true },
+			{ id: "zeta", isDefault: false },
+		];
 		const screen = await mount();
 		await openAdvanced(screen);
-		await screen.getByTestId("enroll-allow-project-config").click();
-		await screen.getByTestId("enroll-allow-command-shell").click();
-		await screen.getByTestId("enroll-no-default-file-deny").click();
-		await screen.getByTestId("enroll-bill-to-default").click();
-		await screen.getByTestId("enroll-max-terminals").fill("3");
+		await screen.getByTestId("enroll-group").selectOptions("zeta");
+		await screen.getByTestId("enroll-force-pystino").click();
 		const list = screen.getByTestId("enroll-workspace-roots");
 		await list.getByRole("button", { name: "Add" }).click();
 		await list.getByRole("textbox", { name: "Workspace folders. 1" }).fill("/workspace/my app");
 		const native = policyPart(screen);
 		expect(native).toBe(
-			"--engine opencode --max-terminals 3 --allow-project-config --no-command-shell --workspace-root '/workspace/my app' --no-default-file-deny"
+			"--engine auto --group 'zeta' --allow-opencode-provider --workspace-root '/workspace/my app'"
 		);
-
 		await chooseDocker(screen);
-		expect(policyPart(screen)).toBe(native);
-		// The controls keep what was chosen, so a flag turned off in Docker goes too.
-		await expect.element(screen.getByTestId("enroll-no-default-file-deny")).toBeChecked();
-		await screen.getByTestId("enroll-no-default-file-deny").click();
-		expect(policyPart(screen)).not.toContain("--no-default-file-deny");
-
+		expect(policyPart(screen)).toBe(native.replace("--engine auto", "--engine opencode"));
 		await chooseNative(screen);
-		expect(policyPart(screen)).not.toContain("--no-default-file-deny");
-		expect(policyPart(screen)).toContain("--allow-project-config");
-		await screen.getByTestId("enroll-no-default-file-deny").click();
 		expect(policyPart(screen)).toBe(native);
 	});
 

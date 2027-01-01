@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +80,8 @@ type agentTools struct {
 	// stateDir holds profiles.json (agenttools_profiles.go); set by attachState.
 	stateDir string
 	// profilesMu serialises writes of profiles.json (reads are of a whole file
+	// recoverMu makes one recover run at a time.
+	recoverMu sync.Mutex
 	// that is only ever replaced by rename).
 	profilesMu sync.Mutex
 
@@ -102,16 +106,72 @@ type agentTools struct {
 	gatewayCache map[string]gatewayCached
 }
 
-// installAgentTools wires the tools when the backend has them.
+// installAgentTools wires the tools when a backend has them.
 func (mc *machine) installAgentTools() {
-	host, ok := mc.back.(backend.ToolHost)
-	if !ok || !mc.back.Capabilities().AgentTools || !mc.pol.AgentToolsAllowed() {
+	discovering := mc.agents != nil && mc.agents.discovering
+	if mc.agentTools != nil || !mc.pol.AgentToolsAllowed() || !discovering && !slices.ContainsFunc(mc.backs(), hasAgentTools) {
 		return
 	}
-	at := newAgentTools(mc, host)
+	at := newAgentTools(mc, toolHosts{mc})
 	mc.agentTools = at
 	mc.delegates = func(caller, target string) bool { return at.IsDelegatePair(caller, target) != notDelegates }
-	host.SetToolHandler(at.handle)
+	for _, b := range mc.backs() {
+		mc.wireTools(b)
+	}
+}
+
+func hasAgentTools(b backend.Backend) bool {
+	_, ok := b.(backend.ToolHost)
+	return ok && b.Capabilities().AgentTools
+}
+
+// wireTools has a backend's tool calls answered here.
+func (mc *machine) wireTools(b backend.Backend) {
+	if host, ok := b.(backend.ToolHost); ok && mc.agentTools != nil && hasAgentTools(b) {
+		host.SetToolHandler(mc.agentTools.handle)
+	}
+}
+
+// toolHosts is every backend's tool host as one: an approval is raised in the
+// calling session's agent, and the spawn marks, which the limits and the
+// delegate rule read, are those of all of them.
+type toolHosts struct{ mc *machine }
+
+func (h toolHosts) SetToolHandler(fn backend.ToolHandler) {
+	for _, b := range h.mc.backs() {
+		if host, ok := b.(backend.ToolHost); ok {
+			host.SetToolHandler(fn)
+		}
+	}
+}
+
+func (h toolHosts) Ask(ctx context.Context, dir, sessionID string, req backend.PermissionRequest) (backend.Decision, string, error) {
+	host, ok := h.mc.backFor(sessionID).(backend.ToolHost)
+	if !ok {
+		return backend.DecisionReject, "", errors.New("this session's agent cannot ask for approval")
+	}
+	return host.Ask(ctx, dir, sessionID, req)
+}
+
+func (h toolHosts) SpawnMarks() map[string]backend.SpawnedBy {
+	out := map[string]backend.SpawnedBy{}
+	for _, b := range h.mc.backs() {
+		if host, ok := b.(backend.ToolHost); ok {
+			for id, m := range host.SpawnMarks() {
+				m.Backend = b.ID()
+				out[id] = m
+			}
+		}
+	}
+	return out
+}
+
+func (h toolHosts) ForgetSpawnMarks(ids ...string) {
+	for _, b := range h.mc.backs() {
+		if host, ok := b.(backend.ToolHost); ok {
+			host.ForgetSpawnMarks(ids...)
+		}
+	}
 }
 
 func newAgentTools(mc *machine, host backend.ToolHost) *agentTools {
@@ -152,7 +212,7 @@ func (at *agentTools) dispatch(ctx context.Context, call backend.ToolCall) (stri
 		at.mc.audit.agentTool(call.Tool, call.SessionID, "", "refused", "session not tracked")
 		return "", refuse("this session is not one galopin tracks; tools that coordinate sessions are unavailable in it")
 	}
-	caller, err := at.mc.back.GetSession(ctx, dir, call.SessionID)
+	caller, err := at.mc.backFor(call.SessionID).GetSession(ctx, dir, call.SessionID)
 	if err != nil {
 		return "", err
 	}
@@ -269,16 +329,24 @@ type listed struct {
 
 // allSessions is the machine's non-archived sessions, tracked as a side
 // effect (as session.list does), so a galopin restarted since they were
-// created still addresses them.
-func (at *agentTools) allSessions(ctx context.Context) ([]listed, error) {
-	var all []listed
+// created still addresses them. whole is false when an agent could not list:
+// a session missing from the answer may then still be there.
+func (at *agentTools) allSessions(ctx context.Context) (all []listed, whole bool, err error) {
+	return at.allSessionsNoting(ctx, nil)
+}
+
+// allSessionsNoting is allSessions, noting in failed the agents that could not list.
+func (at *agentTools) allSessionsNoting(ctx context.Context, failed map[string]bool) (all []listed, whole bool, err error) {
 	var flat []backend.Session
 	var wsIDs []string
+	whole = at.mc.agents == nil || !at.mc.agents.missing()
+	hung := map[string]bool{}
 	for _, w := range at.mc.workspaces.List(false) {
-		list, err := at.mc.back.ListSessions(ctx, w.Path)
+		list, complete, err := at.mc.listSessions(ctx, w.Path, hung, failed)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		whole = whole && complete
 		for _, s := range list {
 			at.mc.trackSession(w, s)
 			flat = append(flat, s)
@@ -290,7 +358,15 @@ func (at *agentTools) allSessions(ctx context.Context) ([]listed, error) {
 	for i := range all {
 		all[i].s = enriched[i]
 	}
-	return all, nil
+	return all, whole, nil
+}
+
+// noSuchSession adds, to a "not found", that an agent could not be asked.
+func noSuchSession(msg string, whole bool) string {
+	if whole {
+		return msg
+	}
+	return msg + " (an agent on this computer could not be listed just now; try again)"
 }
 
 func modeLabel(id string) string {
@@ -315,7 +391,7 @@ func (at *agentTools) statusWord(s backend.Session) string {
 // trees' subagents stay out: a caller sees all top-level sessions and the
 // subagents at or below itself in its own tree.
 func (at *agentTools) list(ctx context.Context, tc *toolCaller, call backend.ToolCall) (string, error) {
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -400,6 +476,9 @@ func (at *agentTools) list(ctx context.Context, tc *toolCaller, call backend.Too
 	// note when they could not be had. With none of that the answer is the
 	// array it always was.
 	remote, computers, note := at.remoteList(ctx, tc, listWantsComputers(call.Args))
+	if !whole {
+		note = strings.TrimSpace("An agent on this computer could not be listed, so its sessions are missing here. " + note)
+	}
 	if len(remote) == 0 && computers == nil && note == "" {
 		body, err := json.Marshal(rows)
 		return string(body), err
@@ -464,17 +543,60 @@ func spawnMode(callerMode, requested string) (mode string, escalates bool) {
 	return requested, true
 }
 
-func (at *agentTools) liveSpawnedUnder(root string, marks map[string]backend.SpawnedBy, byID map[string]backend.Session) int {
+// crossMode is spawnMode for a child on another agent. Plan stays Plan; a
+// spawner in a mode of its own agent that the other has no equal of starts no
+// session, since what that mode forbids cannot be told. onPlan says the child
+// is held on Plan.
+func (at *agentTools) crossMode(tc *toolCaller, from, to backend.Backend, asked string) (mode string, escalates, onPlan bool, err error) {
+	rules, ok := from.(backend.RuleHost)
+	if _, takes := to.(backend.RuleHost); !ok || !takes {
+		return "", false, false, refuse("no session was created: what restricts this session cannot be carried to another agent")
+	}
+	current := tc.session.ModeID
+	if at.mc.rootState(rules, tc.session.ID).Mode == permrules.Deny || current == "plan" || asked == "plan" {
+		return "plan", false, true, nil
+	}
+	own, hasOwn := from.(backend.OwnModes)
+	if current != "" && current != "build" && !(hasOwn && current == own.SafeMode()) {
+		return "", false, false, refuse("no session was created: this session is in the mode %q, which %s has no equal of", current, agentName(at.mc.engineOf(to)))
+	}
+	if asked == "" || asked == "inherit" || asked == "build" {
+		return "", false, false, nil
+	}
+	return asked, true, false, nil // one of the other agent's modes: a person decides
+}
+
+// carryAuto puts a child on its spawner's Auto map, when the spawner is on Auto.
+// An agent with no Auto leaves the child on Ask, which is stricter.
+func (at *agentTools) carryAuto(ctx context.Context, tc *toolCaller, from, to backend.Backend, childID string) error {
+	source, ok := from.(backend.AutoHost)
+	target, takes := to.(backend.AutoHost)
+	if !ok || !takes {
+		return nil
+	}
+	classes, auto := source.AutoClasses(at.mc.mat.RootOf(tc.session.ID))
+	if !auto {
+		return nil
+	}
+	return target.SetAuto(ctx, tc.dir, childID, classes)
+}
+
+// liveSpawnedUnder counts the running sessions spawned under root. One not in
+// the listing counts as running when the agent holding its mark could not list.
+func (at *agentTools) liveSpawnedUnder(root string, marks map[string]backend.SpawnedBy, byID map[string]backend.Session, whole bool, failed map[string]bool) int {
 	at.mu.Lock()
 	defer at.mu.Unlock()
 	n := 0
 	now := at.now()
-	for id := range marks {
+	for id, mark := range marks {
 		if _, r := spawnChain(marks, id); r != root {
 			continue
 		}
 		s, exists := byID[id]
 		if !exists {
+			if failed[mark.Backend] || !whole && mark.Backend == "" {
+				n++
+			}
 			continue // archived or deleted
 		}
 		st := s.Status
@@ -592,7 +714,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 		return "", "", refuse("this session's workspace is no longer registered")
 	}
 	// The named profile, else the machine's default one (none: the spawner's
-	// own model). A profile is a model and nothing else.
+	// own agent and model). A profile is a model and an agent and nothing else.
 	prof, profName, err := at.resolveProfile(spec.profile)
 	if err != nil {
 		return "", "", err
@@ -600,6 +722,16 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	// The machine's rules decide whether this needs a card at all: allow runs
 	// it unasked, deny refuses it (before it spends any of the rate budget),
 	// anything else is a gp_ card.
+	from := at.mc.backFor(tc.session.ID)
+	back := from
+	if profName != "" {
+		if back, err = at.mc.backForEngine(prof.Engine); err != nil {
+			return "", "", refuse("profile %q: %v", profName, err)
+		}
+	}
+	// A child on another agent: what restricts the spawner is carried over by
+	// galopin, since the two agents share nothing.
+	cross := back != from
 	grant, err := at.grant(ctx, tc, "session_spawn")
 	if err != nil {
 		return "", "", err
@@ -609,17 +741,24 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	// (modewords.go). Plan is never an escalation; build is one only from a mode of
 	// the engine's that asks for less than its safe one.
 	asked := strings.TrimSpace(args["mode"])
-	lacks, err := at.mc.selectorWord(ctx, tc.dir, tc.session.ID, asked)
+	lacks, err := false, error(nil)
+	onPlan := false
+	if cross {
+		childMode, escalates, onPlan, err = at.crossMode(tc, from, back, asked)
+	} else {
+		lacks, err = at.mc.selectorWord(ctx, tc.dir, tc.session.ID, asked)
+	}
 	if err != nil {
 		return "", "", err
 	}
 	if lacks {
 		caller := tc.session.ModeID
-		escalates = asked == "build" && caller != "" && caller != "build" && caller != at.mc.back.(backend.OwnModes).SafeMode()
+		escalates = asked == "build" && caller != "" && caller != "build" && caller != back.(backend.OwnModes).SafeMode()
 		childMode = asked
 	}
-	if childMode != "" && !lacks {
-		modes, merr := at.mc.back.Modes(ctx, tc.dir)
+	// An agent with no plan mode of its own is held on Plan by createSession.
+	if childMode != "" && !lacks && !(cross && childMode == "plan") {
+		modes, merr := back.Modes(ctx, tc.dir)
 		if merr != nil {
 			return "", "", merr
 		}
@@ -634,25 +773,29 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	// The child runs on the caller's model (or its profile's), under the same
 	// model gate as session.setModel.
 	childModel := tc.session.ModelID
+	if cross {
+		childModel = "" // the spawner's model is another agent's id
+	}
 	if prof.Model != "" {
-		if err := at.checkProfileModel(ctx, tc.dir, prof.Model); err != nil {
+		if err := at.checkProfileModel(ctx, back, tc.dir, prof.Model); err != nil {
 			return "", "", err
 		}
 		childModel = prof.Model
 	}
-	if childModel != "" && !at.mc.modelAllowed(ctx, tc.dir, childModel) {
+	if childModel != "" && !at.mc.modelAllowed(ctx, back, tc.dir, childModel) {
 		return "", "", refuse("model %q is not a gateway model, and this machine allows only the gateway's models", childModel)
 	}
 
 	// The child's starting word: the caller's. Backends without a selector
 	// (ACP) have no word to read — the child keeps the backend's default.
 	childWord := permrules.Ask
-	if rh, ok := at.mc.back.(backend.RuleHost); ok {
-		if word := rh.PermissionMode(tc.session.ID); word.Valid() {
+	rules, ruled := from.(backend.RuleHost)
+	if ruled {
+		if word := rules.PermissionMode(tc.session.ID); word.Valid() {
 			childWord = word
 		}
 	}
-	if lacks && asked == "plan" {
+	if onPlan || lacks && asked == "plan" {
 		childWord = permrules.Deny
 	}
 
@@ -662,7 +805,8 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if depth >= maxSpawnDepth {
 		return "", "", refuse("spawn chain limit: sessions spawned %d deep cannot spawn further", maxSpawnDepth)
 	}
-	all, err := at.allSessions(ctx)
+	failed := map[string]bool{}
+	all, whole, err := at.allSessionsNoting(ctx, failed)
 	if err != nil {
 		return "", "", err
 	}
@@ -670,8 +814,8 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	for _, l := range all {
 		byID[l.s.ID] = l.s
 	}
-	if n := at.liveSpawnedUnder(root, marks, byID); n >= maxLivePerRoot {
-		return "", "", refuse("live spawn limit: %d spawned sessions are already running under this root; wait for one to finish", n)
+	if n := at.liveSpawnedUnder(root, marks, byID, whole, failed); n >= maxLivePerRoot {
+		return "", "", refuse("%s", noSuchSession(fmt.Sprintf("live spawn limit: %d spawned sessions are already running under this root; wait for one to finish", n), whole))
 	}
 	at.mu.Lock()
 	now := at.now()
@@ -694,6 +838,9 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if profName != "" {
 		meta["profile"] = profName
 	}
+	if cross {
+		meta["agent"] = agentName(at.mc.engineOf(back))
+	}
 	if spec.group != "" {
 		meta["committee"] = spec.group
 	}
@@ -714,10 +861,10 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	}
 
 	w, _ := at.mc.workspaces.Get(tc.workspaceID)
-	if err := at.mc.checkSend(ctx, tc.dir); err != nil {
+	if err := at.mc.checkSend(ctx, back, tc.dir); err != nil {
 		return "", "", refuse("no session was created: %v", err)
 	}
-	child, err := at.mc.createSession(ctx, tc.dir, backend.CreateSessionOptions{
+	child, err := at.mc.createSession(ctx, back, tc.dir, backend.CreateSessionOptions{
 		Title: title, ModeID: childMode, ModelID: childModel,
 		SpawnedBy: &backend.SpawnedBy{SessionID: tc.session.ID, Title: tc.session.Title},
 	})
@@ -726,9 +873,21 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	}
 	at.mc.trackNewSession(w, child)
 	at.mc.auditProjectConfig(w, child.ID)
+	// notCarried is a child that could not be given its spawner's restrictions.
+	// On the spawner's own agent it stays, idle, on the agent's own Ask; on
+	// another one there is to be no session.
+	notCarried := func(what string, err error) (string, string, error) {
+		if !cross {
+			return "", child.ID, refuse("the new session %q was created but %s: %v", child.ID, what, err)
+		}
+		if derr := back.DeleteSession(ctx, tc.dir, child.ID); derr != nil {
+			logf("warning: the session %s, which could not be restricted as its spawner is, was not deleted: %v", child.ID, derr)
+		}
+		return "", "", refuse("no session was created: %s: %v", what, err)
+	}
 	// createSession put a child that is not in the plan mode it was asked for on Deny:
 	// the inherited word must not lift that.
-	if _, own := at.mc.back.(backend.OwnModes); own && childMode == "plan" && child.ModeID != "plan" {
+	if _, own := back.(backend.OwnModes); own && childMode == "plan" && child.ModeID != "plan" {
 		childWord = permrules.Deny
 	}
 	// Apply the inherited word and grant: never more than the caller has —
@@ -736,13 +895,18 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	// spawner a child that asks, and the machine's ceiling caps both the
 	// same way it caps the caller (it is composed last when the rules are
 	// re-applied). Both stay unset for backends without a selector.
-	if rh, ok := at.mc.back.(backend.RuleHost); ok {
+	if rh, ok := back.(backend.RuleHost); ok && ruled {
 		if childWord != permrules.Ask {
 			if err := rh.SetPermissionMode(ctx, tc.dir, child.ID, childWord); err != nil {
-				return "", child.ID, refuse("the new session %q was created but its permission word was not inherited: %v", child.ID, err)
+				return notCarried("its permission word was not inherited", err)
 			}
 		}
-		exceptions := rh.Exceptions(tc.session.ID)
+		if cross && childWord != permrules.Deny {
+			if err := at.carryAuto(ctx, tc, from, back, child.ID); err != nil {
+				return notCarried("its Auto map was not inherited", err)
+			}
+		}
+		exceptions := rules.Exceptions(tc.session.ID)
 		// The person's "always" answers ride along, exactly as the caller's
 		// root holds them — same permission, same patterns, same action —
 		// never more than the caller has (the ceiling caps them as it caps
@@ -752,7 +916,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 		// parent leaves the child's copy in place.
 		for _, e := range exceptions {
 			if _, err := rh.AddException(ctx, tc.dir, child.ID, e); err != nil {
-				return "", child.ID, refuse("the new session %q was created but its exceptions were not inherited: %v", child.ID, err)
+				return notCarried("its exceptions were not inherited", err)
 			}
 		}
 		if len(exceptions) > 0 {
@@ -772,7 +936,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if spec.group != "" {
 		at.joinGroup(child.ID, spec.group)
 	}
-	if err := at.mc.back.Prompt(ctx, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
+	if err := back.Prompt(ctx, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
 		return "", child.ID, refuse("the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	result := map[string]any{
@@ -782,6 +946,9 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if profName != "" {
 		result["profile"] = profName
 		result["model"] = childModel
+	}
+	if cross {
+		result["agent"] = agentName(at.mc.engineOf(back))
 	}
 	if auto {
 		result["autoApproved"] = true
@@ -829,7 +996,7 @@ func (at *agentTools) grant(ctx context.Context, tc *toolCaller, tool string) (p
 }
 
 func (at *agentTools) grantFor(_ context.Context, tc *toolCaller, tool, target string) (permrules.Action, error) {
-	rh, ok := at.mc.back.(backend.RuleHost)
+	rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost)
 	if !ok {
 		return permrules.Ask, nil
 	}
@@ -857,7 +1024,10 @@ func (at *agentTools) grantFor(_ context.Context, tc *toolCaller, tool, target s
 	case tool == "session_spawn":
 		targetWord = st.Mode
 	case target != "":
-		targetWord = rh.PermissionMode(at.mc.mat.RootOf(target))
+		targetWord = st.Mode
+		if trh, ok := at.mc.ruleHost(target); ok {
+			targetWord = trh.PermissionMode(at.mc.mat.RootOf(target))
+		}
 	}
 	act, reason := decide.CoordinationFor(at.mc.decidePolicy(rh), st, tool, delegate, targetWord, false)
 	if act == permrules.Deny {
@@ -870,7 +1040,7 @@ func (at *agentTools) grantFor(_ context.Context, tc *toolCaller, tool, target s
 // On that word galopin answers every gp_ ask once, so a guard that would card
 // on Ask or Auto runs instead: Allow never asks.
 func (at *agentTools) rootOnAllow(tc *toolCaller) bool {
-	rh, ok := at.mc.back.(backend.RuleHost)
+	rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost)
 	return ok && at.mc.rootState(rh, tc.session.ID).Mode == permrules.Allow
 }
 
@@ -908,7 +1078,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	if targetID == tc.session.ID {
 		return "", targetID, refuse("you cannot send to yourself")
 	}
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -919,7 +1089,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 		}
 	}
 	if target == nil {
-		return "", targetID, refuse("no such session on this machine (or it is archived): %q; use session_list", targetID)
+		return "", targetID, refuse("%s", noSuchSession(fmt.Sprintf("no such session on this machine (or it is archived): %q; use session_list", targetID), whole))
 	}
 	if target.s.ParentID != "" {
 		return "", targetID, refuse("that is a subagent, not an addressable session; use task for your own subagents")
@@ -986,7 +1156,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	}
 	if fromSubagent {
 		meta["fromSubagent"] = true
-		if parent, perr := at.mc.back.GetSession(ctx, tc.dir, tc.session.ParentID); perr == nil && parent.Title != "" {
+		if parent, perr := at.mc.backFor(tc.session.ID).GetSession(ctx, tc.dir, tc.session.ParentID); perr == nil && parent.Title != "" {
 			meta["parentTitle"] = parent.Title
 		}
 	}
@@ -1016,7 +1186,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	if waiting != nil {
 		prompt.ClientMessageID = waiting.ID // how the message is known again
 	}
-	if err := at.mc.back.Prompt(ctx, target.ws.Path, targetID, prompt); err != nil {
+	if err := at.mc.backFor(targetID).Prompt(ctx, target.ws.Path, targetID, prompt); err != nil {
 		if waiting != nil {
 			at.dropAsk(targetID, waiting)
 		}

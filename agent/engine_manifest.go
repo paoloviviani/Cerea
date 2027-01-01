@@ -124,7 +124,7 @@ var enginePins = map[string]func() string{
 
 // knownExtensions and knownModelSources are the code a manifest may name.
 var knownExtensions = map[string]bool{
-	"goose-session-store": true, "vibe-efforts": true, "vibe-trust": true, "vibe-instructions": true, "vibe-skill": true,
+	"goose-session-store": true, "vibe-efforts": true, "vibe-trust": true, "vibe-instructions": true,
 }
 var knownModelSources = map[string]bool{"": true, "goose-provider-json": true, "vibe-config-toml": true}
 

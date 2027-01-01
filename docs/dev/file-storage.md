@@ -208,7 +208,8 @@ the one caller of `copyToMachine` for an agent copy. What a change must keep:
   (`session.get`, then `session.sync` and a few `session.history` pages, bounded) that the call is a
   completed `show_user` of that session and workspace that showed that path, and takes the kind,
   `shownRevision` and `turn` from that tool part. A show it cannot find is refused (404). A copy
-  already made for the call needs no machine. A secret path is never copied.
+  already made for the call needs no machine. A secret file is copied only when it is the file the user
+  opens, never as part of a page.
 - **When.** `copyShownFile` runs when the user first opens a shown file's card or panel (the
   browser's `PresentedFilesStore.openCopy`), never at show time. It is the user's own session that
   asks; no ticket is minted to a browser. `files.push` is still the only way bytes arrive.

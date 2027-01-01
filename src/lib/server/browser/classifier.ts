@@ -2,16 +2,19 @@
  * Action classes for browsing (ADR 0116 §4): a pure function from what Cerea knows of the
  * element (the runtime's snapshot metadata) and the action, to read, input or commit.
  *
- * - **read**: scroll, wait, open something on the current site, navigate within it.
+ * - **read**: scroll, wait, open something, navigate or follow a link to any web address.
  * - **input**: typing into a field, picking an option.
- * - **commit**: anything that submits, spends, sends, removes, publishes, signs or downloads, and
- *   leaving for another site. These are what the user is asked about.
+ * - **commit**: anything that submits, spends, sends, removes, publishes, signs or downloads, a
+ *   form sent to another site included. These are what the user is asked about.
+ *
+ * Opening another site is never asked about, whatever the address holds: the administrator's deny
+ * list (`policy.ts`, which reads `targetHost`) is what limits where the browser goes.
  *
  * It fails closed: a click on an element Cerea has no metadata for is a commit. The name rule is
  * deliberately broad (a "Remove filter" button asks too); asking is cheap, a wrong click is not.
  * A control with no name at all commits only when it submits a form.
  * Verbs are listed in English, Italian, Spanish, French and German; a name in another language
- * that is not matched still asks when the element submits a form or leaves the site.
+ * that is not matched still asks when the element submits a form or downloads.
  */
 
 import type { BrowserAction, SnapshotElement } from "./contract";
@@ -37,8 +40,16 @@ export type CommitReason =
 export interface Classification {
 	class: ActionClass;
 	reason?: CommitReason;
-	/** For a navigation or a link that leaves the page: the host it goes to. */
+	/**
+	 * For a navigation, the host asked for. For a click or a submit, the link's or form's host when
+	 * it is another site than the tab's. The card names it and both site lists are checked against it.
+	 */
 	targetHost?: string;
+	/**
+	 * Every other host than the tab's that the action involves, within the same site too: the
+	 * link's, the form's, and a frame's own. Only the deny list reads these.
+	 */
+	reaches?: string[];
 }
 
 /** The words of a control that spends money: never allowed again for a task (`siteScope.ts`). */
@@ -485,12 +496,28 @@ function isEditShortcut(modifiers: string[], key: string): boolean {
 	return ["a", "z", "y"].includes(key);
 }
 
-function resolveUrl(url: string, base: string): URL | undefined {
+function resolveUrl(url: string, base?: string): URL | undefined {
 	try {
 		return new URL(url, base);
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The address the browser opens for what `browser_navigate` or a new tab was given: with no
+ * scheme, `https://` is put in front (`http://` for this computer). The same rule as
+ * `checkUrlAndNavigate` in the pinned @playwright/mcp; nothing is resolved against the page.
+ */
+export function navigationAddress(given: string): string {
+	if (
+		/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(given) ||
+		/^(about|data|blob|javascript):/i.test(given)
+	) {
+		return given;
+	}
+	const local = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].some((h) => given.startsWith(h));
+	return `${local ? "http" : "https"}://${given}`;
 }
 
 export interface ClassifyContext {
@@ -499,15 +526,10 @@ export interface ClassifyContext {
 	/** The page the action runs on. */
 	currentUrl: string;
 	/**
-	 * The host of the last real site the task was on. A page with no host (`about:blank`) is judged
-	 * against it, so a blank page is no stepping stone to another site.
+	 * The host of the last real site the task was on. A link on a page with no host
+	 * (`about:blank`) is compared with it, to tell whether it leads to another site.
 	 */
 	lastSite?: string;
-	/**
-	 * This is the task's first navigation, from a blank start page, to the address the chat asked
-	 * for (`start_url`): the one move that may leave a page with no site without asking.
-	 */
-	firstNavigation?: boolean;
 	/** For `use_tab`: the tab as `tabs()` listed it (id, address, title). */
 	tab?: { id: string; url: string; title: string };
 }
@@ -533,22 +555,35 @@ function orDefaultButton(c: Classification, el: SnapshotElement | undefined): Cl
 	return asks ? { class: "commit", reason: "submit" } : c;
 }
 
-/** Whether the link only names a place in its own document (`#top`, not a `#/` or `#!` route). */
-function isOwnAnchor(link: string | undefined, document: string | undefined): boolean {
-	if (!link || !document) return false;
-	const hash = link.indexOf("#");
-	const route = hash !== -1 && /^#[!/]/.test(link.slice(hash));
-	return !route && urlWithoutFragment(link) === urlWithoutFragment(document);
+/** The host of the element's own document (a frame has its own), when it can be told. */
+function documentHostOf(el: SnapshotElement | undefined): string | undefined {
+	return hostOf(el?.documentUrl ?? "") ?? el?.documentHost;
+}
+
+/** The host an element's link leads to: the page's own reading of it first. */
+function linkHostOf(el: SnapshotElement, currentUrl: string): string | undefined {
+	if (el.linkDomain) return hostOf(el.linkDomain);
+	const link = el.hrefUrl || el.href;
+	const host = link ? resolveUrl(link, currentUrl)?.hostname.toLowerCase() : undefined;
+	return host ? hostOf(host) : undefined;
+}
+
+/**
+ * The host of a form's target, when it is another site than the page's. A page with no host is
+ * compared with the task's last real site, else the element's own document; with none of them
+ * known the form is taken to go elsewhere.
+ */
+function formAway(el: SnapshotElement, ctx: ClassifyContext): string | undefined {
+	const target = el.formActionHost ? hostOf(el.formActionHost) : undefined;
+	const from = hostOf(ctx.currentUrl) ?? ctx.lastSite ?? documentHostOf(el);
+	return target && (!from || !sameSite(target, from)) ? target : undefined;
 }
 
 /** Submitting a form: a read when it is a GET form (a search), else a commit. */
-function submitClass(el: SnapshotElement | undefined, currentUrl: string): Classification {
-	const current = hostOf(currentUrl);
-	const target = el?.formActionHost ? hostOf(el.formActionHost) : undefined;
-	// A form that posts to another site leaves it, whatever its method.
-	if (target && current && !sameSite(target, current)) {
-		return { class: "commit", reason: "new-domain", targetHost: target };
-	}
+function submitClass(el: SnapshotElement | undefined, ctx: ClassifyContext): Classification {
+	// A form sent to another site asks, whatever its method.
+	const target = el ? formAway(el, ctx) : undefined;
+	if (target) return { class: "commit", reason: "new-domain", targetHost: target };
 	if (el?.formMethod === "get" && !nameMeansCommit(el.name) && !asksOnSubmit(el)) {
 		return { class: "read" };
 	}
@@ -556,18 +591,53 @@ function submitClass(el: SnapshotElement | undefined, currentUrl: string): Class
 }
 
 /** Submitting a search: a read, unless the form sends it to another site. */
-function searchClass(el: SnapshotElement, currentUrl: string): Classification {
+function searchClass(el: SnapshotElement, ctx: ClassifyContext): Classification {
 	if (nameMeansCommit(el.name)) return { class: "commit", reason: "verb" };
-	const current = hostOf(currentUrl);
-	const target = el.formActionHost ? hostOf(el.formActionHost) : undefined;
-	if (target && current && !sameSite(target, current)) {
-		return { class: "commit", reason: "new-domain", targetHost: target };
-	}
+	const target = formAway(el, ctx);
+	if (target) return { class: "commit", reason: "new-domain", targetHost: target };
 	if (asksOnSubmit(el)) return { class: "commit", reason: "submit" };
 	return { class: "read" };
 }
 
+const isTypingRole = (role: string) =>
+	role === "textbox" || role === "searchbox" || role === "combobox";
+
+/** A place to type, where Enter and Space are keys rather than a click. */
+const isTextField = (el: SnapshotElement) =>
+	el.clickOnly === "field" || el.inputType === "number" || isTypingRole(el.role);
+
+/** What `Classification.reaches` holds for this action. */
+function reachedHosts(action: BrowserAction, ctx: ClassifyContext): string[] {
+	const el = ctx.element;
+	if (!el) return [];
+	// Whether the action may send the element's form.
+	const clicked = !!(el.submits || el.mayFormSubmit);
+	let sends: boolean;
+	if (action.type === "click") sends = clicked;
+	else if (action.type === "fill" && action.submit) sends = true;
+	else if (action.type === "press") {
+		const { kind } = normalizeKey(action.key);
+		// A space typed into a field sends nothing; Enter on a link follows it, as a click does.
+		if (kind === "space") sends = !isTextField(el) && clicked;
+		else if (kind === "enter") sends = el.role === "link" ? clicked : true;
+		else return [];
+	} else return [];
+	const current = hostOf(ctx.currentUrl);
+	const hosts = [
+		linkHostOf(el, ctx.currentUrl),
+		sends && el.formActionHost ? hostOf(el.formActionHost) : undefined,
+		documentHostOf(el),
+	].filter((host): host is string => !!host && host !== current);
+	return [...new Set(hosts)];
+}
+
 export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Classification {
+	const classification = actionClass(action, ctx);
+	const reaches = reachedHosts(action, ctx);
+	return reaches.length ? { ...classification, reaches } : classification;
+}
+
+function actionClass(action: BrowserAction, ctx: ClassifyContext): Classification {
 	const current = hostOf(ctx.currentUrl);
 	// A file leaving the conversation for a website: always asks, whatever the element's facts say
 	// (so an element the runtime could not read cannot turn it into another reason a list covers).
@@ -592,17 +662,15 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			return { class: "input" };
 		case "fill":
 			return action.submit
-				? orDefaultButton(submitClass(ctx.element, ctx.currentUrl), ctx.element)
+				? orDefaultButton(submitClass(ctx.element, ctx), ctx.element)
 				: { class: "input" };
 		case "press": {
 			const { kind, modified, mutates } = normalizeKey(action.key);
 			if (kind === "clipboard") return { class: "commit", reason: "clipboard" };
 			if (kind === "unknown") return { class: "commit", reason: "unknown-element" };
-			const typing = (role: string) =>
-				role === "textbox" || role === "searchbox" || role === "combobox";
 			if (kind === "safe") {
 				// Cut, undo and redo change a field's text: they need a text field named, or fail closed.
-				if (mutates && !(action.ref && ctx.element && typing(ctx.element.role))) {
+				if (mutates && !(action.ref && ctx.element && isTypingRole(ctx.element.role))) {
 					return { class: "commit", reason: "unknown-element" };
 				}
 				return { class: "input" };
@@ -615,7 +683,7 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			if (kind === "enter" && modified) return { class: "commit", reason: "submit" };
 			// Enter or Space on anything that is not a place to type is a click on it: the verb,
 			// href, download and cross-site rules apply whatever its role.
-			const field = el.clickOnly === "field" || el.inputType === "number" || typing(el.role);
+			const field = isTextField(el);
 			if (!field) return classifyAction({ type: "click", ref: el.ref }, ctx);
 			// The page says a suggestion is highlighted: Enter takes it, like a click on it, and what
 			// it is called counts the same (a command palette's "Delete project").
@@ -628,62 +696,36 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 				// A rich-text editor sends on Enter (Slack, WhatsApp Web, Discord), form or not.
 				if (el.editable) return { class: "commit", reason: "submit" };
 				// A search box submitted by Enter reads, unless it leaves the site or the name is a verb.
-				if (el.search) return orDefaultButton(searchClass(el, ctx.currentUrl), el);
+				if (el.search) return orDefaultButton(searchClass(el, ctx), el);
 				// Enter in a field of a form with no submit control only takes the key. Anything else
 				// submits or sends (a form's submit control, or a page script that listens for Enter):
 				// the same as typing with `submit`.
 				if (el.form && el.formSubmit === false) return { class: "input" };
 				if (el.form || el.submits) {
-					return orDefaultButton(submitClass(el, ctx.currentUrl), el);
+					return orDefaultButton(submitClass(el, ctx), el);
 				}
 				return { class: "commit", reason: "submit" };
 			}
 			return { class: "input" };
 		}
 		case "navigate": {
-			const target = resolveUrl(action.url, ctx.currentUrl);
+			const target = resolveUrl(navigationAddress(action.url));
 			if (!target || !isWebUrl(target)) {
-				// Not even about:blank: a blank page is a stepping stone, never a destination.
+				// Not even about:blank: a blank page is never a destination.
 				return { class: "commit", reason: "bad-url" };
 			}
-			const host = target.hostname.toLowerCase();
-			// A page with no host is judged against the last real site of the task; with none,
-			// anywhere is a new site, except the task's own first move to its start address.
-			const from = current ?? ctx.lastSite;
-			if (!from) {
-				return ctx.firstNavigation
-					? { class: "read", targetHost: host }
-					: { class: "commit", reason: "new-domain", targetHost: host };
-			}
-			if (!sameSite(host, from)) {
-				return { class: "commit", reason: "new-domain", targetHost: host };
-			}
-			return { class: "read", targetHost: host };
+			// Any web address is a read; the deny list is checked against the host.
+			return { class: "read", targetHost: target.hostname.toLowerCase() };
 		}
 		case "click": {
 			const el = ctx.element;
 			if (!el) return { class: "commit", reason: "unknown-element" };
-			// Where the element's link leads, when that is another site: named on the card and held
-			// against the site lists, whatever else makes the click a commit. A relative href resolves
-			// on the current site (`hrefUrl` is what the page itself resolves it to).
-			const link = el.hrefUrl || el.href;
-			const hrefHost = link ? resolveUrl(link, ctx.currentUrl)?.hostname.toLowerCase() : undefined;
-			const linkHost = el.linkDomain ? hostOf(el.linkDomain) : hrefHost && hostOf(hrefHost);
+			// Where the element's link leads, when that is another site: held against the site lists,
+			// and named on the card when something else makes the click a commit.
+			const linkHost = linkHostOf(el, ctx.currentUrl);
 			const from = current ?? ctx.lastSite;
-			// Another site than the tab's: the deny list and the card see it.
 			const away =
 				linkHost && (!from || !sameSite(linkHost, from)) ? { targetHost: linkHost } : undefined;
-			// It only leaves when it is another site than the element's own document too (a frame of
-			// another site linking within itself), and is not just a place in that document; neither
-			// holds for a link that opens somewhere else (`_top`, `_blank`, a `<base target>`).
-			const home = el.documentUrl ? hostOf(el.documentUrl) : undefined;
-			const inPlace = !el.linkTarget || el.linkTarget.toLowerCase() === "_self";
-			const within =
-				inPlace &&
-				away !== undefined &&
-				((home !== undefined && sameSite(away.targetHost, home)) ||
-					isOwnAnchor(el.hrefUrl, el.documentUrl));
-			const leaves = away !== undefined && !within;
 			if (el.download) return { class: "commit", reason: "download", ...away };
 			if (el.href && !isInertScriptHref(el.href)) {
 				const target = resolveUrl(el.href, ctx.currentUrl);
@@ -697,12 +739,14 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			}
 			if (el.submits) {
 				// A search button (a GET form) is a read; any other submit commits.
-				const submitted = submitClass(el, ctx.currentUrl);
+				const submitted = submitClass(el, ctx);
 				if (submitted.class === "commit") return submitted;
 			}
+			// A link the page's scripts send with another method than GET submits, as a form does.
+			if (el.dataMethod) return { class: "commit", reason: "submit", ...away };
 			// Placing the cursor in a field, opening a list, turning to a tab or counting down does
 			// nothing by itself, whatever the name says ("Confirm password", "Post code").
-			if (el.clickOnly && !leaves) return { class: "read", ...away };
+			if (el.clickOnly) return { class: "read", ...away };
 			// The name of every click target counts, whatever its role: a div with an onclick is
 			// still "Delete".
 			if (nameMeansCommit(el.name)) return { class: "commit", reason: "verb", ...away };
@@ -715,10 +759,8 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 				return { class: "commit", reason: "submit", ...away };
 			}
 			// A symbol-only or unreadable name is not a reason to ask (owner decision, ADR 0131): a
-			// button with no verb in its name or hint that submits nothing, downloads nothing and
-			// leaves no site only changes what the page shows.
-			// Any element that leads away counts, not only a link: a menu item with an href too.
-			if (leaves) return { class: "commit", reason: "new-domain", ...away };
+			// button with no verb in its name or hint that submits nothing and downloads nothing
+			// only changes what the page shows, or follows a link, another site's included.
 			return { class: "read", ...away };
 		}
 	}
@@ -856,7 +898,7 @@ export function describeAction(action: BrowserAction, ctx: ClassifyContext): str
 		case "wait_for":
 			return `Wait on ${site}`;
 		case "navigate": {
-			const target = resolveUrl(action.url, ctx.currentUrl);
+			const target = resolveUrl(navigationAddress(action.url));
 			const to = target ? target.hostname : clip(action.url, 80);
 			return m["chat.approval.browse.title.open"]({ to, site });
 		}

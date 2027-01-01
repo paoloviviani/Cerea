@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,14 +17,14 @@ import (
 	"galopin/internal/policy"
 )
 
-// Delegate profiles (PROTOCOL.md §6 "Delegate profiles"): a profile is a name
-// and a model. A machine has any number of them (at most 32) and at most one
+// Delegate profiles (PROTOCOL.md §6 "Delegate profiles"): a profile is a name,
+// a model and the agent that runs it. A machine has any number of them (at most 32) and at most one
 // default, which a delegation that names no profile uses. They live in
 // profiles.json in galopin's state directory, which galopin owns: the machine's
 // owner edits them from the Cerea panel (`profiles.list`, `profiles.set`).
 //
-// A model is not a permission. A delegate never gets more permission than its
-// spawner whichever model it runs on; the machine's ceiling and rules are
+// Neither is a permission. A delegate never gets more permission than its
+// spawner whichever model or agent it runs on; the machine's ceiling and rules are
 // composed last for every session.
 
 const (
@@ -33,9 +34,11 @@ const (
 
 var profileNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// delegateProfile is one profile: the model a delegate runs on.
+// delegateProfile is one profile: the model a delegate runs on, and the agent
+// it runs on ("" the computer's default one).
 type delegateProfile struct {
-	Model string `json:"model"`
+	Model  string `json:"model"`
+	Engine string `json:"engine,omitempty"`
 }
 
 // profileSet is the whole file: the profiles and which one is the default.
@@ -124,9 +127,45 @@ func loadProfiles(stateDir string) (profileSet, error) {
 	return parseProfiles(body)
 }
 
+// pinProfileEngines writes engine into every stored profile that names none: a
+// model id is one agent's, so a profile from before there were several stays on
+// the pairing's whatever the default becomes. Everything else in the file is
+// kept, and one that does not read is left alone.
+func pinProfileEngines(stateDir, engine string) error {
+	path := filepath.Join(stateDir, profilesFileName)
+	body, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var file map[string]any
+	if err := json.Unmarshal(body, &file); err != nil {
+		return fmt.Errorf("%s: %v", profilesFileName, err)
+	}
+	profiles, _ := file["profiles"].(map[string]any)
+	changed := false
+	for _, v := range profiles {
+		if p, ok := v.(map[string]any); ok && (p["engine"] == nil || p["engine"] == "") {
+			p["engine"], changed = engine, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if body, err = json.MarshalIndent(file, "", "  "); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(path, append(body, '\n'), 0o600)
+}
+
 // validateProfileSet checks a set an owner asks to store. offered is the model
-// ids this machine offers; a profile's model must be one of them.
-func validateProfileSet(s profileSet, offered map[string]bool) error {
+// ids an agent offers ("" the default agent), an error when it is not there; a
+// profile's model must be one of them. A profile already stored as it is is not
+// asked about again, so that an agent that is down does not stop the others
+// being edited.
+func validateProfileSet(s, stored profileSet, offered func(engine string) (map[string]bool, error)) error {
 	if len(s.Profiles) > maxProfileCount {
 		return fmt.Errorf("at most %d profiles", maxProfileCount)
 	}
@@ -134,12 +173,19 @@ func validateProfileSet(s profileSet, offered map[string]bool) error {
 		if !profileNameRE.MatchString(n) {
 			return fmt.Errorf("profile name %q must be 1-32 characters of a-z, 0-9, - or _, starting with a letter or digit", n)
 		}
-		m := s.Profiles[n].Model
-		if m == "" {
+		p := s.Profiles[n]
+		if p.Model == "" {
 			return fmt.Errorf("profile %q needs a model", n)
 		}
-		if !offered[m] {
-			return fmt.Errorf("profile %q: model %q is not offered by this machine", n, m)
+		if old, ok := stored.Profiles[n]; ok && old == p {
+			continue
+		}
+		models, err := offered(p.Engine)
+		if err != nil {
+			return fmt.Errorf("profile %q: %w", n, err)
+		}
+		if !models[p.Model] {
+			return fmt.Errorf("profile %q: model %q is not offered by this machine", n, p.Model)
 		}
 	}
 	if s.Default != nil {
@@ -177,8 +223,8 @@ func (at *agentTools) resolveProfile(requested string) (prof delegateProfile, na
 }
 
 // checkProfileModel refuses a profile model this workspace does not offer.
-func (at *agentTools) checkProfileModel(ctx context.Context, dir, model string) error {
-	models, err := at.mc.back.Models(ctx, dir)
+func (at *agentTools) checkProfileModel(ctx context.Context, back backend.Backend, dir, model string) error {
+	models, err := back.Models(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -203,8 +249,8 @@ func (at *agentTools) profiles() (string, error) {
 
 // offeredModels is the model list this machine offers for sessions: what
 // backend.models answers (the model gate applied), without a workspace.
-func (mc *machine) offeredModels(ctx context.Context, dir string) (models []backend.Model, hidden int, err error) {
-	all, err := mc.back.Models(ctx, dir)
+func (mc *machine) offeredModels(ctx context.Context, back backend.Backend, dir string) (models []backend.Model, hidden int, err error) {
+	all, err := back.Models(ctx, dir)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -257,15 +303,42 @@ func (mc *machine) opProfilesSet(ctx context.Context, args json.RawMessage) (any
 		p.Model = strings.TrimSpace(p.Model)
 		set.Profiles[n] = p
 	}
-	models, _, err := mc.offeredModels(ctx, "")
+	stored, err := loadProfiles(at.stateDir)
 	if err != nil {
-		return nil, backendErr(err)
+		stored = profileSet{} // replaced by what is sent
 	}
-	offered := map[string]bool{}
-	for _, m := range models {
-		offered[m.ID] = true
+	// An older Cerea sends no engine. The model it sent is then one of the
+	// agent it was listed from: the stored one if the model is unchanged, else
+	// the default.
+	if mc.agents != nil && mc.agents.discovering {
+		current := mc.engineOf(mc.defaultBack())
+		for n, p := range set.Profiles {
+			if p.Engine != "" {
+				continue
+			}
+			p.Engine = current
+			if old, ok := stored.Profiles[n]; ok && old.Model == p.Model && old.Engine != "" {
+				p.Engine = old.Engine
+			}
+			set.Profiles[n] = p
+		}
 	}
-	if err := validateProfileSet(set, offered); err != nil {
+	offered := func(engine string) (map[string]bool, error) {
+		back, err := mc.backForEngine(engine)
+		if err != nil {
+			return nil, err
+		}
+		models, _, err := mc.offeredModels(ctx, back, "")
+		if err != nil {
+			return nil, err
+		}
+		ids := map[string]bool{}
+		for _, m := range models {
+			ids[m.ID] = true
+		}
+		return ids, nil
+	}
+	if err := validateProfileSet(set, stored, offered); err != nil {
 		return nil, opErrf("invalid", "%v", err)
 	}
 	body, err := json.MarshalIndent(set.wire(), "", "  ")
@@ -284,4 +357,21 @@ func (mc *machine) opProfilesSet(ctx context.Context, args json.RawMessage) (any
 	}
 	mc.audit.profilesSet(len(set.Profiles), def)
 	return set.wire(), nil
+}
+
+// backForEngine is the running agent a profile names, the default for none.
+func (mc *machine) backForEngine(engine string) (backend.Backend, error) {
+	if engine == "" {
+		return mc.defaultBack(), nil
+	}
+	for _, b := range mc.backs() {
+		if mc.engineOf(b) == engine {
+			return b, nil
+		}
+	}
+	name := engine
+	if slices.Contains(agentOrder, engine) {
+		name = agentName(engine)
+	}
+	return nil, fmt.Errorf("%s is not running on this computer", name)
 }

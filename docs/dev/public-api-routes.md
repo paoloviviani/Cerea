@@ -181,6 +181,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/auto-approval/test`                                      | POST                  | try the approval model                      | 3     |
 | `/api/v3/agents/review-log`                                              | GET                   | the approval model's decisions              | 3     |
 | `/api/v3/agents/profiles`                                                | GET PUT               | a computer's delegate profiles              | 3     |
+| `/api/v3/agents/installed`                                               | GET PUT               | a computer's agents; choose the default     | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
 | `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
 | `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |

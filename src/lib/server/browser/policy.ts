@@ -13,6 +13,9 @@
  * (always-allow). Commits ask under both, as the ADR says: Allow is for the user's own tools, a
  * purchase is not one. The administrator's site lists change that per site: a denied site refuses
  * everything on it (and leaving for it), an allow-listed site lets commits through without asking.
+ * Opening another site is a read and never asks, so the deny list is what limits where the browser
+ * goes. It is checked against the page's host, the host asked for and every other host the action
+ * involves (`reaches`), not against where a site then redirects.
  * Nobody to ask (a scheduled run) refuses a commit that no allow-list covers.
  */
 
@@ -62,9 +65,11 @@ export function decide(ctx: DecideContext): Decision {
 	} else if (classification.reason === "clipboard") {
 		// Copy, cut and paste are never available, asked or not (the user's own clipboard).
 		refusal = CLIPBOARD_REFUSAL;
-	} else if (matchesAny(currentHost, rules.deny) || matchesAny(target, rules.deny)) {
-		const site = matchesAny(target, rules.deny) ? target : currentHost;
-		refusal = `${site} is on this deployment's list of sites the browser may not use.`;
+	} else {
+		const site = [target, currentHost, ...(classification.reaches ?? [])].find((host) =>
+			matchesAny(host, rules.deny)
+		);
+		if (site) refusal = `${site} is on this deployment's list of sites the browser may not use.`;
 	}
 	// A commit's governing site is where it leads, when it leaves the page. A tab of the user's own,
 	// and a file leaving the conversation for a site, are always asked about: no allow list covers them.

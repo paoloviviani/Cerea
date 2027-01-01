@@ -287,6 +287,7 @@ export function getEnabledBuiltinTools(params: {
 	 */
 	agentSessions?: {
 		access?: () => Promise<import("./agentSessionTools").AgentAccess>;
+		agentsLine?: string;
 	};
 }): BuiltinTool[] {
 	const tools: BuiltinTool[] = [];
@@ -548,6 +549,7 @@ export function getEnabledBuiltinTools(params: {
 		tools.push(
 			...createAgentSessionBuiltins({
 				access: params.agentSessions.access,
+				agentsLine: params.agentSessions.agentsLine,
 				unattended: noDeletes,
 			})
 		);

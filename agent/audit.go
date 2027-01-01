@@ -265,6 +265,12 @@ func (a *auditLogger) permissionSavedRemove(session, id string) {
 	a.write(map[string]any{"action": "permission.saved.remove", "session": session, "id": id})
 }
 
+// agentsSetDefault records the computer's default agent being changed from the
+// panel.
+func (a *auditLogger) agentsSetDefault(engine string) {
+	a.write(map[string]any{"action": "agents.setDefault", "engine": engine})
+}
+
 // profilesSet records the machine's delegate profiles being replaced from the
 // panel: how many there are and which is the default ("" for none). Model ids
 // are not secret but are not needed in the row.

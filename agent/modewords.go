@@ -17,7 +17,7 @@ const planSessionsFile = "galopin-plan-sessions.json"
 
 // selectorWord says mode is "plan" or "build" and the session's engine lacks it.
 func (mc *machine) selectorWord(ctx context.Context, dir, sessionID, mode string) (bool, error) {
-	own, ok := mc.back.(backend.OwnModes)
+	own, ok := mc.backFor(sessionID).(backend.OwnModes)
 	if !ok || (mode != "plan" && mode != "build") {
 		return false, nil
 	}
@@ -25,7 +25,7 @@ func (mc *machine) selectorWord(ctx context.Context, dir, sessionID, mode string
 }
 
 func (mc *machine) holdOnPlan(ctx context.Context, dir, sessionID string) error {
-	rh, ok := mc.ruleHost()
+	rh, ok := mc.ruleHost(sessionID)
 	if !ok {
 		return opErrf("unsupported", "this computer's agent has no plan mode")
 	}
@@ -42,22 +42,27 @@ func (mc *machine) holdOnPlan(ctx context.Context, dir, sessionID string) error 
 
 // createSession is CreateSession, with a session asked for in plan put on Plan
 // before anything can run in it. One that cannot be is deleted.
-func (mc *machine) createSession(ctx context.Context, dir string, opts backend.CreateSessionOptions) (backend.Session, error) {
-	s, err := mc.back.CreateSession(ctx, dir, opts)
-	if err != nil || opts.ModeID != "plan" {
+func (mc *machine) createSession(ctx context.Context, back backend.Backend, dir string, opts backend.CreateSessionOptions) (backend.Session, error) {
+	s, err := back.CreateSession(ctx, dir, opts)
+	if err != nil {
 		return s, err
+	}
+	// before anything asks who the new session is
+	mc.mat.SetSource(s.ID, back.ID())
+	if opts.ModeID != "plan" {
+		return s, nil
 	}
 	lacks, err := mc.selectorWord(ctx, dir, s.ID, opts.ModeID)
 	// An engine with a plan mode that did not take it is in another mode: hold it too.
 	// opencode (no OwnModes) reports the mode as asked.
-	_, own := mc.back.(backend.OwnModes)
+	_, own := back.(backend.OwnModes)
 	if err == nil && (lacks || own && s.ModeID != "plan") {
 		if err = mc.holdOnPlan(ctx, dir, s.ID); err == nil {
 			s.PermissionMode = string(permrules.Deny)
 		}
 	}
 	if err != nil {
-		if derr := mc.back.DeleteSession(ctx, dir, s.ID); derr != nil {
+		if derr := back.DeleteSession(ctx, dir, s.ID); derr != nil {
 			logf("warning: the session %s, which could not be put on Plan, was not deleted: %v", s.ID, derr)
 		}
 		return backend.Session{}, fmt.Errorf("no session was created, it could not be put on Plan: %w", err)
@@ -73,24 +78,24 @@ func (mc *machine) setSessionMode(ctx context.Context, dir, sessionID, mode stri
 		return backend.Session{}, err
 	}
 	if !lacks {
-		return mc.back.SetMode(ctx, dir, sessionID, mode)
+		return mc.backFor(sessionID).SetMode(ctx, dir, sessionID, mode)
 	}
 	if mode == "plan" {
 		if err := mc.holdOnPlan(ctx, dir, sessionID); err != nil {
 			return backend.Session{}, err
 		}
-		return mc.back.GetSession(ctx, dir, sessionID)
+		return mc.backFor(sessionID).GetSession(ctx, dir, sessionID)
 	}
-	s, err := mc.back.GetSession(ctx, dir, sessionID)
+	s, err := mc.backFor(sessionID).GetSession(ctx, dir, sessionID)
 	if err != nil {
 		return s, err
 	}
-	if safe := mc.back.(backend.OwnModes).SafeMode(); safe != "" && s.ModeID != "" && s.ModeID != safe {
-		if s, err = mc.back.SetMode(ctx, dir, sessionID, safe); err != nil {
+	if safe := mc.backFor(sessionID).(backend.OwnModes).SafeMode(); safe != "" && s.ModeID != "" && s.ModeID != safe {
+		if s, err = mc.backFor(sessionID).SetMode(ctx, dir, sessionID, safe); err != nil {
 			return s, err
 		}
 	}
-	if rh, ok := mc.ruleHost(); ok && mc.mat.RootOf(sessionID) == sessionID && rh.PermissionMode(sessionID) == permrules.Deny {
+	if rh, ok := mc.ruleHost(sessionID); ok && mc.mat.RootOf(sessionID) == sessionID && rh.PermissionMode(sessionID) == permrules.Deny {
 		if err := rh.SetPermissionMode(ctx, dir, sessionID, permrules.Ask); err != nil {
 			return backend.Session{}, err
 		}

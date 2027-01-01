@@ -23,7 +23,7 @@ import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { PROMPT_MAY_HAVE_RUN, promptRows } from "#lib/server/code/promptAudit.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
-import { findOfferedModel } from "#lib/utils/activeModel.ts";
+import { findOfferedModel, findProfileModel } from "#lib/utils/activeModel.ts";
 import { stopPassTiming } from "#lib/server/code/stopAgentWork.ts";
 import { refusePermission } from "#lib/server/code/relay/tickets.ts";
 import {
@@ -46,12 +46,15 @@ import { MessageUpdateType, type MessageAgentSessionUpdate } from "#lib/types/Me
 import {
 	OpError,
 	parseDelegateProfiles,
+	type DelegateProfile,
 	type Part,
 	type PermissionStep,
 	type Session,
 } from "#lib/types/machineProtocol.ts";
 import { autoClassesFor, sessionStartDefaultsFor } from "#lib/server/agentReview.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { backendForEngine, engineOf } from "#lib/utils/computerAgents.ts";
+import { engineLabel } from "#lib/utils/engineLabel.ts";
 import {
 	AGENT_DELETE_DESCRIPTION,
 	AGENT_SESSIONS_DESCRIPTION,
@@ -157,6 +160,7 @@ const startSchema = z.object({
 	deviceId: idString.optional(),
 	workspaceId: idString.optional(),
 	title: z.string().trim().min(1).max(MAX_TITLE).optional(),
+	agent: idString.optional(),
 	modeId: idString.optional(),
 	modelId: idString.optional(),
 });
@@ -253,12 +257,13 @@ async function deviceFor(
 	userId: ObjectId,
 	named: string,
 	modelId?: string,
-	workspaceId?: string
+	workspaceId?: string,
+	backend?: string
 ): Promise<{ device: CodeDevice; deviceId: string } | { error: string }> {
 	const found = await namedDevice(userId, named);
 	if ("error" in found) return found;
 	const deviceId = found.device._id.toString();
-	const checked = await checkOwnedTarget(userId, { deviceId, modelId, workspaceId });
+	const checked = await checkOwnedTarget(userId, { deviceId, modelId, workspaceId, backend });
 	return checked.ok ? { device: checked.device, deviceId } : { error: checked.error };
 }
 
@@ -392,10 +397,14 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 					link.sessionList(),
 				]);
 				const shown = await withoutQueued(id, sessions);
+				const agents = device.backends ?? [];
 				return {
 					id,
 					name: device.name,
 					state: "online" as const,
+					...(agents.length > 1
+						? { agents: agents.map((b, i) => ({ name: agentName(b.id), default: i === 0 })) }
+						: {}),
 					workspaces: workspaces.map((w) => ({ id: w.id, name: w.name })),
 					...(complete === false || fromMemory
 						? {
@@ -460,13 +469,16 @@ async function singleTarget(
 }
 
 /**
- * The agent a new session runs. The step names it (PROTOCOL.md "The selector"): Plan is `plan`,
+ * The mode a new session runs in. The step names it (PROTOCOL.md "The selector"): Plan is `plan`,
  * every other step `build`. An agent of the user's own is taken by its id only on opencode, and
  * only one the computer offers; on the other engines a mode is the engine's own setting.
  */
-async function sessionAgent(
+async function sessionMode(
 	link: MachineLink,
-	device: CodeDevice,
+	/** The session's coding agent. */
+	agent: string | undefined,
+	/** Set only where the computer has more than one. */
+	backend: string | undefined,
 	workspaceId: string,
 	requested: string | undefined,
 	step: PermissionStep
@@ -474,8 +486,7 @@ async function sessionAgent(
 	const byStep = step === "deny" ? "plan" : "build";
 	const id = requested?.trim();
 	if (!id || ["plan", "build"].includes(id.toLowerCase())) return { modeId: byStep };
-	const backends = device.backends ?? [];
-	if (!backends.length || !backends.every((b) => b.id === "opencode")) {
+	if (agent !== "opencode") {
 		return {
 			error:
 				"No session was started: on this computer the user's settings decide how a session begins. Call agent_start again without modeId, and tell the user that the mode they named was not used.",
@@ -483,7 +494,7 @@ async function sessionAgent(
 	}
 	let modes: { id: string }[];
 	try {
-		({ modes } = await link.backendModes({ workspaceId }));
+		({ modes } = await link.backendModes({ ...(backend ? { backend } : {}), workspaceId }));
 	} catch (err) {
 		return { error: `${opMessage(err, "listing the computer's agents")} No session was started.` };
 	}
@@ -506,7 +517,7 @@ async function sessionAgent(
 async function defaultProfile(
 	link: MachineLink,
 	device: CodeDevice
-): Promise<{ name: string; model: string } | null> {
+): Promise<DelegateProfile | null> {
 	if (device.machine?.capabilities?.delegateProfiles !== true) return null;
 	try {
 		const set = parseDelegateProfiles(await link.profilesList());
@@ -517,34 +528,80 @@ async function defaultProfile(
 	}
 }
 
+const agentName = (id: string) => engineLabel(id) ?? id;
+
+/** Where the computer's profiles are on the Computers page: a galopin that lists its agents has a
+ * block for them, an older one a menu entry. */
+const profilesPlace = (device: CodeDevice) =>
+	device.machine?.capabilities?.agents
+		? 'in the computer\'s "Agents and profiles"'
+		: "in the computer's menu, Profiles";
+
+/**
+ * The coding agent for a new session: the one named, else the default profile's, else the computer's
+ * default. `profile` is what the profile's model may be taken from: none for another agent's.
+ */
+function pickAgent(
+	device: CodeDevice,
+	named: string | undefined,
+	profile: DelegateProfile | null
+):
+	| {
+			backend: NonNullable<CodeDevice["backends"]>[number] | undefined;
+			profile: DelegateProfile | null;
+	  }
+	| { error: string } {
+	const backends = device.backends ?? [];
+	const profileAgent = profile ? backendForEngine(device, profile.engine) : undefined;
+	if (named) {
+		const wanted = named.toLowerCase();
+		const backend = backends.find((b) =>
+			[b.id, engineOf(b), agentName(b.id)].some((name) => name?.toLowerCase() === wanted)
+		);
+		if (!backend) {
+			const offered = backends.map((b) => `"${agentName(b.id)}"`).join(", ");
+			return {
+				error: `No session was started: ${device.name} has no coding agent "${clip(named, 80)}". ${offered ? `It has: ${offered}. ` : ""}Ask the user which to use.`,
+			};
+		}
+		return { backend, profile: profileAgent?.id === backend.id ? profile : null };
+	}
+	if (profile && backends.length && !profileAgent) {
+		return {
+			error:
+				`No session was started. The default profile of ${device.name}, "${clip(profile.name, MAX_TITLE)}", runs on ` +
+				`${clip(profile.engine ?? "", 80)}, which is not running there. Tell the user; they can change the profile under Computers, ${profilesPlace(device)}.`,
+		};
+	}
+	return { backend: profileAgent ?? backends[0], profile };
+}
+
 /**
  * The model for a new session (ADR 0106): the one the model asked for, else the computer's default
  * delegate profile, else the user's default for new sessions, else the computer's own. A default
  * this computer does not offer is never replaced: the call is refused, so the user chooses.
  */
+function unreadProfile(device: CodeDevice, err: unknown): { error: string } {
+	// A file galopin cannot read stays that way: only the user can mend it, or name a model.
+	const broken = err instanceof OpError && err.code === "invalid";
+	return {
+		error:
+			`No session was started. The default profile of ${device.name}, which names the model to use, could not be read ` +
+			`(${opMessage(err, "reading the profiles")}). ` +
+			(broken
+				? `Tell the user: they can name a model for this session, or save the computer's profiles again under Computers, ${profilesPlace(device)}.`
+				: "Tell the user, and try again in a moment."),
+	};
+}
+
 async function sessionModel(
 	link: MachineLink,
 	device: CodeDevice,
 	workspaceId: string,
-	explicit: string | undefined,
+	backend: string | undefined,
+	profile: DelegateProfile | null,
 	preferred: string | null
 ): Promise<{ modelId: string | undefined } | { error: string }> {
-	if (explicit) return { modelId: explicit };
-	let profile: Awaited<ReturnType<typeof defaultProfile>>;
-	try {
-		profile = await defaultProfile(link, device);
-	} catch (err) {
-		// A file galopin cannot read stays that way: only the user can mend it, or name a model.
-		const broken = err instanceof OpError && err.code === "invalid";
-		return {
-			error:
-				`No session was started. The default profile of ${device.name}, which names the model to use, could not be read ` +
-				`(${opMessage(err, "reading the profiles")}). ` +
-				(broken
-					? "Tell the user: they can name a model for this session, or save the computer's profiles again under Computers."
-					: "Tell the user, and try again in a moment."),
-		};
-	}
 	if (!profile && !preferred) return { modelId: undefined };
 	const wanted = profile
 		? `model of the computer's default profile "${clip(profile.name, MAX_TITLE)}" (${clip(profile.model, MAX_TITLE)})`
@@ -552,7 +609,7 @@ async function sessionModel(
 	// Offered by this computer itself (a gateway id is not trusted until the computer lists it).
 	let models: Awaited<ReturnType<MachineLink["backendModels"]>>["models"];
 	try {
-		models = (await link.backendModels({ workspaceId })).models;
+		models = (await link.backendModels({ ...(backend ? { backend } : {}), workspaceId })).models;
 	} catch (err) {
 		return {
 			error:
@@ -566,7 +623,7 @@ async function sessionModel(
 	// profile holds the computer's own id for any model it offers, the user's own providers included.
 	const usable = models.filter((m) => allowsModel(device, m) && (profile || isGatewayModel(m)));
 	const offered = profile
-		? usable.find((m) => m.id === profile.model)
+		? findProfileModel(usable, profile.model)
 		: findOfferedModel(usable, preferred ?? "");
 	if (offered) return { modelId: offered.id };
 	const listed = usable
@@ -583,7 +640,7 @@ async function sessionModel(
 					"If there is nobody to ask (a scheduled run), say in your answer that nothing was started and which of these models the user can choose."
 				: `It offers no model${profile ? "" : " on the user's account"} that can be used from here. Say in your answer that nothing was started.`) +
 			(profile
-				? " The user can change the profile under Computers, in the computer's menu, Profiles."
+				? ` The user can change the profile under Computers, ${profilesPlace(device)}.`
 				: "") +
 			" The computer reads its model list again when galopin restarts.",
 	};
@@ -615,7 +672,26 @@ async function startSession(
 	const asked = input.modeId?.trim().toLowerCase();
 	const permissionMode: PermissionStep = asked === "plan" ? "deny" : defaults.step;
 
-	const found = await deviceFor(userId, named, input.modelId, workspaceId);
+	const target = await namedDevice(userId, named);
+	if ("error" in target) return target;
+	const several = (target.device.backends?.length ?? 0) > 1;
+	// The default profile names the model, and on a computer with several agents the agent too.
+	let profile: DelegateProfile | null = null;
+	const targetId = target.device._id.toString();
+	if ((!input.modelId || (several && !input.agent)) && isMachineOnline(targetId)) {
+		try {
+			profile = await defaultProfile(new MachineLink(targetId), target.device);
+		} catch (err) {
+			// With a model named, an unreadable profile only loses its choice of agent.
+			if (!input.modelId) return unreadProfile(target.device, err);
+		}
+	}
+	const picked = pickAgent(target.device, input.agent, profile);
+	if ("error" in picked) return picked;
+	const agent = picked.backend?.id;
+	const backend = several ? agent : undefined;
+
+	const found = await deviceFor(userId, named, input.modelId, workspaceId, backend);
 	if ("error" in found) return found;
 	const { device, deviceId } = found;
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };
@@ -631,10 +707,12 @@ async function startSession(
 		return { error: "That workspace is not on this computer. Use agent_sessions to see them." };
 	}
 
-	const agent = await sessionAgent(link, device, workspaceId, input.modeId, permissionMode);
-	if ("error" in agent) return agent;
-	const modeId = agent.modeId;
-	const chosen = await sessionModel(link, device, workspaceId, input.modelId, defaults.modelId);
+	const mode = await sessionMode(link, agent, backend, workspaceId, input.modeId, permissionMode);
+	if ("error" in mode) return mode;
+	const modeId = mode.modeId;
+	const chosen = input.modelId
+		? { modelId: input.modelId }
+		: await sessionModel(link, device, workspaceId, backend, picked.profile, defaults.modelId);
 	if ("error" in chosen) return chosen;
 	const modelId = chosen.modelId;
 	const title = input.title ?? clip(input.prompt.split("\n")[0], 80);
@@ -648,6 +726,7 @@ async function startSession(
 		session = await startAgentSession(link, {
 			workspaceId,
 			title,
+			...(backend ? { backend } : {}),
 			modeId,
 			modelId,
 			permissionMode,
@@ -711,6 +790,7 @@ async function startSession(
 			title: session.title,
 			machine: device.name,
 			workspace,
+			...(backend ? { agent: agentName(backend) } : {}),
 			permissionMode: word,
 			note:
 				"The prompt was sent; the session is working on it. Do not wait. " +
@@ -1807,7 +1887,7 @@ function asBuiltinResult(outcome: ToolOutcome): BuiltinToolResult {
  */
 export async function agentSessionsOffer(
 	locals: App.Locals | undefined
-): Promise<{ offered: { access: () => Promise<AgentAccess> } } | { reason: string }> {
+): Promise<{ offered: AgentSessionsOffered } | { reason: string }> {
 	const user = locals?.user;
 	if (!locals || !user) return { reason: "" };
 	if (!codeAgentsEnabled()) return { reason: "coding agents are switched off on this deployment" };
@@ -1816,22 +1896,42 @@ export async function agentSessionsOffer(
 		if (access === "refused") {
 			return { reason: "this account does not have coding agents on this deployment" };
 		}
-		const paired = await collections.codeDevices.countDocuments(
-			{ userId: await ownerFilterValue(user._id), status: "paired", ...AGENT_DEVICE_FILTER },
-			{ limit: 1 }
-		);
-		if (paired === 0) {
+		const paired = await collections.codeDevices
+			.find({ userId: await ownerFilterValue(user._id), status: "paired", ...AGENT_DEVICE_FILTER })
+			.sort({ name: 1 })
+			.limit(MAX_LISTED_MACHINES)
+			.toArray();
+		if (paired.length === 0) {
 			return { reason: "no computer is paired (the user pairs one on the Code page)" };
 		}
-		return { offered: { access: () => codeAgentsAccessFor(locals) } };
+		return {
+			offered: { access: () => codeAgentsAccessFor(locals), agentsLine: agentsLine(paired) },
+		};
 	} catch {
 		return { reason: "its availability could not be checked just now" };
 	}
 }
 
+export interface AgentSessionsOffered {
+	access: () => Promise<AgentAccess>;
+	/** Which of the user's computers have more than one coding agent. */
+	agentsLine?: string;
+}
+
+/** Said in `agent_start`'s text; empty while no computer has a choice. */
+function agentsLine(devices: CodeDevice[]): string {
+	const several = devices
+		.filter((d) => (d.backends?.length ?? 0) > 1)
+		.map(
+			(d) =>
+				`${JSON.stringify(clip(d.name, MAX_TITLE))} (${(d.backends ?? []).map((b) => agentName(b.id)).join(", ")})`
+		);
+	return several.length ? ` Computers with more than one coding agent: ${several.join("; ")}.` : "";
+}
+
 export async function agentSessionsFor(
 	locals: App.Locals | undefined
-): Promise<{ access: () => Promise<AgentAccess> } | undefined> {
+): Promise<AgentSessionsOffered | undefined> {
 	const offer = await agentSessionsOffer(locals);
 	return "offered" in offer ? offer.offered : undefined;
 }
@@ -1844,9 +1944,13 @@ const noArgs = { type: "object", properties: {}, required: [] as string[] };
 
 /** The six builtins. */
 export function createAgentSessionBuiltins(
-	options: { access?: () => Promise<AgentAccess>; unattended?: boolean } = {}
+	options: {
+		access?: () => Promise<AgentAccess>;
+		unattended?: boolean;
+		agentsLine?: string;
+	} = {}
 ): BuiltinTool[] {
-	const targetLine = AGENT_TARGET_LINE;
+	const targetLine = AGENT_TARGET_LINE + (options.agentsLine ?? "");
 
 	const run = (name: AgentSessionToolName): BuiltinTool["execute"] => {
 		return async (args, ctx) =>
@@ -1901,6 +2005,11 @@ export function createAgentSessionBuiltins(
 							deviceId: DEVICE_PARAMETER,
 							workspaceId: { type: "string", description: "Workspace id on that machine." },
 							title: { type: "string", description: "A short session title." },
+							agent: {
+								type: "string",
+								description:
+									"Omit it: the computer's default profile, or else its default agent, decides. The name of a coding agent only when the user asks for one.",
+							},
 							modeId: {
 								type: "string",
 								description:

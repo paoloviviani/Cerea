@@ -80,7 +80,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 }
 
 func TestGitPanelOpsStageCommitAndBranch(t *testing.T) {
-	mc, ws, dir := gitMachine(t, policy.Default(), true)
+	mc, ws, dir := gitMachine(t, hidingIDRSA(), true)
 	a := `{"workspaceId":"` + ws + `"`
 
 	out, code, _ := gitCall(t, mc, "git.status", a+`}`)

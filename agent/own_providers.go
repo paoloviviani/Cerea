@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,41 +52,43 @@ func inferOwnProviders(pol *policy.Policy, creds *credentials, protected decide.
 }
 
 // loadMachinePolicy is policy.json as `run` and `policy show` read it: with what an older
-// one leaves to the pairing's opencode.json. creds may be nil.
+// one leaves to the pairing's opencode.json, and whether a project's own setup loads.
+// creds may be nil.
 func loadMachinePolicy(stateDir string, creds *credentials) (policy.Policy, error) {
 	pol, err := policy.Load(filepath.Join(stateDir, policyFileName))
-	if err == nil {
-		home, _ := os.UserHomeDir()
-		inferOwnProviders(&pol, creds, decide.NewProtected(home, stateDir))
-		if creds != nil && creds.Mode != modeConnectors && !goesTogether(creds.Engine, pol) {
-			pol.ProjectConfig = policy.TerminalDenied
-			fmt.Fprintln(os.Stderr, "warning: project config is ignored on this computer because opencode's own providers are kept. "+
-				"'galopin policy set --no-project-config' makes that permanent; to load it instead, enroll again without --allow-opencode-provider.")
-		}
+	if err != nil {
+		return pol, err
 	}
-	return pol, err
+	home, _ := os.UserHomeDir()
+	inferOwnProviders(&pol, creds, decide.NewProtected(home, stateDir))
+	if creds != nil && creds.Mode != modeConnectors {
+		applyProjectRules(&pol, creds.Engine)
+	}
+	return pol, nil
+}
+
+// applyProjectRules settles whether a project's own setup loads beside the engine's own
+// providers. Only opencode takes providers from a repository. A pairing made under the
+// current rules loads it; an older one does not.
+func applyProjectRules(pol *policy.Policy, engine string) {
+	opencode := engine == "" || engine == engineOpencode
+	current := pol.PairingRules >= policy.CurrentPairingRules
+	pol.ProjectConfigOff = opencode && pol.OwnProviders() && !current
+	pol.UnpinnedProject = opencode && pol.OwnProviders() && current
+	if pol.ProjectConfigOff {
+		fmt.Fprintln(os.Stderr, "warning: a project's own setup is not loaded on this computer, because it keeps opencode's own providers "+
+			"and was paired before this was allowed. Pair this computer again to load it.")
+	}
 }
 
 // ignoreUnpinnedProjectConfig turns project config off for this run when the opencode.json
 // opencode starts with has no provider allowlist: opencode is started that way then, and what
-// galopin reports has to match.
+// galopin reports has to match. A computer that keeps opencode's own providers, paired under
+// the current rules, has no allowlist by choice.
 func ignoreUnpinnedProjectConfig(pol *policy.Policy, configPath string, logf func(string, ...any)) {
-	if !pol.ProjectConfigAllowed() || backendopencode.PinsProviders(configPath) {
+	if !pol.ProjectConfigAllowed() || (pol.UnpinnedProject && configPath != "") || backendopencode.PinsProviders(configPath) {
 		return
 	}
-	pol.ProjectConfig = policy.TerminalDenied
+	pol.ProjectConfigOff = true
 	logf("warning: project config is ignored: opencode's config (%s) does not limit it to the gateway's provider", cmp.Or(configPath, "none"))
 }
-
-// goesTogether is enroll's rule that opencode's own providers and a repo's project config are
-// not combined, judged on the settings a computer holds and not on one command's flags. The
-// other engines do not take providers from a repo.
-func goesTogether(engine string, pol policy.Policy) bool {
-	opencode := engine == "" || engine == engineOpencode
-	return !(opencode && pol.OwnProviders() && pol.ProjectConfigAllowed())
-}
-
-// errKeptProjectConfig refuses --allow-opencode-provider where project config stays on from an
-// earlier enroll.
-var errKeptProjectConfig = errors.New("--allow-opencode-provider cannot be combined with project config, which is on from an earlier enroll of this computer. " +
-	"Run 'galopin policy set --no-project-config' first, then enroll again")

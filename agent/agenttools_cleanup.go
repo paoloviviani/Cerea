@@ -192,7 +192,7 @@ func (at *agentTools) cleanup(ctx context.Context, tc *toolCaller, call backend.
 
 	// Track what the backend lists, so a galopin restarted since the spawns
 	// still addresses them, and learn which are already gone.
-	all, err := at.allSessions(ctx)
+	all, _, err := at.allSessions(ctx) // one not listed is checked below
 	if err != nil {
 		return "", target, err
 	}
@@ -367,6 +367,16 @@ func (at *agentTools) releaseReport(id string, rec *delegateRec) {
 	rs.mu.Unlock()
 	if st, ok := at.mc.mat.Status(id); ok && st == backend.StatusIdle {
 		at.async(func() { at.delegateIdle(id) }) // the turn ended meanwhile
+	}
+}
+
+// forgetMark drops the spawn mark of a session the user deleted, so that it is
+// not counted again or inherited by the next holder of its id. One with spawns
+// of its own keeps it: their chain, depth and root go through it.
+func (at *agentTools) forgetMark(id string) {
+	marks := at.host.SpawnMarks()
+	if _, ok := marks[id]; ok && len(spawnChildren(marks)[id]) == 0 {
+		at.host.ForgetSpawnMarks(id)
 	}
 }
 

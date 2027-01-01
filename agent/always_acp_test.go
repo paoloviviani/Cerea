@@ -64,7 +64,7 @@ func TestAlwaysOnAnACPAskIsNotAskedAgain(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			mc, rb, _ := newRuleMachine(t, policy.Default())
 			b := acpRules{rb}
-			mc.back = b
+			mc.useBack(b)
 			dir, _, operr := mc.resolveSession("s1")
 			if operr != nil {
 				t.Fatal(operr)
@@ -103,7 +103,7 @@ func TestAlwaysThatWouldDoNothingIsNotStored(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mc, rb, stateDir := newRuleMachine(t, policy.Default())
-			mc.back = acpRules{rb}
+			mc.useBack(acpRules{rb})
 			req := c.req
 			mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/x", SessionID: "s1",
 				Event: backend.Event{Kind: backend.EventPermissionAsked, Request: &req}})

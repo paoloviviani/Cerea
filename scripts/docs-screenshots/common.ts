@@ -16,7 +16,12 @@ import {
 } from "../../tests/fixtures.ts";
 import { seedUser } from "../../tests/machineHarness.ts";
 import { ownerKeys } from "../../src/lib/server/identity/ownerKeys.ts";
-import { FakeMachine, emptyModel, type FakeMcpOptions } from "../../tests/fake-machine.ts";
+import {
+	FakeMachine,
+	emptyModel,
+	type FakeMcpOptions,
+	type FakeAgent,
+} from "../../tests/fake-machine.ts";
 import type {
 	Backend,
 	PendingPermission,
@@ -213,7 +218,9 @@ export async function connectFake(
 	model = emptyModel(),
 	mcp?: FakeMcpOptions,
 	agentVersion = APP_VERSION,
-	backends?: Backend[]
+	backends?: Backend[],
+	/** Several coding agents, as an up-to-date galopin reports them. */
+	agents?: FakeAgent[]
 ): Promise<FakeMachine> {
 	const res = await fetch(`${MOCK_OIDC_ISSUER}/__control/mint`, {
 		method: "POST",
@@ -228,7 +235,15 @@ export async function connectFake(
 			"x-pystino-machine-name": name,
 		},
 		{
-			machine: { capabilities: { terminal: true, files: true, ...(mcp ? { mcp: true } : {}) } },
+			machine: {
+				capabilities: {
+					terminal: true,
+					files: true,
+					...(mcp ? { mcp: true } : {}),
+					...(agents ? { agents: true, delegateProfiles: true } : {}),
+				},
+			},
+			...(agents ? { agents } : {}),
 			...(mcp ? { mcp } : {}),
 			policy: { workspaceRoots: [], allowFreeModels: false, terminal: "allowed" },
 			hostname: name,

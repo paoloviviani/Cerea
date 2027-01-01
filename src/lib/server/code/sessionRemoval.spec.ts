@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { OpError, type Session } from "#lib/types/machineProtocol.ts";
-import { isSessionAlreadyGone, lookUpSession, readableBackendMessage } from "./sessionRemoval";
+import {
+	isSessionAlreadyGone,
+	listingMayLack,
+	lookUpSession,
+	readableBackendMessage,
+} from "./sessionRemoval";
 
 describe("isSessionAlreadyGone", () => {
 	it("counts not_found as gone", () => {
@@ -37,6 +42,19 @@ describe("readableBackendMessage", () => {
 	});
 	it("leaves other text alone", () => {
 		expect(readableBackendMessage("the computer is offline")).toBe("the computer is offline");
+	});
+});
+
+describe("listingMayLack", () => {
+	it("holds only for the engines a partial listing names", () => {
+		const partial = { complete: false, unlisted: ["goose"] };
+		expect(listingMayLack(partial, "acp:goose")).toBe(true);
+		expect(listingMayLack(partial, "opencode")).toBe(false);
+		expect(listingMayLack(partial, "acp:@mistralai/mistral-vibe")).toBe(false);
+		// Whose the session is, or whose are missing, is not known: it may be.
+		expect(listingMayLack(partial, undefined)).toBe(true);
+		expect(listingMayLack({ complete: false }, "opencode")).toBe(true);
+		expect(listingMayLack({}, undefined)).toBe(false);
 	});
 });
 

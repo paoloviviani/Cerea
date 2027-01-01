@@ -55,13 +55,15 @@ func (m *engineManifest) wiringEnv(base []string, creds *credentials) ([]string,
 }
 
 // startEngineBackend starts the ACP backend for manifest m.
-func startEngineBackend(ctx context.Context, m *engineManifest, credsPath string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
+func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, credsPath string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
 	if err := engineRefusal(m.ID); err != nil {
 		return nil, err
 	}
-	cmd, err := m.command()
-	if err != nil {
-		return nil, err
+	if cmd == nil {
+		var err error
+		if cmd, err = m.command(); err != nil {
+			return nil, err
+		}
 	}
 	if w := m.overrideWarning(); w != "" {
 		logf("%s", w)
@@ -110,6 +112,7 @@ func startEngineBackend(ctx context.Context, m *engineManifest, credsPath string
 	}
 	acpBackend := backendacp.New(cfg)
 	if err := acpBackend.Start(ctx); err != nil {
+		_ = acpBackend.Stop() // it goes on retrying otherwise
 		return nil, fmt.Errorf("starting %s: %w", m.DisplayName, err)
 	}
 	return acpBackend, nil
@@ -192,11 +195,6 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			removeVibeInstructions(home, logf)
 			cfg.BeforeSession = vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf)
 			cfg.AfterSession = func() { removeVibeInstructions(home, logf) }
-		case "vibe-skill":
-			// Vibe runs without it: only its model is not told what galopin's tools are for.
-			if err := writeVibeToolsSkill(home, cfg.Tools); err != nil {
-				logf("vibe: the skill for galopin's tools: %v", err)
-			}
 		}
 	}
 	return nil

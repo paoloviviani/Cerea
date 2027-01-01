@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -95,6 +97,9 @@ Environment:
 `
 
 type runOptions struct {
+	// agents, when set, is the host still looking for a first agent: a run that
+	// serves connectors meanwhile answers agents.list from it.
+	agents         *agentHost
 	cerea          string
 	credsPath      string
 	stateDir       string
@@ -103,15 +108,23 @@ type runOptions struct {
 	noShim         bool
 	backendKind    string
 	connectorsOnly bool
+	// discover: look for the other coding agents of the computer too. Off when
+	// the command line named what to run.
+	discover bool
 	// agentUnavailable is set when the agent backend would not start: run then serves the
 	// connectors (and the browser) anyway and says so in its hello.
 	agentUnavailable string
 	opencodeBin      string
 	opencodeConfig   string
-	acpCommand       string
-	machineName      string
-	port             int
-	noRefreshModels  bool
+	// ownStore gives opencode a database of galopin's: set for one that is only
+	// discovered. Once there is one it stays in use.
+	ownStore bool
+	// issuedConfig is the opencode.json enroll wrote for this pairing, "" when none.
+	issuedConfig    string
+	acpCommand      string
+	machineName     string
+	port            int
+	noRefreshModels bool
 	// pairCode is GALOPIN_PAIR_CODE, taken out of the environment (pair_code.go).
 	pairCode string
 }
@@ -154,9 +167,32 @@ func runRun(args []string) error {
 		}
 	}
 
+	opts.discover = looksForAgents(fs, &opts)
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
 	return runAgent(ctx, &opts)
+}
+
+// looksForAgents: a command line that names what to run gets that and nothing
+// else.
+func looksForAgents(fs *flag.FlagSet, opts *runOptions) bool {
+	named := opts.noShim || opts.backendKind != "" || opts.connectorsOnly
+	fs.Visit(func(f *flag.Flag) {
+		named = named || f.Name == "acp-command" || f.Name == "opencode-bin"
+	})
+	return !named
+}
+
+// absoluteRunPaths makes --creds and --state-dir absolute, as the checks on what the
+// agent may reach compare absolute paths (ownPaths, machineProtected). "" stays "".
+func absoluteRunPaths(creds, stateDir string) (string, string, error) {
+	creds, err := filepath.Abs(creds)
+	if err != nil || stateDir == "" {
+		return creds, "", err
+	}
+	stateDir, err = filepath.Abs(stateDir)
+	return creds, stateDir, err
 }
 
 func logf(format string, args ...any) {
@@ -182,10 +218,14 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		}
 		credsPath = path
 	}
+	credsPath, stateDirFlag, err := absoluteRunPaths(credsPath, opts.stateDir)
+	if err != nil {
+		return err
+	}
 	// A machine revoked earlier also had its tokens cleared from the
 	// credential file (revokeRefreshToken), which loadCredentials refuses:
 	// say "revoked", not "bad credential file".
-	if revokedAt(opts.stateDir, credsPath) {
+	if revokedAt(stateDirFlag, credsPath) {
 		fmt.Fprint(os.Stderr, revokedHelp)
 		return nil
 	}
@@ -207,8 +247,10 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	// A copy: runAgent is also called by tests with a shared options value.
 	runOpts := *opts
 	opts = &runOpts
+	opts.stateDir = stateDirFlag
 	opts.backendKind = resolveBackendKind(opts.backendKind, opts.connectorsOnly, creds)
 	opts.credsPath = credsPath
+	opts.issuedConfig = creds.OpencodeConfig
 	if opts.backendKind == "" || opts.backendKind == "opencode" {
 		var warning string
 		opts.opencodeConfig, warning = resolveOpencodeConfig(opts.opencodeConfig, creds)
@@ -300,35 +342,25 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		logf("shim listening on http://%s", addr)
 	}
 
+	// The engine of the pairing, "" for a connectors-only machine or a custom
+	// ACP agent. In a container (Docker computers, cloud environments) it stays
+	// the only one.
+	paired := ""
+	switch opts.backendKind {
+	case "", "opencode":
+		paired = engineOpencode
+	case backendGoose, backendVibe:
+		paired = opts.backendKind
+	}
+	discover := opts.discover && paired != "" && !inContainerForAgents()
+
 	// A model added to the gateway since enroll shows up without a re-enroll:
-	// refreshed before opencode starts, because it reads its config once.
-	// Only the file enroll recorded, and only when it is the one in use: an
-	// explicit --opencode-config (a mock LLM in tests, say) is not ours to
-	// rewrite, and --no-shim means there is no gateway in the picture.
-	if !opts.noRefreshModels && !opts.noShim && (opts.backendKind == "" || opts.backendKind == "opencode") &&
-		creds.OpencodeConfig != "" && opts.opencodeConfig == creds.OpencodeConfig {
+	// refreshed before the agent starts, because it reads its config once.
+	// (With discovery each agent is refreshed as it is started.)
+	if !discover {
 		// A copy: the shim's refresh loop owns creds from here on.
-		snapshot := *creds
-		refreshModelsAtStart(ctx, &snapshot, sh.Token)
-	}
-
-	// goose reads its config once at start, too: rewrite it from a fresh model
-	// list (best effort; a failure keeps the config as it is).
-	if opts.backendKind == backendGoose && !opts.noRefreshModels && !opts.noShim {
-		snapshot := *creds
-		refreshGooseAtStart(ctx, &snapshot, credsPath, sh.Token)
-	}
-
-	// Vibe reads its config once at start, too.
-	if opts.backendKind == backendVibe && !opts.noRefreshModels && !opts.noShim {
-		snapshot := *creds
-		refreshVibeAtStart(ctx, &snapshot, credsPath, sh.Token)
-		if pol.OwnProviders() {
-			go refreshVibeOwnModelsLoop(ctx, vibeHomeFor(credsPath), vibeOwnModelsEvery, func(ctx context.Context) error {
-				_, err := refreshVibeConfig(ctx, &snapshot, credsPath, sh.Token)
-				return err
-			})
-		}
+		refreshAtStart(ctx, paired, opts, *creds, credsPath, pol, sh)
+		keepVibeOwnModels(ctx, paired, opts, *creds, credsPath, pol, sh)
 	}
 
 	if opts.backendKind == backendNone {
@@ -344,23 +376,85 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		ignoreUnpinnedProjectConfig(&pol, opts.opencodeConfig, logf)
 	}
 	live := policy.NewLive(pol.Permission)
-	back, err := startBackend(ctx, opts, stateDir, pol, live, logf)
+	// Watched from here, so that a deny added while an agent is waited for holds
+	// when one is found. built is the machine, once there is one to tell.
+	var (
+		built     atomic.Pointer[machine]
+		tightened atomic.Bool
+	)
+	applyTightening := func() {
+		if mc := built.Load(); mc != nil && tightened.Swap(false) {
+			mc.policyTightened(ctx, policy.Change{Tightened: true})
+		}
+	}
+	go watchPolicy(ctx, filepath.Join(stateDir, policyFileName), live, policyPollEvery, func(ch policy.Change) {
+		logf("permissions: policy tightened (local deny or safe dirs: %v)", ch.Tightened)
+		if ch.Tightened {
+			tightened.Store(true)
+			applyTightening()
+		}
+	})
+	// Its own context: a start under way is given up when the link ends.
+	agentCtx, cancelAgents := context.WithCancel(ctx)
+	defer cancelAgents()
+	agents := newAgentHost(stateDir, paired)
+	agents.discovering = discover
+	agents.skill = func(engine string, b runningBackend) bool {
+		return delegationSkillFor(engine, credsPath, pol.AgentToolsAllowed() && b.Capabilities().AgentTools)
+	}
+	var back runningBackend
+	if discover {
+		if err := pinProfileEngines(stateDir, paired); err != nil {
+			logf("warning: the delegate profiles were left as they are: %v", err)
+		}
+		starter := &agentStarter{opts: *opts, creds: *creds, credsPath: credsPath, stateDir: stateDir, pol: pol, live: live, sh: sh, paired: paired}
+		agents.start = starter.start
+		if back = agents.boot(agentCtx); back == nil {
+			// Connectors and the browser are served meanwhile, and the agents
+			// looked for, so one installed later is picked up as it stands.
+			waiting := *opts
+			waiting.agents = agents
+			waiting.agentUnavailable = "no coding agent on this computer could be started: galopin keeps looking, and the log there says why"
+			logf("warning: %s", waiting.agentUnavailable)
+			wctx, found := context.WithCancel(ctx)
+			first := make(chan runningBackend, 1)
+			go func() {
+				b := agents.waitFirst(wctx, agentCtx)
+				first <- b
+				if b != nil {
+					found()
+				}
+			}()
+			werr := runConnectorsOnly(wctx, &waiting, creds, credsPath, stateDir, mcpPath, cereaOrigin, machineID, machineName, sh, pol)
+			found()
+			if back = <-first; back == nil || werr != nil || ctx.Err() != nil {
+				cancelAgents()
+				agents.stop()
+				return werr
+			}
+		}
+	} else if back, err = startBackend(agentCtx, opts, stateDir, pol, live, logf); err == nil {
+		agents.adopt(paired, back)
+		logf("%s started (backend %s %s)", opts.backendKind, back.ID(), back.Version())
+	}
 	if err != nil {
 		// A missing or broken agent must not take the connectors and the browser down with it:
 		// serve them, say so, and let Cerea see a machine with no agent backend.
 		warning := "agent sessions unavailable: " + err.Error() + ". Install opencode (https://opencode.ai/install) or run 'galopin run --connectors-only' to silence this"
 		logf("warning: %s", warning)
 		opts.agentUnavailable = warning
+		cancelAgents()
+		agents.stop()
+		if paired != "" && !discover {
+			agents.fail(paired)
+			opts.agents = agents
+		}
 		return runConnectorsOnly(ctx, opts, creds, credsPath, stateDir, mcpPath, cereaOrigin, machineID, machineName, sh, pol)
 	}
-	logf("%s started (backend %s %s)", opts.backendKind, back.ID(), back.Version())
 
 	mat := sessions.New(back, pol)
 	mat.UseLive(live)
 	sh.setSessionTag(sessionTagFunc(mat))
-	if ab, ok := back.(*backendacp.Backend); ok && opts.backendKind == backendGoose {
-		sh.setUsageSink(gooseUsageSink(ab, gooseProviderPath(filepath.Join(gooseRootFor(credsPath), "config"))))
-	}
 	if err := mat.Start(ctx); err != nil {
 		return fmt.Errorf("subscribing to %s: %w", back.ID(), err)
 	}
@@ -371,12 +465,20 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	}
 
 	mc := newMachine(reg, back, mat, pol)
+	mc.agents = agents
+	mc.installAgentTools() // again: with discovery, for the agents still to come
+	mc.wireUsage = func(b backend.Backend) {
+		if ab, ok := b.(*backendacp.Backend); ok && agents.engineOf(b) == engineGoose {
+			sh.setUsageSink(gooseUsageSink(ab, gooseProviderPath(filepath.Join(gooseRootFor(credsPath), "config"))))
+		}
+	}
+	mc.wireUsage(back)
 	mc.gateway = sh
 	mc.upgradeSelf = selfUpgrade(credsPath)
 	mc.credsPath = credsPath
 	mc.policyPath = filepath.Join(stateDir, policyFileName)
 	home, _ := os.UserHomeDir()
-	mc.protected = decide.NewProtected(home, stateDir, gooseRootFor(credsPath), vibeHomeFor(credsPath), mcpPath)
+	mc.protected = machineProtected(home, stateDir, credsPath, creds.OpencodeConfig, mcpPath)
 	mc.ownPaths = append(ownPaths(stateDir, credsPath, mcpPath), issuedSecretFiles(creds)...)
 	auditLog, err := newAuditLogger(stateDir)
 	if err != nil {
@@ -390,13 +492,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	if err := mc.AttachBrowserStage(stateDir); err != nil {
 		logf("browser staging is off: %v", err)
 	}
-	if d, ok := back.(interface{ DroppedBroadExceptions() []string }); ok {
-		for _, x := range d.DroppedBroadExceptions() {
-			logf("permissions: dropped a saved approval that allowed every edit (%s); it asks again, one file at a time", x)
-			sess, perm, _ := strings.Cut(x, " ")
-			auditLog.permissionSavedDropped(sess, perm)
-		}
-	}
+	mc.auditDroppedExceptions(back)
 	// The machine's local MCP connectors (mcp.json, PROTOCOL.md §10): served
 	// whenever the file exists, whatever the backend.
 	connectors := mc.startConnectors(stateDir, mcpPath)
@@ -410,6 +506,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	if mcpSrv != nil {
 		defer mcpSrv.Close()
 	}
+	mc.mcpSrv = mcpSrv
 	startLocalAgentEndpoint(ctx, stateDir, &localAgentSource{hub: connectors, calls: func() machineCaller {
 		if mc.lnk == nil {
 			return nil
@@ -420,20 +517,9 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	// logged, audited and filed in status.json at every start (and carried
 	// on every hello by buildHello). The files are the user's, never edited.
 	reportModelPins(scanModelPins(pol), auditLog, sh)
-	go watchPolicy(ctx, filepath.Join(stateDir, policyFileName), live, policyPollEvery, func(ch policy.Change) {
-		logf("permissions: policy tightened (local deny or safe dirs: %v)", ch.Tightened)
-		mc.policyTightened(ctx, ch)
-	})
-	for _, w := range reg.List(true) {
-		sessList, err := back.ListSessions(ctx, w.Path)
-		if err != nil {
-			logf("warning: listing sessions for workspace %q (%s): %v", w.Name, w.Path, err)
-			continue
-		}
-		for _, s := range sessList {
-			mc.trackSession(w, s)
-		}
-	}
+	mc.trackBackend(ctx, back)
+	built.Store(mc)
+	applyTightening()
 
 	// An ask raised while galopin was down is still pending in the agent: decide
 	// it now like a live one (ADR 0097: fail safe, then answer on start).
@@ -446,7 +532,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		MachineName: machineName,
 		Cred:        sh,
 		Hello: func() link.Hello {
-			h := buildHello(back, effectiveUpgradePolicy(pol, mc.policyPath))
+			h := mc.hello(effectiveUpgradePolicy(pol, mc.policyPath))
 			h.PairingCode = pair.code
 			return h
 		},
@@ -473,8 +559,20 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	defer stopForwarding()
 	eventsDone := startForwarding(forwardCtx, func(c context.Context) { forwardEvents(c, mat, lnk, mc.observeEvent) })
 
+	var others *sync.WaitGroup
+	agents.changed = func() { mc.agentsChanged(agentCtx) }
+	go agents.watch(agentCtx)
+	if discover {
+		agents.attach = mc.attach
+		others = agents.startRest(agentCtx)
+	}
 	if mc.agentTools != nil {
-		go mc.agentTools.recover(ctx) // reports a delegate finished while galopin was down
+		go func() {
+			if others != nil {
+				others.Wait() // a delegate may be another agent's
+			}
+			mc.agentTools.recover(ctx) // reports a delegate finished while galopin was down
+		}()
 	}
 
 	linkErr := make(chan error, 1)
@@ -500,9 +598,8 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	if shimServer != nil {
 		_ = shimServer.Shutdown(shutdownCtx)
 	}
-	if err := back.Stop(); err != nil {
-		logf("stopping %s: %v", back.ID(), err)
-	}
+	cancelAgents()
+	agents.stop()
 	// After the shim is down, so no refresh can rotate the token under us.
 	if revoked {
 		revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), 15*time.Second)
@@ -539,19 +636,35 @@ type runningBackend interface {
 	Stop() error
 }
 
+// machineProtected is what no session on this computer may reach: galopin's state and
+// engine folders, and the two files of this pairing that can lie outside them, the
+// credentials (--creds) and the opencode.json enroll wrote (--output). Those two are
+// listed as files, so what lies beside them stays open.
+func machineProtected(home, stateDir, credsPath, issuedConfig string, extra ...string) decide.Protected {
+	own := []string{gooseRootFor(credsPath), vibeHomeFor(credsPath), credsPath, issuedConfig, agentOpencodeConfigFor(credsPath)}
+	return decide.NewProtected(home, stateDir, append(own, extra...)...)
+}
+
 // startBackend builds and starts whichever concrete backend --backend
 // selects (PROTOCOL.md §2: opencode is the default, richer implementation;
 // acp is the generic adapter any ACP agent can be plugged in behind).
 func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol policy.Policy, live *policy.Live, logf func(string, ...any)) (runningBackend, error) {
 	home, _ := os.UserHomeDir()
-	protect := diffProtect(decide.NewProtected(home, stateDir, gooseRootFor(opts.credsPath), vibeHomeFor(opts.credsPath)))
+	protect := diffProtect(machineProtected(home, stateDir, opts.credsPath, opts.issuedConfig))
 	switch opts.backendKind {
 	case "", "opencode":
 		// galopin's own agent-coordination tools are installed unless the
 		// machine's policy opts out; denied leaves OPENCODE_CONFIG_DIR alone.
 		toolsDir := agentToolsDir(pol, stateDir)
+		db := opencodeDB(stateDir, opts.ownStore)
+		if db == "" {
+			if err := os.WriteFile(filepath.Join(stateDir, sharedOpencodeMark), nil, 0o600); err != nil {
+				logf("warning: %v", err)
+			}
+		}
 		ocBackend := backendopencode.New(backendopencode.Config{
 			Bin:         opts.opencodeBin,
+			DB:          db,
 			ConfigPath:  opts.opencodeConfig,
 			OverlayPath: filepath.Join(stateDir, "opencode-overlay.json"),
 			// opencode's own temp dir, emptied on every (re)start: its binary
@@ -560,8 +673,9 @@ func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol po
 			// inherits it (opencodetmp.go).
 			TmpDir:   opencodeTmpDir(stateDir),
 			StateDir: stateDir,
-			// A repo's own opencode config is off unless the machine opted in.
-			ProjectConfig: pol.ProjectConfigAllowed(),
+			// A project's own opencode config loads, except where the policy keeps it off.
+			ProjectConfig:   pol.ProjectConfigAllowed(),
+			UnpinnedProject: pol.UnpinnedProject,
 			// Background subagents need the experimental env flag, only when
 			// the machine allows background subagents (enroll's default; --no-background-subagents turns it off).
 			BackgroundSubagents: pol.BackgroundSubagentsAllowed(),
@@ -574,6 +688,7 @@ func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol po
 			Logf:        func(format string, args ...any) { logf(format, args...) },
 		})
 		if err := ocBackend.Start(ctx); err != nil {
+			_ = ocBackend.Stop() // it goes on retrying otherwise
 			return nil, fmt.Errorf("starting opencode: %w", err)
 		}
 		return ocBackend, nil
@@ -596,6 +711,7 @@ func startBackend(ctx context.Context, opts *runOptions, stateDir string, pol po
 			Logf:    func(format string, args ...any) { logf(format, args...) },
 		})
 		if err := acpBackend.Start(ctx); err != nil {
+			_ = acpBackend.Stop()
 			return nil, fmt.Errorf("starting acp agent %q: %w", opts.acpCommand, err)
 		}
 		return acpBackend, nil
@@ -645,21 +761,10 @@ const (
 func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 	caps := back.Capabilities()
 	h := buildHelloBase(pol)
-	h.Backends = []link.BackendInfo{{
-		ID:      back.ID(),
-		Version: back.Version(),
-		Capabilities: map[string]bool{
-			"diff": caps.Diff, "children": caps.Children, "usage": caps.Usage,
-			"compact": caps.Compact, "images": caps.Images, "files": caps.Files,
-			"worktrees": caps.Worktrees, "unrevert": caps.Unrevert, "fork": caps.Fork,
-			"questions": caps.Questions, "revert": caps.Revert, "revertFiles": caps.RevertFiles, "revertPreview": caps.RevertPreview,
-			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
-			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
-			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
-			"scheduleTools": caps.ScheduleTools, "scheduleAgain": caps.ScheduleAgain, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
-		},
-	}}
+	h.Backends = []link.BackendInfo{backendInfo(back)}
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{
+		// agents: the agents.* ops, and profiles that name their agent.
+		"agents": true,
 		// fileWrite: this build implements files.write.
 		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "fileTransfer": true, "folderDownload": true, "browserStage": true, "terminal": terminal.Supported,
 		// Delegate profiles (PROTOCOL.md §6): the profiles.list/set ops, with
@@ -693,6 +798,25 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		"runTools": true,
 	}}
 	return h
+}
+
+// backendInfo is one agent's row of hello.backends.
+func backendInfo(back backend.Backend) link.BackendInfo {
+	caps := back.Capabilities()
+	return link.BackendInfo{
+		ID:      back.ID(),
+		Version: back.Version(),
+		Capabilities: map[string]bool{
+			"diff": caps.Diff, "children": caps.Children, "usage": caps.Usage,
+			"compact": caps.Compact, "images": caps.Images, "files": caps.Files,
+			"worktrees": caps.Worktrees, "unrevert": caps.Unrevert, "fork": caps.Fork,
+			"questions": caps.Questions, "revert": caps.Revert, "revertFiles": caps.RevertFiles, "revertPreview": caps.RevertPreview,
+			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
+			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
+			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
+			"scheduleTools": caps.ScheduleTools, "scheduleAgain": caps.ScheduleAgain, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
+		},
+	}
 }
 
 // buildHelloBase is the part of the hello both kinds of machine send: who
@@ -749,10 +873,6 @@ func modelPinWarnings(pol policy.Policy) []string {
 	return out
 }
 
-// loadOrMintMachineID reads a persisted machine id, or mints and saves one
-// (PROTOCOL.md §3: "generated once, persisted in the agent state dir; a
-// re-enroll mints a new one" — here, deleting this file is what stands in
-// for that until enroll itself grows a --state-dir to write it into).
 // revokedAt reports whether the state dir run would use (stateDir, or the
 // credential file's own directory) holds a revoked marker for its current
 // machine id. It never mints an id.
@@ -766,6 +886,10 @@ func revokedAt(stateDir, credsPath string) bool {
 	return id != "" && revokedMarkerMatches(stateDir, id)
 }
 
+// loadOrMintMachineID reads a persisted machine id, or mints and saves one
+// (PROTOCOL.md §3: "generated once, persisted in the agent state dir; a
+// re-enroll mints a new one" — here, deleting this file is what stands in
+// for that until enroll itself grows a --state-dir to write it into).
 func loadOrMintMachineID(path string) (string, error) {
 	body, err := fsutil.ReadFileOrEmpty(path)
 	if err != nil {
@@ -967,7 +1091,7 @@ func runConnectorsOnly(ctx context.Context, opts *runOptions, creds *credentials
 		return err
 	}
 	defer auditLog.Close()
-	mc := &machine{pol: pol}
+	mc := &machine{pol: pol, agents: opts.agents}
 	mc.upgradeSelf = selfUpgrade(credsPath)
 	mc.credsPath = credsPath
 	mc.policyPath = filepath.Join(stateDir, policyFileName)
@@ -983,12 +1107,13 @@ func runConnectorsOnly(ctx context.Context, opts *runOptions, creds *credentials
 	if !connectors.Configured() {
 		logf("no %s yet: create %s to offer MCP servers to the chat (docs: local connectors)", mcpConfigFileName, mcpPath)
 	}
-	startLocalAgentEndpoint(ctx, stateDir, &localAgentSource{hub: connectors, calls: func() machineCaller {
+	stopEndpoint := startLocalAgentEndpoint(ctx, stateDir, &localAgentSource{hub: connectors, calls: func() machineCaller {
 		if mc.lnk == nil {
 			return nil
 		}
 		return mc.lnk
 	}})
+	defer stopEndpoint() // its port is free again when this returns
 
 	cfg := link.Config{
 		CereaOrigin: cereaOrigin,
@@ -996,7 +1121,11 @@ func runConnectorsOnly(ctx context.Context, opts *runOptions, creds *credentials
 		MachineName: machineName,
 		Cred:        sh,
 		Hello: func() link.Hello {
-			return connectorsHello(effectiveUpgradePolicy(pol, mc.policyPath), opts.agentUnavailable)
+			h := connectorsHello(effectiveUpgradePolicy(pol, mc.policyPath), opts.agentUnavailable)
+			if mc.agents != nil {
+				h.Machine.Capabilities["agents"] = true
+			}
+			return h
 		},
 		Handler: mc,
 		Mcp:     mc,
@@ -1125,6 +1254,9 @@ func diffProtect(pr decide.Protected) filediff.Protect {
 		return sensitive
 	}
 }
+
+// inContainerForAgents is inContainer, replaced by tests that look for agents in one.
+var inContainerForAgents = inContainer
 
 // inContainer reports whether galopin runs inside a Docker or Podman container.
 func inContainer() bool {

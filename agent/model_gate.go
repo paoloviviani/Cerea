@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"galopin/internal/backend"
 	"galopin/internal/policy"
 )
 
@@ -13,11 +14,11 @@ import (
 // bare aliases, goose) has its models stamped with that provider, so the offer, not the
 // id, says they are gateway models. IsGatewayModel is the one predicate both halves use.
 // An id the offer does not list is refused.
-func (mc *machine) modelAllowed(ctx context.Context, dir, id string) bool {
+func (mc *machine) modelAllowed(ctx context.Context, back backend.Backend, dir, id string) bool {
 	if mc.pol.OutsideModelsAllowed() || policy.IsGatewayModel(id, "") {
 		return true
 	}
-	offered, _, err := mc.offeredModels(ctx, dir)
+	offered, _, err := mc.offeredModels(ctx, back, dir)
 	if err != nil {
 		return false
 	}

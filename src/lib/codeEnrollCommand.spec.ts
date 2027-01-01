@@ -94,7 +94,7 @@ describe("buildEnrollCommand", () => {
 	});
 
 	it("never prints --allow-auto-accept: the selector replaced it", () => {
-		const command = buildEnrollCommand({ ...BASE_OPTIONS, allowTerminal: true });
+		const command = buildEnrollCommand({ ...BASE_OPTIONS });
 		expect(command).not.toContain("auto-accept");
 	});
 
@@ -117,38 +117,29 @@ describe("buildEnrollCommand", () => {
 		expect(command).not.toContain("--client-id");
 	});
 
-	it("terminals are on by default: --no-terminal only when turned off, last line of enroll", () => {
-		const on = buildEnrollCommand(BASE_OPTIONS);
-		const off = buildEnrollCommand({ ...BASE_OPTIONS, allowTerminal: false });
+	it("with keepBilling names no payer, so a computer paired before keeps its own", () => {
+		const command = buildEnrollCommand({ ...BASE_OPTIONS, keepBilling: true });
+		expect(command).not.toContain("group");
+		expect(command).toContain("--cerea");
+	});
 
-		expect(on).not.toContain("terminal");
-		expect(off).toContain(
-			`  --cerea 'https://cerea.example.org/chat' \\\n  --default-group \\\n  --no-terminal &&\n${GALOPIN_BIN} run`
+	it("a named group prints --group for it, on its own line, in place of --default-group", () => {
+		const command = buildEnrollCommand({ ...BASE_OPTIONS, group: "lab" });
+		expect(command).toContain(
+			`  --cerea 'https://cerea.example.org/chat' \\\n  --group 'lab' &&\n${GALOPIN_BIN} run`
 		);
+		expect(command).not.toContain("--default-group");
 	});
 
-	it("adds --allow-project-config only when asked, after the terminal flag", () => {
-		const off = buildEnrollCommand(BASE_OPTIONS);
-		const on = buildEnrollCommand({
-			...BASE_OPTIONS,
-			allowProjectConfig: true,
-			allowTerminal: false,
-		});
-
-		expect(off).not.toContain("--allow-project-config");
-		expect(on).toContain("--allow-project-config");
-		expect(on.indexOf("--no-terminal")).toBeLessThan(on.indexOf("--allow-project-config"));
-	});
-
-	it("a value stays on its flag's line: a custom client id, then --no-terminal", () => {
+	it("a value stays on its flag's line: a custom client id, then the next flag", () => {
 		const command = buildEnrollCommand({
 			...BASE_OPTIONS,
 			clientId: "custom-client",
-			allowTerminal: false,
+			allowOpencodeProvider: true,
 			explicit: true,
 		});
 		expect(command).toContain(
-			"  --client-id 'custom-client' \\\n  --default-group \\\n  --no-terminal"
+			"  --client-id 'custom-client' \\\n  --default-group \\\n  --allow-opencode-provider"
 		);
 	});
 
@@ -217,6 +208,17 @@ describe("the goose engine", () => {
 		expect(
 			buildEnrollCommand({ ...BASE_OPTIONS, engine: "opencode", installOpencode: true })
 		).toContain("install.sh' | sh -s -- --engine opencode --with-opencode &&");
+	});
+
+	it("asks for the computer's own agents with auto, and installs nothing by flag", () => {
+		const options = { ...BASE_OPTIONS, engine: "auto" as const, installOpencode: true };
+		const command = buildEnrollCommand(options);
+		expect(command).toContain("install.sh' | sh -s -- --engine auto &&");
+		expect(command).toContain("  --engine auto \\\n");
+		// The explicit form is for an older galopin, which knows no `auto`.
+		const older = buildEnrollCommand({ ...options, explicit: true });
+		expect(older).toContain("sh -s -- --engine opencode --with-opencode &&");
+		expect(older).not.toContain("auto");
 	});
 
 	it("names no engine when nobody chose one, so the computer keeps its own", () => {
@@ -291,10 +293,10 @@ describe("buildDockerCommand", () => {
 			...BASE_OPTIONS,
 			engine: "opencode" as const,
 			clientId: "my-client",
-			allowProjectConfig: true,
+			allowOpencodeProvider: true,
+			group: "lab",
 			workspaceRoots: ["/my projects/*"],
 			fileDeny: ["**/.env"],
-			maxTerminals: 3,
 		};
 		const flagsOf = (text: string, marker: string) =>
 			text

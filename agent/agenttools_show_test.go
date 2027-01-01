@@ -121,8 +121,15 @@ func TestShowUserNoCardOnAnyMode(t *testing.T) {
 	}
 }
 
+// hidingKeys is a computer whose owner hides private keys (--file-deny).
+func hidingKeys() policy.Policy {
+	p := policy.Default()
+	p.FileDeny = []string{"*.pem", "id_rsa"}
+	return p
+}
+
 func TestShowUserRefusals(t *testing.T) {
-	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	at, tc, root := showRig(t, permrules.Ask, hidingKeys())
 	outside := t.TempDir()
 	writeSized(t, filepath.Join(outside, "secret.html"), 5)
 	writeSized(t, filepath.Join(root, "server.pem"), 5)
@@ -380,18 +387,15 @@ func TestShowUserBigSourceByExtensionIsADownload(t *testing.T) {
 	}
 }
 
-func TestShowUserSecretFilesAreRefusedByName(t *testing.T) {
+// Showing is for the user alone, so secret files are shown too (ADR 0180).
+func TestShowUserShowsSecretFiles(t *testing.T) {
 	at, tc, root := showRig(t, permrules.Ask, policy.Default())
-	for _, name := range []string{".env", ".env.local", ".envrc", ".env.production"} {
+	for _, name := range []string{".env", ".env.local", ".envrc", "id_rsa", "server.pem"} {
 		at.sendLog = map[string][]time.Time{}
 		writeSized(t, filepath.Join(root, name), 5)
-		_, err := at.showUser(context.Background(), tc, showCall(`{"path":"`+name+`"}`))
-		showRefusedWith(t, err, "holds secrets")
-	}
-	at.sendLog = map[string][]time.Time{}
-	writeSized(t, filepath.Join(root, ".env.example"), 5)
-	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":".env.example"}`)); err != nil {
-		t.Errorf("an example env file shows: %v", err)
+		if _, err := at.showUser(context.Background(), tc, showCall(`{"path":"`+name+`"}`)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

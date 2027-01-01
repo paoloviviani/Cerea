@@ -96,8 +96,20 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   own label and text (never a field's value), and a failed read is `metaUnknown` (a commit). These
   calls are not gated and never reach the transcript. It does not use the page's `Element`,
   `Document` or `Node` globals (libraries replace them): getters and methods are looked up on the
-  node's own prototype chain. A page that patches its own prototypes can
-  lie to them; the machine's `allowedTools` is the only runtime-side limit.
+  node's own prototype chain. A page that patches its own prototypes can lie to them; the machine's
+  `allowedTools` is the only runtime-side limit.
+- **What a click lands on.** The facts follow the point Playwright clicks: the element is scrolled into
+  view, its boxes are cut to the window, and the middle of the first with any area is taken. An
+  inline element's boxes are those of its contents, one by one (text runs, blocks, a shadow root's or a
+  slot's children), and its own box only when it holds nothing. The
+  submit control is looked for from what is drawn there, else from the innermost link, control or
+  label inside whose box holds that point. When the target has no `href` of its own, the nearest `a`
+  between that point and the target gives the address, its host, `download` and nothing else. A
+  `data-method` or `data-turbo-method` of `post`, `put`, `patch` or `delete` on the nearest `a` or
+  `button` counts as a submit (`dataMethod`). An SVG link's `xlink:href` is read too. A link's host is
+  read from its resolved address (`linkDomain`); an address too long to carry is cut, and a digest of
+  the whole one (`linkPrint`, `actionPrint`, `documentPrint`) is what the recheck compares, with no
+  "Allow again in this task".
 - **An element that is not there never asks** (ADR 0131, amended). When the fact read is answered with
   "Ref … not found", a selector that matches nothing or several elements, or an open dialog
   (`NOT_THERE`), the action would get the same answer, so the call is refused with Cerea's own words
@@ -114,6 +126,10 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   read-only or `onclick` field: its name decides then. Enter on a list that takes no typing asks. Enter on a suggestion the field marks as highlighted
   (`picksOption`) is judged by the suggestion's name; in a form, or when the suggestion holds a
   link, it still asks.
+- **What the call's arguments add.** `browser_click` with `Alt` on a link is a `download`.
+  `browser_navigate` and `browser_tabs new` take an address with no scheme, which Cerea completes as
+  the pinned @playwright/mcp does (`navigationAddress`; `checkUrlAndNavigate` there) before the deny
+  list, the card and the digest see it. Keep the two the same when the pin moves.
 - **Decision.** The call becomes a `BrowserAction` and `classifyAction` and `decide` run unchanged,
   with `browserSettings().rules` and `ceilingOf(policy)`. What has no `BrowserAction` (script, drag,
   dialog, upload by path, closing a tab) goes straight to `decide` with the reasons `script`,
@@ -131,7 +147,7 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   never tokens, ids or typed text; capped), read from the element's own document
   (`location.href` in `FACTS_FUNCTION`); not offered or honoured when that is unknown, the element is not in
   the top frame, or its origin is not the page's, or for an element that may submit a form the facts
-  cannot name (a button in a shadow root). A navigation to a new site: the target's full origin. A
+  cannot name (a button in a shadow root). A
   dialog: the message, read whole (`parseDialog`), else no offer. It isn't offered when the button,
   question or page looks like it is about money (word lists in en, it, es, fr, de, so never complete:
   `mentionsMoney` on name, title or hint, form label and message; a checkout, payment or cart word in the host,
@@ -156,12 +172,20 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   as a search, and its button is judged. "Cancel" with a subscription, account, order, booking,
   contract, flight, meeting and the like still asks anywhere (`nameMeansCommit`). `browser-runtime/`
   keeps the old list, where "Cancel" and "Apply" ask anywhere too.
-- **Where a link leads.** A link leaves (`new-domain`) only when it is another site than both the tab's
-  and the element's own document's, and is not a plain `#anchor` of it; those two exceptions hold only
-  when the link opens in place (its `target`, else the `<base target>`, is empty or `_self`). The deny
-  list sees its host either way. A `verb`, `submit` or `download` click whose link goes to another site
-  carries it as `targetHost`: the deny list applies and the card names it, and an allow list must cover
-  both sites.
+- **Opening another site** is a read, whatever the address holds: a navigation, a new tab and a link,
+  in every approval mode and in scheduled runs. `targetHost` carries the host, so the deny list refuses
+  a listed one; nothing else limits where the browser goes, and an address can carry text from the chat
+  to another site with no card. Only a form sent to another site asks (`new-domain`), a search
+  included; on a page with no address the form is compared with the last site, else the element's
+  document, and asks when neither is known. A non-web address is `bad-url`. A download asks when the
+  element is marked as one; a page or link that answers with a file downloads it unasked.
+- **Where a link leads.** A click whose link goes to another site carries its host as `targetHost`. If
+  the click also commits (`verb`, `submit` or `download`), the card names it and an allow list must
+  cover both sites.
+- **What the deny list sees.** The tab's host, `targetHost`, and `reaches`: the link's host, the
+  form's and a frame's own, whenever one differs from the tab's host, within the same site too. Only
+  the deny check reads `reaches`. A form's host is left out for Space in a text field, and for Enter on
+  a link that would not send it. It checks the address asked for, not where a site then redirects.
 - **Uploads from the conversation (staging).** `browser_file_upload` and `browser_drop` take paths
   on the machine. Playwright MCP refuses any path outside its output folder (`--output-dir`), so it is only ever
   given a staged copy. An entry of `paths` is a path on the computer (it must be inside a folder the user

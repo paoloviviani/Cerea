@@ -188,7 +188,7 @@ func TestCancelWithBackgroundEndsCommandsParentsFirst(t *testing.T) {
 	r.background("caller", 1, 0)
 	r.background("grandkid", 1, 0)
 	var log []string
-	r.mc.back = stopperBackend{Backend: r.cb, busy: map[string]bool{"caller": true, "grandkid": true}, log: &log}
+	r.mc.useBack(stopperBackend{Backend: r.cb, busy: map[string]bool{"caller": true, "grandkid": true}, log: &log})
 	cancel := func(args map[string]any) string {
 		log = nil
 		raw, _ := json.Marshal(args)

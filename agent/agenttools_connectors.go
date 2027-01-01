@@ -86,7 +86,7 @@ type connectorList struct {
 }
 
 func (at *agentTools) connectorGate(tc *toolCaller, list bool) (permrules.Action, error) {
-	rh, ok := at.mc.back.(backend.RuleHost)
+	rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost)
 	if !ok {
 		return permrules.Ask, nil
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -33,11 +34,14 @@ type mcpGate struct {
 // call has no call id the machine can match to the agent's own.
 var mcpCallSeq atomic.Uint64
 
-// startMCP starts the MCP server when the backend hands its agents MCP
-// servers (backend.MCPHost) and the machine's tools are on; nil otherwise.
+// startMCP starts the MCP server when an agent is handed its MCP servers
+// (backend.MCPHost) and the machine's tools are on; nil otherwise.
 func (mc *machine) startMCP() (*mcpGate, error) {
-	host, ok := mc.back.(backend.MCPHost)
-	if !ok || mc.agentTools == nil || !host.MCPCapable() {
+	discovering := mc.agents != nil && mc.agents.discovering
+	if mc.agentTools == nil || !discovering && !slices.ContainsFunc(mc.backs(), func(b backend.Backend) bool {
+		_, ok := mcpHostOf(b)
+		return ok
+	}) {
 		return nil, nil
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -54,8 +58,26 @@ func (mc *machine) startMCP() (*mcpGate, error) {
 			logf("mcp: server stopped: %v", err)
 		}
 	}()
-	host.SetMCPIssuer(g)
+	for _, b := range mc.backs() {
+		g.offer(b)
+	}
 	return g, nil
+}
+
+// mcpHostOf is the backend as one that takes galopin's MCP server, when it does.
+func mcpHostOf(b backend.Backend) (backend.MCPHost, bool) {
+	host, ok := b.(backend.MCPHost)
+	return host, ok && host.MCPCapable()
+}
+
+// offer hands the server to a backend that takes it; a nil gate offers nothing.
+func (g *mcpGate) offer(b backend.Backend) {
+	if g == nil {
+		return
+	}
+	if host, ok := mcpHostOf(b); ok {
+		host.SetMCPIssuer(g)
+	}
 }
 
 // Mint implements backend.MCPIssuer.

@@ -1,6 +1,13 @@
 import { dedupeLog } from "../shared/dedupe.ts";
 import { homeButtonVisible } from "../shared/home.ts";
-import type { AppState, Calls, FilesResult, GalopinInfo, ServerInfo } from "../shared/ipc.ts";
+import type {
+	AppState,
+	Calls,
+	Engine,
+	FilesResult,
+	GalopinInfo,
+	ServerInfo,
+} from "../shared/ipc.ts";
 
 declare global {
 	interface Window {
@@ -587,8 +594,8 @@ function renderGalopin() {
 	if (i.pairing !== "ok") addingAgents = false;
 	// Pairing sends the chosen engine, so the choice starts on the one this computer already uses
 	// (set again only when that changes, so the user's own choice stays).
-	if ((i.engine || "opencode") !== recordedEngine) {
-		recordedEngine = i.engine || "opencode";
+	if ((i.engine || "auto") !== recordedEngine) {
+		recordedEngine = i.engine || "auto";
 		const select = $<HTMLSelectElement>("p-engine");
 		if ([...select.options].some((o) => o.value === recordedEngine)) select.value = recordedEngine;
 	}
@@ -761,10 +768,8 @@ function pairArg() {
 	const arg = agent.checked
 		? {
 				agent: true,
-				engine: $<HTMLSelectElement>("p-engine").value as "opencode" | "goose" | "vibe",
+				engine: $<HTMLSelectElement>("p-engine").value as Engine,
 				defaultGroup: checked("p-default-group"),
-				noTerminal: checked("p-no-terminal"),
-				allowProjectConfig: checked("p-project-config"),
 				...(roots.length ? { workspaceRoots: roots } : {}),
 			}
 		: { agent: false };

@@ -146,14 +146,20 @@ export const snapshotElementSchema = z.object({
 	/** The resolved `action` of the form the element is in (or of its submit control). */
 	formActionUrl: z.string().max(4096).optional(),
 	/**
-	 * The host a form submits to (its resolved `action`), for a control that submits a form. A
-	 * submit whose action host is on another site is a commit that leaves the site.
+	 * The host a form submits to (its resolved `action`), for an element that is in a form. A
+	 * submit whose action host is on another site asks, with reason "new-domain".
 	 */
 	formActionHost: z.string().max(255).optional(),
-	/** Where the link opens: its `target`, else the document's `<base target>`. */
-	linkTarget: z.string().max(100).optional(),
-	/** The link's target domain, when it leaves the current one. */
+	/** The host of the link's resolved address, however long the address is. */
 	linkDomain: z.string().max(255).optional(),
+	/** The `data-method` or `data-turbo-method` of the element or one around it, when not "get". */
+	dataMethod: z.string().max(20).optional(),
+	/** A digest of the link's, form action's or document's address, when too long to carry whole. */
+	linkPrint: z.string().max(64).optional(),
+	actionPrint: z.string().max(64).optional(),
+	documentPrint: z.string().max(64).optional(),
+	/** The document's host, when its address is too long for `documentUrl`. */
+	documentHost: z.string().max(255).optional(),
 	/** The element downloads a file (a `download` attribute, or a file-type target). */
 	download: z.boolean().optional(),
 	disabled: z.boolean().optional(),
@@ -354,15 +360,12 @@ export type BrowserAction = z.infer<typeof browserActionSchema>;
  *   - `kind` is the action's `type`;
  *   - `ref` is the action's element ref, or "";
  *   - `value` is `fill`: the text, plus "\n#submit" when `submit` is set; `select`: the value;
- *     `press`: the normalised key; `navigate`: the url as given; `scroll`: direction, a colon,
+ *     `press`: the normalised key; `navigate`: the address the browser opens (`navigationAddress`); `scroll`: direction, a colon,
  *     amount or ""; `wait_for`: text or the ms as a string; `click`: ""; `upload`: the file's
  *     name, size and sha256 joined by "|" (`attach`), or "file:" and the path when Cerea has not
  *     resolved it;
  *   - `url` is the page's URL when the action runs, **without its fragment** (`#...`);
  *   - `name` is the element's accessible name as the runtime reports it in the snapshot, or "";
- *     (A page with no host, `about:blank`, is judged against the task's last real site, and with
- *     none every site is "new": only the task's first navigation from a blank start page, to
- *     its start address, is exempt, and the runtime gets a grant for it as for any new site.)
  *   - `reason`, `targetHost` and `download` are the facts that decided the action's class:
  *     the classification's `reason` ("submit", "verb", "download", "new-domain",
  *     "unknown-element", "bad-url") or "", its `targetHost` or "", and "1" when the element is

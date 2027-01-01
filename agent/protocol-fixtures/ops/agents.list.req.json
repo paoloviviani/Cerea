@@ -1,0 +1,13 @@
+{
+	"_meta": {
+		"spec": "\u00a76",
+		"direction": "C\u2192M",
+		"op": "agents.list"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "agents.list",
+		"args": {}
+	}
+}

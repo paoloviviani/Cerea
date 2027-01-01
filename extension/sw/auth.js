@@ -4,7 +4,7 @@
  * never logged and never reach a page.
  */
 
-import { isSecureUrl } from "../shared/url.js";
+import { isSecureUrl, originPattern } from "../shared/url.js";
 
 const KEY = "auth";
 const PENDING = "device";
@@ -12,6 +12,8 @@ const PENDING = "device";
 const MACHINES = "machines";
 const WANTED_SCOPES = "openid profile email groups offline_access";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+const NO_ACCESS =
+	"The browser no longer lets the extension reach the sign-in service. Allow access in the Cerea side panel.";
 /** Refresh at this share of the token's lifetime (PROTOCOL.md §3). */
 export const REFRESH_AT = 0.7;
 
@@ -227,6 +229,7 @@ export class Auth {
 			if (controller.signal.aborted) throw new AuthError("cancelled", "Cancelled.");
 			let response;
 			try {
+				await this.#requireAccess(pending.tokenEndpoint);
 				response = await this.#form(pending.tokenEndpoint, {
 					grant_type: DEVICE_GRANT,
 					device_code: pending.deviceCode,
@@ -387,6 +390,7 @@ export class Auth {
 		const generation = this.generation;
 		const credential = await this.credential();
 		if (!credential) throw new AuthError("signed_out", "Signed out.");
+		await this.#requireAccess(credential.tokenEndpoint);
 		const { status, body } = await this.#form(credential.tokenEndpoint, {
 			grant_type: "refresh_token",
 			refresh_token: credential.refreshToken,
@@ -457,6 +461,19 @@ export class Auth {
 			expiresAt: issuedAt + (Number(body.expires_in) || 300) * 1000,
 			machineId,
 		};
+	}
+
+	/**
+	 * Before a request that uses up what it sends (a refresh token, an approved device code).
+	 * Without the host permission the browser still sends a form POST but withholds the answer, so
+	 * the provider would replace a token that never arrives.
+	 *
+	 * @param {string} url
+	 */
+	async #requireAccess(url) {
+		if (!(await this.api.permissions.contains({ origins: [originPattern(url)] }))) {
+			throw new AuthError("no_access", NO_ACCESS);
+		}
 	}
 
 	/** @param {string} url @param {Record<string, string>} fields */

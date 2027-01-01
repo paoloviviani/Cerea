@@ -139,6 +139,9 @@ type SpawnedBy struct {
 	ComputerID string `json:"computerId,omitempty"`
 	Computer   string `json:"computer,omitempty"`
 	Hop        int    `json:"hop,omitempty"`
+	// Backend is the id of the agent that holds the marker, set where the
+	// markers of several are gathered.
+	Backend string `json:"-"`
 }
 
 // MessageSender is the origin of a session_send message: the sender's id and

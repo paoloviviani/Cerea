@@ -68,9 +68,10 @@ async function deleteUntracked(
 	link: MachineLink,
 	device: DeleteDevice,
 	sessionId: string,
-	wait: <T>(call: Promise<T>) => Promise<T>
+	wait: <T>(call: Promise<T>) => Promise<T>,
+	backend: string | undefined
 ): Promise<"deleted" | "gone"> {
-	const found = await lookUpSession(link, sessionId, wait);
+	const found = await lookUpSession(link, sessionId, wait, backend);
 	if (found.state === "gone") return "gone";
 	if (found.state !== "there") throw new OpError("backend", SESSION_NOT_KNOWN);
 	try {
@@ -92,7 +93,9 @@ export async function deleteCodeSession(
 	link: MachineLink,
 	device: DeleteDevice,
 	sessionId: string,
-	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call
+	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call,
+	/** The session's agent, when known. */
+	backend?: string
 ): Promise<"deleted" | "gone"> {
 	// Ends what the user chose for it (`relay/policy.ts`), whatever the computer answers: one that
 	// keeps the session must not keep its permissions.
@@ -107,7 +110,9 @@ export async function deleteCodeSession(
 		await sendDelete(link, device, sessionId, wait);
 	} catch (err) {
 		if (!isSessionAlreadyGone(err)) throw err;
-		outcome = isUntracked(err) ? await deleteUntracked(link, device, sessionId, wait) : "gone";
+		outcome = isUntracked(err)
+			? await deleteUntracked(link, device, sessionId, wait, backend)
+			: "gone";
 	}
 	const deviceId = device._id.toHexString();
 	agentFeedForget(deviceId, sessionId);

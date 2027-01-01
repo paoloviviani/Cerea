@@ -842,9 +842,12 @@ export class MachineLink {
 	}): Promise<Record<string, never>> {
 		return this.call("workspace.archive", args);
 	}
-	sessionList(
-		args: { workspaceId?: string; includeArchived?: boolean } = {}
-	): Promise<{ sessions: Session[]; complete?: boolean; fromMemory?: boolean }> {
+	sessionList(args: { workspaceId?: string; includeArchived?: boolean } = {}): Promise<{
+		sessions: Session[];
+		complete?: boolean;
+		fromMemory?: boolean;
+		unlisted?: string[];
+	}> {
 		return this.call("session.list", args);
 	}
 	sessionGet(args: { sessionId: string }): Promise<{ session: Session }> {
@@ -1121,6 +1124,7 @@ export class MachineLink {
 		path: string;
 		ticket: string;
 		maxBytes: number;
+		bundled?: boolean;
 	}): Promise<{ sha256: string; size: number; revision: string }> {
 		return this.call("files.push", args);
 	}
@@ -1325,6 +1329,14 @@ export class MachineLink {
 	): Promise<{ models: Model[]; hidden?: number }> {
 		return this.call("backend.models", args);
 	}
+	/** The agents galopin found (capability `agents`): `unsupported` from an older one. */
+	agentsList(): Promise<unknown> {
+		return this.call("agents.list", {});
+	}
+	/** Which agent sessions use when none is named; galopin says so again in a new hello. */
+	agentsSetDefault(args: { engine: string }): Promise<unknown> {
+		return this.call("agents.setDefault", args);
+	}
 	/** This machine's delegate profiles (PROTOCOL.md §6 "Delegate profiles",
 	 * capability `delegateProfiles`): `unsupported` from a galopin that predates it. */
 	profilesList(): Promise<unknown> {
@@ -1334,7 +1346,7 @@ export class MachineLink {
 	 * offers, the default) and answers the stored set. */
 	profilesSet(args: {
 		default: string | null;
-		profiles: Record<string, { model: string }>;
+		profiles: Record<string, { model: string; engine?: string }>;
 	}): Promise<unknown> {
 		return this.call("profiles.set", args);
 	}
@@ -2106,6 +2118,25 @@ async function onHello(
 				// Same for how it is kept running: an older galopin reports none.
 				...(hello.agent.runMode ? {} : { agentRunMode: "" }),
 			};
+			// Before the new list replaces it: a schedule from before agents were stored keeps the
+			// one that was the default when it last ran.
+			const oldDefault = existing.backends?.[0]?.id;
+			if (
+				oldDefault &&
+				(hello.backends[0]?.id !== oldDefault ||
+					(hello.backends.length > 1 && existing.backends.length <= 1))
+			) {
+				await collections.schedules.updateMany(
+					{
+						userId: { $in: ownerKeysForHello },
+						kind: "agent",
+						"target.deviceId": existing._id.toHexString(),
+						"target.sessionMode": "new",
+						"target.backend": { $exists: false },
+					} as never,
+					{ $set: { "target.backend": oldDefault } }
+				);
+			}
 			const written = await collections.codeDevices
 				.updateOne(
 					{

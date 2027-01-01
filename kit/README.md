@@ -1579,24 +1579,21 @@ curl -fsSL '<origin>/chat/galopin/install.sh' | sh -s -- --engine opencode --wit
 ~/.local/bin/galopin run
 ```
 
-The opencode line is there when the dialog's **Install opencode** checkbox is
-ticked. It installs the opencode release galopin is tested against
+The `--with-opencode` part is there while the dialog's **Install and configure**
+is on opencode, its default. It installs the opencode release galopin is tested against
 (`agent/packaging/opencode-version` in the Cerea repository, 2.3.0 in this
 release) and not the newest one. A machine keeps whatever opencode it has until
-that line is run again. Checkboxes for the machine's policy add flags to
-`enroll`: terminals, slash commands that run shell and background subagents are
-on by default (`--no-terminal`, `--no-command-shell` and
-`--no-background-subagents` turn them off), and two plain checkboxes allow work
-outside the project folder and reading secret files without asking.
+that line is run again. Pairing a computer allows terminals, slash commands that
+run shell, agent tools and background subagents; `galopin policy set` on the
+computer turns one off. A project's own opencode setup is loaded too.
 
 **The browser terminal** has two switches. The deployment's, `--terminal`
 (`CODE_TERMINAL_ENABLED='true'`), is off unless you turn it on; while it is off
-no terminal is offered anywhere, and the pairing dialog says so. Each machine's
-own is the dialog's **Terminals** checkbox, ticked by default; unticking it adds
-`--no-terminal` to the command. Together they grant interactive shell access on
-the machine to whoever controls the chat session — no model and no permission
-rule in the way once a terminal is open. The installer verifies the binary's
-checksum; `enroll` signs in through the browser. The machine then appears in `/chat/code`, where its owner confirms it. Revoking
+no terminal is offered anywhere. Each machine's own is on once it is paired, and
+`galopin policy set --no-terminal` turns it off. Together they grant interactive
+shell access on the machine to whoever controls the chat session — no model and
+no permission rule in the way once a terminal is open. The installer verifies the
+binary's checksum; `enroll` signs in through the browser. The machine then appears in `/chat/code`, where its owner confirms it. Revoking
 it there disconnects it for good. A machine whose identity provider changed,
 or whose access was revoked, shows **Re-enroll this machine** in the device
 list, with the same command. Everything in `/chat/code` needs a sign-in within

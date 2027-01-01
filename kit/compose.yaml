@@ -620,7 +620,7 @@ services:
       # Mongo as before.
       CHAT_VALKEY_URL: redis://valkey:6379/1
       # The browser terminal in /code: off unless exactly "true", and even then
-      # only for machines enrolled with --allow-terminal.
+      # only for machines whose own policy allows terminals.
       CODE_TERMINAL_ENABLED: ${CODE_TERMINAL_ENABLED:-}
       # Scheduled actions in /code: on with CODE_AGENTS_ENABLED unless exactly
       # "false" (the kill switch); at most this many schedules per person.

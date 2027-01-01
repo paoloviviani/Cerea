@@ -59,10 +59,11 @@ export function storedTarget(target: NewScheduleTarget): unknown {
 	// undefined, a change would be taken as not touching the target.
 	if (target.kind === "chat") return target.chat ?? {};
 	if (!target.agent) return {};
-	const { computerId, agentId, names, ...rest } = target.agent;
+	const { computerId, agentId, engineId, names, ...rest } = target.agent;
 	return {
 		...rest,
 		deviceId: computerId,
+		...(engineId !== undefined ? { backend: engineId } : {}),
 		...(agentId !== undefined ? { sessionId: agentId } : {}),
 		...(names ? { labels: { workspace: names.workspace, session: names.agent } } : {}),
 	};
@@ -96,13 +97,14 @@ function publicTarget(
 	}
 	const agent = parseTarget(stored);
 	if (!agent) return { kind };
-	const { deviceId, sessionId, labels, ...rest } = agent;
+	const { deviceId, sessionId, backend, labels, ...rest } = agent;
 	return {
 		kind,
 		agent: {
 			...rest,
 			computerId: deviceId,
 			agentId: sessionId,
+			...(backend ? { engineId: backend } : {}),
 			names: { computer: labels.machine, workspace: labels.workspace, agent: labels.session },
 		},
 	};

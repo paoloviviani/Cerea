@@ -267,11 +267,10 @@ func (at *agentTools) showUser(_ context.Context, tc *toolCaller, call backend.T
 	at.sendLog[key] = append(at.sendLog[key], now)
 	at.mu.Unlock()
 
-	// A file that holds secrets (.env, .envrc, a credential store, or a link to
-	// one) is never shown, by its name, before anything of it is read: the same
-	// test the gateway tools apply. The files policy's deny list says the rest.
-	if name, secret := at.mc.protected.SecretFile(ws.Path, filepath.Join(ws.Path, filepath.FromSlash(rel))); secret {
-		return "", refuse("%q holds secrets (%s), so it cannot be shown", rel, name)
+	// The user sees any file of theirs, secret files included: showing sends nothing to a
+	// model. galopin's own files stay out, and the files policy's deny list says the rest.
+	if at.mc.ownFile(filepath.Join(ws.Path, filepath.FromSlash(rel))) {
+		return "", refuse("%q is one of galopin's own files, so it cannot be shown", rel)
 	}
 
 	pr, err := at.mc.files.Present(ws.Path, rel)

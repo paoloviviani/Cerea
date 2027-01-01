@@ -12,7 +12,11 @@ import { ApiProblem } from "./problem.ts";
 
 export const toProfiles = ({ default: name, profiles }: DelegateProfiles) => ({
 	defaultProfile: name,
-	profiles: profiles.map((p) => ({ name: p.name, modelId: p.model })),
+	profiles: profiles.map((p) => ({
+		name: p.name,
+		modelId: p.model,
+		...(p.engine ? { engine: p.engine } : {}),
+	})),
 });
 
 const position = z.object({ t: z.number().int(), id: z.string().regex(/^[0-9a-f]{24}$/) });

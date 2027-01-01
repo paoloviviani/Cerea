@@ -62,8 +62,6 @@ export function agentEditMessage(reason: EditFailure): string {
 			return m["code.present.edit.offline"]();
 		case "disabled":
 			return m["code.present.edit.disabled"]();
-		case "secret":
-			return m["code.present.edit.secret"]();
 		case "too_large":
 			return m["code.present.edit.too_large"]({ size: AGENT_COPY_TEXT_MAX / (1024 * 1024) });
 		case "cap":

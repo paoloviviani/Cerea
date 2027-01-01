@@ -9,7 +9,7 @@ export function writeFakeGalopin(file, realGalopin, store) {
 		file,
 		`#!${process.execPath}
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { dirname, join } from "node:path";
 const [cmd, sub, ...rest] = process.argv.slice(2);
@@ -87,7 +87,9 @@ else {
 	else if (sub === "remove") list = list.filter((d) => d.path !== path);
 	else if (sub === "set")
 		list = list.map((d) => (d.path === path ? { ...d, write: args.includes("--write") } : d));
-	writeFileSync(f, JSON.stringify(list));
+	// renamed into place: the test polls this file and must never read half of it
+	writeFileSync(f + ".tmp", JSON.stringify(list));
+	renameSync(f + ".tmp", f);
 }
 }
 `

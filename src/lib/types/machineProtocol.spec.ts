@@ -3,6 +3,7 @@ import {
 	delegateProfilesBody,
 	isPermissionMode,
 	parseDelegateProfiles,
+	parseMachineAgents,
 	parseMachineFrame,
 	parsePermissionRules,
 } from "./machineProtocol";
@@ -241,6 +242,63 @@ describe("delegate profiles", () => {
 		expect(delegateProfilesBody({ default: null, profiles: [] })).toEqual({
 			default: null,
 			profiles: {},
+		});
+	});
+});
+
+describe("agents and profiles that name one", () => {
+	it("reads agents.list, an unknown state as failed", () => {
+		const agents = parseMachineAgents({
+			agents: [
+				{
+					engine: "opencode",
+					name: "opencode",
+					backend: "opencode",
+					version: "2.6.0",
+					default: true,
+					state: "ready",
+					skill: true,
+				},
+				{
+					engine: "goose",
+					name: "goose",
+					default: false,
+					state: "asleep",
+					detail: "No.",
+					skill: false,
+				},
+			],
+		});
+		expect(agents).toEqual([
+			{
+				engine: "opencode",
+				name: "opencode",
+				backend: "opencode",
+				version: "2.6.0",
+				default: true,
+				state: "ready",
+				skill: true,
+			},
+			{
+				engine: "goose",
+				name: "goose",
+				default: false,
+				state: "failed",
+				detail: "No.",
+				skill: false,
+			},
+		]);
+		expect(parseMachineAgents(null)).toEqual([]);
+	});
+
+	it("keeps a profile's engine both ways, and sends none when it has none", () => {
+		const set = parseDelegateProfiles({
+			default: "quick",
+			profiles: { quick: { model: "gw/a", engine: "vibe" }, slow: { model: "gw/b" } },
+		});
+		expect(delegateProfilesBody(set)).toEqual({
+			default: "quick",
+			profiles: { quick: { model: "gw/a", engine: "vibe" }, slow: { model: "gw/b" } },
 		});
 	});
 });

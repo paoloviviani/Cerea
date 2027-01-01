@@ -458,7 +458,6 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 		const store = new PresentedFilesStore("d", "w", "s");
 		store.copies["notes.md"] = kept(version("a".repeat(64), "agent", "r1"));
 		for (const [body, reason] of [
-			[refusal(403, "forbidden"), "secret"],
 			[refusal(413, "file_too_large"), "too_large"],
 			[refusal(409, "limit_reached"), "cap"],
 			[refusal(422, "unsupported_file_type"), "unsupported"],

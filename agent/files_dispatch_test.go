@@ -45,9 +45,9 @@ func TestFilesOpsServeTheWorkspaceAndRedact(t *testing.T) {
 	if !strings.Contains(string(raw), `"name":"main.go"`) || !strings.Contains(string(raw), `"name":".env","path":".env"`) {
 		t.Fatalf("list = %s", raw)
 	}
-	// A private key stays redacted; .env files are not on the default list (2026-11-03).
-	if !strings.Contains(string(raw), `"name":"id_rsa","path":"id_rsa","type":"file"`) || !strings.Contains(string(raw), `"redacted":true`) {
-		t.Errorf("list = %s, want id_rsa redacted", raw)
+	// Nothing is hidden from the user by itself (ADR 0180).
+	if !strings.Contains(string(raw), `"name":"id_rsa","path":"id_rsa","type":"file"`) || strings.Contains(string(raw), `"redacted":true`) {
+		t.Errorf("list = %s, want nothing redacted", raw)
 	}
 
 	read, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"main.go"}`))
@@ -62,8 +62,8 @@ func TestFilesOpsServeTheWorkspaceAndRedact(t *testing.T) {
 	} else if b, _ := json.Marshal(env); !strings.Contains(string(b), `SECRET=1`) {
 		t.Errorf("read .env = %s", b)
 	}
-	if _, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"id_rsa"}`)); operr == nil || operr.Code != "forbidden" {
-		t.Errorf("reading id_rsa = %+v, want forbidden", operr)
+	if _, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"id_rsa"}`)); operr != nil {
+		t.Errorf("reading id_rsa = %+v, want it shown", operr)
 	}
 	if _, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"../x"}`)); operr == nil || operr.Code != "invalid" {
 		t.Errorf("reading ../x = %+v, want invalid", operr)
@@ -85,9 +85,12 @@ func TestFilesOpsAllowedWithAnOldOffPolicy(t *testing.T) {
 			t.Errorf("%s = %+v, want it allowed", op, operr)
 		}
 	}
-	// The deny list and the confinement still refuse.
-	if _, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"id_rsa"}`)); operr == nil || operr.Code != "forbidden" {
-		t.Errorf("reading id_rsa = %+v, want forbidden", operr)
+	// The owner's own list and the confinement still refuse.
+	hidden := oldOffPolicy(t)
+	hidden.FileDeny = []string{"id_rsa"}
+	mc2, ws2 := filesMachine(t, hidden)
+	if _, operr := mc2.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+ws2+`","path":"id_rsa"}`)); operr == nil || operr.Code != "forbidden" {
+		t.Errorf("reading a --file-deny file = %+v, want forbidden", operr)
 	}
 	if _, operr := mc.Handle(ctx, "files.read", json.RawMessage(`{"workspaceId":"`+wsID+`","path":"../x"}`)); operr == nil || operr.Code != "invalid" {
 		t.Errorf("reading ../x = %+v, want invalid", operr)
@@ -106,15 +109,14 @@ func TestConnectorsOnlyRefusesFileOps(t *testing.T) {
 
 func TestEffectiveFileDeny(t *testing.T) {
 	p := policy.Default()
-	if got := p.EffectiveFileDeny(); len(got) != len(policy.DefaultFileDeny) {
-		t.Errorf("default deny = %v", got)
+	if got := p.EffectiveFileDeny(); len(got) != 0 {
+		t.Errorf("hidden from the user by default = %v", got)
 	}
 	p.FileDeny = []string{"*.secret"}
-	if got := p.EffectiveFileDeny(); got[len(got)-1] != "*.secret" {
+	if got := p.EffectiveFileDeny(); len(got) != 1 || got[0] != "*.secret" {
 		t.Errorf("added deny = %v", got)
 	}
-	p.NoDefaultFileDeny = true
-	if got := p.EffectiveFileDeny(); len(got) != 1 || got[0] != "*.secret" {
-		t.Errorf("without defaults = %v", got)
+	if got := p.ModelFileDeny(); len(got) != len(policy.DefaultFileDeny)+1 || got[0] != "*.secret" {
+		t.Errorf("kept from a model = %v", got)
 	}
 }

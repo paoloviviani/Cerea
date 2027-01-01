@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import AgentDialog from "./AgentDialog.svelte";
+import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 
 const api = vi.hoisted(() => ({
 	listProviders: vi.fn(),
@@ -9,6 +10,7 @@ const api = vi.hoisted(() => ({
 	getAutoApproval: vi.fn<() => Promise<unknown>>(async () => ({ available: false })),
 	listProviderModels: vi.fn(),
 	setAgentModel: vi.fn(),
+	getDelegateProfiles: vi.fn(),
 }));
 
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
@@ -39,7 +41,7 @@ describe("AgentDialog backend choice", () => {
 		await expect
 			.element(screen.getByTestId("agent-backend"))
 			.toMatchTextContent("Runs on opencode");
-		expect(screen.getByLabelText("Provider").elements()).toHaveLength(0);
+		expect(screen.getByLabelText("Agent").elements()).toHaveLength(0);
 	});
 
 	it("offers the choice when the machine runs more than one backend", async () => {
@@ -50,8 +52,105 @@ describe("AgentDialog backend choice", () => {
 			],
 		});
 		const screen = await mount();
-		await expect.element(screen.getByLabelText("Provider")).toBeVisible();
+		await expect.element(screen.getByLabelText("Agent")).toBeVisible();
 		expect(screen.getByTestId("agent-backend").elements()).toHaveLength(0);
+	});
+});
+
+describe("AgentDialog agents and profiles", () => {
+	const goose = "acp:goose";
+
+	beforeEach(() => {
+		api.listProviders.mockReset();
+		api.listProviders.mockResolvedValue({
+			providers: [{ id: "opencode", available: true }],
+		});
+		api.createAgent.mockReset();
+		api.createAgent.mockResolvedValue({ agent: { id: "a1" } });
+		api.setAgentModel.mockReset();
+		api.setAgentModel.mockResolvedValue({ ok: true });
+		api.listProviderModels.mockReset();
+		api.listProviderModels.mockResolvedValue({
+			models: [
+				{ id: "mistral-small", label: "Small" },
+				{ id: "mistral-large", label: "Large" },
+			],
+		});
+		api.getDelegateProfiles.mockReset();
+		api.getDelegateProfiles.mockResolvedValue({
+			defaultProfile: "",
+			profiles: [
+				{ name: "careful", model: "mistral-large", engine: "goose" },
+				{ name: "absent", model: "mistral-small", engine: "vibe" },
+			],
+		});
+		codeDeviceList.devices = [
+			{ id: "d1", machine: { capabilities: { delegateProfiles: true } } },
+		] as never;
+	});
+
+	it("starts a profile's session on its agent and model", async () => {
+		api.listProviders.mockResolvedValue({
+			providers: [
+				{ id: "opencode", available: true },
+				{ id: goose, available: true },
+			],
+		});
+		const screen = await mount();
+		const select = screen.getByLabelText("Agent");
+		// The vibe profile is left out: vibe does not run there.
+		await expect.element(select).toMatchTextContent("careful");
+		await expect.element(select).not.toMatchTextContent("absent");
+		await select.selectOptions("profile:careful");
+		await expect.element(screen.getByLabelText("Model")).toHaveValue("mistral-large");
+		await screen.getByRole("button", { name: "Start session" }).click();
+		await vi.waitFor(() => expect(api.setAgentModel).toHaveBeenCalled());
+		expect(api.createAgent.mock.calls[0][1]).toMatchObject({ provider: goose });
+		expect(api.setAgentModel).toHaveBeenCalledWith("d1", "a1", "mistral-large");
+	});
+
+	it("waits for the models, and takes only the last choice's", async () => {
+		api.listProviders.mockResolvedValue({
+			providers: [
+				{ id: "opencode", available: true },
+				{ id: goose, available: true },
+			],
+		});
+		const screen = await mount();
+		const create = screen.getByRole("button", { name: "Start session" });
+		await expect.element(create).toBeEnabled();
+		let answer!: (value: unknown) => void;
+		api.listProviderModels.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+		const select = screen.getByLabelText("Agent");
+		await select.selectOptions("profile:careful");
+		await expect.element(create).toBeDisabled();
+		await select.selectOptions("agent:opencode");
+		await expect.element(create).toBeEnabled();
+		answer({ models: [{ id: "mistral-large", label: "Stale" }] });
+		await create.click();
+		await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalled());
+		expect(api.setAgentModel).not.toHaveBeenCalled();
+	});
+
+	it("says so when the agent does not offer the profile's model", async () => {
+		api.listProviderModels.mockResolvedValue({ models: [{ id: "other", label: "Other" }] });
+		api.listProviders.mockResolvedValue({
+			providers: [{ id: goose, available: true }],
+		});
+		const screen = await mount();
+		await screen.getByLabelText("Agent").selectOptions("profile:careful");
+		await expect
+			.element(screen.getByTestId("agent-model-note"))
+			.toMatchTextContent("profile careful");
+	});
+
+	it("offers the select with one agent when it has a profile", async () => {
+		api.getDelegateProfiles.mockResolvedValue({
+			defaultProfile: "",
+			profiles: [{ name: "careful", model: "mistral-large" }],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByLabelText("Agent")).toHaveValue("agent:opencode");
 	});
 });
 

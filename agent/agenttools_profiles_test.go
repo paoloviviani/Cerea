@@ -74,12 +74,12 @@ func TestParseProfilesBoundsTheCount(t *testing.T) {
 }
 
 func TestValidateProfileSet(t *testing.T) {
-	offered := map[string]bool{"p/m": true}
+	offered := func(string) (map[string]bool, error) { return map[string]bool{"p/m": true}, nil }
 	str := func(s string) *string { return &s }
-	if err := validateProfileSet(profileSet{Default: str("a"), Profiles: map[string]delegateProfile{"a": {Model: "p/m"}}}, offered); err != nil {
+	if err := validateProfileSet(profileSet{Default: str("a"), Profiles: map[string]delegateProfile{"a": {Model: "p/m"}}}, profileSet{}, offered); err != nil {
 		t.Fatalf("valid: %v", err)
 	}
-	if err := validateProfileSet(profileSet{Profiles: map[string]delegateProfile{}}, offered); err != nil {
+	if err := validateProfileSet(profileSet{Profiles: map[string]delegateProfile{}}, profileSet{}, offered); err != nil {
 		t.Fatalf("empty is valid: %v", err)
 	}
 	many := map[string]delegateProfile{}
@@ -96,7 +96,7 @@ func TestValidateProfileSet(t *testing.T) {
 		"too many":      {Profiles: many},
 	}
 	for name, s := range bad {
-		if err := validateProfileSet(s, offered); err == nil {
+		if err := validateProfileSet(s, profileSet{}, offered); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

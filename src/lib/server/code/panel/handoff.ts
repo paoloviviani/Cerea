@@ -22,6 +22,7 @@ import type { Session } from "#lib/types/machineProtocol.ts";
 import { callOp } from "./errors.ts";
 import { panelRefusal } from "./refusal.ts";
 import { discardSession, requireDrivable } from "./sessions.ts";
+import { runningBackendId } from "#lib/utils/computerAgents.ts";
 
 export interface HandoffInput {
 	prompt: string;
@@ -79,6 +80,8 @@ export async function handoffSession(
 			await applyPermissionWord(on, child, "deny");
 			return { ...child, permissionMode: "deny" as const, autoClasses: undefined };
 		});
+	// The source's agent where the target computer runs it, else the target's default.
+	const backend = runningBackendId(targetDevice, sourceSession.backend);
 	if (body.modelId) {
 		await requireDrivable(
 			targetLink,
@@ -86,7 +89,8 @@ export async function handoffSession(
 			targetDevice,
 			body.modelId,
 			childWorkspaceId,
-			"The target computer"
+			"The target computer",
+			backend
 		);
 	}
 
@@ -173,7 +177,7 @@ export async function handoffSession(
 	const { session } = await callOp(() =>
 		targetLink.sessionCreate({
 			workspaceId: body.workspaceId ?? sourceSession.workspaceId,
-			backend: sourceSession.backend,
+			...(backend ? { backend } : {}),
 			title: `${HANDOFF_TITLE_PREFIX}${sourceSession.title}`.slice(0, 120),
 			...(modeId ? { modeId } : {}),
 			...(body.modelId ? { modelId: body.modelId } : {}),

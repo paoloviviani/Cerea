@@ -8,16 +8,22 @@ export const GET = agentRoute(getAgentProfilesEndpoint, async ({ link }) =>
 	toProfiles(await listProfiles(link))
 );
 
-export const PUT = agentRoute(setAgentProfilesEndpoint, async ({ event, deviceId, link, body }) =>
-	toProfiles(
-		await saveProfiles(
-			{ event, deviceId, link },
-			{
-				default: body.defaultProfile,
-				profiles: body.profiles.map((p) => ({ name: p.name, model: p.modelId })),
-			}
+export const PUT = agentRoute(
+	setAgentProfilesEndpoint,
+	async ({ event, deviceId, device, link, body }) =>
+		toProfiles(
+			await saveProfiles(
+				{ event, deviceId, device, link },
+				{
+					default: body.defaultProfile,
+					profiles: body.profiles.map((p) => ({
+						name: p.name,
+						model: p.modelId,
+						...(p.engine ? { engine: p.engine } : {}),
+					})),
+				}
+			)
 		)
-	)
 );
 
 export const fallback = apiMethodNotAllowed;

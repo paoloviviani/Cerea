@@ -166,7 +166,7 @@ engine_set=""
 if [ -n "\${GALOPIN_ENGINE:-}" ]; then engine_set=1; fi
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--engine) [ $# -ge 2 ] || { echo "galopin install: --engine needs opencode, goose or vibe" >&2; exit 1; }; engine=$2; engine_set=1; shift 2 ;;
+		--engine) [ $# -ge 2 ] || { echo "galopin install: --engine needs auto, opencode, goose or vibe" >&2; exit 1; }; engine=$2; engine_set=1; shift 2 ;;
 		--with-opencode) withopencode=1; shift ;;
 		--engine=*) engine=\${1#--engine=}; engine_set=1; shift ;;
 		--upgrade) upgrade=1; shift ;;
@@ -176,7 +176,7 @@ while [ $# -gt 0 ]; do
 		*) echo "galopin install: unknown option $1" >&2; exit 1 ;;
 	esac
 done
-case "$engine" in opencode | goose | vibe) ;; *) echo "galopin install: --engine must be opencode, goose or vibe" >&2; exit 1 ;; esac
+case "$engine" in auto | opencode | goose | vibe) ;; *) echo "galopin install: --engine must be auto, opencode, goose or vibe" >&2; exit 1 ;; esac
 
 fail() { printf 'galopin install: %s\\n' "$1" >&2; exit 1; }
 

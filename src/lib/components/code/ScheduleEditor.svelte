@@ -43,6 +43,8 @@
 	} from "#lib/codeApi.ts";
 	import { hasCustomAgents, inUnusualMode, isStepMode, usualMode } from "#lib/utils/engineModes.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { backendOf } from "#lib/utils/computerAgents.ts";
+	import { engineLabel } from "#lib/utils/engineLabel.ts";
 	import type {
 		CodeAgentSession,
 		CodeProviderMode,
@@ -87,6 +89,7 @@
 		workspaceId?: string;
 		sessionMode?: "new" | "existing";
 		sessionId?: string;
+		backend?: string;
 		modeId?: string;
 		modelId?: string;
 		permissionMode?: "deny" | "ask" | "allow";
@@ -152,6 +155,15 @@
 	const storedOwnMode = stored.modeId && !isStepMode(stored.modeId) ? stored.modeId : "";
 	let modeId = $state(storedOwnMode);
 	let modelId = $state(stored.modelId ?? "");
+	// The agent of each new session; "" while none is chosen, when the computer's default is
+	// shown, and stored on saving.
+	let backend = $state(stored.backend ?? "");
+	// The agent the mode and the model above were chosen for.
+	let choiceAgent = stored.backend ?? "";
+	/** The agent of the stored schedule's fixed session, once the sessions are read. */
+	let storedSessionAgent = $state("");
+	let sessionsRead = $state(false);
+	let agentLoading = $state(false);
 	// A stored Plan mode is the Plan step, whatever step was stored beside it.
 	let permissionMode = $state<"deny" | "ask" | "allow">(
 		stored.modeId === "plan" ? "deny" : (stored.permissionMode ?? "ask")
@@ -191,7 +203,8 @@
 	let sessions = $state<CodeAgentSession[]>([]);
 	let modes = $state<CodeProviderMode[]>([]);
 	let models = $state<CodeProviderModel[]>([]);
-	let provider = $state("opencode");
+	/** The agents that run on the chosen computer, its default first. */
+	let agents = $state<string[]>([]);
 	let loadingMachine = $state(false);
 	let machineNote = $state<string | null>(null);
 
@@ -210,11 +223,20 @@
 	const makingWorkspace = $derived(workspaceChoice === NEW);
 	const knownWorkspace = $derived(workspaces.find((w) => w.id === workspaceChoice));
 	const timezones = allTimezones();
+	// Where a run goes now.
+	const sessionNow = $derived(makingWorkspace ? NEW : sessionChoice);
+	/** The agent a new session each run is on. */
+	const newAgent = $derived(backend || agents[0] || "");
+	/** The agent this schedule would run, whose modes and models are offered; "" until known. */
+	const provider = $derived(
+		sessionNow === NEW
+			? newAgent
+			: (sessions.find((x) => x.id === sessionNow)?.provider ??
+					(sessionsRead ? (agents[0] ?? "") : ""))
+	);
+	const engine = $derived(provider || backendOf(device)?.id);
 	/** The mode menu is for the user's own opencode agents. On other engines it shows only for a
 	 * mode that is not the usual one. */
-	const engine = $derived(
-		device?.backends?.find((b) => b.id === provider)?.id ?? device?.backends?.[0]?.id
-	);
 	const ownModes = $derived(modes.filter((x) => !isStepMode(x.id)));
 	const showMode = $derived(
 		hasCustomAgents(engine)
@@ -222,10 +244,16 @@
 			: inUnusualMode(engine ?? "", modeId, modes)
 	);
 
-	// Where a run goes now, against where the stored schedule sends it.
-	const sessionNow = $derived(makingWorkspace ? NEW : sessionChoice);
+	// Against where the stored schedule sends it.
 	const storedSession = stored.sessionMode === "existing" ? stored.sessionId : NEW;
-	const moved = $derived(deviceId !== stored.deviceId || sessionNow !== storedSession);
+	const storedDevice = $derived(pairedDevices.find((d) => d.id === stored.deviceId));
+	const moved = $derived(
+		deviceId !== stored.deviceId ||
+			sessionNow !== storedSession ||
+			(sessionNow === NEW &&
+				backend !== "" &&
+				backend !== (stored.backend ?? backendOf(storedDevice)?.id))
+	);
 
 	// Moving an old schedule must not loosen it. With no stored mode, only a fixed session left
 	// where it was has a mode of its own, and an agent of the user's own stays on its computer:
@@ -233,7 +261,15 @@
 	// is gone counts as opencode. The computer list may load after mount, so an unmoved schedule
 	// waits for the engine.
 	const storedEngine = $derived(
-		pairedDevices.find((d) => d.id === stored.deviceId)?.backends?.[0]?.id
+		backendOf(storedDevice, stored.sessionMode === "existing" ? storedSessionAgent : stored.backend)
+			?.id
+	);
+	// A row from before agents were stored, with no mode: where there are several, it runs on Plan.
+	const unpinned = $derived(
+		storedSession === NEW &&
+			!stored.backend &&
+			!stored.modeId &&
+			(storedDevice?.backends?.length ?? 0) > 1
 	);
 	$effect(() => {
 		if (!editing || kind !== "agent" || stepClicked || isStepMode(stored.modeId ?? "")) return;
@@ -243,7 +279,10 @@
 		const opencode = moved
 			? hasCustomAgents(engine) || hasCustomAgents(storedEngine)
 			: engine !== undefined && hasCustomAgents(engine);
-		permissionMode = opencode && !keepsStored ? "deny" : (stored.permissionMode ?? "ask");
+		permissionMode =
+			(opencode && !keepsStored) || (unpinned && !moved)
+				? "deny"
+				: (stored.permissionMode ?? "ask");
 	});
 	const recurrence = $derived<Recurrence>(
 		preset === "hours"
@@ -258,6 +297,7 @@
 	/** Load what the chosen machine has. An offline one has nothing to load. */
 	async function loadMachine(id: string) {
 		workspaces = [];
+		agents = [];
 		modes = [];
 		models = [];
 		machineNote = null;
@@ -274,21 +314,7 @@
 			const [ws, providers] = await Promise.all([listWorkspaces(id), listProviders(id)]);
 			if (deviceId !== id) return;
 			workspaces = ws.workspaces;
-			provider = providers.providers.find((p) => p.available)?.id ?? "opencode";
-			const [modeList, modelList] = await Promise.all([
-				listProviderModes(id, provider).catch(() => ({ modes: [] })),
-				listProviderModels(id, provider).catch(() => ({ models: [] })),
-			]);
-			if (deviceId !== id) return;
-			modes = modeList.modes;
-			models = modelList.models;
-			applyModelDefault();
-			// Another engine's modes are its permission settings: its usual one, so the step below
-			// decides what a run may do.
-			if (!modeId && !hasCustomAgents(provider)) {
-				const usual = usualMode(provider);
-				modeId = modes.find((x) => x.id === usual)?.id ?? "";
-			}
+			agents = providers.providers.filter((p) => p.available).map((p) => p.id);
 		} catch (err) {
 			machineNote = err instanceof Error ? err.message : m["code.schedule_editor.could_not_read"]();
 		} finally {
@@ -296,13 +322,44 @@
 		}
 	}
 
+	// The mode filled in for an engine, dropped when another agent's modes are read.
+	let filledMode = "";
+
+	/** The modes and models of the agent this schedule would run. */
+	async function loadAgent(id: string, agent: string) {
+		agentLoading = true;
+		const [modeList, modelList] = await Promise.all([
+			listProviderModes(id, agent).catch(() => ({ modes: [] })),
+			listProviderModels(id, agent).catch(() => ({ models: [] })),
+		]);
+		if (deviceId !== id || provider !== agent) return;
+		agentLoading = false;
+		modes = modeList.modes;
+		models = modelList.models;
+		applyModelDefault();
+		if (filledMode && modeId === filledMode) modeId = "";
+		filledMode = "";
+		// Another engine's modes are its permission settings: its usual one, so the step below
+		// decides what a run may do.
+		if (!modeId && !hasCustomAgents(agent)) {
+			const usual = usualMode(agent);
+			filledMode = modeId = modes.find((x) => x.id === usual)?.id ?? "";
+		}
+	}
+
 	async function loadSessions(id: string, workspaceId: string) {
 		sessions = [];
+		sessionsRead = false;
 		if (!id || !workspaceId || workspaceId === NEW || !online) return;
 		try {
 			const { agents } = await listWorkspaceAgents(id, workspaceId);
 			if (deviceId === id && workspaceChoice === workspaceId) {
 				sessions = agents.filter((a) => !a.parentId);
+				sessionsRead = true;
+				if (id === stored.deviceId) {
+					storedSessionAgent =
+						sessions.find((x) => x.id === stored.sessionId)?.provider ?? storedSessionAgent;
+				}
 			}
 		} catch {
 			sessions = [];
@@ -349,6 +406,28 @@
 		untrack(() => void loadMachine(id));
 	});
 
+	// A mode and a model are one agent's own: another agent starts without them, and a list is
+	// never another agent's.
+	$effect(() => {
+		const id = deviceId;
+		const agent = provider;
+		const running = agents;
+		untrack(() => {
+			modes = [];
+			models = [];
+			agentLoading = false;
+			if (!agent || running.length === 0) return;
+			if (choiceAgent && choiceAgent !== agent) {
+				modeId = "";
+				modelId = "";
+				modePicked = false;
+				filledMode = "";
+			}
+			choiceAgent = agent;
+			if (running.includes(agent)) void loadAgent(id, agent);
+		});
+	});
+
 	$effect(() => {
 		const id = deviceId;
 		const ws = workspaceChoice;
@@ -378,6 +457,8 @@
 		modeId = deviceId === stored.deviceId ? storedOwnMode : "";
 		modePicked = false;
 		modelId = "";
+		backend = deviceId === stored.deviceId ? (stored.backend ?? "") : "";
+		choiceAgent = backend;
 		newPath = "";
 	}
 
@@ -476,6 +557,9 @@
 				workspaceId,
 				sessionMode: existing ? "existing" : "new",
 				...(existing ? { sessionId: sessionChoice } : {}),
+				// Stored always, so a later change of default does not move it. Unread (the computer
+				// is away), the server keeps the stored one or takes the default.
+				...(!existing && newAgent ? { backend: newAgent } : {}),
 				...(mode ? { modeId: mode } : {}),
 				...(modelId ? { modelId } : {}),
 				permissionMode,
@@ -806,6 +890,28 @@
 
 			<h3 class="{s.SECTION_TITLE} mt-6">{m["code.schedule_editor.how"]()}</h3>
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				{#if sessionNow === NEW && (agents.length > 1 || (agents.length > 0 && !agents.includes(newAgent)))}
+					<div class="min-w-0">
+						<label class={s.LABEL} for="sched-agent">{m["code.schedule_editor.agent"]()}</label>
+						<select
+							id="sched-agent"
+							class={s.INPUT}
+							style="font-size: 16px;"
+							value={newAgent}
+							onchange={(e) => (backend = e.currentTarget.value)}
+							disabled={busy}
+						>
+							{#each agents as id (id)}
+								<option value={id}>{engineLabel(id)}</option>
+							{/each}
+							{#if !agents.includes(newAgent)}
+								<option value={newAgent}>
+									{m["code.profiles.not_running"]({ name: engineLabel(newAgent) ?? newAgent })}
+								</option>
+							{/if}
+						</select>
+					</div>
+				{/if}
 				{#if showMode}<div class="min-w-0">
 						<label class={s.LABEL} for="sched-mode">{m["code.schedule_editor.mode"]()}</label>
 						<select
@@ -1032,7 +1138,7 @@
 			<button type="button" class={s.SECONDARY} onclick={oncancel} disabled={busy}>
 				{m["code.common.cancel"]()}
 			</button>
-			<button type="submit" class={s.PRIMARY} disabled={busy}>
+			<button type="submit" class={s.PRIMARY} disabled={busy || agentLoading}>
 				{busy
 					? m["code.schedule_editor.saving"]()
 					: editing

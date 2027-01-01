@@ -1,4 +1,4 @@
-// A small in-memory `chrome` for the unit tests: storage, tabs, tab groups, windows, debugger.
+// A small in-memory `chrome` for the unit tests: storage, permissions, tabs, tab groups, windows, debugger.
 
 const area = () => {
 	const data = new Map();
@@ -16,6 +16,36 @@ const area = () => {
 	};
 };
 
+export const event = () => {
+	const listeners = [];
+	return {
+		addListener: (fn) => listeners.push(fn),
+		fire: (...args) => listeners.forEach((fn) => fn(...args)),
+	};
+};
+
+/** Every origin is granted until `take`n away; `give` grants it again. */
+function permissions() {
+	const taken = new Set();
+	const onAdded = event();
+	const onRemoved = event();
+	return {
+		onAdded,
+		onRemoved,
+		async contains({ origins }) {
+			return origins.every((origin) => !taken.has(origin));
+		},
+		take(origin) {
+			taken.add(origin);
+			onRemoved.fire({ origins: [origin] });
+		},
+		give(origin) {
+			taken.delete(origin);
+			onAdded.fire({ origins: [origin] });
+		},
+	};
+}
+
 export function fakeChrome() {
 	let nextTab = 1;
 	let nextGroup = 100;
@@ -28,6 +58,7 @@ export function fakeChrome() {
 		attached,
 		state: { tabs, groups, lastFocused: 1 },
 		storage: { local: area(), session: area() },
+		permissions: permissions(),
 		tabs: {
 			async create({ url, windowId = 1, active = true }) {
 				const tab = { id: nextTab++, url, windowId, active, groupId: -1, title: url };

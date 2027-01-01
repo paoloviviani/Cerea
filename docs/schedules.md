@@ -112,10 +112,16 @@ If your sign-in service provides no background access, chat works as usual and s
 
 An agent schedule sends a prompt to a session on one of your computers. Choose the **computer**, a
 **workspace** (or **New workspace…**, created when you save), and **A new session each run** or one
-existing session. Then the model, permission mode and prompt; **Plan** only reads, and a computer with
+existing session. A new session runs the [agent](agent-engines.md) the schedule stores: where the computer has
+several, **Agent** starts on its default. An existing session keeps its own. Then the model, permission mode and prompt; **Plan** only reads, and a computer with
 opencode agents of your own also offers those as the agent mode. With an existing session, each
 run sets that session's agent, model and permission, and they stay set afterwards. If the agent does not take the model,
 the prompt is not sent and the run is marked failed.
+
+Changing the computer's default agent moves no schedule; one made before schedules stored an agent keeps the
+default of that time. If the stored agent is still starting when a run is due, the run waits for it, about a minute at most; if it is not running, the run is marked failed. A schedule
+made over the API or by an agent without naming one stores the default of that moment (an agent's own schedule
+keeps the session's agent).
 
 The run uses the computer's own credential and rules, and whatever the computer refuses stays refused.
 Nothing runs in the chat.

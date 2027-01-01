@@ -14,7 +14,7 @@ import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { PATCH as devicesPATCH } from "../../../routes/api/v2/code/devices/+server";
-import { FakeMachine } from "../../../../tests/fake-machine";
+import { AGENT_IDS, FakeMachine, type FakeMachineOptions } from "../../../../tests/fake-machine";
 import { createSchedule, getSchedule } from "#lib/server/schedules/store.ts";
 import type { CallResFrame, Session } from "#lib/types/machineProtocol.ts";
 import {
@@ -61,8 +61,8 @@ afterAll(async () => {
 	await new Promise<void>((resolve) => httpServer.close(() => resolve()));
 });
 
-async function connect(pair = true): Promise<FakeMachine> {
-	const m = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {});
+async function connect(pair = true, options: FakeMachineOptions = {}): Promise<FakeMachine> {
+	const m = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {}, options);
 	machines.push(m);
 	const { deviceId: id } = await m.hello();
 	if (pair) {
@@ -340,6 +340,17 @@ describe("schedule.create", () => {
 		expect(await listed()).not.toHaveProperty("agentMode");
 	});
 
+	it("keeps a new-session schedule on the caller's agent where the computer has several", async () => {
+		principal = { ...principal, machineId: randomUUID() };
+		machine = await connect(true, {
+			agents: [{ engine: "opencode", default: true }, { engine: "goose" }],
+		});
+		deviceId = machine.deviceId as string;
+		session = addSession(machine, { backend: AGENT_IDS.goose });
+		const made = await createViaCall();
+		expect((await getSchedule(person.user._id, made.id)).target.backend).toBe(AGENT_IDS.goose);
+	});
+
 	type Listed = { id: string; agentMode?: string; permissionMode: string };
 	const listedAll = async () =>
 		(ok(await machine.call("schedule.list")) as { schedules: Listed[] }).schedules;
@@ -357,6 +368,20 @@ describe("schedule.create", () => {
 		);
 		return row._id.toString();
 	};
+
+	it("reports Plan for a row with no agent and no mode where the computer has several", async () => {
+		principal = { ...principal, machineId: randomUUID() };
+		machine = await connect(true, {
+			agents: [{ engine: "goose", default: true }, { engine: "opencode" }],
+		});
+		deviceId = machine.deviceId as string;
+		const id = await noMode();
+		await collections.schedules.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $unset: { "target.backend": "" } }
+		);
+		expect(await listedAll()).toMatchObject([{ agentMode: "plan", permissionMode: "deny" }]);
+	});
 
 	it("reports Deny for a schedule with no mode that starts on Plan, and a mode cannot loosen it", async () => {
 		const id = await noMode();

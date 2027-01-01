@@ -80,10 +80,13 @@
 		<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
 		{m["code.nav.add_workspace"]()}
 	</DropdownMenu.Item>
-	<DropdownMenu.Item class={MENU_ITEM} onSelect={() => onrequest({ kind: "profiles", device })}>
-		<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
-		{m["code.nav.profiles"]()}
-	</DropdownMenu.Item>
+	<!-- An online computer that lists its agents has its profiles on the Computers page. -->
+	{#if !(device.online !== false && device.machine?.capabilities?.agents && device.machine.capabilities.delegateProfiles)}
+		<DropdownMenu.Item class={MENU_ITEM} onSelect={() => onrequest({ kind: "profiles", device })}>
+			<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
+			{m["code.nav.profiles"]()}
+		</DropdownMenu.Item>
+	{/if}
 	{#if !cloudEnv && displayRunMode(device)}
 		<DropdownMenu.Item
 			class={MENU_ITEM}

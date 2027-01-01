@@ -105,8 +105,8 @@ func TestVibeMistralModelsAreNotGatewayModels(t *testing.T) {
 			t.Errorf("%s stamped %q: a user's own plan is not a gateway model", id, got)
 		}
 	}
-	closed := &machine{back: vibeBackendFor(home), pol: policy.Default()}
-	models, hidden, err := closed.offeredModels(context.Background(), "")
+	closed := &machine{engines: enginesOf(vibeBackendFor(home)), pol: policy.Default()}
+	models, hidden, err := closed.offeredModels(context.Background(), closed.defaultBack(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,8 +115,8 @@ func TestVibeMistralModelsAreNotGatewayModels(t *testing.T) {
 	}
 	pol := policy.Default()
 	pol.AllowFreeModels = true
-	open := &machine{back: vibeBackendFor(home), pol: pol}
-	models, hidden, err = open.offeredModels(context.Background(), "")
+	open := &machine{engines: enginesOf(vibeBackendFor(home)), pol: pol}
+	models, hidden, err = open.offeredModels(context.Background(), open.defaultBack(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

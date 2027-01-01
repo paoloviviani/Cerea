@@ -342,8 +342,10 @@ A third layer is your gateway's redaction, which screens what goes to the model 
 administrator has set a policy for it, only for the shapes the policy lists, and only for traffic
 through the gateway.
 
-The Files view hides private keys and credential files but shows `.env`. That is a display setting,
-not a permission: it does not stop the agent reading them.
+The Files view shows you every file except those the computer was set up to hide, private keys and
+`.env` included. Hiding is a display setting, not a permission: it does not stop the agent reading
+them. Shared folders, `@file` in a slash command and files sent to be read or transcribed refuse
+private keys and credential files.
 
 ## Approval cards
 

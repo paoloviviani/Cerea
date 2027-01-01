@@ -54,6 +54,8 @@ export interface TransferLink {
 		path: string;
 		ticket: string;
 		maxBytes: number;
+		/** A file that goes along with a page, which nobody chose: galopin refuses a secret one. */
+		bundled?: boolean;
 	}): Promise<{ sha256: string; size: number; revision: string }>;
 	filesPull(args: {
 		workspaceId: string;
@@ -106,6 +108,7 @@ export async function pushFromMachine(
 		"userId" | "deviceId" | "sessionId" | "workspaceId" | "path"
 	> & {
 		maxBytes?: number;
+		bundled?: boolean;
 	},
 	gate: TransferGate = realGate
 ): Promise<PushedFile> {
@@ -122,6 +125,7 @@ export async function pushFromMachine(
 		path: input.path,
 		ticket: ticket.ticket,
 		maxBytes,
+		...(input.bundled ? { bundled: true } : {}),
 	});
 	const row = await collections.transferTickets.findOne({ _id: new ObjectId(ticket.id) });
 	const up = row?.upload;

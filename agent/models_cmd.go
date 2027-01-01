@@ -77,6 +77,8 @@ func runModels(args []string) error {
 	// cross-process lock, adopts a rotation another process already did and
 	// persists a rotated refresh token.
 	token := func(context.Context) (string, error) { return accessTokenFor(path, creds) }
+	// The other agents galopin runs here have configs of its own to bring up to date.
+	defer refreshOtherAgents(ctx, creds, path, token)
 	if creds.Engine == engineVibe {
 		return refreshVibeModelsCmd(ctx, creds, path, token)
 	}

@@ -6,7 +6,11 @@
  *
  * **Target** (stored, validated by `validateTarget`):
  * `{ deviceId, workspaceId, sessionMode: "new" | "existing", sessionId?,
- *    modeId?, modelId?, permissionMode, labels }`.
+ *    backend?, modeId?, modelId?, permissionMode, labels }`. `backend` is the agent of each
+ * new session; a fixed session keeps its own. It is always stored: a target saved without one gets
+ * the computer's default of that moment, so a later change of default moves no schedule. Only a row
+ * from before may have none (`machines.ts` fills it in when the default changes): on a computer
+ * with several agents and no stored mode either, it runs on Plan.
  * A device is the caller's own paired machine (any other id is refused as if
  * it did not exist). `labels` are the names shown in lists ("machine ›
  * workspace › session") so a list needs no live machine.
@@ -14,7 +18,8 @@
  * **What a run does.** Revoked machine: the schedule is switched off.
  * Offline: `missed-offline`, nothing queued (the machine owns its sessions
  * and there is nowhere to queue). Then the workspace must still exist, else
- * `failed` with that reason. If the session the last run used (or the pinned
+ * `failed` with that reason; so must the agent of a new session, which is waited
+ * for up to a minute while the computer says it is starting. If the session the last run used (or the pinned
  * one) is still working or waiting on an approval: `skipped-still-running`.
  * Otherwise a new session is created (titled "<name> · <YYYY-MM-DD HH:mm>"
  * in the schedule's zone) or the pinned one is reused, its mode, model and
@@ -57,12 +62,15 @@ import { promptIsPersons, promptWriterOf } from "#lib/server/schedules/promptAut
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { noteLine, runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts";
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
-import { OpError, type Session } from "#lib/types/machineProtocol.ts";
+import { agentsListResultSchema, OpError, type Session } from "#lib/types/machineProtocol.ts";
+import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { isListingIncomplete } from "#lib/server/code/sessionRemoval.ts";
 import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
 import { hasCustomAgents } from "#lib/utils/engineModes.ts";
+import { backendOf, engineOf } from "#lib/utils/computerAgents.ts";
+import { engineLabel } from "#lib/utils/engineLabel.ts";
 
 /** Cut, not refused: these are names of chats and folders, and a long one must not stop a schedule. */
 const label = z
@@ -76,6 +84,7 @@ const targetSchema = z
 		workspaceId: z.string().min(1).max(256),
 		sessionMode: z.enum(["new", "existing"]),
 		sessionId: z.string().min(1).max(256).optional(),
+		backend: z.string().min(1).max(256).optional(),
 		modeId: z.string().min(1).max(64).optional(),
 		modelId: z.string().min(1).max(256).optional(),
 		permissionMode: z.enum(["deny", "ask", "allow"]),
@@ -94,6 +103,7 @@ export type AgentTarget = {
 	workspaceId: string;
 	sessionMode: "new" | "existing";
 	sessionId?: string;
+	backend?: string;
 	modeId?: string;
 	modelId?: string;
 	permissionMode: "deny" | "ask" | "allow";
@@ -109,6 +119,7 @@ export function parseTarget(target: unknown): AgentTarget | null {
 		workspaceId: t.workspaceId,
 		sessionMode: t.sessionMode,
 		...(t.sessionId ? { sessionId: t.sessionId } : {}),
+		...(t.backend && t.sessionMode === "new" ? { backend: t.backend } : {}),
 		...(t.modeId ? { modeId: t.modeId } : {}),
 		...(t.modelId ? { modelId: t.modelId } : {}),
 		// Plan only reads: one choice, though old rows and older apps may store another step.
@@ -122,6 +133,51 @@ export function parseTarget(target: unknown): AgentTarget | null {
 }
 
 export { runStamp };
+
+/** How long a run waits for an agent that is starting. Mutable so a spec can keep it short. */
+export const agentStartTiming = { waitMs: 60_000, pollMs: 3_000 };
+
+/**
+ * Whether the computer runs the agent `wanted` names, waiting while it says that agent is
+ * starting (and then for the hello that shows it). `why`: the computer's own sentence, or that it
+ * was still starting.
+ */
+async function waitForAgent(
+	userId: ObjectId,
+	link: MachineLink,
+	device: CodeDevice,
+	wanted: string
+): Promise<{ running: true; device: CodeDevice } | { running: false; why?: string }> {
+	const until = Date.now() + agentStartTiming.waitMs;
+	const engine = engineOf({ id: wanted });
+	let current = device;
+	for (;;) {
+		const several = current.machine?.capabilities?.agents === true;
+		// With nothing known of what runs, the create answers for itself.
+		if (current.backends?.some((b) => b.id === wanted) || (!current.backends?.length && !several)) {
+			return { running: true, device: current };
+		}
+		if (!several) return { running: false };
+		let state: string | undefined;
+		let detail: string | undefined;
+		try {
+			const listed = agentsListResultSchema.parse(await link.agentsList()).agents ?? [];
+			const agent = listed.find((a) => a.engine === engine);
+			state = agent?.state;
+			detail = agent?.detail ?? undefined;
+		} catch (err) {
+			// It connects again once an agent has started: asked again.
+			if (!(err instanceof OpError && err.code === "unavailable")) return { running: false };
+			state = "starting";
+		}
+		if (state !== "starting" && state !== "ready") return { running: false, why: detail };
+		if (Date.now() >= until) {
+			return { running: false, why: detail ?? "It was still starting." };
+		}
+		await new Promise((resolve) => setTimeout(resolve, agentStartTiming.pollMs));
+		current = (await ownedDevice(userId, current._id.toHexString())) ?? current;
+	}
+}
 
 function sessionTitle(schedule: Schedule, at: Date): string {
 	return safeSlice(`${schedule.name} · ${runStamp(at, schedule.timezone)}`, 0, 120);
@@ -144,7 +200,7 @@ registerExecutor({
 	kind: "agent",
 	available: () => codeAgentsEnabled(),
 
-	async validateTarget(input, { userId }) {
+	async validateTarget(input, { userId, current }) {
 		const target = parseTarget(input);
 		if (!target) {
 			return {
@@ -158,10 +214,43 @@ registerExecutor({
 		// it again when it drives it); the run is recorded missed-offline if it is
 		// still away. A machine that answers still refuses policy or an unoffered id.
 		const online = isMachineOnline(target.deviceId);
-		const checked = await checkOwnedTarget(userId, target, { allowUnreachable: true });
+		// Saved without an agent: the one it had on this computer stays, else (below) the default.
+		const before = current ? parseTarget(current) : null;
+		if (
+			target.sessionMode === "new" &&
+			!target.backend &&
+			before?.backend &&
+			before.deviceId === target.deviceId
+		) {
+			target.backend = before.backend;
+		}
+		// A fixed session's model is asked of that session's own agent.
+		const pinned =
+			online && target.modelId && target.sessionId
+				? await new MachineLink(target.deviceId)
+						.sessionGet({ sessionId: target.sessionId })
+						.then(({ session }) => session.backend)
+						.catch(() => undefined)
+				: undefined;
+		const checked = await checkOwnedTarget(
+			userId,
+			{ ...target, ...(pinned ? { backend: pinned } : {}) },
+			{ allowUnreachable: true }
+		);
 		if (!checked.ok) return checked;
 		const { device } = checked;
 		target.labels.machine = device.name;
+		if (target.sessionMode === "new" && !target.backend && device.backends?.[0]) {
+			target.backend = device.backends[0].id;
+		}
+		if (
+			online &&
+			target.backend &&
+			device.backends?.length &&
+			!device.backends.some((b) => b.id === target.backend)
+		) {
+			return { ok: false, error: "That agent is not running on this computer." };
+		}
 
 		if (online) {
 			const link = new MachineLink(target.deviceId);
@@ -248,6 +337,26 @@ registerExecutor({
 			return failedFrom(err, "listing the machine's workspaces");
 		}
 
+		// A stored mode and model are one agent's own: they are never sent to another.
+		const wanted = target.sessionMode === "new" ? target.backend : undefined;
+		let machine: CodeDevice = device;
+		if (wanted) {
+			const found = await waitForAgent(userId, link, device, wanted);
+			if (!found.running) {
+				if (!isMachineOnline(target.deviceId)) {
+					return {
+						status: "missed-offline",
+						detail: `${device.name} went offline while its agent was waited for.`,
+					};
+				}
+				return {
+					status: "failed",
+					detail: `The agent of this schedule (${engineLabel(wanted) ?? wanted}) is not running on ${device.name}.${found.why ? ` ${found.why}` : ""}`,
+				};
+			}
+			machine = found.device;
+		}
+
 		// Overlap: the session this run would use (the pinned one, or the one the
 		// last run created) is still going.
 		let existing: Session | null = null;
@@ -294,15 +403,24 @@ registerExecutor({
 			}
 		}
 
+		// Which agent such a row meant is not known: it only reads.
+		const unpinned =
+			target.sessionMode === "new" &&
+			!target.backend &&
+			!target.modeId &&
+			(machine.backends?.length ?? 0) > 1;
+
 		// Only opencode has a plan agent to default to. Elsewhere a schedule with no stored mode
 		// runs on its step: the editor offered no mode and said nothing about reading only.
-		const engineDefault = !hasCustomAgents(device.backends?.[0]?.id);
+		const agent = backendOf(machine, existing?.backend ?? target.backend);
+		const engineDefault = !hasCustomAgents(agent?.id);
 		let session: Session;
 		try {
 			session = await createOrReuseSession(link, {
 				owner: { userId, deviceId: target.deviceId },
 				workspaceId: target.workspaceId,
 				title: sessionTitle(schedule, now),
+				backend: target.backend,
 				modeId: target.modeId,
 				modelId: target.modelId,
 				engineDefault,
@@ -324,7 +442,7 @@ registerExecutor({
 		}
 		// A new opencode session with no stored mode starts on Plan; a reused one keeps its own.
 		const asked = target.modeId ?? (existing || engineDefault ? undefined : "plan");
-		const permissionMode = asked === "plan" ? "deny" : target.permissionMode;
+		const permissionMode = asked === "plan" || unpinned ? "deny" : target.permissionMode;
 		try {
 			// A schedule's "allow" keeps meaning Auto (ADR 0109): an unattended run is still routed to
 			// the owner's reviewer or to them, never silently hands off.
@@ -363,7 +481,7 @@ registerExecutor({
 					now,
 					extra: trigger === "again",
 					// An older galopin has no tool for it.
-					canCheckAgain: device.backends?.some((b) => b.capabilities.scheduleAgain) ?? false,
+					canCheckAgain: backendOf(machine, session.backend)?.capabilities.scheduleAgain ?? false,
 				})}\n\n${schedule.prompt}${note ? `\n\n${noteLine(note, "agent")}` : ""}`,
 				{
 					userId,

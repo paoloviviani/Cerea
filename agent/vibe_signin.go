@@ -245,9 +245,5 @@ func isVenvPython(p string) bool {
 
 // sessionVibeSignIn is the sign-in the supervised Vibe with this home would find.
 func sessionVibeSignIn(home string) vibeSignIn {
-	bin := ""
-	if cmd, err := vibeCommand(); err == nil {
-		bin = cmd[0]
-	}
-	return findVibeSignIn(vibePython(bin), vibeEnv(home, os.Environ()))
+	return findVibeSignIn(vibePython(vibeBin()), vibeEnv(home, os.Environ()))
 }

@@ -7,10 +7,9 @@
  * keeps, each pinned in `codeEnrollPolicy.spec.ts`:
  *
  * - a default emits **nothing**: the printed command carries a flag only for
- *   a choice that differs from what `enroll` does on its own — with the one
- *   deliberate divergence below (`billToDefault`: the dialog ticks it, while
- *   `enroll` itself keeps requiring an explicit `--default-group`) and the
- *   engine, always named: a computer paired before keeps its recorded engine
+ *   a choice that differs from what `enroll` does on its own — with two
+ *   exceptions: billing, always named (`--default-group` or `--group`, since
+ *   `enroll` requires one to be chosen), and the engine, always named: a computer paired before keeps its recorded engine
  *   when the command does not say one, so a silent default would be ignored;
  * - there are no machine limits (ADR 0109): the dialog prints no `--limit`, and galopin ignores
  *   one if an old command is pasted;
@@ -20,77 +19,58 @@
  * `FLAG_CONTROLS` names the dialog control behind each exposed flag, which
  * `enrollFlags.spec.ts` checks against the flag table.
  */
-import { m } from "#lib/paraglide/messages.js";
 import { ENROLL_FLAGS } from "#lib/enrollFlags.ts";
 
-/** `enroll`'s own default for `--max-terminals`. */
-export const DEFAULT_MAX_TERMINALS = 8;
+/** The coding engines a machine can run (ADR 0110); opencode is `enroll`'s default. `auto` is
+ * whichever are on the computer, opencode installed if none is. */
+export type EnrollEngine = "auto" | "opencode" | "goose" | "vibe";
 
-/** The coding engines a machine can run (ADR 0110); opencode is `enroll`'s default. */
-export type EnrollEngine = "opencode" | "goose" | "vibe";
+/** A group this person can bill, as `GET /api/v3/billing-accounts` lists them. */
+export interface BillingGroup {
+	/** The group's name: what `--group` takes. */
+	id: string;
+	isDefault: boolean;
+}
 
-/** Everything the dialog lets a person choose about the machine's policy. */
+/** Several groups and no default: `--default-group` would be refused, so a group must be chosen. */
+export function groupMustBeChosen(groups: BillingGroup[], group: string): boolean {
+	return groups.length > 1 && !groups.some((g) => g.isDefault) && !group;
+}
+
+/** Everything the dialog lets a person choose about the machine's policy (ADR 0180). What
+ * pairing always turns on (terminals, the command shell, agent tools, background subagents,
+ * a project's own setup) has no choice here. */
 export interface EnrollPolicyChoices {
 	/** `--engine`, printed for opencode too (see the rules above). */
 	engine: EnrollEngine;
-	allowTerminal: boolean;
-	/** Only meaningful, and only emitted, when `allowTerminal` is on. */
-	maxTerminals: number;
-	allowProjectConfig: boolean;
-	allowCommandShell: boolean;
-	allowBackgroundSubagents: boolean;
-	noAgentTools: boolean;
+	/** The inverse of the dialog's "Force Pystino models". */
 	allowOpencodeProvider: boolean;
-	/** `--no-vibe-search`: only meaningful, and only emitted, for Vibe with its own providers. */
-	noVibeSearch: boolean;
 	workspaceRoots: string[];
 	fileDeny: string[];
-	noDefaultFileDeny: boolean;
-	/** `--default-group`: bill to the person's default billing group — the one
-	 * the Pystino console's group picker sets — instead of pinning a group for
-	 * this machine. The dialog has no group picker to disable: whichever
-	 * control grows one, the two ways of naming billing never print together
-	 * (enroll refuses the pair). The dialog's default is **on** — a machine
-	 * paired through the dialog follows the console default unless the person
-	 * unticks it — while `enroll`'s own default stays off (the CLI keeps
-	 * requiring an explicit `--default-group`; `enroll-flags.json` records
-	 * that CLI default, and the Go drift test pins it). */
-	billToDefault: boolean;
+	/** The billing group to pin with `--group` (its name). Empty: the person's default group,
+	 * `--default-group`, which the computer then follows. The two never print together
+	 * (enroll refuses the pair). */
+	group: string;
 }
 
 export function defaultPolicyChoices(): EnrollPolicyChoices {
 	return {
-		engine: "opencode",
-		allowTerminal: true,
-		maxTerminals: DEFAULT_MAX_TERMINALS,
-		allowProjectConfig: false,
-		allowCommandShell: true,
-		allowBackgroundSubagents: true,
-		noAgentTools: false,
+		engine: "auto",
 		allowOpencodeProvider: false,
-		noVibeSearch: false,
 		workspaceRoots: [],
 		fileDeny: [],
-		noDefaultFileDeny: false,
-		billToDefault: true,
+		group: "",
 	};
 }
 
 /** The dialog control behind each exposed flag: its `data-testid`. */
 export const FLAG_CONTROLS: Readonly<Record<string, string>> = {
-	"no-terminal": "enroll-allow-terminal",
-	"max-terminals": "enroll-max-terminals",
-	"allow-project-config": "enroll-allow-project-config",
-	"no-command-shell": "enroll-allow-command-shell",
-	"no-background-subagents": "enroll-allow-background-subagents",
-	"no-agent-tools": "enroll-no-agent-tools",
-	"allow-opencode-provider": "enroll-allow-opencode-provider",
-	"no-vibe-search": "enroll-no-vibe-search",
+	"allow-opencode-provider": "enroll-force-pystino",
 	"workspace-root": "enroll-workspace-roots",
 	"file-deny": "enroll-file-deny",
-	"no-default-file-deny": "enroll-no-default-file-deny",
-	"default-group": "enroll-bill-to-default",
-	engine: "enroll-engine",
+	"default-group": "enroll-group",
+	group: "enroll-group",
+	engine: "enroll-install",
 };
 
 /** The flags the dialog has a control for, in the file's own terms. */
@@ -109,11 +89,6 @@ function listed(values: string[]): string[] {
 	return values.map((value) => value.trim()).filter((value) => value !== "");
 }
 
-/** `--max-terminals`'s value problem, or null. Whole numbers from 1. */
-export function maxTerminalsProblem(value: number): string | null {
-	return Number.isInteger(value) && value >= 1 ? null : m["code.enroll.whole_number"]();
-}
-
 /** Whether `--allow-opencode-provider` applies: goose has no providers of its own. */
 export function keepsOwnProviders(
 	choices: Pick<EnrollPolicyChoices, "allowOpencodeProvider"> & { engine?: EnrollEngine }
@@ -121,65 +96,34 @@ export function keepsOwnProviders(
 	return choices.engine !== "goose" && choices.allowOpencodeProvider;
 }
 
-/** Whether `--no-vibe-search` applies: Vibe's search exists only with its own providers. */
-export function vibeSearchDisabled(
-	choices: Pick<EnrollPolicyChoices, "allowOpencodeProvider" | "noVibeSearch"> & {
-		engine?: EnrollEngine;
-	}
-): boolean {
-	return choices.engine === "vibe" && choices.allowOpencodeProvider && choices.noVibeSearch;
-}
-
 /** The enroll flags the choices turn into, already shell-quoted, in a fixed
  * order. Defaults contribute nothing, except billing and the engine. Without an
- * engine none is named, and a computer paired before keeps its own. */
+ * engine none is named, and a computer paired before keeps its own; with
+ * `keepBilling`, the same goes for who pays. */
 export function policyFlagArgs(
-	choices: Omit<EnrollPolicyChoices, "engine"> & { engine?: EnrollEngine }
+	choices: Omit<EnrollPolicyChoices, "engine"> & { engine?: EnrollEngine },
+	{ keepBilling = false }: { keepBilling?: boolean } = {}
 ): string[] {
 	const args: string[] = [];
 	if (choices.engine) args.push("--engine", choices.engine);
-	if (choices.billToDefault) {
-		args.push("--default-group");
-	}
-	if (!choices.allowTerminal) {
-		args.push("--no-terminal");
-	} else if (
-		maxTerminalsProblem(choices.maxTerminals) === null &&
-		choices.maxTerminals !== DEFAULT_MAX_TERMINALS
-	) {
-		args.push("--max-terminals", String(choices.maxTerminals));
-	}
-	if (choices.allowProjectConfig) args.push("--allow-project-config");
-	if (!choices.allowCommandShell) args.push("--no-command-shell");
-	if (!choices.allowBackgroundSubagents) args.push("--no-background-subagents");
-	if (choices.noAgentTools) args.push("--no-agent-tools");
+	if (choices.group) args.push("--group", quoteShellArg(choices.group));
+	else if (!keepBilling) args.push("--default-group");
 	if (keepsOwnProviders(choices)) args.push("--allow-opencode-provider");
-	if (vibeSearchDisabled(choices)) args.push("--no-vibe-search");
 	for (const root of listed(choices.workspaceRoots)) {
 		args.push("--workspace-root", quoteShellArg(root));
 	}
 	for (const glob of listed(choices.fileDeny)) args.push("--file-deny", quoteShellArg(glob));
-	if (choices.noDefaultFileDeny) args.push("--no-default-file-deny");
 	return args;
 }
 
 /** How many Advanced controls differ from the dialog's own opening state, for
- * the Advanced summary's count (the preview carries the values themselves).
- * For every control but billing that is also `enroll`'s default; the billing
- * box opens ticked, so unticking it is the change that counts. */
+ * the Advanced summary's count (the preview carries the values themselves). */
 export function advancedChangedCount(choices: EnrollPolicyChoices): number {
 	return [
-		choices.engine !== "opencode",
-		!choices.allowTerminal || choices.maxTerminals !== DEFAULT_MAX_TERMINALS,
-		!choices.allowCommandShell,
-		!choices.allowBackgroundSubagents,
-		choices.noAgentTools,
+		choices.group !== "",
 		keepsOwnProviders(choices),
-		vibeSearchDisabled(choices),
 		listed(choices.workspaceRoots).length > 0,
 		listed(choices.fileDeny).length > 0,
-		choices.noDefaultFileDeny,
-		!choices.billToDefault,
 	].filter(Boolean).length;
 }
 
@@ -192,36 +136,28 @@ export interface PromisedPolicy {
 	workspaceRoots: string[];
 	allowFreeModels: false;
 	fileDeny: string[];
-	noDefaultFileDeny: boolean;
-	terminal: "allowed" | "denied";
-	maxTerminals: number;
-	commandShell: "allowed" | "denied";
-	agentTools: "allowed" | "denied";
-	projectConfig: "allowed" | "denied";
-	backgroundSubagents: "allowed" | "denied";
+	terminal: "allowed";
+	maxTerminals: 8;
+	commandShell: "allowed";
+	agentTools: "allowed";
+	backgroundSubagents: "allowed";
+	/** Marks a pairing under ADR 0180's rules. */
+	pairingRules: 2;
 	opencodeBuiltinProviders: boolean;
-	noVibeSearch: boolean;
 }
 
 export function promisedPolicy(choices: EnrollPolicyChoices): PromisedPolicy {
-	const allowed = (on: boolean) => (on ? "allowed" : "denied");
-	const terminalCap =
-		choices.allowTerminal && maxTerminalsProblem(choices.maxTerminals) === null
-			? choices.maxTerminals
-			: DEFAULT_MAX_TERMINALS;
 	return {
 		workspaceRoots: listed(choices.workspaceRoots),
 		// Never set by an enroll any more; only an older pairing has it.
 		allowFreeModels: false,
 		fileDeny: listed(choices.fileDeny),
-		noDefaultFileDeny: choices.noDefaultFileDeny,
-		terminal: allowed(choices.allowTerminal),
-		maxTerminals: terminalCap,
-		commandShell: allowed(choices.allowCommandShell),
-		agentTools: choices.noAgentTools ? "denied" : "allowed",
-		projectConfig: allowed(choices.allowProjectConfig),
-		backgroundSubagents: allowed(choices.allowBackgroundSubagents),
-		opencodeBuiltinProviders: choices.allowOpencodeProvider,
-		noVibeSearch: vibeSearchDisabled(choices),
+		terminal: "allowed",
+		maxTerminals: 8,
+		commandShell: "allowed",
+		agentTools: "allowed",
+		backgroundSubagents: "allowed",
+		pairingRules: 2,
+		opencodeBuiltinProviders: keepsOwnProviders(choices),
 	};
 }

@@ -21,6 +21,10 @@ import (
 
 // The fake stdio MCP server is this test binary re-executed (internal/mcpfake).
 func init() {
+	if os.Getenv("ACPFAKE_AGENT") == "1" {
+		fakeACPAgent()
+		os.Exit(0)
+	}
 	if mcpfake.Enabled() {
 		mcpfake.Run()
 		os.Exit(0)

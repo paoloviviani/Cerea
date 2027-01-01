@@ -185,7 +185,7 @@ func TestAReplyActorIsAuditedAndAReviewerIsOnceOnly(t *testing.T) {
 func TestAnAutoReplyToAResolvedAskIsAuditedNotApplied(t *testing.T) {
 	mc, _, dir := classMachine(t, nil)
 	askFor(mc, "per_1", "bash")
-	mc.back.(*ruleBackend).gone = true
+	mc.defaultBack().(*ruleBackend).gone = true
 	res, operr := mc.opPermissionReply(context.Background(), replyArgs(t, "per_1", "once", map[string]any{"kind": "review-model", "modelId": "m", "reason": "r"}))
 	if operr != nil {
 		t.Fatal(operr)
@@ -275,7 +275,7 @@ func TestAlwaysStaysOnceForLoopAndDenyAndIsRefusedForAutoAndRule(t *testing.T) {
 		t.Errorf("a non-human always stored an exception: %+v", ex)
 	}
 	// A local deny still refuses the ask itself, and stores nothing.
-	rh, _ := mc.ruleHost()
+	rh, _ := mc.ruleHost("s1")
 	req := backend.PermissionRequest{ID: "per_3", SessionID: "s1", Tool: "webfetch", Patterns: []string{"https://x.test"}}
 	if mc.humanAlwaysOverAsk(rh, "/x", req) {
 		t.Error("a denied class accepts a human always")
@@ -287,7 +287,7 @@ func TestAlwaysStaysOnceForLoopAndDenyAndIsRefusedForAutoAndRule(t *testing.T) {
 
 func TestAnOverAskExceptionIsHeldBackByPlan(t *testing.T) {
 	mc, rb, _ := classMachine(t, nil)
-	rh, _ := mc.ruleHost()
+	rh, _ := mc.ruleHost("s1")
 	mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/x", SessionID: "s1", Event: backend.Event{
 		Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: "per_1", SessionID: "s1", Tool: "read", Patterns: []string{"/x/.env"}, Always: []string{"*"}},
 	}})
@@ -327,7 +327,7 @@ func TestTheHelloAdvertisesNoLimitsAndTolerantlyReadsOldOnes(t *testing.T) {
 
 func TestDecidePolicyReadsTheLiveDeny(t *testing.T) {
 	mc, _, _ := classMachine(t, nil)
-	rh, _ := mc.ruleHost()
+	rh, _ := mc.ruleHost("s1")
 	if mc.decidePolicy(rh).Deny[decide.ClassCommand] {
 		t.Fatal("command denied on a fresh machine")
 	}

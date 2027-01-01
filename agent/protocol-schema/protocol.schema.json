@@ -52,6 +52,9 @@
 				"version": {
 					"type": "string"
 				},
+				"engine": {
+					"type": "string"
+				},
 				"capabilities": {
 					"type": "object",
 					"properties": {
@@ -1228,6 +1231,9 @@
 							"type": "boolean"
 						},
 						"delegateProfiles": {
+							"type": "boolean"
+						},
+						"agents": {
 							"type": "boolean"
 						},
 						"relayedCoordination": {
@@ -2567,6 +2573,8 @@
 						"backend.commands",
 						"profiles.list",
 						"profiles.set",
+						"agents.list",
+						"agents.setDefault",
 						"machine.upgrade",
 						"session.command",
 						"terminal.list",
@@ -3499,6 +3507,141 @@
 				"createdAt",
 				"isGitRepo"
 			]
+		},
+		"op.agents.list.req": {
+			"type": "object",
+			"properties": {}
+		},
+		"op.agents.list.res": {
+			"type": "object",
+			"properties": {
+				"agents": {
+					"anyOf": [
+						{
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"engine": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"backend": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"version": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"default": {
+										"type": "boolean"
+									},
+									"state": {
+										"type": "string"
+									},
+									"detail": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"skill": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"engine",
+									"name",
+									"default",
+									"state",
+									"skill"
+								]
+							}
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
+		},
+		"op.agents.setDefault.req": {
+			"type": "object",
+			"properties": {
+				"engine": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"engine"
+			]
+		},
+		"op.agents.setDefault.res": {
+			"type": "object",
+			"properties": {
+				"agents": {
+					"anyOf": [
+						{
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"engine": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"backend": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"version": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"default": {
+										"type": "boolean"
+									},
+									"state": {
+										"type": "string"
+									},
+									"detail": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"skill": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"engine",
+									"name",
+									"default",
+									"state",
+									"skill"
+								]
+							}
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
 		},
 		"op.backend.commands.req": {
 			"type": "object",
@@ -5055,6 +5198,12 @@
 											"string",
 											"null"
 										]
+									},
+									"engine": {
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								}
 							}
@@ -5084,6 +5233,9 @@
 						"type": "object",
 						"properties": {
 							"model": {
+								"type": "string"
+							},
+							"engine": {
 								"type": "string"
 							}
 						},
@@ -5118,6 +5270,12 @@
 								"type": "object",
 								"properties": {
 									"model": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"engine": {
 										"type": [
 											"string",
 											"null"
@@ -5562,6 +5720,12 @@
 				},
 				"fromMemory": {
 					"type": "boolean"
+				},
+				"unlisted": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				}
 			},
 			"required": [

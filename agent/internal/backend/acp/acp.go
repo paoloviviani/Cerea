@@ -199,7 +199,8 @@ func parseAgentCapabilities(raw map[string]any) acpAgentCapabilities {
 // Backend is internal/backend.Backend over one supervised ACP agent
 // process.
 type Backend struct {
-	cfg Config
+	flaps backend.Flaps
+	cfg   Config
 
 	// att holds the images tool calls produced, in memory only: ACP has no
 	// way to ask the agent for one again (tool_images.go).
@@ -345,6 +346,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	}
 }
 
+// Unstable says the agent keeps dying.
+func (b *Backend) Unstable() bool { return b.flaps.Unstable(time.Now()) }
+
 func (b *Backend) superviseLoop(ctx context.Context) {
 	defer close(b.doneCh)
 	delay := restartMinDelay
@@ -357,6 +361,7 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 			return
 		default:
 		}
+		b.flaps.Started(time.Now())
 		err := b.runOnce(ctx)
 		select {
 		case <-ctx.Done():
@@ -365,6 +370,7 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 			return
 		default:
 		}
+		b.flaps.Exited(time.Now())
 		if !first {
 			b.cfg.Logf("acp: agent exited (%v), restarting in %s", err, delay)
 		} else {

@@ -75,7 +75,7 @@ export function modelRefusalMessage(reason: ModelRefusal, subject = "This comput
  */
 export async function checkOwnedTarget(
 	userId: ObjectId,
-	input: { deviceId: string; modelId?: string; workspaceId?: string },
+	input: { deviceId: string; modelId?: string; workspaceId?: string; backend?: string },
 	options: { allowUnreachable?: boolean } = {}
 ): Promise<{ ok: true; device: CodeDevice } | { ok: false; error: string }> {
 	const device = await ownedDevice(userId, input.deviceId);
@@ -87,7 +87,8 @@ export async function checkOwnedTarget(
 			new MachineLink(device._id.toString()),
 			device,
 			input.modelId,
-			input.workspaceId
+			input.workspaceId,
+			input.backend
 		);
 		if (!check.ok && !(options.allowUnreachable && check.reason === "unreachable")) {
 			return { ok: false, error: modelRefusalMessage(check.reason) };
@@ -108,12 +109,14 @@ export async function modelDrivable(
 	link: MachineLink,
 	device: Pick<CodeDevice, "policy">,
 	modelId: string,
-	workspaceId?: string
+	workspaceId?: string,
+	/** The agent asked for its models; absent, the computer's default. */
+	backend?: string
 ): Promise<{ ok: true } | { ok: false; reason: ModelRefusal }> {
 	if (isCustomModelId(modelId)) return { ok: false, reason: "policy" };
 	if (allowsModel(device, { id: modelId })) return { ok: true };
 	const offer = async (workspaceArgs: { workspaceId?: string }) =>
-		(await link.backendModels(workspaceArgs)).models;
+		(await link.backendModels({ ...(backend ? { backend } : {}), ...workspaceArgs })).models;
 	let models;
 	try {
 		try {
@@ -203,6 +206,8 @@ export async function createOrReuseSession(
 		owner: { userId: ObjectId; deviceId: string };
 		workspaceId: string;
 		title: string;
+		/** The agent of a new session; absent, the computer's default. */
+		backend?: string;
 		modeId?: string;
 		modelId?: string;
 		existing?: Session;
@@ -221,6 +226,7 @@ export async function createOrReuseSession(
 	const { session } = await link.sessionCreate({
 		workspaceId: input.workspaceId,
 		title: input.title,
+		...(input.backend ? { backend: input.backend } : {}),
 		...(input.modeId || !input.engineDefault ? { modeId: input.modeId ?? "plan" } : {}),
 		...(input.modelId ? { modelId: input.modelId } : {}),
 	});
@@ -329,6 +335,7 @@ export async function startAgentSession(
 	input: {
 		workspaceId: string;
 		title: string;
+		backend?: string;
 		modeId?: string;
 		modelId?: string;
 		permissionMode: PermissionStep;

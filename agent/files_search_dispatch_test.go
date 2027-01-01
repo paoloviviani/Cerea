@@ -10,7 +10,7 @@ import (
 )
 
 func TestSearchOpsServeTheWorkspaceAndHideDeniedFiles(t *testing.T) {
-	mc, wsID := filesMachine(t, policy.Default())
+	mc, wsID := filesMachine(t, hidingIDRSA())
 	defer mc.watcher.DropAll()
 	ctx := context.Background()
 	call := func(op, args string) (string, string) {
@@ -25,7 +25,7 @@ func TestSearchOpsServeTheWorkspaceAndHideDeniedFiles(t *testing.T) {
 	if code != "" || !strings.Contains(out, `"paths":["main.go"]`) {
 		t.Fatalf("find = %s %s", out, code)
 	}
-	// The default deny list hides id_rsa from search as it does from read.
+	// The owner's deny list hides id_rsa from search as it does from read.
 	if out, _ = call("files.find", `{"workspaceId":"`+wsID+`","query":"id_rsa"}`); strings.Contains(out, "id_rsa") {
 		t.Errorf("find returned a denied file: %s", out)
 	}

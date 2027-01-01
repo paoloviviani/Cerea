@@ -85,6 +85,30 @@ galopin does not install it. The desktop app runs it before it enrols a goose or
 pairing and before it starts one. A change to the install steps in
 `src/lib/server/galopinInstall.sh` belongs here too.
 
+## `--engine auto`
+
+`galopin enroll --engine auto` pairs with the first installed of opencode, Vibe and goose
+(`discover.go`), else opencode. `install.sh -s -- --engine auto` installs opencode only when
+none of them is on the computer (`--with-opencode` installs it regardless), and its
+`--upgrade` upgrades the engine the computer was paired with.
+
+## Several agents at once
+
+`run` starts every agent it finds (opencode, Mistral Vibe, goose) under its own config and
+approval rules, and the panel offers them all; PROTOCOL.md "Several agents" has the rules.
+In short: a program of yours is used only if it is that agent and recent enough, and is
+never updated; one that is only found keeps its sessions and saved approvals apart from
+yours (your opencode sign-ins there do not apply: it uses the gateway); one that keeps
+stopping or cannot list its sessions is reported rather than silently left out. With no
+agent at all, galopin keeps looking while it serves the connectors. `run --backend`,
+`--acp-command`, `--opencode-bin` or `--no-shim`, and running in a container, mean one
+agent only.
+
+`agents_it_test.go` runs `run` with real opencode, goose and Vibe against `internal/mockllm`:
+all three are listed, each takes a turn, and each spawns onto another through a profile.
+Locally: `GALOPIN_AGENTS_IT=1 go test -run ThreeAgents .` with `opencode`, `goose` and
+`vibe-acp` on `PATH` (or `GALOPIN_GOOSE_BIN` and `GALOPIN_VIBE_BIN`). No CI workflow runs it.
+
 ## goose releases
 
 `galopin enroll --engine goose` runs goose (`goose acp`) instead of opencode
@@ -170,7 +194,7 @@ galopin's Vibe home, which a later `vibe --setup` (writing to `~/.vibe` only) wo
 With both an account sign-in and an API key there, it picks the account.
 
 Vibe's own `web_search` calls Mistral's Conversations API with whatever Mistral credential it
-finds, so it is on only with the engine's own providers kept and without `--no-vibe-search`
+finds, so it is on only with the engine's own providers kept and unless `policy set --no-vibe-search` turned it off
 (`policy.VibeSearchAllowed`), for any model. With `enable_connectors = false` Vibe 3.2.9 answers
 "never" unless `[tools.web_search] permission` is written (`effective_web_search_permission`),
 so the template always writes it: `ask`, or `never` together with `disabled_tools =
@@ -257,8 +281,8 @@ pairing, no machine link, nothing in the Agents panel. It uses
   A `run` or `serve` already listening on the shim port is reused; otherwise
   galopin starts the proxy for as long as this opencode runs and stops it when
   it exits (never two on one port);
-- the machine's project-config setting (`--allow-project-config`; off by
-  default, in which case opencode starts with `--pure`), and a private
+- the machine's project-config setting (a project's own setup is loaded, unless the
+  computer keeps opencode's own providers and was paired before pairing loaded it), and a private
   `TMPDIR` of its own, so it never disturbs a running `galopin run`.
 
 `launch` also looks for the tool in `~/.opencode/bin`, `~/.local/bin`,
@@ -440,9 +464,10 @@ Cerea repository root.
 Two more things `/code` can do on an enrolled machine:
 
 - **Files**, confined to each workspace: the computer's user can always browse
-  and edit them from Cerea (there is no setting for it), with a secret deny list
-  (private keys, credentials files; `.env` files are not on it — `--file-deny GLOB`
-  extends it, `--no-default-file-deny` drops the defaults). The deny list and confinement cover
+  and edit them from Cerea (there is no setting for it), hiding only what `--file-deny GLOB` names. The built-in secret list
+  (PROTOCOL.md §9.4) applies where a model reads a file the user did not pick: shared folders,
+  `@file` in a slash command and files sent to be read or transcribed. Confinement and the user's
+  list cover
   **search**: `files.find` (quick open) and `files.grep` (search in files) look
   only at files git does not ignore (`git ls-files -co --exclude-standard`, or,
   outside a git work tree, a walk that reads each `.gitignore`), never at
@@ -508,11 +533,12 @@ CLASS` (repeatable; `edit`, `command`, `web`, `outside`, `secrets`, `agents`,
   write into, so the list stays short, and `galopin policy set --no-safe-dir
 PATH` may only remove from it.
   **Re-enrolling keeps every setting the machine has except the options you
-  pass.** `galopin reset` returns the whole policy to the defaults (it asks to
+  pass**, apart from terminals, slash-command shell, agent tools and background subagents,
+  which pairing turns on. `galopin reset` returns the whole policy to the defaults (it asks to
   confirm, `--yes` skips that) and keeps the credentials and the pairing.
   `--allow-auto-accept` still does nothing.
 
-- **Agent tools** (on by default; `--no-agent-tools`): `session_list`,
+- **Agent tools** (on once paired; `galopin policy set --no-agent-tools`): `session_list`,
   `session_read`, `session_send` and `session_spawn`, so a session's model can
   find, **read** (the other session's user and assistant text only, never its
   tool output, truncated at 4 KB a message and 32 KB an answer), message and
@@ -536,7 +562,7 @@ PATH` may only remove from it.
   kind where the extension cannot, ADR 0150) as a card in the conversation. It names the file and
   never sends it: Cerea reads it when the user looks. Inside the workspace only
   (`os.Root`: a `..` or a symlink that leaves it, a link to a deny-listed file,
-  `.git`, a secrets file and the machine's deny list are refused); every text kind
+  `.git`, galopin's own files and the machine's deny list are refused); every text kind
   up to 2 MiB, images up to 8 MiB; never a card on any mode (it changes
   nothing). PROTOCOL.md "Presented files".
 - **`transcribe {path, language?, model?, offset?}`** and **`extract_document {path,
@@ -565,9 +591,12 @@ pages?, model?, offset?}`** (installed with the agent tools; capability
   name, never the prompt. See [PROTOCOL.md](PROTOCOL.md) §5 "Machine calls"
   and §6 "Schedule tools".
 - **The delegation skill** (written with the agent tools, never without
-  them): `skills/delegation/SKILL.md` in the opencode config directory galopin
-  owns (`internal/backend/opencode/skill.go`). It tells the model when to use
-  `task`, the session tools and the schedule tools, what to do when its prompt
+  them): `skills/delegation/SKILL.md`, the same text for every agent (with the
+  names Vibe has for the tools)
+  (`internal/delegation`), in a directory galopin owns: opencode's config
+  directory, Vibe's `VIBE_HOME/skills`, goose's `GOOSE_PATH_ROOT/config/skills`.
+  It tells the model when to use the session tools and the schedule tools, in
+  opencode `task`, what to do when its prompt
   starts with Cerea's `[Scheduled run …]` header, and how to schedule work.
   It must describe only what the tools do today: change it with them.
   If a `task` subagent reports its tools refused on its first turn (an
@@ -584,8 +613,8 @@ pages?, model?, offset?}`** (installed with the agent tools; capability
   generated config has no allowlist and no pin is reported (a machine paired
   when free models could be allowed on their own keeps its `pystino` and
   `opencode` allowlist until enrolled again); see [PROTOCOL.md](PROTOCOL.md) §6.
-- **A terminal**: a real, interactive shell, **on by default** (as are
-  slash commands that run shell and background subagents; `enroll
+- **A terminal**: a real, interactive shell, **on once the computer is paired** (as are
+  slash commands that run shell and background subagents; `galopin policy set
 --no-terminal`, `--no-command-shell` and `--no-background-subagents`
   turn each off). A terminal means exactly what it says:
   _anyone who controls your Cerea session can run commands as you on this

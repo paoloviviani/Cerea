@@ -64,10 +64,14 @@ export type PolicyIsMapped = AssertNever<
 	>
 >;
 
-function engine({ id, version, capabilities: c }: Backend): Detail["engines"][number] {
+/** `hello` reports the default agent first. */
+function engine(backend: Backend, index: number): Detail["engines"][number] {
+	const { id, version, capabilities: c } = backend;
 	return {
 		id,
 		version,
+		...(backend.engine ? { engine: backend.engine } : {}),
+		default: index === 0,
 		capabilities: {
 			files: c.files,
 			images: c.images,
@@ -119,6 +123,7 @@ export function agentDetail(device: CodeDevice, { web = false } = {}): Detail {
 			terminal: c.terminal === true,
 			sessionChanges: c.sessionChanges === true,
 			delegateProfiles: c.delegateProfiles === true,
+			agents: c.agents === true,
 		},
 		policy: {
 			files: policy?.files ?? "read",

@@ -12,6 +12,8 @@ export interface AgentSessionRemoval {
 	deviceId: string;
 	sessionId: string;
 	title: string;
+	/** The session's agent, once a listing has shown it. */
+	backend?: string;
 	/** The deleted chat that owned it. */
 	conversationId: ObjectId;
 	/** When the delete was asked: a session made under the id after it is another one. */

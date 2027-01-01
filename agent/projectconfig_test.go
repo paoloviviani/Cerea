@@ -50,29 +50,28 @@ func TestHasProjectConfig(t *testing.T) {
 	}
 }
 
-func TestProjectConfigPolicyIsTightenOnly(t *testing.T) {
-	if policy.Default().ProjectConfigAllowed() {
-		t.Fatal("project config must default to denied")
-	}
+// A project's own setup has no switch any more: policy.json's old word is ignored,
+// and `policy set --no-project-config` says so and changes nothing.
+func TestProjectConfigHasNoSwitch(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, policyFileName)
-	pol := policy.Default()
-	pol.ProjectConfig = policy.TerminalAllowed
-	if err := policy.Save(path, pol); err != nil {
+	if err := os.WriteFile(path, []byte(`{"projectConfig":"denied","terminal":"allowed"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runPolicySet([]string{"--state-dir", dir, "--no-project-config"}); err != nil {
-		t.Fatal(err)
+	got, err := loadMachinePolicy(dir, &credentials{})
+	if err != nil || !got.ProjectConfigAllowed() {
+		t.Fatalf("an old denied word still counts: %+v %v", got, err)
 	}
-	got, err := policy.Load(path)
-	if err != nil || got.ProjectConfigAllowed() {
-		t.Errorf("--no-project-config left it allowed: %+v %v", got, err)
+	before, _ := os.ReadFile(path)
+	err = runPolicySet([]string{"--state-dir", dir, "--no-project-config", "--no-terminal"})
+	if err == nil || !strings.Contains(err.Error(), "always loaded") {
+		t.Errorf("--no-project-config: %v", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("a refused set changed the file: %s", after)
 	}
 	if err := runPolicySet([]string{"--state-dir", dir, "--allow-project-config"}); err == nil {
-		t.Error("policy set must not loosen project config")
-	}
-	if summary := projectConfigPolicySummary(pol, true); summary == "" {
-		t.Error("empty summary")
+		t.Error("policy set must not know --allow-project-config")
 	}
 }
 
@@ -105,16 +104,16 @@ func TestBackgroundSubagentsPolicyIsTightenOnly(t *testing.T) {
 func TestWorkspaceViewFlagsIgnoredConfig(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}"), 0o644)
-	w := workspaceViewFor(policy.Default(), dir)
+	off := policy.Default()
+	off.ProjectConfigOff = true
+	w := workspaceViewFor(off, dir)
 	b, _ := json.Marshal(w)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	if m["projectConfigIgnored"] != true {
 		t.Errorf("view = %s", b)
 	}
-	allowed := policy.Default()
-	allowed.ProjectConfig = policy.TerminalAllowed
-	if workspaceViewFor(allowed, dir).ProjectConfigIgnored {
+	if workspaceViewFor(policy.Default(), dir).ProjectConfigIgnored {
 		t.Error("an allowing machine must not flag the config as ignored")
 	}
 }

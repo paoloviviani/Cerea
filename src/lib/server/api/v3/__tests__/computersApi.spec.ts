@@ -348,6 +348,7 @@ describe("GET /computers?include=agents", () => {
 				{
 					id: "opencode",
 					version: "1.18.31",
+					default: true,
 					capabilities: {
 						files: true,
 						images: true,

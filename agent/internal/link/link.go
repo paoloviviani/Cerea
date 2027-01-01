@@ -93,6 +93,8 @@ type BackendInfo struct {
 	ID           string          `json:"id"`
 	Version      string          `json:"version"`
 	Capabilities map[string]bool `json:"capabilities"`
+	// Engine is which agent it is: "opencode", "vibe" or "goose", "" for another.
+	Engine string `json:"engine,omitempty"`
 }
 
 type PolicyInfo struct {
@@ -1009,7 +1011,14 @@ func (l *Link) handleReq(ctx context.Context, id, op string, args json.RawMessag
 	}); err != nil {
 		l.cfg.Logf("link: sending res for %s failed: %v", id, err)
 	}
+	if after, ok := result.(AfterAnswer); ok {
+		after.Answered()
+	}
 }
+
+// AfterAnswer is a result with work to do once it has been sent, such as a
+// reconnect that would otherwise cut the answer off.
+type AfterAnswer interface{ Answered() }
 
 func (l *Link) sendError(ctx context.Context, id, code, message string) {
 	l.sendErrorDetails(ctx, id, code, message, nil)

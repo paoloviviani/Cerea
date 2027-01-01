@@ -87,6 +87,12 @@ const target = z
 				workspaceId: z.string(),
 				sessionMode: openEnum(sessionMode, "A new session each run, or `agentId`."),
 				agentId: z.string().optional().describe("With `existing`: the session."),
+				engineId: z
+					.string()
+					.optional()
+					.describe(
+						"With `new`: the coding agent of each session, by its id in the engines list. It keeps it whatever the computer's default becomes. Absent only on an older schedule."
+					),
 				modeId: z.string().optional(),
 				modelId: z.string().optional(),
 				permissionMode: openEnum(agentPermission, agentPermissionText),
@@ -136,6 +142,12 @@ const newTarget = z
 				workspaceId: z.string(),
 				sessionMode: oneOf(sessionMode, "A new session each run, or `agentId`."),
 				agentId: z.string().optional().describe("With `existing`, and only then."),
+				engineId: z
+					.string()
+					.optional()
+					.describe(
+						"With `new`: the coding agent of each session, by its id in the engines list. Left out, the one already stored for this computer, else the computer's default of this moment is stored."
+					),
 				modeId: z.string().optional(),
 				modelId: z.string().optional(),
 				permissionMode: oneOf(agentPermission, agentPermissionText),

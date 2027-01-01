@@ -1,5 +1,6 @@
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import { OpError, type Session } from "#lib/types/machineProtocol.ts";
+import { engineOf } from "#lib/utils/computerAgents.ts";
 
 /**
  * Archiving or deleting a coding-agent session that is no longer on the computer
@@ -25,6 +26,19 @@ export type SessionLookup =
 	| { state: "error"; err: unknown };
 
 /**
+ * Whether a listing may be missing sessions of this agent (`backend`, absent when unknown). A
+ * listing that is not whole and does not say whose is not (`unlisted`) may be missing any.
+ */
+export function listingMayLack(
+	listing: { complete?: boolean | null; unlisted?: string[] },
+	backend: string | undefined
+): boolean {
+	if (listing.complete !== false) return false;
+	const engine = backend ? engineOf({ id: backend }) : undefined;
+	return !engine || !listing.unlisted?.length || listing.unlisted.includes(engine);
+}
+
+/**
  * Whether the session is on the computer. galopin answers `not_found` for any id it does not
  * track, which after a start where listing a workspace failed includes live sessions: on that
  * answer the sessions are listed again (which tracks them) and the session read once more. It is
@@ -33,7 +47,9 @@ export type SessionLookup =
 export async function lookUpSession(
 	link: Pick<MachineLink, "sessionGet" | "sessionList">,
 	sessionId: string,
-	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call
+	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call,
+	/** The session's agent, when known. */
+	backend?: string
 ): Promise<SessionLookup> {
 	const read = async (): Promise<SessionLookup | { state: "untracked"; err: unknown }> => {
 		try {
@@ -54,7 +70,7 @@ export async function lookUpSession(
 	}
 	const second = await read();
 	if (second.state !== "untracked") return second;
-	return listing.complete === false || listing.sessions.some((s) => s.id === sessionId)
+	return listingMayLack(listing, backend) || listing.sessions.some((s) => s.id === sessionId)
 		? { state: "unknown", err: second.err }
 		: { state: "gone" };
 }

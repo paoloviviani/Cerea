@@ -11,44 +11,44 @@ import (
 	"testing"
 
 	"galopin/internal/backend"
+	"galopin/internal/delegation"
 	"galopin/internal/mcpserve"
 	"galopin/internal/mockllm"
 )
 
 // The skill names every tool of the group, so that a new one is not left out of it.
 func TestVibeToolsSkillNamesEveryTool(t *testing.T) {
+	credsPath := filepath.Join(t.TempDir(), "credentials.json")
+	path := filepath.Join(skillsDirFor(engineVibe, credsPath), delegation.ToolsName, "SKILL.md")
+	if !delegationSkillFor(engineVibe, credsPath, true) {
+		t.Fatal("not installed")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := string(b)
 	for _, tool := range mcpTools {
-		if !strings.Contains(vibeToolsSkill, "`"+tool.Name) {
+		if !strings.Contains(skill, "`"+tool.Name) {
 			t.Errorf("the skill does not name %s", tool.Name)
 		}
 	}
-	head, _, _ := strings.Cut(strings.TrimPrefix(vibeToolsSkill, "---\n"), "\n---\n")
-	for _, line := range strings.Split(head, "\n") {
-		if d, ok := strings.CutPrefix(line, "description: "); ok {
-			if len(d) > 1024 {
-				t.Errorf("the description is %d characters, over the 1024 a skill may have", len(d))
-			}
-			if strings.Contains(d, ": ") {
-				t.Error("the description holds \": \", which YAML reads as a key")
-			}
-		}
+	_, d, _ := strings.Cut(skill, "\ndescription: ")
+	d, _, _ = strings.Cut(d, "\n")
+	if d == "" || len(d) > 1024 {
+		t.Errorf("the description is %d characters, and a skill may have 1024", len(d))
 	}
-}
-
-func TestWriteVibeToolsSkill(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(home, "skills", vibeToolsSkillName, "SKILL.md")
-	for _, tools := range []bool{false, true, true, false} {
-		if err := writeVibeToolsSkill(home, tools); err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(path)
-		if tools && string(b) != vibeToolsSkill {
-			t.Errorf("tools on: %q, %v", b, err)
-		}
-		if !tools && !os.IsNotExist(err) {
-			t.Errorf("tools off: the skill is still there (%v)", err)
-		}
+	if strings.Contains(d, ": ") {
+		t.Error("the description holds \": \", which YAML reads as a key")
+	}
+	delegationSkillFor(engineVibe, credsPath, false)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("tools off: the skill is still there (%v)", err)
+	}
+	// goose gives its model every tool with its description
+	delegationSkillFor(engineGoose, credsPath, true)
+	if _, err := os.Stat(filepath.Join(skillsDirFor(engineGoose, credsPath), delegation.ToolsName)); !os.IsNotExist(err) {
+		t.Errorf("goose has the skill too (%v)", err)
 	}
 }
 
@@ -56,6 +56,7 @@ func TestWriteVibeToolsSkill(t *testing.T) {
 // the first request, loading it asks nothing, and a search for the word finds the tool.
 func TestVibeEngineKnowsHowToShowAnArtifact(t *testing.T) {
 	r := newVibeRig(t)
+	delegationSkillFor(engineVibe, r.credsPath, true)
 	ctx := context.Background()
 	srv := mcpserve.New(mcpTools, func(context.Context, string, string, json.RawMessage) (string, error) {
 		return "", errors.New("unexpected call")
@@ -68,7 +69,7 @@ func TestVibeEngineKnowsHowToShowAnArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ name, args, want string }{
-		{"skill", `{"name":"` + vibeToolsSkillName + `"}`, "This is what the user means by an artifact"},
+		{"skill", `{"name":"` + delegation.ToolsName + `"}`, "This is what the user means by an artifact"},
 		{"search_tool_functions", `{"mode":"best_match","query":"artifact"}`, "1. mcp_galopin.show_user"},
 	} {
 		r.scenario(mockllm.Scenario{
@@ -86,7 +87,7 @@ func TestVibeEngineKnowsHowToShowAnArtifact(t *testing.T) {
 		}
 	}
 	first := strings.Join(r.requestLog()[0].Prompts, "\n")
-	if !strings.Contains(first, "- "+vibeToolsSkillName+": How to show the user a file") {
+	if !strings.Contains(first, "- "+delegation.ToolsName+": How to show the user a file") {
 		t.Error("the first request does not list the skill")
 	}
 }

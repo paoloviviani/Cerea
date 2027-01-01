@@ -263,6 +263,6 @@ func TestAllowBlanketYieldsToAMachineDeny(t *testing.T) {
 // childVerdict is the decision function's answer for an ask from session id,
 // decided by its root's state (ADR 0097).
 func childVerdict(r *coordRig, id, key, pattern string) decide.Verdict {
-	rh := r.mc.back.(backend.RuleHost)
+	rh := r.mc.defaultBack().(backend.RuleHost)
 	return r.mc.decideAsk(rh, "/w", backend.PermissionRequest{ID: "perm_x", SessionID: id, Tool: key, Patterns: []string{pattern}}).Verdict
 }

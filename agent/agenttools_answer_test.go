@@ -610,7 +610,7 @@ func TestAnAnswerGivenOutlivesTheCleanupOfItsSession(t *testing.T) {
 
 func TestAWithdrawnMessageIsSaidToItsSender(t *testing.T) {
 	r := reportRig(t)
-	r.mc.back = queueingBackend{r.cb, true}
+	r.mc.useBack(queueingBackend{r.cb, true})
 	r.status("peer", backend.StatusBusy)
 	r.send("caller", "peer", "withdrawn")
 	id := r.lastSent("peer", "caller").ClientMessageID
@@ -644,7 +644,7 @@ func TestAFailedTurnSaysWhatItDroppedFromItsInbox(t *testing.T) {
 // ACP sends a waiting prompt after a failed turn, unlisting it first.
 func TestAQueuedMessageSentAfterAFailedTurnIsAnswered(t *testing.T) {
 	r := reportRig(t)
-	r.mc.back = queueingBackend{r.cb, false}
+	r.mc.useBack(queueingBackend{r.cb, false})
 	r.status("peer", backend.StatusBusy)
 	r.send("caller", "peer", "waiting")
 	r.queue("peer", r.lastSent("peer", "caller").ClientMessageID)
@@ -905,7 +905,7 @@ func TestALatePartOfAnOldReplyIsNotTheNewestMessage(t *testing.T) {
 func TestALatePartOfAnUnannouncedReplyDoesNotHideTheNextOne(t *testing.T) {
 	for _, waiting := range []bool{false, true} {
 		r := reportRig(t)
-		r.mc.back = queueingBackend{r.cb, false}
+		r.mc.useBack(queueingBackend{r.cb, false})
 		r.userMessage("peer", "typed", backend.Prompt{ClientMessageID: "c1"}, time.Now())
 		r.status("peer", backend.StatusBusy)
 		if waiting {

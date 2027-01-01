@@ -396,7 +396,8 @@ in to the sites:
 - The survey notes that Playwright MCP's extension mode attaches to the user's own signed-in Chrome
   ([Playwright MCP](https://playwright.dev/docs/getting-started-mcp)) and works under any chat that
   has local MCP, such as Open WebUI's Tether or LobeHub's desktop app. That does not ask per
-  action; Cerea's cards for submits, purchases, downloads, uploads and leaving a site do
+  action; Cerea's cards for submits, purchases, links marked as downloads, uploads and forms sent to
+  another site do
   ([browser use](browser-use.md#what-asks)). Other tools also ask before certain actions
   (for example the OpenBrowserAgent Chrome extension, [Chrome Web Store](https://chromewebstore.google.com/detail/openbrowseragent/agklnmanaindpkdlmjnkodiainbkmabn)),
   so "Cerea alone" is not claimed.

@@ -1,0 +1,18 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "M→C",
+		"op": "session.list",
+		"variant": "unlisted"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"sessions": [],
+			"complete": false,
+			"unlisted": ["goose"]
+		}
+	}
+}

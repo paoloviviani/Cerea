@@ -12,6 +12,8 @@
 		device: CodeDeviceView;
 		/** The computer is used only for connectors (the words of its removal differ). */
 		connectorsOnly?: boolean;
+		/** With "profiles": the profile to open on; no name is a new one. */
+		edit?: { name?: string };
 	}
 </script>
 
@@ -89,7 +91,7 @@
 		}}
 	/>
 {:else if request?.kind === "profiles"}
-	<MachineProfilesDialog device={request.device} {onclose} />
+	<MachineProfilesDialog device={request.device} edit={request.edit} {onclose} />
 {:else if request?.kind === "run-mode"}
 	<DeviceRunModeDialog device={request.device} {onclose} />
 {:else if request?.kind === "remove"}

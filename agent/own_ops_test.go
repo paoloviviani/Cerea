@@ -235,8 +235,8 @@ func mustWorkspace(t *testing.T, mc *machine, id string) string {
 	return w.Path
 }
 
-// The engines' own folders are the user's to read and edit in Files; a file holding a
-// secret galopin issued is refused.
+// The user's own engine folders are theirs in Files; an agent's side keeps its wider rule,
+// and a file that holds a secret galopin issued stays refused.
 func TestFilesOpenTheUsersEngineConfigsAndNotGalopinsSecrets(t *testing.T) {
 	mc, wsID, home := homeWorkspace(t)
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -269,6 +269,12 @@ func TestFilesOpenTheUsersEngineConfigsAndNotGalopinsSecrets(t *testing.T) {
 		if _, code := handleJSON(t, mc, "files.write", map[string]any{"workspaceId": wsID, "path": rel, "content": "edited\n", "encoding": "utf-8", "baseRevision": base}); code != "" {
 			t.Errorf("write %s = %q", rel, code)
 		}
+		if !mc.protectedFile(home, filepath.Join(home, filepath.FromSlash(rel))) {
+			t.Errorf("%s: the agent's side no longer protects it", rel)
+		}
+		if _, _, err := mc.modelFiles.OpenRegular(home, rel); err == nil {
+			t.Errorf("%s: can be sent to a model", rel)
+		}
 	}
 	refused := []string{".config/galopin/credentials.json", provider, "elsewhere/opencode.json"}
 	for _, rel := range refused {
@@ -287,16 +293,6 @@ func TestFilesOpenTheUsersEngineConfigsAndNotGalopinsSecrets(t *testing.T) {
 	if _, code := handleJSON(t, mc, "files.read", map[string]any{"workspaceId": wsID, "path": ".config/goose/config.yaml"}); code != "forbidden" {
 		t.Errorf("read goose config holding the secret = %q, want forbidden", code)
 	}
-}
-
-// ownRevision is a file's revision as the computer has it: files.stat refuses galopin's own.
-func ownRevision(t *testing.T, dir, rel string) string {
-	t.Helper()
-	e, err := files.New(nil).Stat(dir, rel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e.Revision
 }
 
 func TestShowChangesAndPushRefuseGalopinsOwnFiles(t *testing.T) {

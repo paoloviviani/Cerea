@@ -45,6 +45,8 @@ The version in `manifest.json` is the version of the root `package.json`. At a r
   This covers what the extension is asked to press, not what a page may do by itself: on a site the
   user has already let read the clipboard, a script of the page (one Cerea runs included) can read
   it.
+- The browser can take back the access to Cerea or the identity provider (site access "On click").
+  The extension then does not renew the sign-in, and the side panel asks to allow access again.
 - **Cancel** on the debugging bar stops the extension until **Resume** in the side panel, a new
   sign-in or a browser restart. Meanwhile every `browser` `open` is answered with `closed`.
 - The machine id is kept for the same user (the access token's `sub`) at the same Cerea and issuer.

@@ -38,3 +38,18 @@ export function findOfferedModel<T extends { id: string; providerId?: string | n
 		models.find((model) => model.id === `pystino/${saved}`)
 	);
 }
+
+/**
+ * A delegate profile's model in an agent's list. A profile holds the computer's own id for any
+ * model, the user's providers included; agents spell a gateway model `m` or `pystino/m`.
+ */
+export function findProfileModel<T extends { id: string; providerId?: string | null }>(
+	models: T[],
+	saved: string
+): T | undefined {
+	return (
+		models.find((model) => model.id === saved) ??
+		findOfferedModel(models, saved) ??
+		findOfferedModel(models, saved.replace(/^pystino\//, ""))
+	);
+}

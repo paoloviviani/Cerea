@@ -195,7 +195,8 @@ func (at *agentTools) spawnHeadroom(ctx context.Context, tc *toolCaller, n int) 
 	if depth >= maxSpawnDepth {
 		return refuse("spawn chain limit: sessions spawned %d deep cannot spawn further", maxSpawnDepth)
 	}
-	all, err := at.allSessions(ctx)
+	failed := map[string]bool{}
+	all, whole, err := at.allSessionsNoting(ctx, failed)
 	if err != nil {
 		return err
 	}
@@ -203,7 +204,7 @@ func (at *agentTools) spawnHeadroom(ctx context.Context, tc *toolCaller, n int) 
 	for _, l := range all {
 		byID[l.s.ID] = l.s
 	}
-	if live := at.liveSpawnedUnder(root, marks, byID); live+n > maxLivePerRoot {
+	if live := at.liveSpawnedUnder(root, marks, byID, whole, failed); live+n > maxLivePerRoot {
 		return refuse("live spawn limit: a committee of %d needs room for %d more sessions but %d are already running under this root (limit %d); wait for one to finish or ask fewer", n, n, live, maxLivePerRoot)
 	}
 	at.mu.Lock()

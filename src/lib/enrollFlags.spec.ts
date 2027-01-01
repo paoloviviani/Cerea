@@ -52,7 +52,6 @@ describe("enrollFlags (the TypeScript copy)", () => {
 			"device",
 			"discover",
 			"gateway",
-			"group",
 			"issuer",
 			"loopback",
 			"output",
@@ -63,47 +62,16 @@ describe("enrollFlags (the TypeScript copy)", () => {
 		}
 	});
 
-	it("the empty dialog emits the engine and the one flag whose default is the dialog's, not enroll's", () => {
-		// Every control's default is what `enroll` does on its own, so it
-		// prints nothing -- except the engine, always named because a computer
-		// paired before keeps its old one otherwise, and Bill to my default group: the dialog ticks
-		// it (a paired machine follows the console default group), while
-		// `enroll` itself keeps requiring an explicit --default-group. The
-		// flags table records enroll's default; this is the deliberate
-		// divergence, pinned here.
-		expect(policyFlagArgs(defaultPolicyChoices())).toEqual([
-			"--engine",
-			"opencode",
-			"--default-group",
-		]);
-		// And every flag the dialog can print is a known, exposed one. Terminals
-		// off and a terminal cap are exclusive, so it takes two dialogs to print them all.
-		const everything = [true, false].flatMap((allowTerminal) =>
+	it("the empty dialog emits the engine and the default group, and every flag it can print is exposed", () => {
+		expect(policyFlagArgs(defaultPolicyChoices())).toEqual(["--engine", "auto", "--default-group"]);
+		// The default group and a named one are exclusive, so it takes two dialogs to print all.
+		const everything = ["", "lab"].flatMap((group) =>
 			policyFlagArgs({
-				...defaultPolicyChoices(),
-				allowTerminal,
-				maxTerminals: 2,
-				allowProjectConfig: true,
-				allowCommandShell: false,
-				allowBackgroundSubagents: false,
-				noAgentTools: true,
-				allowOpencodeProvider: true,
-				engine: "goose" as const,
-				workspaceRoots: ["/a"],
-				fileDeny: ["x"],
-				noDefaultFileDeny: true,
-				billToDefault: true,
-			})
-				.filter((arg) => arg.startsWith("--"))
-				.map((arg) => arg.slice(2))
-		);
-		// Vibe's web search switch is printed for Vibe with its own providers only.
-		everything.push(
-			...policyFlagArgs({
-				...defaultPolicyChoices(),
 				engine: "vibe",
 				allowOpencodeProvider: true,
-				noVibeSearch: true,
+				workspaceRoots: ["/a"],
+				fileDeny: ["x"],
+				group,
 			})
 				.filter((arg) => arg.startsWith("--"))
 				.map((arg) => arg.slice(2))
@@ -121,7 +89,23 @@ describe("against the agent", () => {
 		// The retired flags still parse (they warn that they do nothing), so they are registered
 		// but classified nowhere: `--limit` (ADR 0109) like `--allow-auto-accept` and
 		// `--allow-free-models`.
-		const tolerated = new Set(["allow-auto-accept", "allow-free-models", "limit"]);
+		// Retired (the agent's file says which): enroll still registers them, to ignore or refuse.
+		const tolerated = new Set([
+			"allow-auto-accept",
+			"allow-free-models",
+			"limit",
+			"allow-terminal",
+			"allow-command-shell",
+			"allow-background-subagents",
+			"allow-project-config",
+			"max-terminals",
+			"no-terminal",
+			"no-command-shell",
+			"no-agent-tools",
+			"no-background-subagents",
+			"no-vibe-search",
+			"no-default-file-deny",
+		]);
 		const policyRegistered = registered.filter((name) => !tolerated.has(name)).sort();
 		expect(policyRegistered).toEqual(ENROLL_FLAGS.map((flag) => flag.flag).sort());
 	});

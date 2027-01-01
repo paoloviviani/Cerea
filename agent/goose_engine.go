@@ -237,9 +237,33 @@ func gooseUserConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "goose"), nil
 }
 
+// ownGooseSessionsMark says goose's store under galopin's root is galopin's own,
+// and stays so.
+const ownGooseSessionsMark = "own-sessions"
+
+// keepOwnGooseSessions gives a goose that is only discovered a session store of
+// its own, not the user's. One linked to the user's store by an earlier pairing
+// keeps that link: its sessions are there.
+func keepOwnGooseSessions(root string) error {
+	sessions := filepath.Join(root, "data", "sessions")
+	if fi, err := os.Lstat(sessions); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return nil
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(root, "data", ownGooseSessionsMark), nil, 0o600)
+}
+
 // linkGooseSessions makes <root>/data/sessions a symlink to the user's own
-// session store, so galopin's sessions and the user's are one list.
+// session store, so galopin's sessions and the user's are one list; unless this
+// root has had a store of its own.
 func linkGooseSessions(root string) error {
+	if _, err := os.Stat(filepath.Join(root, "data", ownGooseSessionsMark)); err == nil {
+		return nil
+	}
 	userData, err := gooseUserDataDir()
 	if err != nil {
 		return err
@@ -330,7 +354,7 @@ func gooseVersionOf(bin string) string {
 	if err != nil {
 		return ""
 	}
-	f := strings.Fields(string(out))
+	f := strings.Fields(packaging.Plain(out))
 	if len(f) == 0 {
 		return ""
 	}
@@ -339,5 +363,5 @@ func gooseVersionOf(bin string) string {
 
 // startGooseBackend starts the ACP backend over `goose acp` (see startEngineBackend).
 func startGooseBackend(ctx context.Context, opts *runOptions, credsPath, stateDir string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
-	return startEngineBackend(ctx, gooseManifest, credsPath, pol, protect, logf)
+	return startEngineBackend(ctx, gooseManifest, nil, credsPath, pol, protect, logf)
 }

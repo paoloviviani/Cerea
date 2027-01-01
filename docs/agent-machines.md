@@ -23,9 +23,10 @@ group has to be allowed to use them.
 
 1. **Sign in to the chat once.** Pairing identifies you by the same account.
 2. **Copy the command.** In the sidebar, open **Computers** and click **Pair** (or
-   **Pair a computer** if you have none yet). Look through **Options for this
-   computer**, then copy the command. On a fresh computer, tick **Install
-   opencode**.
+   **Pair a computer** if you have none yet). Under **Options for this
+   computer**, choose what to **Install and configure** (**Automatic** uses the
+   [agents](agent-engines.md) already there, and installs opencode if there are
+   none), then copy the command.
 3. **Paste it in a terminal on the computer.** It installs galopin, signs you in
    and starts it. Your browser opens to sign in; a computer with no screen
    prints a link and a code that you can open on your phone. The computer then
@@ -43,15 +44,17 @@ Now add a **workspace** (a folder on the computer, by its full path) and start a
 
 ![A workspace screen: the workspace folder, a New session button, its sessions, and Terminal and Files at the top right.](assets/screenshots/agents-workspace-screen.webp)
 
-Two things to decide at pairing:
+Pairing allows the computer to run terminals, slash commands that run shell,
+agent tools and background subagents, and to load each project's own opencode
+setup:
 
-- **Use a project's own opencode setup** is off. Turn it on only for code you
-  trust: a repository's own setup can add commands and plugins that run as you.
-- **Terminals** are on. Where your administrator has enabled them, anyone who
-  controls your Cerea session can then run commands on the computer. Untick it
-  if you do not want that.
+- A repository's own setup can add commands and plugins that run as you, as soon
+  as a session starts there. Open only code you trust.
+- Where your administrator has enabled terminals, anyone who controls your Cerea
+  session can run commands on the computer.
 
-All the options are in [Installing and running galopin](galopin.md#pairing-options-and-the-computer-policy).
+To turn one off, run `galopin policy set` on the computer. All the options are in
+[Installing and running galopin](galopin.md#pairing-options-and-the-computer-policy).
 To keep galopin running after you close the terminal, run the command under
 **Keep it running** in the dialog (open **Pair** again if the dialog has closed):
 

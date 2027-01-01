@@ -32,6 +32,8 @@ export interface FileScopeUsage {
 	copies: number;
 	bytes: number;
 	updatedAt: Date;
+	/** An agent session's agent, as the 7-day sweep last saw it listed. */
+	backend?: string;
 }
 
 /**

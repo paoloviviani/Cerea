@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"galopin/internal/policy"
 )
 
 // packaging/enroll-flags.json is the machine-readable list of enroll's flags
@@ -138,9 +140,7 @@ func defaultWord(e enrollFlagEntry) string {
 // other flag may be marked exposed, and none of those may be left out.
 func TestEnrollFlagsExposedSetIsTheDialogsControlList(t *testing.T) {
 	want := []string{
-		"allow-opencode-provider", "allow-project-config", "default-group", "engine", "file-deny",
-		"max-terminals", "no-agent-tools", "no-background-subagents", "no-command-shell",
-		"no-default-file-deny", "no-terminal", "no-vibe-search",
+		"allow-opencode-provider", "default-group", "engine", "file-deny", "group",
 		"workspace-root",
 	}
 	var got []string
@@ -153,7 +153,7 @@ func TestEnrollFlagsExposedSetIsTheDialogsControlList(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("exposed flags = %v, want %v", got, want)
 	}
-	plumbing := []string{"cerea", "client-id", "creds", "device", "discover", "gateway", "group", "issuer", "loopback", "output", "shim-port", "yes"}
+	plumbing := []string{"cerea", "client-id", "creds", "device", "discover", "gateway", "issuer", "loopback", "output", "shim-port", "yes"}
 	listed := map[string]enrollFlagEntry{}
 	for _, e := range loadEnrollFlags(t).Flags {
 		listed[e.Flag] = e
@@ -175,12 +175,30 @@ func TestEnrollFlagsExposedSetIsTheDialogsControlList(t *testing.T) {
 	}
 }
 
-func TestProjectConfigAndOpencodeProvidersAreRefusedTogether(t *testing.T) {
-	_, err := enrollPolicy(&enrollOptions{allowProjectConfig: true, allowOpencodeProviders: true})
-	if err == nil || !strings.Contains(err.Error(), "--allow-opencode-provider") {
-		t.Fatalf("err = %v, want the combination refused with its reason", err)
+func TestConnectorsOnlyIgnoresTheOffFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"--connectors-only", "--no-terminal"}, {"--connectors-only", "--no-agent-tools"}, {"--connectors-only", "--max-terminals", "1"},
+	} {
+		opts := &enrollOptions{connectorsOnly: true, noTerminal: true, noAgentTools: true, maxTerminals: 1,
+			set: map[string]bool{"connectors-only": true, strings.TrimPrefix(args[1], "--"): true}}
+		if err := refusedEnrollFlags(opts); err != nil {
+			t.Errorf("%v: %v, want it accepted", args, err)
+		}
+		notes := ignoredEnrollFlags(opts.set, true)
+		if len(notes) != 1 || !strings.Contains(notes[0], "connectors-only pairing turns none of these on") {
+			t.Errorf("%v: notes %q", args, notes)
+		}
 	}
-	if _, err := enrollPolicy(&enrollOptions{allowProjectConfig: true}); err != nil {
-		t.Errorf("project config alone: %v", err)
+}
+
+func TestProjectConfigLineIsOpencodesAlone(t *testing.T) {
+	pol := policy.Default()
+	if projectConfigPolicySummary(pol, engineOpencode) == "" || projectConfigPolicySummary(pol, "") == "" {
+		t.Error("opencode has no project config line")
+	}
+	for _, engine := range []string{engineGoose, engineVibe} {
+		if s := projectConfigPolicySummary(pol, engine); s != "" {
+			t.Errorf("%s: %q, want no line about opencode.json", engine, s)
+		}
 	}
 }

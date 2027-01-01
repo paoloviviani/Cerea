@@ -160,17 +160,19 @@ func TestLaunchPassesArgsEnvAndExitCode(t *testing.T) {
 	}
 	rec := r.recorded(t)
 	for _, want := range []string{
-		// default policy loads no project config (OPENCODE_DISABLE_PROJECT_CONFIG; 2.x has
-		// no --pure): the user's args reach opencode untouched
+		// 2.x has no --pure: the user's args reach opencode untouched
 		"ARGS:run --standalone --model x y -c",
 		"ANTHROPIC_API_KEY=<unset>", "OPENAI_API_KEY=<unset>", "OPENROUTER_API_KEY=<unset>",
 		"OPENCODE_SERVER_PASSWORD=<unset>",
 		"OPENCODE_CONFIG=" + r.creds_.OpencodeConfig,
-		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
 	} {
 		if !strings.Contains(rec, want) {
 			t.Errorf("record lacks %q:\n%s", want, rec)
 		}
+	}
+	// a project's own setup is loaded
+	if strings.Contains(rec, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
+		t.Errorf("project config is off:\n%s", rec)
 	}
 	if strings.Contains(rec, "evil/x") {
 		t.Errorf("an inherited OPENCODE_CONFIG_CONTENT reached opencode:\n%s", rec)

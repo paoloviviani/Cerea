@@ -22,7 +22,7 @@ func TestModelAllowedGatewayIdsAndOffer(t *testing.T) {
 		{ID: "my/paolo-code", ProviderID: policy.GatewayProviderID},
 		{ID: "free/x", ProviderID: "opencode"},
 	}}
-	mc := &machine{back: offer, pol: policy.Default()}
+	mc := &machine{engines: enginesOf(offer), pol: policy.Default()}
 	ctx := context.Background()
 	cases := []struct {
 		id   string
@@ -37,13 +37,13 @@ func TestModelAllowedGatewayIdsAndOffer(t *testing.T) {
 		{"unoffered-alias", false, "a bare id the machine did not offer"},
 	}
 	for _, c := range cases {
-		if got := mc.modelAllowed(ctx, "", c.id); got != c.want {
+		if got := mc.modelAllowed(ctx, mc.defaultBack(), "", c.id); got != c.want {
 			t.Errorf("modelAllowed(%q) = %v, want %v (%s)", c.id, got, c.want, c.why)
 		}
 	}
 
-	open := &machine{back: offer, pol: policy.Policy{AllowFreeModels: true}}
-	if !open.modelAllowed(ctx, "", "free/x") {
+	open := &machine{engines: enginesOf(offer), pol: policy.Policy{AllowFreeModels: true}}
+	if !open.modelAllowed(ctx, open.defaultBack(), "", "free/x") {
 		t.Error("a machine that allows free models refused a free model")
 	}
 }
@@ -74,8 +74,8 @@ func TestGatewayModelDriveGateAndOfferAgree(t *testing.T) {
 			if got := policy.IsGatewayModel(c.id, c.provider); got != c.want {
 				t.Errorf("IsGatewayModel(%q, %q) = %v, want %v", c.id, c.provider, got, c.want)
 			}
-			mc := &machine{back: offerBack{models: []backend.Model{{ID: c.id, ProviderID: c.provider}}}, pol: policy.Default()}
-			models, hidden, err := mc.offeredModels(ctx, "")
+			mc := &machine{engines: enginesOf(offerBack{models: []backend.Model{{ID: c.id, ProviderID: c.provider}}}), pol: policy.Default()}
+			models, hidden, err := mc.offeredModels(ctx, mc.defaultBack(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestGatewayModelDriveGateAndOfferAgree(t *testing.T) {
 			if offered != c.want {
 				t.Errorf("offeredModels kept %q = %v, want %v (hidden %d)", c.id, offered, c.want, hidden)
 			}
-			if got := mc.modelAllowed(ctx, "", c.id); got != c.want {
+			if got := mc.modelAllowed(ctx, mc.defaultBack(), "", c.id); got != c.want {
 				t.Errorf("modelAllowed(%q) = %v, want %v", c.id, got, c.want)
 			}
 		})

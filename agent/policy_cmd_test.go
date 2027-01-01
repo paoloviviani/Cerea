@@ -62,8 +62,8 @@ func TestPolicySetRefusesLoosening(t *testing.T) {
 	if err == nil {
 		t.Fatal("raising maxTerminals must be refused")
 	}
-	if !strings.Contains(err.Error(), "enroll") {
-		t.Errorf("refusal message should point at enroll, got: %v", err)
+	if !strings.Contains(err.Error(), "pairing the computer again") {
+		t.Errorf("refusal message should point at pairing again, got: %v", err)
 	}
 	got, loadErr := policy.Load(path)
 	if loadErr != nil {

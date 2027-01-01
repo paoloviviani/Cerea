@@ -690,7 +690,7 @@ func TestPromptOpCarriesNoToolsField(t *testing.T) {
 // Plan still refuses.
 func TestAllowAnswersEveryGalopinAskWithoutACard(t *testing.T) {
 	mc, rb, _ := newRuleMachine(t, policy.Default())
-	rh, _ := mc.ruleHost()
+	rh, _ := mc.ruleHost("s1")
 	ctx := context.Background()
 	if err := rb.SetPermissionMode(ctx, "", "s1", permrules.Allow); err != nil {
 		t.Fatal(err)
@@ -750,7 +750,7 @@ func TestGrantIsTheDecisionFunctionsAnswer(t *testing.T) {
 			t.Errorf("%s: grant = %s, %v; want %s refused=%v", c.mode, got, err, c.want, c.refused)
 		}
 	}
-	at2 := &agentTools{mc: &machine{back: &fakeBackend{}}}
+	at2 := &agentTools{mc: &machine{engines: enginesOf(&fakeBackend{})}}
 	if got, err := at2.grant(context.Background(), tc, "session_spawn"); got != permrules.Ask || err != nil {
 		t.Errorf("a backend without permission state = %s, %v; want ask", got, err)
 	}
@@ -885,7 +885,7 @@ func editReply(t *testing.T, mc *machine, id, decision string) {
 }
 
 func verdictFor(mc *machine, tool string, patterns ...string) string {
-	rh, _ := mc.ruleHost()
+	rh, _ := mc.ruleHost("s1")
 	dir, _, _ := mc.resolveSession("s1")
 	req := backend.PermissionRequest{ID: "per_x", SessionID: "s1", Tool: tool, Patterns: patterns}
 	return mc.decideAsk(rh, dir, req).Verdict.String()
@@ -1035,7 +1035,7 @@ func TestAskUserExemptionIsOnlyForABackendThatTagsItAndKeepsTheFloorAndDenyList(
 	}
 
 	// the ACP-like backend: exempt in Plan, but only the tagged request
-	mc.back = ownAskBackend{rb}
+	mc.useBack(ownAskBackend{rb})
 	if res := mc.decideAsk(rb, "/x", tagged); res.Verdict != decide.Once || res.Step != "ask_user" {
 		t.Fatalf("own ask_user in Plan = %+v, want once", res)
 	}
@@ -1045,7 +1045,7 @@ func TestAskUserExemptionIsOnlyForABackendThatTagsItAndKeepsTheFloorAndDenyList(
 
 	// the machine's deny list is decided first and stands
 	mc2, rb2, _ := newRuleMachine(t, policyWithDeny("tools"))
-	mc2.back = ownAskBackend{rb2}
+	mc2.useBack(ownAskBackend{rb2})
 	if res := mc2.decideAsk(rb2, "/x", tagged); res.Verdict != decide.Reject || res.Step != "deny" {
 		t.Fatalf("the deny list was skipped: %+v", res)
 	}

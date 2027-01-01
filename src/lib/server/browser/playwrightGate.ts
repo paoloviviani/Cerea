@@ -7,8 +7,8 @@
  * (`toolInvocation.ts`), and is judged from two sources:
  *
  * 1. **The last snapshot** the gate saw come back as a tool result: ref → role, name, `/url`, and
- *    the page's address (the `Page URL:` line). That gives the verb rule, the new-domain rule and
- *    the deny list.
+ *    the page's address (the `Page URL:` line). That gives the verb rule, the rule for a
+ *    form sent to another site and the deny list.
  * 2. **Element facts the snapshot lacks** (form membership, method, action host, `type=submit`,
  *    `download`, contenteditable, search): the gate asks the page itself with its own
  *    `browser_evaluate` on the same channel. Those calls never come from the model, are not
@@ -28,6 +28,7 @@
 import { m } from "#lib/paraglide/messages.js";
 import { FILES_NOT_THROUGH_EXTENSION } from "./extensionCeiling";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import type { Client } from "@modelcontextprotocol/client";
 import type { ObjectId } from "mongodb";
 import { callMcpTool, type McpServerConfig } from "#lib/server/mcp/httpClient.ts";
@@ -37,6 +38,7 @@ import type { BrowserAction, SnapshotElement } from "./contract";
 import {
 	actionDigest,
 	classifyAction,
+	navigationAddress,
 	describeAction,
 	isCounterPair,
 	nameMeansCommit,
@@ -432,6 +434,10 @@ function targetArgs(target: string): Record<string, unknown> {
 	return isRefTarget(target) ? { target, ref: target } : { target };
 }
 
+/** The address a navigation or a new tab will open, from the model's argument as it is. */
+const addressArgument = (value: unknown): string | undefined =>
+	str(value) === undefined ? undefined : navigationAddress(value as string);
+
 // ----- element facts ----------------------------------------------------------------------
 
 /**
@@ -471,13 +477,81 @@ export const FACTS_FUNCTION = `(el) => {
   const isButton = (n) => tagOf(n) === 'button' || (tagOf(n) === 'input' && ['submit', 'button', 'image', 'reset'].includes(n.type));
   const nameOf = (n) => n ? [attrOf(n, 'aria-label'), tagOf(n) === 'input' ? n.value || attrOf(n, 'alt') : html(n, 'innerText'), attrOf(n, 'title')].filter(Boolean).join(' / ').slice(0, 200) : '';
 
-  const t = closest(el, CONTROL) || el;
+  // An SVG link may name its address as xlink:href, which no [href] selector matches.
+  const drawnHref = (n) => { if (tagOf(n) !== 'a') return ''; const h = prop(n, 'href'); return h && typeof h === 'object' && typeof h.baseVal === 'string' ? h.baseVal : ''; };
+  const drawnLink = () => {
+    for (let n = el; isElement(n); n = prop(n, 'parentNode')) {
+      if (drawnHref(n)) return n;
+      if (call(n, 'matches', CONTROL)) return null;
+    }
+    return null;
+  };
+  // What a click lands on. As Playwright does: scroll the element into view, cut its boxes to the
+  // window and take the middle of the first with any area. The element drawn there, else (something
+  // else drawn there) the innermost link, control or label inside whose box holds that point.
+  const boxes = (n) => { const f = prop(n, 'getClientRects'); return f ? list(f.call(n)) : []; };
+  // The click boxes of an inline element are those of its contents, one by one (text runs, blocks,
+  // a shadow root's or a slot's children), not the line boxes getClientRects gives for it.
+  const shown = (n) => typeof getComputedStyle === 'function' ? getComputedStyle(n) : null;
+  const flat = (n) => {
+    const slotted = tagOf(n) === 'slot' ? list(call(n, 'assignedNodes')) : [];
+    return slotted.length ? slotted : list(prop(prop(n, 'shadowRoot') || n, 'childNodes') || []);
+  };
+  const partsOf = (n) => flat(n).flatMap((c) => {
+    if (kind(c) === 3) {
+      if (!prop(document, 'createRange')) return [];
+      const range = call(document, 'createRange');
+      call(range, 'selectNodeContents', c);
+      return prop(range, 'getClientRects') ? list(call(range, 'getClientRects')) : [];
+    }
+    const s = isElement(c) ? shown(c) : null;
+    if (!s || s.display === 'none') return [];
+    if (s.display === 'contents') return partsOf(c);
+    if (s.display !== 'inline') return boxes(c);
+    // Only an inline element with nothing at all in it has a click box of its own.
+    return flat(c).length ? partsOf(c) : boxes(c);
+  });
+  const clickBoxes = (n) => {
+    const s = shown(n);
+    const parts = s && (s.display === 'inline' || s.display === 'contents') ? partsOf(n) : [];
+    return parts.length ? parts : boxes(n);
+  };
+  const landsOn = () => {
+    const view = () => {
+      const w = typeof innerWidth === 'number' ? innerWidth : Infinity;
+      const h = typeof innerHeight === 'number' ? innerHeight : Infinity;
+      const cut1 = (v, max) => Math.min(Math.max(v, 0), max);
+      return clickBoxes(el).map((b) => ({ l: cut1(b.left, w), r: cut1(b.right, w), t: cut1(b.top, h), b: cut1(b.bottom, h) })).find((b) => (b.r - b.l) * (b.b - b.t) > 0.99);
+    };
+    const scroll = prop(el, 'scrollIntoViewIfNeeded');
+    if (scroll) scroll.call(el);
+    const seen = view();
+    const raw = clickBoxes(el).find((b) => b.width * b.height > 0.99);
+    const box = seen || (raw && { l: raw.left, r: raw.right, t: raw.top, b: raw.bottom });
+    if (!box) return el;
+    const x = (box.l + box.r) / 2;
+    const y = (box.t + box.b) / 2;
+    const at = (root) => { const f = root && prop(root, 'elementFromPoint'); return f ? f.call(root, x, y) : null; };
+    let hit = at(rootOf(el));
+    for (let root = hit && prop(hit, 'shadowRoot'); root; root = prop(hit, 'shadowRoot')) {
+      const deeper = at(root);
+      if (!deeper || deeper === hit) break;
+      hit = deeper;
+    }
+    for (let n = hit; n; n = up(n)) if (n === el) return hit;
+    const covers = (n) => boxes(n).some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    const under = list(call(el, 'querySelectorAll', 'a, button, input, select, textarea, label')).filter(covers);
+    return under.length ? under[under.length - 1] : el;
+  };
+  const centre = landsOn();
+
+  const t = drawnLink() || closest(el, CONTROL) || el;
   const attr = (n) => attrOf(t, n);
   const tag = tagOf(t);
   const type = String((tag !== 'form' && t.type) || attr('type') || '').toLowerCase();
   // The native control the element is, is inside, or labels.
   let native = null;
-  for (let n = el; n && !native && tagOf(n) !== 'form'; n = up(n)) {
+  for (let n = centre; n && !native && tagOf(n) !== 'form'; n = up(n)) {
     const g = tagOf(n);
     if (g === 'button' || g === 'input' || g === 'select' || g === 'textarea') native = n;
     else if (g === 'label') native = n.control || null;
@@ -495,7 +569,11 @@ export const FACTS_FUNCTION = `(el) => {
   const resolve = (u) => { try { return new URL(u, base).href; } catch (e) { return null; } };
   const full = (u) => { const s = resolve(u); return s && s.length <= 4096 ? s : ''; };
   const host = (u) => { const s = resolve(u); return s ? new URL(s).host : ''; };
-  const href = attr('href');
+  const href = attr('href') ?? (drawnHref(t) || null);
+  // A link inside, where the click lands: where it leads counts, nothing else about it.
+  let inner = null;
+  if (!href) for (let n = centre; n && n !== el && !inner; n = up(n)) if (tagOf(n) === 'a' && (attrOf(n, 'href') !== null || drawnHref(n))) inner = n;
+  const leads = inner ? attrOf(inner, 'href') ?? drawnHref(inner) : href;
   const editable = !!((el && html(el, 'isContentEditable')) || (attr('role') === 'textbox' && tag !== 'input' && tag !== 'textarea'));
 
   // The form the element belongs to, however loosely: a click on it may submit that form.
@@ -510,6 +588,17 @@ export const FACTS_FUNCTION = `(el) => {
       if (tagOf(named) === 'form') member = named;
     }
   }
+  // A link a page's script library sends with the method the page names.
+  let dataMethod = '';
+  const sender = closest(centre, 'a, button');
+  for (const name of ['data-method', 'data-turbo-method']) {
+    const v = String(attrOf(sender, name) || '').trim().toLowerCase();
+    if (['post', 'put', 'patch', 'delete'].includes(v)) dataMethod = v;
+  }
+  // Addresses too long to carry: cut, with the whole resolved address beside, to be told apart.
+  const cut = (s) => s && s.length > 2048 ? s.slice(0, 2047) + '\u2026' : s;
+  const long = (u, max) => { const s = u ? resolve(u) : null; return s && s.length > max ? s : ''; };
+
   // What never submits: a native field or type=button/reset, text being edited, and a link to
   // another page.
   const bare = (u) => String(u).split('#')[0];
@@ -610,7 +699,7 @@ export const FACTS_FUNCTION = `(el) => {
     actionHost: form ? host(fa || location.href) : '',
     actionUrl: form ? full(fa || location.href) : '',
     actionStated: !!(form && fa),
-    unresolved: !!((form && fa && resolve(fa) === null) || (href && target === null)),
+    unresolved: !!((form && fa && resolve(fa) === null) || (leads && resolve(leads) === null)),
     pageUrl: full(location.href),
     top: typeof window !== 'undefined' && window.top === window,
     submits: isSubmit,
@@ -621,10 +710,15 @@ export const FACTS_FUNCTION = `(el) => {
     loneField: !!(form && fm === 'get' && textFields === 1),
     formChoices: choices.length ? clipped(JSON.stringify(choices), 1000) : '',
     editable,
-    download: isElement(t) && call(t, 'hasAttribute', 'download'),
-    linkTarget: href ? String(attr('target') ?? attrOf(call(prop(t, 'ownerDocument'), 'querySelector', 'base[target]'), 'target') ?? '').slice(0, 100) : '',
-    href: tag === 'a' || href ? href : null,
-    hrefUrl: href ? full(href) : '',
+    download: isElement(t) && (call(t, 'hasAttribute', 'download') || (!!inner && call(inner, 'hasAttribute', 'download'))),
+    href: tag === 'a' || leads ? cut(leads) : null,
+    hrefUrl: leads ? full(leads) : '',
+    linkHost: leads ? host(leads) : '',
+    hrefLong: long(leads, 2048),
+    actionLong: form ? long(fa || location.href, 4096) : '',
+    pageLong: long(location.href, 4096),
+    pageHost: host(location.href),
+    dataMethod,
     label: String(attr('aria-label') || '').slice(0, 200),
     text: String(tag === 'input' ? (['submit', 'button', 'reset', 'image'].includes(type) ? t.value : '') : (tag === 'textarea' || tag === 'select') ? '' : html(t, 'innerText') || '').slice(0, 200),
     clickOnly,
@@ -649,7 +743,12 @@ const factsSchema = z
 		explicitGet: z.boolean().optional(),
 		mayFormSubmit: z.boolean().optional(),
 		formChoices: z.string().max(1100).optional(),
-		linkTarget: z.string().max(100).optional(),
+		linkHost: z.string().max(255).optional(),
+		hrefLong: z.string().optional(),
+		actionLong: z.string().optional(),
+		pageLong: z.string().optional(),
+		pageHost: z.string().max(255).optional(),
+		dataMethod: z.string().max(20).optional(),
 		searchBox: z.boolean().optional(),
 		loneField: z.boolean().optional(),
 		actionStated: z.boolean().optional(),
@@ -968,6 +1067,9 @@ async function focusedElement(deps: PlaywrightGateDeps): Promise<SnapshotElement
 		: undefined;
 }
 
+/** Tells one over-long address from another. */
+const addressPrint = (address: string) => createHash("sha256").update(address).digest("hex");
+
 function elementFrom(
 	facts: Facts | undefined,
 	ref: string,
@@ -1018,7 +1120,13 @@ function elementFrom(
 		...(facts.form && facts.actionStated ? { formActionStated: true as const } : {}),
 		...(facts.mayFormSubmit ? { mayFormSubmit: true as const } : {}),
 		...(facts.formChoices ? { formChoices: facts.formChoices } : {}),
-		...(facts.linkTarget ? { linkTarget: facts.linkTarget } : {}),
+		...(facts.linkHost ? { linkDomain: facts.linkHost } : {}),
+		...(facts.dataMethod ? { dataMethod: facts.dataMethod } : {}),
+		...(facts.hrefLong ? { linkPrint: addressPrint(facts.hrefLong) } : {}),
+		...(facts.form && facts.actionLong ? { actionPrint: addressPrint(facts.actionLong) } : {}),
+		...(facts.pageLong
+			? { documentPrint: addressPrint(facts.pageLong), documentHost: facts.pageHost }
+			: {}),
 		...(facts.form && facts.defaultName ? { formDefaultName: facts.defaultName } : {}),
 		...(facts.form && facts.formFields ? { formFields: facts.formFields } : {}),
 		// An address the page states and nobody can resolve: nothing says where the element leads.
@@ -1109,7 +1217,7 @@ async function planCall(
 			return { ...read, escape: true };
 
 		case "browser_navigate": {
-			const url = str(args.url);
+			const url = addressArgument(args.url);
 			if (!url) return refuse("browser_navigate needs an address.");
 			return navigateJudged(state, url, baseCtx);
 		}
@@ -1120,14 +1228,19 @@ async function planCall(
 		case "browser_click": {
 			const target = targetOf(args);
 			if (!target) return refuse("browser_click needs a target (a ref from the latest snapshot).");
+			// Alt on a link makes the browser download it.
+			const alt = Array.isArray(args.modifiers) && args.modifiers.includes("Alt");
+			const asClicked = (el: SnapshotElement): SnapshotElement =>
+				alt && (el.href || el.linkDomain) ? { ...el, download: true } : el;
 			const element = await elementFor(state, deps, target, str(args.element));
 			return elementActionJudged(
 				state,
 				deps,
 				{ type: "click", ref: target.slice(0, 64) },
-				element,
+				asClicked(element),
 				target,
-				baseCtx
+				baseCtx,
+				asClicked
 			);
 		}
 
@@ -1441,23 +1554,12 @@ async function planFiles(
 	return { entries, names: fileNames(shown), from, stage };
 }
 
-/** A navigation to a port that is not the scheme's own: the card names it. */
-function portSite(url: string, base: string): { site?: string } {
-	try {
-		const target = new URL(url, base);
-		return target.port ? { site: target.host } : {};
-	} catch {
-		return {};
-	}
-}
-
 function navigateJudged(
 	state: PlaywrightState,
 	url: string,
 	baseCtx: (extra?: Partial<ClassifyContext>) => ClassifyContext
 ): Judged {
-	const firstNavigation = !hostOf(blankStart(state)) && !state.lastSite;
-	const ctx = baseCtx({ firstNavigation });
+	const ctx = baseCtx();
 	const action: BrowserAction = { type: "navigate", url };
 	return {
 		classification: classifyAction(action, ctx),
@@ -1465,7 +1567,6 @@ function navigateJudged(
 		action,
 		ctx,
 		escape: true,
-		...portSite(url, ctx.currentUrl),
 	};
 }
 
@@ -1486,9 +1587,9 @@ function tabsJudged(
 		case "select":
 			return read;
 		case "new": {
-			const url = str(args.url);
+			const url = addressArgument(args.url);
 			if (!url) return read;
-			// A new tab starts blank: where it goes is judged against the last real site.
+			// A new tab starts blank: a relative address has nothing to resolve against.
 			const ctx = baseCtx({ currentUrl: "about:blank" });
 			const nav: BrowserAction = { type: "navigate", url };
 			return {
@@ -1497,7 +1598,6 @@ function tabsJudged(
 				action: nav,
 				ctx,
 				escape: true,
-				...portSite(url, ctx.currentUrl),
 			};
 		}
 		case "close": {
@@ -1534,7 +1634,9 @@ async function elementActionJudged(
 	element: SnapshotElement,
 	/** The ref or selector named; undefined for a key press on whatever has focus. */
 	target: string | undefined,
-	baseCtx: (extra?: Partial<ClassifyContext>) => ClassifyContext
+	baseCtx: (extra?: Partial<ClassifyContext>) => ClassifyContext,
+	/** What the call's own arguments add to what the page says, applied again on the recheck. */
+	asCalled: (element: SnapshotElement) => SnapshotElement = (el) => el
 ): Promise<Judged> {
 	const ctx = baseCtx({ element });
 	const classification = classifyAction(action, ctx);
@@ -1558,7 +1660,7 @@ async function elementActionJudged(
 				throw err;
 			});
 			if (!again) return false;
-			const ctx2 = baseCtx({ element: again });
+			const ctx2 = baseCtx({ element: asCalled(again) });
 			// The element's own page and where it leads must not have changed either.
 			// Enter presses the default button, so that one must not have been swapped either.
 			const sameButton =
@@ -1604,6 +1706,15 @@ const samePage = (a: string | undefined, b: string | undefined) =>
 
 /** Whether the element's document, its form and its link still go where they did. */
 function sameDestinations(before: SnapshotElement, after: SnapshotElement): boolean {
+	// Over-long addresses are not carried whole, so their digests are what tells them apart.
+	if (
+		before.linkPrint !== after.linkPrint ||
+		before.actionPrint !== after.actionPrint ||
+		before.documentPrint !== after.documentPrint ||
+		before.dataMethod !== after.dataMethod
+	) {
+		return false;
+	}
 	if (!samePage(before.documentUrl, after.documentUrl)) return false;
 	if (before.formActionStated !== after.formActionStated) return false;
 	// A form with no action goes to the page itself, whatever the page's address now says.

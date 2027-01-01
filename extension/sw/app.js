@@ -56,7 +56,7 @@ export class App {
 		this.notice = null;
 		/** @type {boolean | null} whether this browser is signed in to Cerea itself */
 		this.cereaSession = null;
-		/** @type {string[]} origins the panel still has to ask for */
+		/** @type {string[]} origins the panel still has to ask for before signing in */
 		this.needsAccess = [];
 		/** @type {Set<chrome.runtime.Port>} */
 		this.ports = new Set();
@@ -89,6 +89,8 @@ export class App {
 				this.#scheduleRefresh(next);
 			})
 		);
+		api.permissions.onAdded.addListener(after(() => this.#onAccessAdded()));
+		api.permissions.onRemoved.addListener(after(() => this.broadcast()));
 		api.debugger.onEvent.addListener((source, method, params) => {
 			this.current?.session.onEvent(source, method, params);
 		});
@@ -234,6 +236,37 @@ export class App {
 				credential: { state: "ok" },
 			},
 		};
+	}
+
+	// -- host access ------------------------------------------------------------
+
+	/**
+	 * The origins a signed-in extension needs that the browser does not let it reach: the user can
+	 * take a host permission back at any time.
+	 *
+	 * @param {import("./auth.js").Credential} credential
+	 */
+	async #missingAccess(credential) {
+		const urls = [credential.tokenEndpoint, this.config?.base];
+		const patterns = new Set(urls.filter(Boolean).map((url) => originPattern(String(url))));
+		const missing = [];
+		for (const pattern of patterns) {
+			if (!(await this.api.permissions.contains({ origins: [pattern] }))) missing.push(pattern);
+		}
+		return missing;
+	}
+
+	/** Access was given (back): do now what was waiting for it. */
+	async #onAccessAdded() {
+		if (await this.auth.credential()) {
+			// The reason shown for waiting may no longer hold; one the link stopped with still does.
+			const { state } = this.linkState;
+			if (state === "waiting" || state === "connecting") this.linkState = { state };
+			await this.tick();
+			this.link?.retryNow();
+			await this.checkCereaSession();
+		}
+		this.broadcast();
 	}
 
 	// -- the pipe ---------------------------------------------------------------
@@ -671,7 +704,8 @@ export class App {
 
 	/** Whether this browser is signed in to Cerea's web pages (the framed panel needs it). */
 	async checkCereaSession() {
-		if (!this.config || !(await this.auth.credential())) return;
+		const credential = await this.auth.credential();
+		if (!this.config || !credential || (await this.#missingAccess(credential)).length) return;
 		let signedIn = null;
 		try {
 			const response = await this.fetch(`${this.config.base}/api/v2/user`, {
@@ -698,7 +732,7 @@ export class App {
 			base: this.config?.base ?? null,
 			name: this.config?.name ?? null,
 			issuerPattern: this.config ? originPattern(this.config.issuer) : null,
-			needsAccess: this.needsAccess,
+			needsAccess: credential ? await this.#missingAccess(credential) : this.needsAccess,
 			pending: pending
 				? { userCode: pending.userCode, verificationUri: pending.verificationUri }
 				: null,

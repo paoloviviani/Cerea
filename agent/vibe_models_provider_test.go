@@ -56,8 +56,8 @@ alias = "my/paolo-cortecs-mistral-large-4-0"
 max_context_length = 1000000
 `
 	writeVibeConfig(t, home, config)
-	m := &machine{back: vibeBackendFor(home), pol: policy.Default()}
-	models, hidden, err := m.offeredModels(context.Background(), "")
+	m := &machine{engines: enginesOf(vibeBackendFor(home)), pol: policy.Default()}
+	models, hidden, err := m.offeredModels(context.Background(), m.defaultBack(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,19 +125,19 @@ max_context_length = 32000
 	}
 
 	// ...and the machine's offer (the gate applied) keeps only the gateway one.
-	m := &machine{back: back, pol: policy.Default()}
+	m := &machine{engines: enginesOf(back), pol: policy.Default()}
 	ctx := context.Background()
-	models, hidden, err := m.offeredModels(ctx, "")
+	models, hidden, err := m.offeredModels(ctx, m.defaultBack(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if hidden != 1 || len(models) != 1 || models[0].ID != "my/paolo-code" {
 		t.Fatalf("offered %+v, hidden %d; want [my/paolo-code] and 1", models, hidden)
 	}
-	if !m.modelAllowed(ctx, "", "my/paolo-code") {
+	if !m.modelAllowed(ctx, m.defaultBack(), "", "my/paolo-code") {
 		t.Error("modelAllowed refused the galopin-provider model")
 	}
-	if m.modelAllowed(ctx, "", "local-model") {
+	if m.modelAllowed(ctx, m.defaultBack(), "", "local-model") {
 		t.Error("modelAllowed allowed the local-provider model")
 	}
 }

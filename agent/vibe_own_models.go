@@ -313,11 +313,7 @@ func userVibeHome() string {
 
 // sessionVibeOwnModels is the list for the supervised Vibe with this home.
 func sessionVibeOwnModels(home string, s vibeSignIn) vibeOwnList {
-	bin := ""
-	if cmd, err := vibeCommand(); err == nil {
-		bin = cmd[0]
-	}
-	return findVibeOwnModels(vibePython(bin), home, s, vibeEnv(home, os.Environ()))
+	return findVibeOwnModels(vibePython(vibeBin()), home, s, vibeEnv(home, os.Environ()))
 }
 
 // refreshVibeOwnModelsLoop keeps the list current while galopin runs. Vibe reads its config

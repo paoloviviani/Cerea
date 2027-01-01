@@ -55,6 +55,24 @@ describe("decide (the Plan, Ask, Allow ceiling)", () => {
 		).toBe("deny");
 	});
 
+	it("lets a move to any site through, and refuses it on the deny list, in every mode", () => {
+		const move: Classification = { class: "read", targetHost: "other.test" };
+		for (const ceiling of ["ask", "allow"] as const) {
+			for (const unattended of [false, true]) {
+				const run = (deny: string[]) =>
+					decide({
+						classification: move,
+						currentHost: "a.test",
+						rules: { allow: [], deny },
+						ceiling,
+						unattended,
+					}).verdict;
+				expect(run([])).toBe("allow");
+				expect(run(["other.test"])).toBe("deny");
+			}
+		}
+	});
+
 	it("needs both sites for a named, submitting or downloading control that leads away", () => {
 		for (const reason of ["verb", "submit", "download"] as const) {
 			const run = (allow: string[]) =>

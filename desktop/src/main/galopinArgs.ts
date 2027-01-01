@@ -23,8 +23,6 @@ export function enrollArgs(address: string, o: PairOptions, replace = false): st
 		if (o.engine) a.push("--engine", o.engine);
 		if (o.defaultGroup) a.push("--default-group");
 		else if (o.group) a.push("--group", o.group);
-		if (o.noTerminal) a.push("--no-terminal");
-		if (o.allowProjectConfig) a.push("--allow-project-config");
 		for (const r of o.workspaceRoots ?? []) a.push("--workspace-root", expandHome(r));
 		for (const d of o.safeDirs ?? []) a.push("--safe-dir", expandHome(d));
 	}

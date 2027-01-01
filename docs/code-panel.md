@@ -147,14 +147,14 @@ twelve in five minutes. See [Notifications](notifications.md).
 
 ## When it does not work
 
-| Symptom                                    | Check                                                                                                            |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| No **Computers**, or `/code` answers 404   | `CODE_AGENTS_ENABLED` is exactly `true`; the user is signed in and has the coding-agents right                   |
-| A computer never appears, even as pending  | Its token fails the check: issuer, audience and client id, and that the user has signed in to this chat once     |
-| Stays **pending**                          | Its owner has not confirmed it                                                                                   |
-| "not connected"                            | galopin is not running there, or cannot open the WebSocket (check its log and your proxy)                        |
-| Repeated `4401` closes                     | Its token stopped renewing: run `galopin auth login` there; enroll again only if it was revoked                  |
-| A chat says coding agents can't be reached | The gateway is not answering (after five minutes of grace)                                                       |
-| A chat's agent tool is not available       | No paired computer, or the gateway refused `code_agents`                                                         |
-| A terminal will not open                   | `CODE_TERMINAL_ENABLED`, the computer's `--no-terminal`, or a sign-in older than 7 days                          |
-| A schedule never fires                     | `CHAT_SCHEDULES_ENABLED=false`, the panel is off, or the schedule's history says why ([Schedules](schedules.md)) |
+| Symptom                                    | Check                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| No **Computers**, or `/code` answers 404   | `CODE_AGENTS_ENABLED` is exactly `true`; the user is signed in and has the coding-agents right                      |
+| A computer never appears, even as pending  | Its token fails the check: issuer, audience and client id, and that the user has signed in to this chat once        |
+| Stays **pending**                          | Its owner has not confirmed it                                                                                      |
+| "not connected"                            | galopin is not running there, or cannot open the WebSocket (check its log and your proxy)                           |
+| Repeated `4401` closes                     | Its token stopped renewing: run `galopin auth login` there; enroll again only if it was revoked                     |
+| A chat says coding agents can't be reached | The gateway is not answering (after five minutes of grace)                                                          |
+| A chat's agent tool is not available       | No paired computer, or the gateway refused `code_agents`                                                            |
+| A terminal will not open                   | `CODE_TERMINAL_ENABLED`, the computer's policy (`galopin policy set --no-terminal`), or a sign-in older than 7 days |
+| A schedule never fires                     | `CHAT_SCHEDULES_ENABLED=false`, the panel is off, or the schedule's history says why ([Schedules](schedules.md))    |

@@ -43,6 +43,7 @@ const { testRequest, TEST_ORIGIN } = await import("#lib/server/__tests__/testReq
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { twoUsers } = await import("./apiHarness.ts");
 const { api, appToken, fakeComputers } = await import("./fakeComputers.ts");
+const { AGENT_IDS } = await import("../../../../../../tests/fake-machine");
 const { OpError } = await import("#lib/types/machineProtocol.ts");
 const {
 	appendReviewLog,
@@ -62,6 +63,7 @@ const status = await import("../../../../../routes/api/v3/agents/auto-approval/s
 const trial = await import("../../../../../routes/api/v3/agents/auto-approval/test/+server.ts");
 const log = await import("../../../../../routes/api/v3/agents/review-log/+server.ts");
 const profiles = await import("../../../../../routes/api/v3/agents/profiles/+server.ts");
+const installed = await import("../../../../../routes/api/v3/agents/installed/+server.ts");
 
 type Users = Awaited<ReturnType<typeof twoUsers>>;
 type User = Users["owner"];
@@ -111,6 +113,8 @@ const OPERATIONS = [
 	["auto status", status.GET, {}, false],
 	["auto test", trial.POST, trialBody, false],
 	["review log", log.GET, {}, false],
+	["installed agents", installed.GET, {}, true],
+	["set default agent", installed.PUT, { engine: "vibe" }, true],
 	["profiles", profiles.GET, {}, true],
 	["set profiles", profiles.PUT, { defaultProfile: null, profiles: [] }, true],
 ] as const;
@@ -429,5 +433,82 @@ describe("profiles", () => {
 			504,
 			"computer_did_not_answer",
 		]);
+	});
+});
+
+describe("installed agents and profiles that name one", () => {
+	const agents = [
+		{ engine: "opencode" as const, default: true },
+		{ engine: "vibe" as const },
+		{ engine: "goose" as const, state: "failed" as const, detail: "goose did not start." },
+	];
+
+	it("lists them and makes a ready one the default, audited", async () => {
+		const c = await computers.machine(owner, { agents: structuredClone(agents) });
+		const input = { computerId: c.deviceId };
+		const list = await api(installed.GET, input, token);
+		expect(list.body.items[2]).toEqual({
+			engine: "goose",
+			name: "goose",
+			version: "1.0.0",
+			default: false,
+			state: "failed",
+			detail: "goose did not start.",
+			skill: false,
+		});
+		expect(list.body.items[1]).toMatchObject({ engine: "vibe", engineId: AGENT_IDS.vibe });
+
+		const set = await api(installed.PUT, { ...input, engine: "vibe" }, token);
+		expect(c.m.opLog.at(-1)).toEqual({ op: "agents.setDefault", args: { engine: "vibe" } });
+		expect(set.status).toBe(200);
+		const no = await api(installed.PUT, { ...input, engine: "goose" }, token);
+		expect(code(no)).toEqual([400, "invalid_request"]);
+		const rows = await db().codeAudit.find({ action: "agents.setDefault" }).toArray();
+		expect(rows.map((r) => [r.name, r.outcome])).toEqual([
+			["vibe", "sent"],
+			["goose", "refused"],
+		]);
+	});
+
+	it("is not supported by a galopin that does not list them", async () => {
+		const c = await computers.machine(owner);
+		const res = await api(installed.GET, { computerId: c.deviceId }, token);
+		expect(res.body.code).toBe("not_supported_by_computer");
+	});
+
+	it("keeps a profile's agent, and never sends it to a galopin that predates it", async () => {
+		const set = {
+			defaultProfile: null,
+			profiles: [{ name: "a", modelId: "pystino/m", engine: "vibe" }],
+		};
+		const several = await computers.machine(owner, { agents: structuredClone(agents) });
+		several.m.model.models = [{ id: "pystino/m", label: "M", providerId: "pystino" }];
+		const res = await api(profiles.PUT, { computerId: several.deviceId, ...set }, token);
+		expect(res.body).toEqual(set);
+		// Sent without one, the stored agent stays; a new profile gets the default.
+		several.m.model.models = [{ id: "pystino/m", label: "M", providerId: "pystino" }];
+		const again = await api(
+			profiles.PUT,
+			{
+				computerId: several.deviceId,
+				defaultProfile: null,
+				profiles: [
+					{ name: "a", modelId: "pystino/m" },
+					{ name: "b", modelId: "pystino/m" },
+				],
+			},
+			token
+		);
+		expect(again.body.profiles).toEqual([
+			{ name: "a", modelId: "pystino/m", engine: "vibe" },
+			{ name: "b", modelId: "pystino/m", engine: "opencode" },
+		]);
+		const one = await computers.machine(owner);
+		one.m.onOp("profiles.set", () => ({ default: null, profiles: {} }));
+		await api(profiles.PUT, { computerId: one.deviceId, ...set }, token);
+		expect(one.m.opLog.at(-1)?.args).toEqual({
+			default: null,
+			profiles: { a: { model: "pystino/m" } },
+		});
 	});
 });

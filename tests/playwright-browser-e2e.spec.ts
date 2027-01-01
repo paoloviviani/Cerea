@@ -122,7 +122,8 @@ document.getElementById("f").addEventListener("change", async (e) => {
 		}
 		res.end(`<!doctype html><title>Form page</title><h1>Contact</h1>
 <form method="POST" action="/save"><label>Note <input name="note" type="text"></label><button type="submit">Save</button></form>
-<a href="http://localhost:${port}/elsewhere">Other site</a>`);
+<a href="http://localhost:${port}/elsewhere">Other site</a>
+<form method="POST" action="http://localhost:${port}/away"><button type="submit">Continue</button></form>`);
 	});
 	await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
 	return {
@@ -346,7 +347,7 @@ test.describe("the chat drives the Playwright browser", () => {
 		expect(click?.content).toMatch(/declin|denied|refus|not allowed|did not allow/i);
 	});
 
-	test("browser_evaluate asks once per chat; a link to another origin asks", async ({
+	test("browser_evaluate asks once per chat; a link to another origin does not, a form sent there does", async ({
 		page,
 		db,
 		session,
@@ -377,9 +378,9 @@ test.describe("the chat drives the Playwright browser", () => {
 		const second = (await toolResults(mockOpenAI, id)).filter((r) => r.name === "browser_evaluate");
 		expect(second.at(-1)?.content).toContain("Form page");
 
-		// A link that leaves for another origin asks (a new domain), and declining keeps the page. Refs
-		// are numbered afresh on each navigation (`e7` the first time, `f1e7` the second), so the link's
-		// is read from the snapshot the model was actually given.
+		// A form sent to another origin asks, and a link to it does not. Refs are numbered afresh on
+		// each navigation (`e7` the first time, `f1e7` the second), so they are read from the snapshot
+		// the model was actually given.
 		await turn(page, mockOpenAI, id, [open, { name: "browser_snapshot", args: {} }], "Looked.");
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Looked.", {
 			timeout: 90_000,
@@ -389,6 +390,27 @@ test.describe("the chat drives the Playwright browser", () => {
 			.at(-1)?.content;
 		const linkRef = /link "Other site" \[ref=([^\]]+)\]/.exec(snapshot ?? "")?.[1];
 		expect(linkRef, snapshot).toBeTruthy();
+		const sendRef = /button "Continue" \[ref=([^\]]+)\]/.exec(snapshot ?? "")?.[1];
+		expect(sendRef, snapshot).toBeTruthy();
+		await turn(
+			page,
+			mockOpenAI,
+			id,
+			[{ name: "browser_click", args: { element: "Continue", target: sendRef } }],
+			"Form handled."
+		);
+		await expect(card(page)).toBeVisible({ timeout: 90_000 });
+		await expect(page.getByTestId("browse-approval")).toContainText("localhost");
+		await expect(page.getByTestId("browse-approval-reason")).toContainText(
+			"It sends a form to another site."
+		);
+		await page.getByRole("button", { name: "Deny" }).click();
+		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+			"Form handled.",
+			{ timeout: 90_000 }
+		);
+		expect(site.gets).not.toContain("/elsewhere");
+
 		await turn(
 			page,
 			mockOpenAI,
@@ -396,16 +418,12 @@ test.describe("the chat drives the Playwright browser", () => {
 			[{ name: "browser_click", args: { element: "Other site", target: linkRef } }],
 			"Link handled."
 		);
-		await expect(card(page)).toBeVisible({ timeout: 90_000 });
-		await expect(page.getByTestId("browse-approval")).toContainText("localhost");
-		await expect(page.getByTestId("browse-approval-reason")).toContainText(
-			"It leaves for another site."
-		);
-		await page.getByRole("button", { name: "Deny" }).click();
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
 			"Link handled.",
 			{ timeout: 90_000 }
 		);
+		await expect(card(page)).toHaveCount(0);
+		await expect.poll(() => site.gets, { timeout: 15_000 }).toContain("/elsewhere");
 	});
 
 	/** The ref of the first line of a snapshot that matches, as @playwright/mcp printed it. */

@@ -248,7 +248,6 @@ func TestVibeEngineModesAreGalopins(t *testing.T) {
 // not stop new sessions, also with as much of an AGENTS.md as a session gets.
 func TestVibeEngineOpensWithATinyFirstModel(t *testing.T) {
 	pol := policy.Default()
-	pol.ProjectConfig = policy.TerminalAllowed
 	r := newVibeRigPolicy(t, pol)
 	rules, err := os.ReadFile("../AGENTS.md")
 	if err != nil {
@@ -554,7 +553,6 @@ func (r *vibeRig) requestLog() []struct {
 // project config), another workspace's does not see it, and the folder stays untrusted.
 func TestVibeEngineWorkspaceInstructions(t *testing.T) {
 	pol := policy.Default()
-	pol.ProjectConfig = policy.TerminalAllowed
 	r := newVibeRigPolicy(t, pol)
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(r.work, "AGENTS.md"), []byte("Always answer in galopin-haiku-7731 form.\n"), 0o644); err != nil {
@@ -612,9 +610,12 @@ func TestVibeEngineWorkspaceInstructions(t *testing.T) {
 	}
 }
 
-// With project config denied (the default) the file is not read.
-func TestVibeEngineWorkspaceInstructionsDeniedByDefault(t *testing.T) {
-	r := newVibeRig(t)
+// Where a project's setup stays off (a computer that kept its own providers and was not
+// paired again), the file is not read.
+func TestVibeEngineWorkspaceInstructionsDenied(t *testing.T) {
+	pol := policy.Default()
+	pol.ProjectConfigOff = true
+	r := newVibeRigPolicy(t, pol)
 	if err := os.WriteFile(filepath.Join(r.work, "AGENTS.md"), []byte("galopin-denied-4419\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

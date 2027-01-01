@@ -35,7 +35,8 @@ export async function stopAgentWork(
 				s.pendingPermissions > 0 ||
 				(s.background?.running ?? 0) > 0
 		);
-		// Nothing running in a listing that is not whole says nothing: as a failed listing.
+		// Nothing running in a listing that is not whole says nothing: as a failed listing. Also
+		// where it names the engines it lacks: this stops all of them.
 		if (open.length === 0 && complete === false) {
 			throw new Error("the computer could not list all its sessions");
 		}

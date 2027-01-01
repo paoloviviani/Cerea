@@ -49,8 +49,13 @@
 	import { APP_VERSION, GALOPIN_LAST_CHANGED } from "#lib/utils/appVersion.ts";
 	import { buildUpgradeCommand, galopinNeedsUpgrade } from "#lib/galopinUpgrade.ts";
 	import SegmentedGroup from "#lib/components/settings/SegmentedGroup.svelte";
-	import { defaultPolicyChoices } from "#lib/codeEnrollPolicy.ts";
+	import {
+		defaultPolicyChoices,
+		groupMustBeChosen,
+		type BillingGroup,
+	} from "#lib/codeEnrollPolicy.ts";
 	import EnrollPolicyControls from "./EnrollPolicyControls.svelte";
+	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
 	import PendingComputers from "./PendingComputers.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
 
@@ -75,7 +80,14 @@
 	// is at least the address the person is looking at right now.
 	const gatewayOrigin = $derived(page.data.codeGatewayOrigin || page.url.origin);
 	let policyChoices = $state(defaultPolicyChoices());
-	let installOpencode = $state(false);
+	let installOpencode = $state(true);
+	/** The groups to choose a payer from. Left empty when they cannot be read: the command then
+	 * bills the default group. */
+	let groups = $state<BillingGroup[]>([]);
+	// Until they are read, or could not be, the command's billing flag is a guess: none is shown.
+	let groupsRead = $state(false);
+	// No command to copy while enroll would refuse it: it has no group to bill.
+	const needsGroup = $derived(groupMustBeChosen(groups, policyChoices.group));
 	// Where the agent runs. Always opens on this computer: the choice is not
 	// remembered, so a person who tried Docker once is not surprised by it later.
 	let mode = $state<"native" | "docker">("native");
@@ -94,7 +106,13 @@
 		mode = value === "docker" ? "docker" : "native";
 		// The image has no goose or Vibe: such a choice made on this computer must not
 		// leak into the container's command (or come back unseen).
-		if (mode === "docker") policyChoices.engine = "opencode";
+		if (
+			mode === "docker" &&
+			(policyChoices.engine === "goose" || policyChoices.engine === "vibe")
+		) {
+			policyChoices.engine = "auto";
+			installOpencode = true;
+		}
 	}
 
 	const enrollOptions = $derived({
@@ -240,6 +258,10 @@
 		const stopPoll = useCodeDevicePoll({ fast: true });
 		// Read now, not from the cache: what is already paired must not look new.
 		void refreshCodeDevices();
+		apiV3All<BillingGroup>("/billing-accounts", 200)
+			.then((list) => (groups = list))
+			.catch(() => {})
+			.finally(() => (groupsRead = true));
 		const stopCodes = keepCodeFresh();
 		return () => {
 			stopPoll();
@@ -275,34 +297,44 @@
 		<p class="{s.LABEL} mb-2">
 			{docker ? m["code.pair.docker_label"]() : m["code.pair.install_label"]()}
 		</p>
-		<div class="mb-2 flex items-center gap-2 rounded-lg border border-line bg-surface p-3">
-			<pre
-				class="min-w-0 flex-1 font-mono text-xs break-all whitespace-pre-wrap text-ink"
-				data-testid="galopin-enroll-command">{command}</pre>
-			<CopyToClipBoardBtn
-				classNames="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
-				value={command}
-			/>
-		</div>
-		{#if pairingCode}
-			<p class="mb-3 text-xs text-ink-muted" data-testid="pair-code-note">
-				{m["code.pair.code_note"]()}
+		{#if !groupsRead}
+			<p class="mb-3 text-xs text-ink-muted" data-testid="pair-reading-groups">
+				{m["code.pair.reading_groups"]()}
 			</p>
-		{/if}
-		{#if !docker}
-			<details class="mb-3 text-xs text-ink-muted" data-testid="pair-older-galopin">
-				<summary class="cursor-pointer">{m["code.pair.older_galopin"]()}</summary>
-				<p class="mt-2">{m["code.pair.older_galopin_note"]()}</p>
-				<div class="mt-2 flex items-center gap-2 rounded-lg border border-line bg-surface p-3">
-					<pre
-						class="min-w-0 flex-1 font-mono text-xs break-all whitespace-pre-wrap text-ink"
-						data-testid="galopin-enroll-command-explicit">{explicitCommand}</pre>
-					<CopyToClipBoardBtn
-						classNames="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
-						value={explicitCommand}
-					/>
-				</div>
-			</details>
+		{:else if needsGroup}
+			<p class="mb-3 text-xs text-warn" data-testid="pair-choose-group">
+				{m["code.pair.choose_group"]()}
+			</p>
+		{:else}
+			<div class="mb-2 flex items-center gap-2 rounded-lg border border-line bg-surface p-3">
+				<pre
+					class="min-w-0 flex-1 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+					data-testid="galopin-enroll-command">{command}</pre>
+				<CopyToClipBoardBtn
+					classNames="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
+					value={command}
+				/>
+			</div>
+			{#if pairingCode}
+				<p class="mb-3 text-xs text-ink-muted" data-testid="pair-code-note">
+					{m["code.pair.code_note"]()}
+				</p>
+			{/if}
+			{#if !docker}
+				<details class="mb-3 text-xs text-ink-muted" data-testid="pair-older-galopin">
+					<summary class="cursor-pointer">{m["code.pair.older_galopin"]()}</summary>
+					<p class="mt-2">{m["code.pair.older_galopin_note"]()}</p>
+					<div class="mt-2 flex items-center gap-2 rounded-lg border border-line bg-surface p-3">
+						<pre
+							class="min-w-0 flex-1 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+							data-testid="galopin-enroll-command-explicit">{explicitCommand}</pre>
+						<CopyToClipBoardBtn
+							classNames="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
+							value={explicitCommand}
+						/>
+					</div>
+				</details>
+			{/if}
 		{/if}
 		<p class="mb-4 text-xs text-ink-muted" data-testid="pair-explain">
 			{#if docker}
@@ -312,15 +344,6 @@
 				</span>
 			{:else}
 				<Rich parts={m["code.pair.explain"].parts()} tags={{ code: inlineCode }} />
-			{/if}
-			<!-- A container without the volume starts from nothing each time. -->
-			{#if !docker || keepPairing}
-				<span class="mt-1 block" data-testid="pair-again-note">
-					{m["code.pair.again_note"]()}
-					{#if !docker}
-						<Rich parts={m["code.pair.again_reset"].parts()} tags={{ code: inlineCode }} />
-					{/if}
-				</span>
 			{/if}
 		</p>
 		{#if docker}
@@ -380,7 +403,22 @@
 			</details>
 		{/if}
 
-		<EnrollPolicyControls bind:choices={policyChoices} bind:installOpencode {docker} />
+		<p class="mb-3 text-xs text-ink-muted" data-testid="pair-allows">
+			<Rich parts={m["code.pair.allows"].parts()} tags={{ code: inlineCode }} />
+			{#if policyChoices.engine === "opencode" || policyChoices.engine === "auto"}
+				{m["code.pair.allows_project"]()}
+			{/if}
+			<!-- A container without the volume starts from nothing each time. -->
+			{#if !docker || keepPairing}
+				<span class="mt-1 block" data-testid="pair-again-note">
+					{m["code.pair.again_note"]()}
+					{#if !docker}
+						<Rich parts={m["code.pair.again_reset"].parts()} tags={{ code: inlineCode }} />
+					{/if}
+				</span>
+			{/if}
+		</p>
+		<EnrollPolicyControls bind:choices={policyChoices} bind:installOpencode {docker} {groups} />
 
 		{#if !docker && upgradable.length > 0}
 			<div class="mt-4 text-xs text-ink-muted" data-testid="pair-upgrade">

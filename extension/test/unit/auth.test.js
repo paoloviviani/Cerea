@@ -256,3 +256,40 @@ test("an accepted machine and a refresh do not overwrite each other", async () =
 	assert.equal(credential.refreshToken, "r2", "the rotated token is kept");
 	assert.equal(credential.reusedMachine, undefined);
 });
+
+const ID_ACCESS = "https://id.example.org/*";
+
+test("without access to the provider no refresh is sent, and the credential stays", async () => {
+	const { auth, api, later, calls } = await signedIn([granted(2)]);
+	api.permissions.take(ID_ACCESS);
+	const before = calls.length;
+	const held = await auth.credential();
+	later(800_000);
+	assert.equal((await auth.token()).accessToken, "a1", "still valid, so still used");
+	await assert.rejects(auth.token({ newerThan: "a1" }), { code: "no_access" });
+	later(300_000);
+	await assert.rejects(auth.token(), { code: "no_access" });
+	assert.equal(calls.length, before);
+	assert.deepEqual(await auth.credential(), held);
+
+	api.permissions.give(ID_ACCESS);
+	assert.equal((await auth.token()).accessToken, "a2");
+	assert.equal(calls.length, before + 1);
+	assert.equal(calls.at(-1)[1].refresh_token, "r1");
+});
+
+test("device flow: without access the poll waits and sends nothing", async () => {
+	const answers = [code.clone(), granted(1)];
+	const { auth, api, calls, slept } = setup(answers);
+	await auth.startDeviceFlow({ issuer: ISSUER, clientId: "c", discovery });
+	api.permissions.take(ID_ACCESS);
+	const sleep = auth.sleep;
+	auth.sleep = async (ms) => {
+		await sleep(ms);
+		assert.equal(calls.length, 1, "nothing sent while access is missing");
+		if (slept.length === 3) api.permissions.give(ID_ACCESS);
+	};
+	assert.equal((await auth.pollDeviceFlow()).accessToken, "a1");
+	assert.deepEqual(slept, [2000, 4000, 8000]);
+	assert.equal(calls.length, 2);
+});

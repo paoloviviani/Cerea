@@ -18,7 +18,9 @@ import (
 // Cerea over HTTPS on Cerea's own origin with a ticket Cerea minted, not as base64 on the link.
 //
 //   - files.push reads the file under the confinement and deny list (the read side of
-//     files.download), refuses a secret file, uploads it (tus, resumable) and answers what it read.
+//     files.download), uploads it (tus, resumable) and answers what it read. Secret files are
+//     the user's to copy (ADR 0180), except with `bundled` (a file that goes along with a page,
+//     which nobody picked).
 //   - files.pull downloads (Range, resumable), checks the sha256 Cerea named, and writes with
 //     files.write's confinement, word for word, only while the file is
 //     still at ifRevision (conflict with details.revision otherwise). Up to 50 MiB.
@@ -42,6 +44,7 @@ func (mc *machine) opFilesTransfer(ctx context.Context, op string, args json.Raw
 		SHA256      string          `json:"sha256"`
 		Size        *int64          `json:"size"`
 		IfRevision  json.RawMessage `json:"ifRevision"`
+		Bundled     bool            `json:"bundled"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -66,13 +69,19 @@ func (mc *machine) opFilesTransfer(ctx context.Context, op string, args json.Raw
 	if err != nil {
 		return refuse(auditPathForm(a.Path), filesErr(err))
 	}
-	// Secret files are refused in both directions, whatever the deny list says (ADR 0152).
 	if rel == "." {
 		return refuse(a.Path, opErrf("invalid", "not a file"))
 	}
-	if name, secret := mc.protected.SecretFile(w.Path, filepath.Join(w.Path, filepath.FromSlash(rel))); secret {
-		mc.audit.fileTransfer(w.ID, op, rel, 0, "forbidden")
-		return nil, opErrf("forbidden", "%q holds secrets (%s), so it is never moved to or from Cerea", rel, name)
+	abs := filepath.Join(w.Path, filepath.FromSlash(rel))
+	// galopin's own files never leave the computer (a pull's write is refused by refuseOwn).
+	if op == "files.push" && mc.ownFile(abs) {
+		return refuse(rel, opErrf("forbidden", "%q is one of galopin's own files, so it is never copied to Cerea", rel))
+	}
+	// A page's own files are copied without the user choosing them: no secret goes that way.
+	if op == "files.push" && a.Bundled {
+		if _, secret := mc.protected.SecretFile(w.Path, abs); secret || mc.modelFiles.Redacted(rel) || mc.protectedFile(w.Path, abs) {
+			return refuse(rel, opErrf("forbidden", "%q holds secrets, so it is not copied along with a page", rel))
+		}
 	}
 	if op == "files.push" {
 		return mc.filesPush(ctx, w.ID, w.Path, rel, a.Ticket, a.MaxBytes)

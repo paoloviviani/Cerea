@@ -23,6 +23,7 @@
 	import { longPress } from "#lib/utils/longPress.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { DEVICE_DOT, deviceState } from "#lib/utils/deviceState.ts";
+	import { engineLabel } from "#lib/utils/engineLabel.ts";
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
 	import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 	import { codeDeviceList, refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
@@ -50,6 +51,7 @@
 	import WorkspaceDialogs, { type WorkspaceRequest } from "./WorkspaceDialogs.svelte";
 	import SessionMenuItems from "./SessionMenuItems.svelte";
 	import SessionDialogs, { type SessionRequest } from "./SessionDialogs.svelte";
+	import ComputerAgents from "./ComputerAgents.svelte";
 	import CloudCards from "./CloudCards.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import CloudEnvironmentStatus from "./CloudEnvironmentStatus.svelte";
@@ -185,6 +187,8 @@
 	let pairing = $state(false);
 	let workspaceRequest = $state<WorkspaceRequest | null>(null);
 	let deviceRequest = $state<DeviceRequest | null>(null);
+	// Counts the closed dialogs, so that the agents blocks read their profiles again.
+	let dialogsClosed = $state(0);
 	let sessionRequest = $state<SessionRequest | null>(null);
 	/** The row whose ⋯ menu is open: a computer's id, `computer:workspace`, or a session's
 	 * `sessionMenuId`. */
@@ -374,6 +378,13 @@
 						{m["code.start.unreachable"]()}
 					</p>
 				{/if}
+				{#if computer.reachable && !computer.connectorsOnly && !computer.revoked && device.machine?.capabilities?.agents}
+					<ComputerAgents
+						{device}
+						revision={dialogsClosed}
+						onrequest={(request) => (deviceRequest = request)}
+					/>
+				{/if}
 				{#if computer.connectorsOnly || computer.revoked}
 					<!-- One line: it has no workspaces or sessions to show. -->
 				{:else if computer.workspaces.length > 0}
@@ -436,6 +447,11 @@
 											data-testid="computer-session"
 										>
 											<span class="min-w-0 flex-1 truncate">{titleOf(session, workspace)}</span>
+											{#if (device.backends?.length ?? 0) > 1}
+												<span class="shrink-0 text-xs text-ink-faint max-sm:hidden"
+													>{engineLabel(session.provider)}</span
+												>
+											{/if}
 											{#if mark}
 												<SessionMark {mark} />
 											{:else if age}
@@ -502,4 +518,10 @@
 	<WorkspaceDialogs request={workspaceRequest} onclose={() => (workspaceRequest = null)} />
 {/if}
 <SessionDialogs request={sessionRequest} onclose={() => (sessionRequest = null)} />
-<DeviceDialogs request={deviceRequest} onclose={() => (deviceRequest = null)} />
+<DeviceDialogs
+	request={deviceRequest}
+	onclose={() => {
+		deviceRequest = null;
+		dialogsClosed += 1;
+	}}
+/>

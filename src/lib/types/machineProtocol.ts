@@ -343,6 +343,8 @@ export const OP_NAMES = [
 	"backend.commands",
 	"profiles.list",
 	"profiles.set",
+	"agents.list",
+	"agents.setDefault",
 	"machine.upgrade",
 	"session.command",
 	"terminal.list",
@@ -612,6 +614,9 @@ export const backendSchema = def(
 	z.object({
 		id: z.string(),
 		version: z.string(),
+		/** Which agent it is (`opencode`, `vibe`, `goose`): absent on an older galopin. Read as a
+		 * string, so that an agent a newer galopin adds never drops the whole hello. */
+		engine: z.string().optional(),
 		capabilities: z.object({
 			diff: z.boolean(),
 			children: z.boolean(),
@@ -691,8 +696,8 @@ export const policySchema = def(
 		/** Write access (§9): "allowed", or "denied" from a connectors-only computer or an older
 		 * galopin with saving turned off. */
 		fileWrite: z.enum(["allowed", "denied"]).optional(),
-		/** The terminal veto (§9): "allowed" or "denied" (when absent; enroll writes "allowed"
-		 * unless --no-terminal). */
+		/** The terminal veto (§9): "allowed" or "denied" (when absent; enroll writes "allowed",
+		 * `policy set --no-terminal` "denied"). */
 		terminal: z.enum(["allowed", "denied"]).optional(),
 		/** `terminal.open` beyond this count answers `invalid` (default 8). */
 		maxTerminals: z.number().optional(),
@@ -704,7 +709,7 @@ export const policySchema = def(
 		 * "denied"` implies denied. */
 		relayedCoordination: z.enum(["allowed", "denied"]).optional(),
 		/** Whether opencode may run background subagents (task background:true): "allowed"
-		 * (enroll's default) or "denied" (--no-background-subagents; also what an absent field means). */
+		 * (enroll's default) or "denied" (`policy set --no-background-subagents`; also what an absent field means). */
 		backgroundSubagents: z.enum(["allowed", "denied"]).optional(),
 	})
 );
@@ -742,6 +747,9 @@ const machineCapabilitiesSchema = z.object({
 	terminal: z.boolean().optional(),
 	/** `profiles.list` / `profiles.set` work (§6 "Delegate profiles"). */
 	delegateProfiles: z.boolean().optional(),
+	/** `agents.list` / `agents.setDefault` work, a profile can name an agent, and
+	 * `session.create` and `backend.*` honour `backend` (§6). */
+	agents: z.boolean().optional(),
 	/** This galopin sends `coord.*` machine calls and answers the `coord.*` requests
 	 * (§5, §6, ADR 0121). Whether the owner allows it is the policy's `relayedCoordination`. */
 	relayedCoordination: z.boolean().optional(),
@@ -1934,19 +1942,73 @@ export function decodeBinaryFrame(raw: Buffer): BinaryFrame | null {
 	return { kind, channel, offset: Number(offset), payload: Buffer.from(payload) };
 }
 
+// -- agents.list / agents.setDefault (§6) -------------------------------------
+
+/** The agents galopin can run, by the name it files them under. */
+export const AGENT_ENGINE_NAMES = ["opencode", "vibe", "goose"] as const;
+export type AgentEngineName = (typeof AGENT_ENGINE_NAMES)[number];
+
+/** One agent galopin found on the computer, running or not. */
+export const machineAgentSchema = z.object({
+	engine: z.string(),
+	name: z.string(),
+	/** The backend id in `hello`, when it runs. */
+	backend: z.string().nullish(),
+	version: z.string().nullish(),
+	default: z.boolean(),
+	/** `ready`, `starting` or `failed`; a state this build does not know reads as failed. */
+	state: z.string(),
+	/** One plain sentence for the user. */
+	detail: z.string().nullish(),
+	/** Whether the delegation skill is in place for it. */
+	skill: z.boolean(),
+});
+export const agentsListResultSchema = z.object({ agents: z.array(machineAgentSchema).nullish() });
+
+export interface MachineAgent {
+	engine: string;
+	name: string;
+	backend?: string;
+	version?: string;
+	default: boolean;
+	state: "ready" | "starting" | "failed";
+	detail?: string;
+	skill: boolean;
+}
+
+export function parseMachineAgents(raw: unknown): MachineAgent[] {
+	const parsed = agentsListResultSchema.safeParse(raw);
+	if (!parsed.success) return [];
+	return (parsed.data.agents ?? []).map(({ backend, version, detail, state, ...a }) => ({
+		...a,
+		state: state === "ready" || state === "starting" ? state : "failed",
+		...(backend ? { backend } : {}),
+		...(version ? { version } : {}),
+		...(detail ? { detail } : {}),
+	}));
+}
+
 // -- profiles.list / profiles.set (§6 "Delegate profiles") --------------------
 
-/** A machine's delegate profiles: a name and a model each, and at most one
- * default. */
+/** A machine's delegate profiles: a name, a model and, on a galopin with several agents, the
+ * agent that runs it (absent: the computer's default); at most one default. */
+export interface DelegateProfile {
+	name: string;
+	model: string;
+	engine?: string;
+}
+
 export interface DelegateProfiles {
 	default: string | null;
-	profiles: Array<{ name: string; model: string }>;
+	profiles: DelegateProfile[];
 }
 
 export const delegateProfilesSchema = z.object({
 	// Optional fields arrive as null from some peers: every one is `.nullish()`.
 	default: z.string().nullish(),
-	profiles: z.record(z.string(), z.object({ model: z.string().nullish() })).nullish(),
+	profiles: z
+		.record(z.string(), z.object({ model: z.string().nullish(), engine: z.string().nullish() }))
+		.nullish(),
 });
 
 /** Parse a `profiles.list` / `profiles.set` answer: profiles sorted by name,
@@ -1957,7 +2019,11 @@ export function parseDelegateProfiles(raw: unknown): DelegateProfiles {
 	if (!parsed.success) return { default: null, profiles: [] };
 	const profiles = Object.entries(parsed.data.profiles ?? {})
 		.filter(([, p]) => typeof p.model === "string" && p.model !== "")
-		.map(([name, p]) => ({ name, model: p.model as string }))
+		.map(([name, p]) => ({
+			name,
+			model: p.model as string,
+			...(p.engine ? { engine: p.engine } : {}),
+		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
 	const def = parsed.data.default ?? null;
 	return { default: def !== null && profiles.some((p) => p.name === def) ? def : null, profiles };
@@ -1966,10 +2032,15 @@ export function parseDelegateProfiles(raw: unknown): DelegateProfiles {
 /** The wire body of `profiles.set` for an edited list. */
 export function delegateProfilesBody(set: DelegateProfiles): {
 	default: string | null;
-	profiles: Record<string, { model: string }>;
+	profiles: Record<string, { model: string; engine?: string }>;
 } {
 	return {
 		default: set.default,
-		profiles: Object.fromEntries(set.profiles.map((p) => [p.name, { model: p.model }])),
+		profiles: Object.fromEntries(
+			set.profiles.map((p) => [
+				p.name,
+				{ model: p.model, ...(p.engine ? { engine: p.engine } : {}) },
+			])
+		),
 	};
 }

@@ -778,7 +778,7 @@ export async function deleteDeviceScopes(userId: OwnerKey, deviceId: string): Pr
  * with when it was first found missing.
  */
 export async function listAgentScopes(): Promise<
-	{ userId: OwnerKey; deviceId: string; sessionId: string; missingSince?: Date }[]
+	{ userId: OwnerKey; deviceId: string; sessionId: string; missingSince?: Date; backend?: string }[]
 > {
 	const scopes = await collections.fileRegistry
 		.aggregate<{ _id: { userId: OwnerKey; deviceId: string; sessionId: string } }>([
@@ -797,6 +797,9 @@ export async function listAgentScopes(): Promise<
 	const missing = new Map<string, Date>();
 	for (const m of await collections.agentScopeMissing.find({}).toArray())
 		missing.set(`${ownerKey(m.userId)}:${m.scopeKey}`, m.missingSince);
+	const agents = new Map<string, string>();
+	for (const u of await collections.fileScopeUsage.find({ backend: { $exists: true } }).toArray())
+		agents.set(`${ownerKey(u.userId)}:${u.scopeKey}`, u.backend as string);
 	return scopes.map(({ _id }) => {
 		const key = scopeKey({
 			kind: "agentSession",
@@ -804,8 +807,25 @@ export async function listAgentScopes(): Promise<
 			sessionId: _id.sessionId,
 		});
 		const since = missing.get(`${ownerKey(_id.userId)}:${key}`);
-		return { ..._id, ...(since ? { missingSince: since } : {}) };
+		const backend = agents.get(`${ownerKey(_id.userId)}:${key}`);
+		return {
+			..._id,
+			...(since ? { missingSince: since } : {}),
+			...(backend ? { backend } : {}),
+		};
 	});
+}
+
+/** The agent a session's scope was last listed under, kept on its usage counter. */
+export async function setScopeAgent(
+	userId: OwnerKey,
+	scope: FileScope,
+	backend: string
+): Promise<void> {
+	await collections.fileScopeUsage.updateMany(
+		{ userId: await ownerFilterValue(userId), scopeKey: scopeKey(scope) },
+		{ $set: { backend } }
+	);
 }
 
 /**

@@ -6,18 +6,20 @@ import (
 	"strings"
 
 	"galopin/internal/files"
+	"galopin/internal/policy"
 )
 
 // refusedRef reports whether a command's @file reference may not go into a
 // prompt: by its name, or by where it leads. It matters where the engine reads
 // the file named: an ACP engine given the command's arguments. opencode 2.6.0
 // lists no command template and does not expand @file, so it has no effect
-// there. The reference is resolved as opencode does it (absolute, ~/, else from the project's folder) and links are
+// there. The reference is resolved as opencode does it (absolute, ~/, else from
+// the project's folder) and links are
 // followed. A variable so a test against the real opencode can set the gate
 // aside and see opencode's own rule.
 var refusedRef = func(mc *machine, dir, ref string) bool {
 	named := func(p string) bool {
-		return files.MatchDeny(mc.pol.EffectivePromptFileDeny(), p)
+		return files.MatchDeny(policy.PromptSecretDeny, p) || mc.modelFiles.Redacted(p)
 	}
 	if named(ref) {
 		return true
@@ -29,7 +31,7 @@ var refusedRef = func(mc *machine, dir, ref string) bool {
 		if real, err := filepath.EvalSymlinks(abs); err == nil && named(filepath.ToSlash(real)) {
 			return true
 		}
-		if _, secret := mc.protected.SecretFile(dir, abs); secret || mc.ownFile(abs) {
+		if _, secret := mc.protected.SecretFile(dir, abs); secret || mc.protectedFile(dir, abs) {
 			return true
 		}
 	}

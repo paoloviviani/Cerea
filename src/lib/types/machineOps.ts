@@ -46,6 +46,7 @@ import {
 	terminalSchema,
 	workspaceSchema,
 	delegateProfilesSchema,
+	agentsListResultSchema,
 	type OpName,
 } from "./machineProtocol";
 
@@ -119,8 +120,13 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		// `includeArchived`: archived workspaces too (an Auto session there keeps its map).
 		req: z.object({ workspaceId: str.optional(), includeArchived: bool.optional() }),
 		// `complete: false`: a workspace's listing failed or was cut. `fromMemory`: the engine
-		// cannot list, so this is only what galopin has seen since it started.
-		res: sessionsResult.extend({ complete: bool.optional(), fromMemory: bool.optional() }),
+		// cannot list, so this is only what galopin has seen since it started. `unlisted`, with
+		// `complete: false`: the engines whose sessions are not all there (absent when unknown).
+		res: sessionsResult.extend({
+			complete: bool.optional(),
+			fromMemory: bool.optional(),
+			unlisted: z.array(str).optional(),
+		}),
 	},
 	"session.get": { req: sessionArgs, res: sessionResult },
 	"session.create": {
@@ -384,11 +390,13 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		}),
 		res: z.object({ commands: z.array(commandSchema) }),
 	},
+	"agents.list": { req: empty, res: agentsListResultSchema },
+	"agents.setDefault": { req: z.object({ engine: str }), res: agentsListResultSchema },
 	"profiles.list": { req: empty, res: delegateProfilesSchema },
 	"profiles.set": {
 		req: z.object({
 			default: str.nullable(),
-			profiles: z.record(str, z.object({ model: str })),
+			profiles: z.record(str, z.object({ model: str, engine: str.optional() })),
 		}),
 		res: delegateProfilesSchema,
 	},

@@ -31,7 +31,6 @@ const REFUSALS: Record<
 > = {
 	not_found: ["not_found", "No such version of this file."],
 	unsupported: ["unsupported_file_type", "This file cannot be edited and written back."],
-	secret: ["forbidden", "A file that holds secrets is never written."],
 	too_large: ["file_too_large", "The file is too large to save."],
 	cap: ["limit_reached", "This session holds as many copies as it may."],
 	disabled: ["refused_by_computer", "Saving files is off on this computer."],

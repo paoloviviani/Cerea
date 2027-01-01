@@ -212,12 +212,24 @@ func TestFilesPushResumesAfterAConnectionDrop(t *testing.T) {
 
 func TestFilesPushRefusals(t *testing.T) {
 	f := newFakeTransferCerea(t)
-	mc, wsID, dir, auditPath := transferMachine(t, policy.Default(), f)
+	mc, wsID, dir, auditPath := transferMachine(t, hidingIDRSA(), f)
 	ctx := context.Background()
-	for _, name := range []string{".env", ".env.local", ".envrc", "id_rsa"} {
+	// --file-deny still holds; a secret file the user picked is theirs to copy (ADR 0180), but
+	// never one that only goes along with a page.
+	for name, c := range map[string]struct{ picked, bundled bool }{
+		".env": {true, false}, ".env.local": {true, false}, ".envrc": {true, false}, "server.pem": {true, false}, "id_rsa": {false, false}, ".env.example": {true, true},
+	} {
 		_ = os.WriteFile(filepath.Join(dir, name), []byte("SECRET=1"), 0o600)
-		if _, operr := mc.Handle(ctx, "files.push", pushArgs(wsID, name, f.ticket, 0)); operr == nil || operr.Code != "forbidden" {
-			t.Errorf("push %s = %+v, want forbidden", name, operr)
+		for bundled, allowed := range map[bool]bool{false: c.picked, true: c.bundled} {
+			args := pushArgs(wsID, name, f.ticket, 0)
+			if bundled {
+				args = json.RawMessage(strings.Replace(string(args), "{", `{"bundled":true,`, 1))
+			}
+			f.data, f.done = nil, false
+			_, operr := mc.Handle(ctx, "files.push", args)
+			if (operr == nil) != allowed || (operr != nil && operr.Code != "forbidden") {
+				t.Errorf("push %s (bundled %v) = %+v, want allowed=%v", name, bundled, operr, allowed)
+			}
 		}
 	}
 	_ = os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
@@ -365,12 +377,12 @@ func TestFilesPullResumesWithRange(t *testing.T) {
 
 func TestFilesPullRefusals(t *testing.T) {
 	f := newFakeTransferCerea(t)
-	mc, wsID, dir, _ := transferMachine(t, policy.Default(), f)
+	mc, wsID, dir, _ := transferMachine(t, hidingIDRSA(), f)
 	ctx := context.Background()
 	f.blob = []byte("data")
 	sum := sumHex(f.blob)
 	for path, code := range map[string]string{
-		".env": "forbidden", ".env.production": "forbidden", ".envrc": "forbidden", "id_rsa": "forbidden",
+		"id_rsa":                "forbidden",
 		".git/hooks/pre-commit": "forbidden", "../escape.txt": "invalid", "/abs.txt": "invalid", "nodir/x.txt": "not_found",
 	} {
 		_, operr := mc.Handle(ctx, "files.pull", pullArgs(wsID, path, f.ticket, sum, 4, nil))
@@ -378,12 +390,9 @@ func TestFilesPullRefusals(t *testing.T) {
 			t.Errorf("pull %q = %+v, want %s", path, operr, code)
 		}
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, ".env")); string(got) != "SECRET=1\n" {
-		t.Errorf(".env was written: %q", got)
-	}
-	// A template is not a secret.
-	if _, operr := mc.Handle(ctx, "files.pull", pullArgs(wsID, ".env.example", f.ticket, sum, 4, nil)); operr != nil {
-		t.Errorf("pull .env.example = %+v, want it written", operr)
+	// A secret file is written like any other when the user saves it (ADR 0180).
+	if _, operr := mc.Handle(ctx, "files.pull", pullArgs(wsID, ".envrc", f.ticket, sum, 4, nil)); operr != nil {
+		t.Errorf("pull .envrc = %+v, want it written", operr)
 	}
 	// A symlink is never written through.
 	target := filepath.Join(t.TempDir(), "target.txt")
@@ -433,7 +442,7 @@ func TestFilesTransferWithoutOrigin(t *testing.T) {
 // revision) as much as a write that landed.
 func TestFilesPullEveryAttemptIsOneAuditLine(t *testing.T) {
 	f := newFakeTransferCerea(t)
-	mc, wsID, dir, auditPath := transferMachine(t, policy.Default(), f)
+	mc, wsID, dir, auditPath := transferMachine(t, hidingIDRSA(), f)
 	ctx := context.Background()
 	f.blob = []byte("data")
 	sum := sumHex(f.blob)

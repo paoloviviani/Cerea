@@ -188,8 +188,12 @@ p {
 .muted {
 	color: var(--muted);
 }
-#signin-address {
+#signin-address,
+#blocked-address {
 	overflow-wrap: anywhere;
+}
+#blocked-address {
+	white-space: pre-line;
 }
 label {
 	display: block;

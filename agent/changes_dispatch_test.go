@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"galopin/internal/backend"
+	"galopin/internal/files"
 	"galopin/internal/policy"
 )
 
@@ -59,6 +60,7 @@ func fileNamed(res map[string]any, path string) map[string]any {
 
 func TestSessionChangesAnswersATurnFromGitWhateverWroteTheFiles(t *testing.T) {
 	mc := newTestMachine(t, &fakeBackend{})
+	mc.files = files.New([]string{"hidden.txt"})
 	dir := gitWorkspaceSession(t, mc, "s1")
 	ctx := context.Background()
 
@@ -67,6 +69,7 @@ func TestSessionChangesAnswersATurnFromGitWhateverWroteTheFiles(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "shell.txt"), []byte("by a shell\n"), 0o644) // no tool event
 	_ = os.WriteFile(filepath.Join(dir, "id_rsa"), []byte("PRIVATE\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "hidden.txt"), []byte("HIDDEN\n"), 0o600)
 	mc.observeTurn("s1", backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})
 
 	res := changesFor(t, mc, `{"sessionId":"s1","messageId":"m1"}`)
@@ -79,8 +82,12 @@ func TestSessionChangesAnswersATurnFromGitWhateverWroteTheFiles(t *testing.T) {
 	if f := fileNamed(res, "shell.txt"); f == nil || f["status"] != "added" {
 		t.Errorf("shell.txt = %v", f)
 	}
-	if f := fileNamed(res, "id_rsa"); f == nil || f["redacted"] != true || f["after"] == "PRIVATE\n" {
-		t.Errorf("id_rsa = %v, want listed but never read", f)
+	// The built-in list hides nothing from the user (ADR 0180); --file-deny does.
+	if f := fileNamed(res, "id_rsa"); f == nil || f["after"] != "PRIVATE\n" {
+		t.Errorf("id_rsa = %v, want it shown", f)
+	}
+	if f := fileNamed(res, "hidden.txt"); f == nil || f["redacted"] != true || f["after"] == "HIDDEN\n" {
+		t.Errorf("hidden.txt = %v, want listed but never read", f)
 	}
 }
 

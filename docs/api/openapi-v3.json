@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.9",
+		"version": "3.0.10",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 9
+		"x-revision": 10
 	},
 	"servers": [
 		{
@@ -257,8 +257,7 @@
 										"maxLength": 120
 									},
 									"engineId": {
-										"default": "opencode",
-										"description": "From `GET /agents/engines`.",
+										"description": "From `GET /agents/engines`. Left out, the computer's default agent runs.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 64
@@ -5320,6 +5319,362 @@
 				}
 			}
 		},
+		"/api/v3/agents/installed": {
+			"get": {
+				"operationId": "listInstalledAgents",
+				"summary": "The agents found on a computer, running or not. `not_supported_by_computer` unless its `capabilities.agents` is true.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/InstalledAgent"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"operationId": "setDefaultAgent",
+				"summary": "Make an agent the computer's default. It must be ready. The computer connects again to report it, so it is offline for a moment.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"engine": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 32
+									}
+								},
+								"required": [
+									"computerId",
+									"engine"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/InstalledAgent"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/messages": {
 			"post": {
 				"operationId": "sendAgentMessage",
@@ -5951,7 +6306,7 @@
 		"/api/v3/agents/profiles": {
 			"get": {
 				"operationId": "getAgentProfiles",
-				"summary": "The delegate profiles kept on a computer: a name and a model each.",
+				"summary": "The delegate profiles kept on a computer: a name, a model and an agent each.",
 				"tags": [
 					"agents"
 				],
@@ -5997,6 +6352,9 @@
 														"type": "string"
 													},
 													"modelId": {
+														"type": "string"
+													},
+													"engine": {
 														"type": "string"
 													}
 												},
@@ -6179,6 +6537,11 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 256
+												},
+												"engine": {
+													"description": "The agent that runs it: `opencode`, `vibe` or `goose`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true.",
+													"type": "string",
+													"maxLength": 32
 												}
 											},
 											"required": [
@@ -6220,6 +6583,9 @@
 														"type": "string"
 													},
 													"modelId": {
+														"type": "string"
+													},
+													"engine": {
 														"type": "string"
 													}
 												},
@@ -43064,11 +43430,20 @@
 					},
 					"version": {
 						"type": "string"
+					},
+					"engine": {
+						"description": "Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin.",
+						"type": "string"
+					},
+					"default": {
+						"type": "boolean",
+						"description": "A session that names no engine runs on this one."
 					}
 				},
 				"required": [
 					"id",
-					"version"
+					"version",
+					"default"
 				]
 			},
 			"AgentEngineMode": {
@@ -45289,6 +45664,10 @@
 					},
 					"delegateProfiles": {
 						"type": "boolean"
+					},
+					"agents": {
+						"type": "boolean",
+						"description": "It lists the agents it found (`GET /agents/installed`), and a profile can name one."
 					}
 				},
 				"required": [
@@ -45303,7 +45682,8 @@
 					"git",
 					"terminal",
 					"sessionChanges",
-					"delegateProfiles"
+					"delegateProfiles",
+					"agents"
 				]
 			},
 			"ComputerConnectors": {
@@ -45365,6 +45745,14 @@
 					"version": {
 						"type": "string"
 					},
+					"engine": {
+						"description": "Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin.",
+						"type": "string"
+					},
+					"default": {
+						"type": "boolean",
+						"description": "A session that names no engine runs on this one."
+					},
 					"capabilities": {
 						"$ref": "#/components/schemas/ComputerEngineCapabilities"
 					}
@@ -45372,6 +45760,7 @@
 				"required": [
 					"id",
 					"version",
+					"default",
 					"capabilities"
 				]
 			},
@@ -49401,6 +49790,53 @@
 					"truncated"
 				]
 			},
+			"InstalledAgent": {
+				"type": "object",
+				"properties": {
+					"engine": {
+						"type": "string",
+						"description": "`opencode`, `vibe` or `goose`."
+					},
+					"name": {
+						"type": "string"
+					},
+					"engineId": {
+						"description": "Its id in `GET /agents/engines`, when it runs.",
+						"type": "string"
+					},
+					"version": {
+						"type": "string"
+					},
+					"default": {
+						"type": "boolean",
+						"description": "A session that names no engine runs on it."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"starting",
+							"failed"
+						],
+						"description": "Known values: ready, starting, failed. More may be added."
+					},
+					"detail": {
+						"description": "One sentence for the user.",
+						"type": "string"
+					},
+					"skill": {
+						"type": "boolean",
+						"description": "The delegation skill is in place for it."
+					}
+				},
+				"required": [
+					"engine",
+					"name",
+					"default",
+					"state",
+					"skill"
+				]
+			},
 			"KnowledgeBase": {
 				"type": "object",
 				"properties": {
@@ -50330,6 +50766,10 @@
 					},
 					"agentId": {
 						"description": "With `existing`, and only then.",
+						"type": "string"
+					},
+					"engineId": {
+						"description": "With `new`: the coding agent of each session, by its id in the engines list. Left out, the one already stored for this computer, else the computer's default of this moment is stored.",
 						"type": "string"
 					},
 					"modeId": {
@@ -51637,6 +52077,10 @@
 					},
 					"agentId": {
 						"description": "With `existing`: the session.",
+						"type": "string"
+					},
+					"engineId": {
+						"description": "With `new`: the coding agent of each session, by its id in the engines list. It keeps it whatever the computer's default becomes. Absent only on an older schedule.",
 						"type": "string"
 					},
 					"modeId": {

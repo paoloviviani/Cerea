@@ -40,6 +40,8 @@ describe("IPC validation", () => {
 			flow: "device",
 		});
 		expect(() => validate("galopin:pair", { agent: false, noTerminals: true })).toThrow(IpcError);
+		// galopin refuses --no-terminal now (ADR 0180): the app has no such option to pass.
+		expect(() => validate("galopin:pair", { agent: true, noTerminal: true })).toThrow(IpcError);
 		expect(() => validate("galopin:pair", { agent: true, engine: "emacs" })).toThrow(IpcError);
 	});
 

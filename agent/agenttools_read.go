@@ -91,7 +91,7 @@ func (at *agentTools) read(ctx context.Context, tc *toolCaller, call backend.Too
 	if targetID == tc.session.ID {
 		return "", targetID, refuse("you cannot read your own session: it is already in your context")
 	}
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -102,7 +102,7 @@ func (at *agentTools) read(ctx context.Context, tc *toolCaller, call backend.Too
 		}
 	}
 	if target == nil {
-		return "", targetID, refuse("no such session on this machine (or it is archived): %q; use session_list", targetID)
+		return "", targetID, refuse("%s", noSuchSession(fmt.Sprintf("no such session on this machine (or it is archived): %q; use session_list", targetID), whole))
 	}
 	// A subagent is readable only from inside its own tree: another session's
 	// subagents are not addressable (session_list does not show them).

@@ -306,13 +306,14 @@ func (s *localAgentSource) Call(ctx context.Context, name string, args json.RawM
 // connectors from here, with no goose setup first). This machine's own
 // connectors are served only if setup opted in. A busy port is logged, not
 // fatal: the rest of galopin does not depend on it.
-func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAgentSource) {
+func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAgentSource) (stop func()) {
+	stop = func() {}
 	cfg, ok := readLocalAgentsConfig(stateDir)
 	if !ok {
 		c, err := ensureLocalAgents(stateDir, false)
 		if err != nil {
 			logf("local agents endpoint not started: %v", err)
-			return
+			return stop
 		}
 		cfg = c
 	}
@@ -322,7 +323,7 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Port))
 	if err != nil {
 		logf("local agents endpoint not started: port %d: %v (edit or delete %s to pick another)", cfg.Port, err, filepath.Join(stateDir, localAgentsFileName))
-		return
+		return stop
 	}
 	mux := http.NewServeMux()
 	h := localmcp.Handler(cfg.Secret, src, agentVersion)
@@ -334,11 +335,12 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 			logf("local agents endpoint stopped: %v", err)
 		}
 	}()
-	go func() {
-		<-ctx.Done()
+	stop = sync.OnceFunc(func() {
 		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sctx)
-	}()
+	})
+	context.AfterFunc(ctx, stop)
 	logf("local agents endpoint on %s (for 'galopin launch' and 'galopin setup --desktop')", cfg.URL())
+	return stop
 }

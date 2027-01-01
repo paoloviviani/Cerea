@@ -238,7 +238,7 @@ func engineRunVersion(ctx context.Context, bin string, args ...string) string {
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
-	f := strings.Fields(string(out))
+	f := strings.Fields(packaging.Plain(out))
 	if err != nil || len(f) == 0 {
 		return ""
 	}

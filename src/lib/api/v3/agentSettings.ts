@@ -256,9 +256,19 @@ export const listReviewLogEndpoint = defineEndpoint({
 
 // -- delegate profiles --------------------------------------------------------------------------
 
+const profileEngine = z
+	.string()
+	.max(32)
+	.optional()
+	.describe(
+		"The agent that runs it: `opencode`, `vibe` or `goose`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true."
+	);
+
 const profiles = z.object({
 	defaultProfile: z.string().nullable(),
-	profiles: z.array(z.object({ name: z.string(), modelId: z.string() })),
+	profiles: z.array(
+		z.object({ name: z.string(), modelId: z.string(), engine: z.string().optional() })
+	),
 });
 
 export const getAgentProfilesEndpoint = defineEndpoint({
@@ -266,7 +276,7 @@ export const getAgentProfilesEndpoint = defineEndpoint({
 	name: "getAgentProfiles",
 	method: "GET",
 	path: "/api/v3/agents/profiles",
-	summary: "The delegate profiles kept on a computer: a name and a model each.",
+	summary: "The delegate profiles kept on a computer: a name, a model and an agent each.",
 	query: z.object({ computerId }),
 	errors: COMPUTER_CALL_ERRORS,
 	response: profiles,
@@ -283,14 +293,65 @@ export const setAgentProfilesEndpoint = defineEndpoint({
 		computerId,
 		defaultProfile: z.string().max(64).nullable(),
 		profiles: z
-			.array(z.object({ name: z.string().max(64), modelId: z.string().min(1).max(256) }))
+			.array(
+				z.object({
+					name: z.string().max(64),
+					modelId: z.string().min(1).max(256),
+					engine: profileEngine,
+				})
+			)
 			.max(MAX_DELEGATE_PROFILES),
 	}),
 	errors: COMPUTER_CALL_ERRORS,
 	response: profiles,
 });
 
+// -- the agents a computer has -------------------------------------------------------------------
+
+const installedAgents = z.object({
+	items: z.array(
+		z
+			.object({
+				engine: z.string().describe("`opencode`, `vibe` or `goose`."),
+				name: z.string(),
+				engineId: z.string().optional().describe("Its id in `GET /agents/engines`, when it runs."),
+				version: z.string().optional(),
+				default: z.boolean().describe("A session that names no engine runs on it."),
+				state: openEnum(["ready", "starting", "failed"]),
+				detail: z.string().optional().describe("One sentence for the user."),
+				skill: z.boolean().describe("The delegation skill is in place for it."),
+			})
+			.meta({ id: "InstalledAgent" })
+	),
+});
+
+export const listInstalledAgentsEndpoint = defineEndpoint({
+	...common,
+	name: "listInstalledAgents",
+	method: "GET",
+	path: "/api/v3/agents/installed",
+	summary:
+		"The agents found on a computer, running or not. `not_supported_by_computer` unless its `capabilities.agents` is true.",
+	query: z.object({ computerId }),
+	errors: COMPUTER_CALL_ERRORS,
+	response: installedAgents,
+});
+
+export const setDefaultAgentEndpoint = defineEndpoint({
+	...common,
+	name: "setDefaultAgent",
+	method: "PUT",
+	path: "/api/v3/agents/installed",
+	summary:
+		"Make an agent the computer's default. It must be ready. The computer connects again to report it, so it is offline for a moment.",
+	body: z.object({ computerId, engine: z.string().min(1).max(32) }),
+	errors: COMPUTER_CALL_ERRORS,
+	response: installedAgents,
+});
+
 export const agentSettingsEndpoints: readonly Endpoint[] = [
+	listInstalledAgentsEndpoint,
+	setDefaultAgentEndpoint,
 	getAgentConnectorsEndpoint,
 	updateAgentConnectorsEndpoint,
 	getSessionConnectorsEndpoint,

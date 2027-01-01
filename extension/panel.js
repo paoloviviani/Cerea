@@ -17,7 +17,7 @@ const STATUS = {
 	not_allowed: "Not allowed",
 	removed: "Not connected",
 };
-const VIEWS = ["loading", "setup", "signin", "session", "chat"];
+const VIEWS = ["loading", "setup", "signin", "access", "session", "chat"];
 
 /** @type {chrome.runtime.Port} */
 let port;
@@ -53,6 +53,7 @@ function render(/** @type {any} */ next) {
 	state = next;
 	let view = next.phase;
 	if (view === "ready") view = next.cereaSession ? "chat" : "session";
+	if (next.phase === "ready" && next.needsAccess.length) view = "access";
 	if (view === "session" && next.cereaSession === null) view = "loading";
 
 	for (const name of VIEWS) {
@@ -86,7 +87,8 @@ function render(/** @type {any} */ next) {
 	$("group-bar").hidden = !next.groupElsewhere;
 	$("stopped-bar").hidden = !(ready && next.stopped);
 
-	const detail = ready ? (next.link.detail ?? "") : "";
+	// The access view says why itself.
+	const detail = ready && view !== "access" ? (next.link.detail ?? "") : "";
 	$("link-bar").hidden = !detail;
 	setText($("link-detail"), detail);
 	$("reconnect").hidden = !["replaced", "update", "not_allowed", "waiting"].includes(
@@ -104,13 +106,20 @@ function render(/** @type {any} */ next) {
 		setText($("user-code"), next.pending?.userCode ?? "");
 	}
 
+	if (view === "access") {
+		const addresses = next.needsAccess.map((/** @type {string} */ p) => p.replace(/\/\*$/, ""));
+		setText($("blocked-address"), addresses.join("\n"));
+	}
+
 	const key = view === "signin" && next.pending ? "wait" : view;
 	if (key !== shown) {
 		shown = key;
+		if (key === "access") showError("access", null);
 		const focus = {
 			setup: "address",
 			signin: "sign-in",
 			wait: "open-sign-in",
+			access: "allow-access",
 			session: "open-cerea",
 		}[/** @type {"setup"} */ (key)];
 		if (focus) $(focus).focus();
@@ -172,6 +181,16 @@ $("sign-in").addEventListener("click", async () => {
 		return;
 	}
 	send({ type: "signIn" });
+});
+
+$("allow-access").addEventListener("click", async () => {
+	const granted = await chrome.permissions.request({ origins: state.needsAccess });
+	if (!granted) {
+		showError("access", "Cerea needs that access to work here. Try again and allow it.");
+		return;
+	}
+	showError("access", null);
+	send({ type: "check" });
 });
 
 for (const [id, type] of [

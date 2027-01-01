@@ -1,11 +1,23 @@
 {
 	"version": 1,
-	"note": "ADR 0110: engine is opencode (default) or goose, offered in the dialog's advanced part. ADR 0109: limit is retired (accepted, ignored); deny is the advanced local refuse-only flag, not in the dialog. Every flag `galopin enroll` registers, classified for the /code panel's Pair-a-machine dialog. exposed:true means the dialog must offer a control for it (a default emits no flag); exposed:false is connection plumbing, a retired flag, or a control the dialog does not need (a default emits no flag, so the safe-directory flags and the rest stay out of the printed command). enroll_flags_test.go fails when this file and enroll's registered flags differ, so a new flag cannot land unclassified. kind is bool | int | string | list | keyAction (a repeatable KEY=ACTION list). default is what enroll uses when the flag is absent.",
+	"note": "ADR 0180: the dialog offers the engine (\"Install and configure\"), the billing group, the gateway-only switch, workspace folders and hidden files; everything else is on or follows the session. retired: accepted and ignored, or refused where it turned something off at pairing. Every flag `galopin enroll` registers, classified for the /code panel's Pair-a-machine dialog. exposed:true means the dialog can print it (a default emits no flag); exposed:false is connection plumbing, a retired flag, or a control the dialog does not need. enroll_flags_test.go fails when this file and enroll's registered flags differ, so a new flag cannot land unclassified. kind is bool | int | string | list | keyAction (a repeatable KEY=ACTION list). default is what enroll uses when the flag is absent.",
 	"flags": [
-		{ "flag": "allow-background-subagents", "kind": "bool", "default": true, "exposed": false },
+		{
+			"flag": "allow-background-subagents",
+			"kind": "bool",
+			"default": true,
+			"exposed": false,
+			"retired": true
+		},
 		{ "flag": "allow-remote-upgrade", "kind": "bool", "default": true, "exposed": false },
 		{ "flag": "no-remote-upgrade", "kind": "bool", "default": false, "exposed": false },
-		{ "flag": "allow-command-shell", "kind": "bool", "default": true, "exposed": false },
+		{
+			"flag": "allow-command-shell",
+			"kind": "bool",
+			"default": true,
+			"exposed": false,
+			"retired": true
+		},
 		{
 			"flag": "allow-free-models",
 			"kind": "bool",
@@ -14,18 +26,60 @@
 			"retired": true
 		},
 		{ "flag": "allow-opencode-provider", "kind": "bool", "default": false, "exposed": true },
-		{ "flag": "allow-project-config", "kind": "bool", "default": false, "exposed": true },
+		{
+			"flag": "allow-project-config",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
 		{ "flag": "default-group", "kind": "bool", "default": false, "exposed": true },
 		{ "flag": "engine", "kind": "string", "default": "opencode", "exposed": true },
-		{ "flag": "allow-terminal", "kind": "bool", "default": true, "exposed": false },
+		{
+			"flag": "allow-terminal",
+			"kind": "bool",
+			"default": true,
+			"exposed": false,
+			"retired": true
+		},
 		{ "flag": "file-deny", "kind": "list", "default": [], "exposed": true },
-		{ "flag": "max-terminals", "kind": "int", "default": 8, "exposed": true },
+		{ "flag": "max-terminals", "kind": "int", "default": 8, "exposed": false, "retired": true },
 		{ "flag": "connectors-only", "kind": "bool", "default": false, "exposed": false },
-		{ "flag": "no-agent-tools", "kind": "bool", "default": false, "exposed": true },
-		{ "flag": "no-vibe-search", "kind": "bool", "default": false, "exposed": true },
-		{ "flag": "no-background-subagents", "kind": "bool", "default": false, "exposed": true },
-		{ "flag": "no-command-shell", "kind": "bool", "default": false, "exposed": true },
-		{ "flag": "no-default-file-deny", "kind": "bool", "default": false, "exposed": true },
+		{
+			"flag": "no-agent-tools",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
+		{
+			"flag": "no-vibe-search",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
+		{
+			"flag": "no-background-subagents",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
+		{
+			"flag": "no-command-shell",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
+		{
+			"flag": "no-default-file-deny",
+			"kind": "bool",
+			"default": false,
+			"exposed": false,
+			"retired": true
+		},
 		{ "flag": "no-files", "kind": "bool", "default": false, "exposed": false, "retired": true },
 		{
 			"flag": "allow-file-write",
@@ -34,7 +88,7 @@
 			"exposed": false,
 			"retired": true
 		},
-		{ "flag": "no-terminal", "kind": "bool", "default": false, "exposed": true },
+		{ "flag": "no-terminal", "kind": "bool", "default": false, "exposed": false, "retired": true },
 		{ "flag": "permission-max", "kind": "keyAction", "default": [], "exposed": false },
 		{ "flag": "permission-rule", "kind": "keyAction", "default": [], "exposed": false },
 		{ "flag": "limit", "kind": "list", "default": [], "exposed": false, "retired": true },
@@ -64,7 +118,7 @@
 		{ "flag": "device-endpoint", "kind": "string", "default": "", "exposed": false },
 		{ "flag": "discover", "kind": "bool", "default": true, "exposed": false },
 		{ "flag": "gateway", "kind": "string", "default": "", "exposed": false },
-		{ "flag": "group", "kind": "string", "default": "", "exposed": false },
+		{ "flag": "group", "kind": "string", "default": "", "exposed": true },
 		{ "flag": "group-choice-cmd", "kind": "list", "default": [], "exposed": false },
 		{ "flag": "issuer", "kind": "string", "default": "", "exposed": false },
 		{ "flag": "loopback", "kind": "bool", "default": false, "exposed": false },
@@ -77,9 +131,9 @@
 		{
 			"control": "install-opencode",
 			"kind": "bool",
-			"default": false,
+			"default": true,
 			"exposed": true,
-			"note": "Adds the opencode install line before enroll in the printed command; not a flag of enroll."
+			"note": "The install line before enroll in the printed command, part of the \"Install and configure\" selector (off for its \"already installed\" entry); not a flag of enroll."
 		}
 	]
 }

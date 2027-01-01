@@ -159,7 +159,7 @@ func (at *agentTools) scheduleFactsFor(ctx context.Context, tc *toolCaller, tool
 // the coordination tools (Allow covers it, the machine's own allow lifts it, a
 // ceiling or machine ask or deny caps it, Plan refuses it). Unknown is ask.
 func (at *agentTools) scheduleGrant(_ context.Context, tc *toolCaller) permrules.Action {
-	rh, ok := at.mc.back.(backend.RuleHost)
+	rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost)
 	if !ok {
 		return permrules.Ask
 	}
@@ -178,7 +178,7 @@ func (at *agentTools) scheduleCeiling() permrules.Action {
 
 func (at *agentTools) callerFacts(tc *toolCaller) scheduleCaller {
 	c := scheduleCaller{WorkspaceID: tc.workspaceID, PermissionMode: string(permrules.Ask), Coordination: []string{}}
-	if rh, ok := at.mc.back.(backend.RuleHost); ok {
+	if rh, ok := at.mc.backFor(tc.session.ID).(backend.RuleHost); ok {
 		c.PermissionMode = string(rh.PermissionMode(tc.session.ID))
 	}
 	return c

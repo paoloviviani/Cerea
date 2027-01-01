@@ -423,6 +423,10 @@ var protoSchemaAllowed = func() map[string]string {
 		keys []string
 	}{
 		{
+			"Cerea reads a missing or null list as none; galopin always sends one",
+			[]string{"op.agents.list.res.agents required-go", "op.agents.setDefault.res.agents required-go"},
+		},
+		{
 			"galopin sends it; Cerea does not read it, so the schema does not name it yet (the field is " +
 				"documented in PROTOCOL.md where noted there). Adding it to the zod schema is a one-line change " +
 				"that gives the type an optional field: left for the owner, as a type change.",

@@ -632,6 +632,15 @@ describe("CodeNavTree machine rows", () => {
 		const items = [...document.querySelectorAll('[role="menuitem"]')];
 		expect(items.map((i) => i.textContent?.trim())).toEqual(["Remove"]);
 	});
+
+	it("names no billing group in the enroll-again command, so the computer keeps its own", async () => {
+		go("");
+		const screen = await mount([device("d3", { reenroll: "revoked" })]);
+		await expect.element(screen.getByText(/galopin enroll/)).toBeVisible();
+		const command = screen.getByText(/galopin enroll/).element().textContent ?? "";
+		expect(command).toContain("--cerea");
+		expect(command).not.toContain("group");
+	});
 });
 
 describe("CodeNavTree workspace rows", () => {

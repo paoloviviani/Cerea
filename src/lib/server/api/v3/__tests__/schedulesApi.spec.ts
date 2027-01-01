@@ -364,6 +364,8 @@ describe("an app", () => {
 				computerId,
 				workspaceId: "ws1",
 				sessionMode: "new",
+				// Stored when none is named: the computer's default.
+				engineId: "opencode",
 				modeId: "build",
 				permissionMode: "ask",
 				names: { computer: "build box", workspace: "repo" },

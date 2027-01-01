@@ -49,6 +49,7 @@ import {
 } from "#lib/server/schedules/store.ts";
 import { recurrenceText } from "#lib/utils/scheduleFormat.ts";
 import { hasCustomAgents } from "#lib/utils/engineModes.ts";
+import { backendOf } from "#lib/utils/computerAgents.ts";
 import {
 	COORDINATION_KEYS,
 	type CallErrorCode,
@@ -201,10 +202,36 @@ async function schedulesRunIn(ctx: CallContext): Promise<ObjectId[]> {
 	return runs.map((r) => r.scheduleId);
 }
 
-/** Only opencode has a plan agent for a schedule with no stored mode to start on. */
-async function startsOnPlan(ctx: CallContext): Promise<boolean> {
+/**
+ * Which targets start on Plan with no stored mode: opencode's (only it has a plan agent), and, on a
+ * computer with several agents, one from before that names no agent.
+ */
+async function planDefaults(ctx: CallContext): Promise<(target: AgentTarget) => boolean> {
 	const device = await collections.codeDevices.findOne({ _id: new ObjectId(ctx.deviceId) });
-	return hasCustomAgents(device?.backends?.[0]?.id);
+	const several = (device?.backends?.length ?? 0) > 1;
+	return (target) =>
+		(several && !target.backend) || hasCustomAgents(backendOf(device, target.backend)?.id);
+}
+
+async function startsOnPlan(ctx: CallContext, target: AgentTarget): Promise<boolean> {
+	return (await planDefaults(ctx))(target);
+}
+
+/**
+ * The agent the caller's session runs on, where the computer has more than one: a schedule it
+ * makes stays on it, whatever the computer's default becomes.
+ */
+async function callerAgent(ctx: CallContext): Promise<string | undefined> {
+	const device = await collections.codeDevices.findOne({ _id: new ObjectId(ctx.deviceId) });
+	if ((device?.backends?.length ?? 0) < 2) return undefined;
+	try {
+		const { session } = await new MachineLink(ctx.deviceId).sessionGet({
+			sessionId: ctx.frame.sessionId,
+		});
+		return session.backend;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -265,7 +292,7 @@ async function itemFor(ctx: CallContext, schedule: Schedule) {
 	return listItem(
 		schedule,
 		own.some((id) => id.equals(schedule._id)),
-		await startsOnPlan(ctx)
+		await startsOnPlan(ctx, parseTargetOf(schedule))
 	);
 }
 
@@ -387,7 +414,7 @@ async function opAgain(ctx: CallContext) {
 	// The note becomes part of the next run's prompt, so it may not go to a run with looser
 	// permissions than the session that wrote it. The check alone is only the schedule once more.
 	if (args.note?.trim()) {
-		const { permissionMode } = asRun(target, await startsOnPlan(ctx));
+		const { permissionMode } = asRun(target, await startsOnPlan(ctx, target));
 		const mine = ctx.frame.caller.permissionMode;
 		if (RANK[permissionMode] > RANK[mine]) {
 			throw new CallError(
@@ -419,7 +446,7 @@ async function opList(ctx: CallContext) {
 			.toArray(),
 		schedulesRunIn(ctx),
 	]);
-	const planDefault = await startsOnPlan(ctx);
+	const planDefault = await planDefaults(ctx);
 	return {
 		// A row whose target no longer parses is left out, not allowed to fail the list.
 		schedules: rows
@@ -428,7 +455,7 @@ async function opList(ctx: CallContext) {
 				listItem(
 					row,
 					own.some((id) => id.equals(row._id)),
-					planDefault
+					planDefault(parseTargetOf(row))
 				)
 			),
 	};
@@ -437,7 +464,9 @@ async function opList(ctx: CallContext) {
 async function opCreate(ctx: CallContext) {
 	const args = parseArgs(createArgs, ctx.frame.args);
 	await checkRate(ctx);
+	const backend = args.session === "this" ? undefined : await callerAgent(ctx);
 	const target: AgentTarget = {
+		...(backend ? { backend } : {}),
 		deviceId: ctx.deviceId,
 		workspaceId: args.workspaceId ?? ctx.frame.caller.workspaceId,
 		sessionMode: args.session === "this" ? "existing" : "new",
@@ -503,7 +532,8 @@ async function opUpdate(ctx: CallContext) {
 	if (!stopOnly) await checkRate(ctx);
 
 	// As it runs, so that naming a mode alone cannot loosen it.
-	const before = asRun(parseTargetOf(existing), await startsOnPlan(ctx));
+	const current = parseTargetOf(existing);
+	const before = asRun(current, await startsOnPlan(ctx, current));
 	const targetChanged =
 		args.agentMode !== undefined ||
 		args.workspaceId !== undefined ||

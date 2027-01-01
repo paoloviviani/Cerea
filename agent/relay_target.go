@@ -149,7 +149,7 @@ type coordArgs struct {
 // opCoord answers one coord.* request from Cerea.
 func (mc *machine) opCoord(ctx context.Context, op string, raw json.RawMessage) (any, *link.OpError) {
 	at := mc.agentTools
-	if at == nil || !mc.back.Capabilities().AgentTools {
+	if at == nil || !mc.defaultBack().Capabilities().AgentTools {
 		return nil, opErrf("unsupported", "this computer's agent has no coordination support")
 	}
 	if !mc.pol.RelayedCoordinationAllowed() {
@@ -223,7 +223,7 @@ func (at *agentTools) coordTarget(ctx context.Context, op string, a coordArgs) (
 	if strings.TrimSpace(a.SessionID) == "" {
 		return nil, at.coordRefuse(op, a, "invalid", "sessionId is required")
 	}
-	all, err := at.allSessions(ctx)
+	all, whole, err := at.allSessions(ctx)
 	if err != nil {
 		return nil, backendErr(err)
 	}
@@ -236,7 +236,7 @@ func (at *agentTools) coordTarget(ctx context.Context, op string, a coordArgs) (
 		}
 		return &all[i], nil
 	}
-	return nil, at.coordRefuse(op, a, "not_found", "no such session on this computer (or it is archived)")
+	return nil, at.coordRefuse(op, a, "not_found", "%s", noSuchSession("no such session on this computer (or it is archived)", whole))
 }
 
 // permissionWord is a session's word as the listing and the card show it:
@@ -293,7 +293,7 @@ type coordSpawnResult struct {
 // coordList is coord.list: the top-level sessions of every workspace, titles
 // and states only, never content; plus the workspaces when asked.
 func (at *agentTools) coordList(ctx context.Context, a coordArgs) (any, *link.OpError) {
-	all, err := at.allSessions(ctx)
+	all, _, err := at.allSessions(ctx)
 	if err != nil {
 		return nil, backendErr(err)
 	}
@@ -379,7 +379,7 @@ func (at *agentTools) coordSend(ctx context.Context, a coordArgs) (any, *link.Op
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := at.mc.back.Prompt(ctx, target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := at.mc.backFor(a.SessionID).Prompt(ctx, target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the message was not accepted: %v", err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, a.SessionID, "ok")
@@ -415,11 +415,12 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	}
 	// An engine with modes of its own takes both words, whether it lists them or not
 	// (modewords.go).
-	modes, merr := at.mc.back.Modes(ctx, w.Path)
+	back := at.mc.defaultBack()
+	modes, merr := back.Modes(ctx, w.Path)
 	if merr != nil {
 		return nil, backendErr(merr)
 	}
-	_, found := at.mc.back.(backend.OwnModes)
+	_, found := back.(backend.OwnModes)
 	for _, m := range modes {
 		found = found || m.ID == mode
 	}
@@ -435,14 +436,14 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 		full = string([]rune(full)[:spawnedTitleMax])
 	}
 	// A backend with no permission word cannot be held to Ask: refuse rather than leave its default.
-	rh, ruleHost := at.mc.back.(backend.RuleHost)
+	rh, ruleHost := back.(backend.RuleHost)
 	if !ruleHost {
 		return nil, at.coordRefuse(op, a, "unsupported", "this computer's agent cannot start a session on Ask, so it takes none from another computer")
 	}
-	if err := at.mc.checkSend(ctx, w.Path); err != nil {
+	if err := at.mc.checkSend(ctx, back, w.Path); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "no session was created: %v", err)
 	}
-	child, err := at.mc.createSession(ctx, w.Path, backend.CreateSessionOptions{
+	child, err := at.mc.createSession(ctx, back, w.Path, backend.CreateSessionOptions{
 		Title: full, ModeID: mode,
 		SpawnedBy: &backend.SpawnedBy{
 			SessionID: cleanLabel(a.From.SessionID, 64), Title: cleanLabel(a.From.Title, maxFromTitle),
@@ -470,7 +471,7 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := at.mc.back.Prompt(ctx, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := back.Prompt(ctx, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, child.ID, "ok")

@@ -167,6 +167,23 @@ test("4401: renew and redial at once, three times at most", async () => {
 	assert.equal(sockets.length, 5);
 });
 
+test("4401: after retryNow, refusals are counted anew", async () => {
+	const { link, sockets, log } = await setup();
+	// Past the three renewals, as when none of them could be made.
+	for (let i = 0; i < 4; i++) {
+		sockets[i].onopen();
+		await close(sockets[i], 4401);
+	}
+	assert.equal(link.state, "waiting");
+	link.retryNow();
+	await settle();
+	assert.equal(sockets.length, 5);
+	sockets[4].onopen();
+	await close(sockets[4], 4401);
+	assert.equal(sockets.length, 6, "no wait");
+	assert.equal(log.asked.at(-1), sockets[4].sent[0].token, "a newer token is asked for");
+});
+
 test("4403 is a sign-out, 4404 is told and retried, 4409 and 4000 stop", async () => {
 	let made = await setup();
 	await made.sockets[0].open();

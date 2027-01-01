@@ -31,6 +31,7 @@
 		/** The trigger's whole look, in place of the tree's. */
 		triggerClass?: string;
 		iconClass?: string;
+		disabled?: boolean;
 		children: Snippet;
 	}
 	let {
@@ -39,6 +40,7 @@
 		label,
 		triggerClass = "nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover data-[state=open]:bg-sunken dark:data-[state=open]:bg-gray-700",
 		iconClass = "size-3.5",
+		disabled = false,
 		children,
 	}: Props = $props();
 
@@ -50,7 +52,7 @@
 </script>
 
 <DropdownMenu.Root {open} {onOpenChange}>
-	<DropdownMenu.Trigger class={triggerClass} title={label} aria-label={label}>
+	<DropdownMenu.Trigger class={triggerClass} title={label} aria-label={label} {disabled}>
 		<IconKebab class={iconClass} />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>

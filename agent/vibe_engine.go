@@ -643,7 +643,7 @@ func vibeInstalledNote() string {
 
 // startVibeBackend starts the ACP backend over `vibe-acp` (see startEngineBackend).
 func startVibeBackend(ctx context.Context, opts *runOptions, credsPath, stateDir string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
-	return startEngineBackend(ctx, vibeManifest, credsPath, pol, protect, logf)
+	return startEngineBackend(ctx, vibeManifest, nil, credsPath, pol, protect, logf)
 }
 
 // vibeModelsDiffFromFile compares a previous model list with the new one.

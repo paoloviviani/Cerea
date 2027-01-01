@@ -369,7 +369,15 @@ test("computers page", async ({ page, db, session }) => {
 		sessionRow("ses-index", "ws-notes", "Build the search index", 35, 0),
 		sessionRow("ses-typos", "ws-notes", "Fix typos in chapter 2", 300, 0),
 	];
-	const second = await connectFake("ada-laptop", "ada-sub", laptop);
+	const second = await connectFake(
+		"ada-laptop",
+		"ada-sub",
+		laptop,
+		undefined,
+		undefined,
+		undefined,
+		[{ engine: "opencode", default: true }, { engine: "vibe" }]
+	);
 	try {
 		await confirmPairing(page, "ada-laptop");
 		await page.setViewportSize({ width: 1280, height: 1000 });
@@ -378,6 +386,7 @@ test("computers page", async ({ page, db, session }) => {
 		await expect(page.getByText("All 8 sessions")).toBeVisible({ timeout: 30_000 });
 		await expect(page.getByTestId("agents-start-waiting").getByText("Needs you")).toHaveCount(4);
 		await expect(page.getByText("field-notes").nth(1)).toBeVisible({ timeout: 30_000 });
+		await expect(page.getByTestId("computer-agents-block")).toContainText("Mistral Vibe");
 		await shoot(page, "computers-page");
 	} finally {
 		second.close();

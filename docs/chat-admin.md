@@ -219,7 +219,11 @@ here, or the variable in `compose.override.yaml`.
 
 **Allow browser use** (off by default) lets the assistant do tasks in a real browser on a user's own
 computer, signed in as they are; it asks before anything that pays, sends, deletes, publishes,
-downloads or leaves the site. It also needs local connectors. See [Browser use](browser-use.md).
+downloads or sends a form to another site. Opening another site does not ask, so the list of sites
+the browser may not use is what limits where it goes. That list checks the address asked for, not
+where the site then redirects. A download asks when the link is marked as one; a page or a link that
+answers with a file downloads it without asking. It also needs local connectors. See
+[Browser use](browser-use.md).
 
 - **Largest file (MB):** what the browser may download into a chat (100 by default,
   at most 1024; documents and recordings over 30 MB are not kept).
