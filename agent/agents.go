@@ -65,8 +65,10 @@ type agentStatus struct {
 	warning string
 	// absent: its program was not there, so it is tried again as soon as it is.
 	absent bool
-	// setup is the one it was started on.
-	setup string
+	// setup is the one it was started on, and outside whether models that do
+	// not go through the gateway were allowed then.
+	setup   string
+	outside bool
 	// restart is set when what it was started with no longer holds: when idle,
 	// or, with now, stopping the turn under way.
 	restart, now bool
@@ -83,6 +85,9 @@ type agentHost struct {
 	// Nil where agents are not looked for: every one runs on Cerea's settings.
 	findOwn              func(engine string) (agentFound, bool)
 	ownAllowed, ownKnown func() bool
+	// outside says models that do not go through the gateway are allowed now;
+	// nil where that never changes.
+	outside func() bool
 	// start runs one agent. detail is a sentence for the user (a newer version),
 	// and with an error it says why it did not start.
 	start func(ctx context.Context, f agentFound) (back runningBackend, version, detail string, err error)
@@ -185,7 +190,7 @@ func (h *agentHost) engineOf(b backend.Backend) string {
 func (h *agentHost) adopt(engine string, b runningBackend) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.status[engine] = &agentStatus{state: agentReady, setup: setupCerea, version: b.Version(), back: b, skill: h.hasSkill(engine, b)}
+	h.status[engine] = &agentStatus{state: agentReady, setup: setupCerea, outside: h.outsideNow(), version: b.Version(), back: b, skill: h.hasSkill(engine, b)}
 }
 
 // fail records that the one agent of a run that looks for no other did not start,
@@ -199,6 +204,8 @@ func (h *agentHost) fail(engine string) {
 func (h *agentHost) hasSkill(engine string, b runningBackend) bool {
 	return h.skill != nil && h.skill(engine, b)
 }
+
+func (h *agentHost) outsideNow() bool { return h.outside != nil && h.outside() }
 
 // candidate is an engine to run now: one found, or the pairing's (which is
 // listed as failed when it is not).
@@ -348,6 +355,8 @@ func (h *agentHost) run(ctx context.Context, f agentFound) runningBackend {
 		version, detail string
 		err             error
 	)
+	// Read before the start: a change during it is then seen by restartDue.
+	outside := h.outsideNow()
 	if len(f.cmd) == 0 {
 		detail = agentName(f.engine) + " is not installed on this computer."
 		err = errors.New("not installed")
@@ -360,7 +369,7 @@ func (h *agentHost) run(ctx context.Context, f agentFound) runningBackend {
 	s := h.status[f.engine]
 	s.tried = h.now()
 	s.version = version
-	s.setup = setupCerea
+	s.setup, s.outside = setupCerea, outside
 	if f.userSetup {
 		s.setup = setupOwn
 	}
@@ -490,24 +499,41 @@ func (h *agentHost) restartAll(ctx context.Context, now bool) {
 	h.restartDue(ctx)
 }
 
-// restartDue starts the restarts whose time has come.
+// restartDue starts the restarts whose time has come. What an agent was started
+// with is compared with what holds now, so that no change is missed: one made
+// while it was starting, or while it was not offered.
 func (h *agentHost) restartDue(ctx context.Context) {
+	ownAllowed, outside := h.ownAllowed != nil && h.ownAllowed(), h.outsideNow()
 	h.mu.Lock()
-	var due []string
+	var due, gained []string
 	idle := map[string]backend.Backend{}
 	for engine, s := range h.status {
+		if s.back == nil || s.state == agentStarting || engine == "" {
+			continue
+		}
+		wantOwn := ownAllowed && h.file.Setup[engine] == setupOwn
+		// Something it runs with is no longer allowed or chosen: at once.
+		lost := s.setup == setupOwn && !wantOwn || s.outside && !outside
 		switch {
-		case !s.restart || s.state != agentReady:
-		case s.now || h.busy == nil:
+		case lost || s.restart && s.now:
 			due = append(due, engine)
-		default:
+		case s.state != agentReady:
+		case s.restart || !s.outside && outside:
 			idle[engine] = s.back
+		case s.setup != setupOwn && wantOwn:
+			gained = append(gained, engine)
 		}
 	}
 	h.mu.Unlock()
-	// Asked outside the lock: it reads the machine's own state.
+	// Asked outside the lock: a program is looked for, the machine's state read.
+	for _, engine := range gained {
+		if _, ok := h.ownSetupOf(engine); ok {
+			b, _ := h.backendOf(engine)
+			idle[engine] = b
+		}
+	}
 	for engine, b := range idle {
-		if !h.busy(b) {
+		if h.busy == nil || !h.busy(b) {
 			due = append(due, engine)
 		}
 	}
@@ -516,7 +542,7 @@ func (h *agentHost) restartDue(ctx context.Context) {
 	}
 }
 
-// restart stops a ready agent and starts it again with what holds now.
+// restart stops a running agent and starts it again with what holds now.
 func (h *agentHost) restart(ctx context.Context, engine string) {
 	if old := h.markRestart(engine); old != nil {
 		if h.changed != nil {
@@ -526,15 +552,15 @@ func (h *agentHost) restart(ctx context.Context, engine string) {
 	}
 }
 
-// markRestart makes a ready agent "starting" for a restart and returns what to
-// replace, nil when it is not ready. The old backend stays in the machine until
+// markRestart makes a running agent "starting" for a restart and returns what to
+// replace, nil when it has no process or is starting already. The old backend stays in the machine until
 // the new one takes its place, so that no session of it is taken to be another
 // agent's or gone.
 func (h *agentHost) markRestart(engine string) runningBackend {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.status[engine]
-	if h.stopped || s == nil || s.state != agentReady || s.back == nil || h.start == nil {
+	if h.stopped || s == nil || s.state == agentStarting || s.back == nil || h.start == nil {
 		return nil
 	}
 	s.state, s.restart, s.now = agentStarting, false, false

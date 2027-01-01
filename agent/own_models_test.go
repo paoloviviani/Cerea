@@ -259,3 +259,60 @@ func TestOpAgentsSetSetup(t *testing.T) {
 		t.Fatalf("after = %+v", a)
 	}
 }
+
+// No event is needed: what an agent was started with is compared with what
+// holds, so a change made while it was starting or not offered is not missed.
+func TestAgentsStartedOnWhatNoLongerHoldsAreRestarted(t *testing.T) {
+	ctx := context.Background()
+	allowed, known := true, true
+	h, _, own := ownHost(t, engineOpencode, []string{engineOpencode, engineGoose}, &allowed, &known)
+	h.outside = func() bool { return allowed }
+	h.boot(ctx)
+
+	// The switch turns off between candidate and claim.
+	f, ok := h.candidate(engineGoose)
+	if !ok || !f.userSetup {
+		t.Fatalf("candidate = %+v, %v", f, ok)
+	}
+	allowed = false
+	h.restartAll(ctx, true)
+	h.starting.Wait()
+	if !h.claim(f) || h.run(ctx, f) == nil {
+		t.Fatal("not started")
+	}
+	h.ready(engineGoose)
+	h.busy = func(backend.Backend) bool { return true }
+	h.restartDue(ctx)
+	h.starting.Wait()
+	if setups(h)[engineGoose] != setupCerea || own[engineGoose] {
+		t.Fatalf("still on the user's own setup: %v", setups(h))
+	}
+
+	// One that kept dying missed the switch turning on, and catches up when idle.
+	back := h.status[engineGoose].back.(*agentFake)
+	back.unstable = true
+	h.checkHealth()
+	allowed = true
+	h.restartAll(ctx, false)
+	h.starting.Wait()
+	back.unstable = false
+	h.checkHealth()
+	h.restartDue(ctx)
+	h.starting.Wait()
+	if back.stopped {
+		t.Fatal("restarted mid-turn for something gained")
+	}
+	h.busy = func(backend.Backend) bool { return false }
+	h.restartDue(ctx)
+	h.starting.Wait()
+	if !back.stopped || setups(h)[engineGoose] != setupOwn {
+		t.Fatalf("not restarted on what holds now: %v", setups(h))
+	}
+	// Nothing changed: nothing restarts.
+	again := h.status[engineGoose].back.(*agentFake)
+	h.restartDue(ctx)
+	h.starting.Wait()
+	if again.stopped {
+		t.Fatal("restarted for nothing")
+	}
+}

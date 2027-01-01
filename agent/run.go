@@ -402,6 +402,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	agents.discovering = discover
 	if discover {
 		agents.ownAllowed, agents.ownKnown = pol.OwnProviders, pol.Cerea.Known
+		agents.outside = pol.OutsideModelsAllowed
 	}
 	agents.skill = func(engine string, b runningBackend) bool {
 		return delegationSkillFor(engine, credsPath, pol.AgentToolsAllowed() && b.Capabilities().AgentTools)
