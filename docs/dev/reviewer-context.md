@@ -31,6 +31,9 @@ alphabet. Three rules decide what is said about a host.
    `an address that could not be read` only for a real `scheme://` that the shell fills in with no host to
    list; a pattern or a placeholder (`https://[^" ]+`, `https://<host>/x`) gives nothing. A loopback host is
    listed only when something is joined to it.
+   Where the shell fills something in before an `@` (`$X`, `${X}`, `$(...)`, backticks), that may be a `/` that
+   ends the address: the host after the `@` is partial, and a host name written before the filled part is listed
+   too, as partial. A token or a plain user name there stays unlisted.
 2. **Only a clean host can be the user's.** In the text as written, a clean host (with an optional `:digits`
    port) is followed by `/`, `?`, `#`, or by closing quotes, brackets, backticks or punctuation up to the end of
    the word, and no `@` comes later in that word's authority. Anything else joined to it (`$`, an opening

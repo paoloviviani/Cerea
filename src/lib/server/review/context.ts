@@ -592,12 +592,6 @@ function hostOfAuthority(rest: string): Host | null {
 	return { value: raw || "(unreadable address)", unparsed: true };
 }
 
-/** `@host` right after a URL, past any quotes or backslashes: the shell joins them, so `curl
- * 'https://good.com'@evil.net` connects to evil.net. A bracket between them may end the address
- * instead: the host is then listed, as a doubtful one. */
-const AFTER_URL_RE =
-	/^((?:\\\r?\n|['"\\)}\]<>])*)@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*)/i;
-
 /** What may follow a host, as written, that is then the whole of it: a port and the start of a path,
  * or closing quotes, brackets and punctuation up to the end of the word. */
 const CLEAN_RE = /^(?::\d+)?(?:[/?#]|:(?=\/)|(?:\\*['"]|[`)\]}>.,:!])*(?=[\s;|&]|$))/;
@@ -636,7 +630,7 @@ interface Piece {
 	unquoted?: number;
 	/** What is written inside its `${…}`. */
 	inside: string[];
-	/** It follows an `@` past a bracket that may have ended the address before it. */
+	/** It follows an `@`, and the address may have ended before: a bracket, or a filled-in `/`. */
 	doubt?: boolean;
 }
 
@@ -647,6 +641,8 @@ interface Authority {
 	users: [number, number][];
 	/** The shell fills something in. */
 	filled: boolean;
+	/** Host names written before a filled-in part that precedes an `@`: the address may end there. */
+	early: string[];
 	end: number;
 }
 
@@ -665,7 +661,8 @@ function closing(text: string, open: number, max: number): number {
  * passed over, and `$(…)`, `${…}`, a variable or a substitution is one thing the shell fills in, so
  * an `@` after it still makes what precedes it a user name. A bracket that closes nothing opened here
  * may end the address or be part of it: what precedes it stays a host, and so does what follows a
- * later `@`. `inBackticks`: a backtick closes the substitution the address stands in.
+ * later `@`. What is filled in before an `@` may also be a `/`: the host after the `@` is then
+ * doubtful, and a host name written before the filled part may be the one reached. `inBackticks`: a backtick closes the substitution the address stands in.
  */
 function readAuthority(text: string, start: number, inBackticks: boolean): Authority {
 	const max = Math.min(text.length, start + AUTHORITY_MAX);
@@ -677,6 +674,7 @@ function readAuthority(text: string, start: number, inBackticks: boolean): Autho
 	let piece = empty();
 	let past = false;
 	let filled = false;
+	const early: string[] = [];
 	const put = (c: string, i: number) => {
 		piece.text += c;
 		piece.at.push(i);
@@ -706,7 +704,9 @@ function readAuthority(text: string, start: number, inBackticks: boolean): Autho
 		else if (c === "@") {
 			// What was read is a user name, unless a bracket had already ended it.
 			users.push(...spans.splice(0));
-			piece = { ...empty(), doubt: past || piece.doubt };
+			const before = piece.text.split(FILLED).slice(0, -1);
+			for (const part of before) early.push(...(part.match(INSIDE_RE) ?? []));
+			piece = { ...empty(), doubt: past || filled || piece.doubt };
 			past = false;
 		} else if (c === "$" && !/^['"]?(\s|$)/.test(text.slice(i + 1, i + 3))) {
 			const end = next === "(" || next === "{" ? closing(text, i + 1, max) : -1;
@@ -733,7 +733,7 @@ function readAuthority(text: string, start: number, inBackticks: boolean): Autho
 		else if (!past) put(c, i);
 	}
 	shut();
-	return { hosts, users, filled, end: i };
+	return { hosts, users, filled, early, end: i };
 }
 
 const LOCAL_RE = /^(localhost|127\.[\d.]+|0\.0\.0\.0|\[::1\])$/;
@@ -825,16 +825,14 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 	const readOne = (text: string, written: boolean) => {
 		const spans: [number, number][] = [];
 		const free = (i: number, len: number) => spans.every(([a, b]) => i + len <= a || i >= b);
-		/** A host of a whole match: a bare word, an scp remote, the `@host` after a URL. */
-		const whole = (kind: TargetKind, value: string, start: number, end: number, doubt = false) =>
+		/** A host of a whole match: a bare word or an scp remote. */
+		const whole = (kind: TargetKind, value: string, start: number, end: number) =>
 			add({
 				kind,
 				value: value.toLowerCase(),
 				whole: true,
 				clean: written
-					? !doubt &&
-						cleanAt(text, end) &&
-						!JOINED_BEFORE_RE.test(text.slice(Math.max(0, start - 8), start))
+					? cleanAt(text, end) && !JOINED_BEFORE_RE.test(text.slice(Math.max(0, start - 8), start))
 					: undefined,
 			});
 		const addUrl = (kind: TargetKind, piece: Piece, length: number, joined: boolean) => {
@@ -896,11 +894,16 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 					}
 				}
 			}
+			for (const host of authority.early) {
+				add({ kind, value: host.toLowerCase(), clean: false, whole: true });
+				listed = true;
+			}
 			if (!listed && authority.filled) add({ kind, value: "", clean: false });
 			// What the other searches must not read again.
-			URL_RE.lastIndex = m.index;
-			const url = URL_RE.exec(text);
-			if (url?.index === m.index) {
+			// Only the text an address can fill: the whole string would be searched from every scheme.
+			URL_RE.lastIndex = 0;
+			const url = URL_RE.exec(text.slice(m.index, m.index + AUTHORITY_MAX + 100));
+			if (url?.index === 0) {
 				const end = m.index + url[0].length;
 				spans.push([m.index, end]);
 				// What the pattern alone reads is listed too, as doubtful, when the reading above lacks it.
@@ -909,11 +912,6 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 				const isUser = authority.users.some(([a, b]) => named >= a && named < b);
 				if (plain && !plain.unparsed && !isUser && !here.has(plain.value)) {
 					add({ kind, value: plain.value, clean: written ? false : undefined, whole: true });
-				}
-				const after = AFTER_URL_RE.exec(text.slice(end, end + 500));
-				if (after && !here.has(after[2].toLowerCase())) {
-					const at = end + after[0].length;
-					whole("url", after[2], at, at, /[)}\]<>]/.test(after[1]));
 				}
 			}
 			spans.push(...authority.users);
