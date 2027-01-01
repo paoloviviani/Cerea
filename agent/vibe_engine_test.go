@@ -167,7 +167,7 @@ func TestVibeEnvDropsOtherProvidersAndSetsGalopinsHome(t *testing.T) {
 }
 
 func TestVibeEngineSelection(t *testing.T) {
-	if !validEngine("vibe") || !validEngine("goose") || validEngine("vim") {
+	if !validEngine("vibe") || !validEngine("goose") || validEngine("vim") || validEngine("claude") {
 		t.Error("validEngine")
 	}
 	if got := resolveBackendKind("", false, &credentials{Engine: engineVibe}); got != backendVibe {

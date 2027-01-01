@@ -64,8 +64,10 @@ var (
 	gooseInstallDirName = gooseManifest.Binary.InstallDir
 )
 
+// validEngine says a computer can be paired with e. Claude Code is found beside
+// the pairing's engine, never paired with.
 func validEngine(e string) bool {
-	return e == "" || e == engineOpencode || manifestEngine(e) != nil
+	return e == "" || e == engineOpencode || e != engineClaude && manifestEngine(e) != nil
 }
 
 // gooseRootFor is the supervised goose's GOOSE_PATH_ROOT, beside the credentials.
