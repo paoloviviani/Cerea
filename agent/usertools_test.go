@@ -226,3 +226,36 @@ func TestAgentsToolsOp(t *testing.T) {
 		t.Errorf("the user's own entry: %q", code)
 	}
 }
+
+// A key of that name inside another table, or a table written in a string, is
+// not the server list; an edit that would change anything else is not made.
+func TestOnlyCereasEntryIsEverChanged(t *testing.T) {
+	home, state := usersHome(t)
+	path := filepath.Join(home, ".vibe/config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string { b, _ := os.ReadFile(path); return string(b) }
+
+	writeFile(t, path, "[other]\nmcp_servers = []\n")
+	if err := setUserTools(engineVibe, state, true); err != nil || !strings.HasPrefix(read(), "[other]\nmcp_servers = []\n") {
+		t.Errorf("a key of another table: %v\n%s", err, read())
+	}
+
+	quoted := "note = \"\"\"\n[[mcp_servers]]\nname = \"cerea\"\n\"\"\"\n\n[[mcp_servers]]\nname = \"cerea\"\ncommand = \"/x/galopin\"\nargs = [\"tools-mcp\"]\n"
+	writeFile(t, path, quoted)
+	if err := setUserTools(engineVibe, state, false); err == nil || read() != quoted {
+		t.Errorf("a table inside a string: %v\n%s", err, read())
+	}
+
+	// opencode reads the last of two keys, the editor the first.
+	path = filepath.Join(home, ".config/opencode/opencode.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	twice := `{"mcp": {}, "mcp": {"cerea": {"type": "local", "command": ["mine"]}}}`
+	writeFile(t, path, twice)
+	if err := setUserTools(engineOpencode, state, true); err == nil || read() != twice {
+		t.Errorf("two mcp keys: %v\n%s", err, read())
+	}
+}

@@ -7,6 +7,7 @@ package main
 // entry of that name that galopin did not write is the user's: never touched.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,9 +15,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
+	toml "github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
 	"galopin/internal/localmcp"
@@ -56,6 +60,9 @@ type userToolsFile interface {
 	add(body []byte, program string, args []string) ([]byte, error)
 	// remove takes out our entry; nothing to do is body unchanged.
 	remove(body []byte) ([]byte, error)
+	// others is everything the file says but our entry: an edit that changes it
+	// is not made.
+	others(body []byte) (map[string]any, error)
 }
 
 // userToolsFiles are the files an agent reads its servers from, the one to write
@@ -195,12 +202,46 @@ func setUserTools(engine, stateDir string, install bool) error {
 			return fmt.Errorf("%s: %w", p, err)
 		}
 		if string(next) != string(body) {
+			if err := onlyOurEntryChanged(f, body, next); err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
 			if err := writeUsersFile(p, next); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+var errToolsEdit = errors.New("galopin cannot change it without changing something else in it, so it is left as it is")
+
+func onlyOurEntryChanged(f userToolsFile, before, after []byte) error {
+	was, err := f.others(before)
+	if err != nil {
+		return err
+	}
+	is, err := f.others(after)
+	if err != nil || !reflect.DeepEqual(was, is) {
+		return errToolsEdit
+	}
+	return nil
+}
+
+// dropEmpty takes a key out once nothing is in it: adding and removing our entry
+// makes and leaves such containers.
+func dropEmpty(m map[string]any, key string) {
+	switch v := m[key].(type) {
+	case nil:
+		delete(m, key)
+	case map[string]any:
+		if len(v) == 0 {
+			delete(m, key)
+		}
+	case []any:
+		if len(v) == 0 {
+			delete(m, key)
+		}
+	}
 }
 
 // ---- goose: YAML, the entry 'galopin goose setup' writes
@@ -246,6 +287,36 @@ func (g gooseTools) remove(body []byte) ([]byte, error) {
 	return []byte(out), err
 }
 
+func (gooseTools) others(body []byte) (map[string]any, error) {
+	m := map[string]any{}
+	if err := yaml.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	if exts, ok := m[gooseKeyExtensions].(map[string]any); ok {
+		if e, ok := exts[gooseExtKey].(map[string]any); ok {
+			uri, _ := e["uri"].(string)
+			cmd, _ := e["cmd"].(string)
+			if isUserToolsURL(uri) || isUserToolsCommand(cmd, anyStrings(e["args"])) {
+				delete(exts, gooseExtKey)
+			}
+		}
+	}
+	dropEmpty(m, gooseKeyExtensions)
+	return m, nil
+}
+
+func anyStrings(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i], _ = e.(string)
+	}
+	return out
+}
+
 // ---- Vibe: TOML, one [[mcp_servers]] table
 
 type vibeTools struct{}
@@ -255,8 +326,6 @@ var (
 	vibeServer     = regexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*mcp_servers[ \t]*\]\][ \t]*(?:#.*)?$`)
 	vibeServerSub  = regexp.MustCompile(`^[ \t]*\[\[?[ \t]*mcp_servers\.`)
 	vibeServerName = regexp.MustCompile(`(?m)^[ \t]*name[ \t]*=[ \t]*["']` + userToolsName + `["']`)
-	vibeServerCmd  = regexp.MustCompile(`(?m)^[ \t]*command[ \t]*=[ \t]*["']([^"']*)["']`)
-	vibeServerArg  = regexp.MustCompile(`(?m)^[ \t]*args[ \t]*=[ \t]*\[[ \t\n]*["']([^"']*)["']`)
 	vibeInline     = regexp.MustCompile(`(?m)^[ \t]*mcp_servers[ \t]*=[ \t]*(.*?)[ \t]*$`)
 )
 
@@ -281,20 +350,63 @@ func (vibeTools) block(text string) (start, end int, found bool) {
 	return 0, 0, false
 }
 
+// topOfTOML is what comes before the first table: where a top-level key is.
+func topOfTOML(text string) string {
+	if at := tomlHeader.FindStringIndex(text); at != nil {
+		return text[:at[0]]
+	}
+	return text
+}
+
+func parseTOML(body []byte) (map[string]any, error) {
+	m := map[string]any{}
+	if err := toml.Unmarshal(body, &m); err != nil {
+		return nil, fmt.Errorf("it is not valid TOML: %w", err)
+	}
+	return m, nil
+}
+
+func vibeOurs(e map[string]any) bool {
+	command, _ := e["command"].(string)
+	return isUserToolsCommand(command, anyStrings(e["args"]))
+}
+
 func (v vibeTools) state(body []byte) (string, error) {
-	text := string(body)
-	if m := vibeInline.FindStringSubmatch(text); m != nil && m[1] != "[]" {
+	m, err := parseTOML(body)
+	if err != nil {
+		return "", err
+	}
+	if in := vibeInline.FindStringSubmatch(topOfTOML(string(body))); in != nil && in[1] != "[]" {
 		return "", errors.New("mcp_servers is written on one line")
 	}
-	start, end, found := v.block(text)
-	if !found {
-		return toolsMissing, nil
+	out := toolsMissing
+	servers, _ := m["mcp_servers"].([]any)
+	for _, s := range servers {
+		e, _ := s.(map[string]any)
+		if e["name"] != userToolsName {
+			continue
+		}
+		if !vibeOurs(e) {
+			return toolsConflict, nil
+		}
+		out = toolsInstalled
 	}
-	cmd, arg := vibeServerCmd.FindStringSubmatch(text[start:end]), vibeServerArg.FindStringSubmatch(text[start:end])
-	if cmd == nil || arg == nil || !isUserToolsCommand(cmd[1], []string{arg[1]}) {
-		return toolsConflict, nil
+	return out, nil
+}
+
+func (vibeTools) others(body []byte) (map[string]any, error) {
+	m, err := parseTOML(body)
+	if err != nil {
+		return nil, err
 	}
-	return toolsInstalled, nil
+	if servers, ok := m["mcp_servers"].([]any); ok {
+		m["mcp_servers"] = slices.DeleteFunc(servers, func(s any) bool {
+			e, _ := s.(map[string]any)
+			return e["name"] == userToolsName && vibeOurs(e)
+		})
+	}
+	dropEmpty(m, "mcp_servers")
+	return m, nil
 }
 
 func (v vibeTools) add(body []byte, program string, args []string) ([]byte, error) {
@@ -304,7 +416,7 @@ func (v vibeTools) add(body []byte, program string, args []string) ([]byte, erro
 	}
 	text := string(without)
 	// `mcp_servers = []` and a [[mcp_servers]] table cannot both be.
-	if m := vibeInline.FindStringIndex(text); m != nil {
+	if m := vibeInline.FindStringIndex(topOfTOML(text)); m != nil {
 		text = text[:m[0]] + strings.TrimPrefix(text[m[1]:], "\n")
 	}
 	if text != "" {
@@ -328,7 +440,10 @@ func (v vibeTools) remove(body []byte) ([]byte, error) {
 		return body, err
 	}
 	text := string(body)
-	start, end, _ := v.block(text)
+	start, end, found := v.block(text)
+	if !found {
+		return nil, errToolsEdit
+	}
 	// A comment just above the next table is that table's.
 	kept := text[start:end]
 	tail := ""
@@ -369,6 +484,34 @@ func opencodeOurs(e *jsoncObject) bool {
 		return isUserToolsCommand(command[0], command[1:])
 	}
 	return isUserToolsURL(e.text("url"))
+}
+
+func (o opencodeTools) others(body []byte) (map[string]any, error) {
+	// With a key twice, opencode reads the second and this editor the first.
+	if root, err := parseJSONC(body); err != nil || root.repeats() {
+		return nil, errToolsEdit
+	}
+	m := map[string]any{}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(plainJSON(body), &m); err != nil {
+			return nil, err
+		}
+	}
+	delete(m, "$schema") // added to a file we create
+	mcp, _ := m["mcp"].(map[string]any)
+	servers, _ := mcp["servers"].(map[string]any)
+	for _, at := range []map[string]any{servers, mcp} {
+		e, _ := at[userToolsName].(map[string]any)
+		url, _ := e["url"].(string)
+		if c := anyStrings(e["command"]); len(c) > 0 && isUserToolsCommand(c[0], c[1:]) || isUserToolsURL(url) {
+			delete(at, userToolsName)
+		}
+	}
+	if mcp != nil {
+		dropEmpty(mcp, "servers")
+		dropEmpty(m, "mcp")
+	}
+	return m, nil
 }
 
 // find is the entries named cerea, and the object new ones go into: the path of

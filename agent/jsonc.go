@@ -37,6 +37,21 @@ func (o *jsoncObject) object(key string) *jsoncObject {
 	return nil
 }
 
+// repeats says a key is there twice in the object or one inside it.
+func (o *jsoncObject) repeats() bool {
+	if o == nil {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, m := range o.members {
+		if seen[m.key] || m.child.repeats() {
+			return true
+		}
+		seen[m.key] = true
+	}
+	return false
+}
+
 // text is a string member's value, "" for anything else.
 func (o *jsoncObject) text(key string) string {
 	var s string
@@ -194,4 +209,31 @@ func scanObject(b []byte, i, depth int) (*jsoncObject, int, error) {
 		return nil, 0, errJSONC
 	}
 	return o, j + 1, nil
+}
+
+// plainJSON is b without its comments and trailing commas.
+func plainJSON(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); {
+		if j := skipJSONC(b, i); j > i {
+			out, i = append(out, ' '), j
+			continue
+		}
+		if b[i] == '"' {
+			end, err := scanString(b, i)
+			if err != nil {
+				return append(out, b[i:]...)
+			}
+			out, i = append(out, b[i:end]...), end
+			continue
+		}
+		if b[i] == ',' {
+			if next := skipJSONC(b, i+1); next < len(b) && (b[next] == '}' || b[next] == ']') {
+				i++
+				continue
+			}
+		}
+		out, i = append(out, b[i]), i+1
+	}
+	return out
 }
