@@ -63,7 +63,6 @@ export type PolicyIsMapped = AssertNever<
 		| "maxTerminals"
 		| "relayedCoordination"
 		| "backgroundSubagents"
-		| "ownModelsPaired"
 	>
 >;
 
@@ -104,10 +103,6 @@ function webDetail(device: CodeDevice): NonNullable<Detail["web"]> {
 		...(device.agentUpgrade ? { agentUpgrade: device.agentUpgrade } : {}),
 		...(device.agentRunMode ? { agentRunMode: device.agentRunMode } : {}),
 		...(upgraded ? { upgradedVersion: upgraded } : {}),
-		// An older galopin says it as `allowFreeModels`.
-		...(device.policy?.ownModelsPaired || device.policy?.allowFreeModels
-			? { ownModelsPaired: true }
-			: {}),
 	};
 }
 
@@ -139,6 +134,8 @@ export function agentDetail(device: CodeDevice, { web = false } = {}): Detail {
 			terminal: policy?.terminal ?? "denied",
 			agentTools: policy?.agentTools ?? "allowed",
 			permissionCeiling: ceilingOfPolicy(policy),
+			// An older galopin says it as `allowFreeModels`.
+			ownModelsPaired: policy?.ownModelsPaired === true || policy?.allowFreeModels === true,
 		},
 		// A row without a state, written by hand or by an old version, must not fail the whole list.
 		credential: device.credentialState ?? "ok",

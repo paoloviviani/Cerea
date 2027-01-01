@@ -43,7 +43,7 @@ function computer(row: DeviceStub) {
 				machineId: row.machineId ?? row.id,
 				engines: row.backends ?? [],
 				capabilities: row.machine?.capabilities ?? {},
-				policy: { ...policy, permissionCeiling: permission?.max ?? {} },
+				policy: { ownModelsPaired: false, ...policy, permissionCeiling: permission?.max ?? {} },
 				credential: row.credentialState ?? "ok",
 				web: {
 					workspaceRoots: workspaceRoots ?? [],

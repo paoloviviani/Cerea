@@ -19,6 +19,7 @@ import {
 	localConnectorsAccessFor,
 	localConnectorsEnabled,
 } from "#lib/server/codeEnabled.ts";
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import { canCreateFormat, isDocumentsConfigured } from "#lib/server/documents/client.ts";
 import { isDiagramRendererConfigured } from "#lib/server/documents/mermaidRender.ts";
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
@@ -86,24 +87,26 @@ export async function apiWebPages(locals: App.Locals, requestOrigin: string) {
 }
 
 export async function apiFeatures(locals: App.Locals): Promise<Record<string, boolean>> {
-	const [flags, webSearch, localConnectors, slidesPdf, slidesPptx, tableXlsx] = await Promise.all([
-		// Each of its reads is guarded, so that one failing turns off only its own flag.
-		featureFlagsFor(locals, part),
-		locals.token
-			? resolveWebSearchFor(locals.token).then(
-					(r) => r.available === true,
-					() => false
-				)
-			: false,
-		part(
-			"local_connectors",
-			async () => localConnectorsEnabled() && (await localConnectorsAccessFor(locals)) === "ok",
-			false
-		),
-		part("slides_pdf", slidesPdfAvailable, false),
-		part("slides_pptx", () => canCreateFormat("pptx"), false),
-		part("table_xlsx", () => canCreateFormat("xlsx"), false),
-	]);
+	const [flags, ownModels, webSearch, localConnectors, slidesPdf, slidesPptx, tableXlsx] =
+		await Promise.all([
+			// Each of its reads is guarded, so that one failing turns off only its own flag.
+			featureFlagsFor(locals, part),
+			part("own_models", ownModelsAllowed, false),
+			locals.token
+				? resolveWebSearchFor(locals.token).then(
+						(r) => r.available === true,
+						() => false
+					)
+				: false,
+			part(
+				"local_connectors",
+				async () => localConnectorsEnabled() && (await localConnectorsAccessFor(locals)) === "ok",
+				false
+			),
+			part("slides_pdf", slidesPdfAvailable, false),
+			part("slides_pptx", () => canCreateFormat("pptx"), false),
+			part("table_xlsx", () => canCreateFormat("xlsx"), false),
+		]);
 	const agents = flags.codeAgentsEnabled === true;
 	return {
 		transcription: flags.transcriptionEnabled === true,
@@ -135,6 +138,8 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		agentFileWrite: agents && codeFileWriteEnabled(),
 		agentTerminal: agents && codeTerminalEnabled(),
 		agentSchedules: agents && codeSchedulesEnabled(),
+		// The administrator allows agents to use models outside Pystino.
+		agentOwnModels: agents && ownModels,
 		officeEditor: editorLooksUp(),
 		// The model's code runs on the server, so a client needs no Python of its own.
 		serverPython: executionBackend().kind === "server",

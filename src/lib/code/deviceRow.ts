@@ -48,7 +48,7 @@ export function deviceRow(computer: AgentComputer): CodeDeviceView {
 			agentTools: detail.policy.agentTools,
 			permission: { max: detail.policy.permissionCeiling },
 			workspaceRoots: web?.workspaceRoots ?? [],
-			...(web?.ownModelsPaired ? { ownModelsPaired: true } : {}),
+			ownModelsPaired: detail.policy.ownModelsPaired,
 		} as unknown as CodeDeviceView["policy"],
 		credentialState: detail.credential as CodeDeviceView["credentialState"],
 		online: computer.online,
