@@ -45,7 +45,7 @@ var (
 
 // Changed implements backend.ChangeChecker: another server of the shared
 // database writes no event here, so the newest answer it holds is looked for.
-func (b *Backend) Changed(ctx context.Context, _, sessionID string, held func(string) bool) bool {
+func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, held func(string, bool) bool) bool {
 	if b.revertPoint(ctx, sessionID) != "" {
 		return false // the newest stored answers are the ones rolled back
 	}
@@ -55,7 +55,10 @@ func (b *Backend) Changed(ctx context.Context, _, sessionID string, held func(st
 	}
 	for _, m := range asMaps(msgs) {
 		if getStr(m, "type") == "assistant" {
-			return !held(getStr(m, "id"))
+			done := messageFromMap(m).CompletedAt != nil
+			// One that never ended is read again only while it is being written:
+			// cut short, it would be read again for ever.
+			return !held(getStr(m, "id"), done) || !done && b.OpenElsewhere(ctx, workspaceDir, sessionID)
 		}
 	}
 	return false

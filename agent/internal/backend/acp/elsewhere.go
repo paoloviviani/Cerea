@@ -157,7 +157,7 @@ func (b *Backend) closeIfIdle(ctx context.Context, st *sessionState) {
 }
 
 // Changed implements backend.ChangeChecker.
-func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, _ func(string) bool) bool {
+func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, _ func(string, bool) bool) bool {
 	st, ok := b.reg.get(sessionID)
 	if !ok {
 		return false

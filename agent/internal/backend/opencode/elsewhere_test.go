@@ -77,3 +77,37 @@ func TestOurOwnTurnAfterARestartIsNotElsewhere(t *testing.T) {
 		t.Error("a turn begun elsewhere since is not seen")
 	}
 }
+
+// A stored answer with no end of its own is read again while it is being
+// written, and once it has one; one cut short is not read again for ever.
+func TestAnAnswerCutShortIsNotReadForEver(t *testing.T) {
+	var completed, busy int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/session/active":
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		case "/api/session/ses_1":
+			_, _ = fmt.Fprintf(w, `{"data":{"id":"ses_1","time":{"busy":%d,"idle":1,"updated":%d}}}`, busy, busy)
+		case "/api/session/ses_1/message":
+			_, _ = fmt.Fprintf(w, `{"data":[{"id":"msg_1","type":"assistant","time":{"created":1,"completed":%d}}]}`, completed)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	b := fakeServerBackend(t, srv)
+	// what is held of it never ended
+	held := func(_ string, done bool) bool { return !done }
+	changed := func() bool { return b.Changed(context.Background(), "/w", "ses_1", held) }
+	if changed() {
+		t.Error("cut short: read again")
+	}
+	busy = time.Now().UnixMilli()
+	if !changed() {
+		t.Error("being written elsewhere: not read again")
+	}
+	busy, completed = 0, 2
+	if !changed() {
+		t.Error("ended since: not read again")
+	}
+}

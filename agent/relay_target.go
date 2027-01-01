@@ -343,6 +343,7 @@ func (at *agentTools) coordRead(ctx context.Context, a coordArgs) (any, *link.Op
 	if oe := at.coordCheckFrom(op, a); oe != nil {
 		return nil, oe
 	}
+	at.mc.mat.Refresh(ctx, a.SessionID) // what a terminal added since
 	res, err := at.mc.mat.Sync(ctx, a.SessionID, "", 0)
 	if err != nil || res.Snapshot == nil {
 		return nil, at.coordRefuse(op, a, "unavailable", "the session's messages could not be read right now")

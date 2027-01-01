@@ -805,11 +805,11 @@ func (m *Materializer) Refresh(ctx context.Context, sessionID string) {
 	workspaceDir := st.workspaceDir
 	m.mu.Unlock()
 	checker, ok := src.(backend.ChangeChecker)
-	if !ok || !checker.Changed(ctx, workspaceDir, sessionID, func(id string) bool {
+	if !ok || !checker.Changed(ctx, workspaceDir, sessionID, func(id string, completed bool) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		msg, ok := st.messages[id]
-		return ok && msg.CompletedAt != nil
+		return ok && (msg.CompletedAt != nil || !completed)
 	}) {
 		return
 	}

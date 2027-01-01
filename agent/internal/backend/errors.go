@@ -112,7 +112,7 @@ type ElsewhereChecker interface {
 
 // ChangeChecker is implemented by a backend whose sessions another program can
 // add to: whether the history handed out before is no longer all of a session.
-// held says the caller has a finished message of that id.
+// held says the caller has the message of that id, finished if completed is.
 type ChangeChecker interface {
-	Changed(ctx context.Context, workspaceDir, sessionID string, held func(messageID string) bool) bool
+	Changed(ctx context.Context, workspaceDir, sessionID string, held func(messageID string, completed bool) bool) bool
 }
