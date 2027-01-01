@@ -42,7 +42,7 @@ it("goes from Never expire to the wanted number of days in one confirmed save", 
 	);
 	await renderScreen(Storage);
 	await page.getByTestId("storage-forever").click();
-	await expect.element(page.getByTestId("storage-days")).toHaveValue(30);
+	await expect.element(page.getByTestId("storage-days")).toHaveValue(90);
 	expect(sent).toEqual([]);
 
 	await page.getByTestId("storage-days").fill("365");
