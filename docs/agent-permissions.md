@@ -24,6 +24,8 @@ goose and Mistral Vibe.
 **Plan** works on every engine. opencode also switches to its plan agent. goose and Mistral
 Vibe have no plan agent: there galopin itself refuses every change, the session keeps its
 engine's own mode, and it stays on Plan after galopin restarts (other steps go back to Ask).
+With opencode on your own settings, a session on opencode's plan agent is on Plan whatever
+step is chosen beside it: your own rules could otherwise let it change things.
 
 New sessions start on **Ask**. To start on another step, set **Begin in** under
 **Resources → New coding sessions**.

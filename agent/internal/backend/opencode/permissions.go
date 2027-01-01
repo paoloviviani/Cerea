@@ -244,8 +244,20 @@ func (b *Backend) rootOf(sessionID string) string {
 
 // selectorOf is the selector in force for a session: its root's.
 func (b *Backend) selectorOf(sessionID string) permrules.Selector {
-	return b.getOverlay(b.rootOf(sessionID)).Selector
+	return b.inForce(b.getOverlay(b.rootOf(sessionID)))
 }
+
+// inForce is a session's selector, except that on the user's own setup the plan
+// agent is Plan itself: their rules can let it run what changes things.
+func (b *Backend) inForce(o sessionOverlay) permrules.Selector {
+	s := o.Selector
+	if b.cfg.UserSetup && o.ModeID == planAgent {
+		s.Mode, s.Auto, s.AutoClasses = permrules.Deny, false, nil
+	}
+	return s
+}
+
+const planAgent = "plan"
 
 // StoredRules reads the session's rules as opencode keeps them (GET
 // /session/{id} → permission). opencode only appends, so what it returns is

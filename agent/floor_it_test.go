@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"galopin/internal/backend"
 	backendopencode "galopin/internal/backend/opencode"
 	"galopin/internal/permrules"
 )
@@ -173,4 +174,31 @@ func TestOwnSetupPlanRefusesWhatTheUsersRulesAllow(t *testing.T) {
 	r.idle(s, mark)
 	r.setMode(s, "ask")
 	runs("after.txt")
+}
+
+// The user's own rules allow commands, so their plan agent would run one: it is
+// held as Plan, whatever word is set beside it.
+func TestOwnSetupPlanAgentIsPlan(t *testing.T) {
+	r := newPermRig(t, permRigOpts{
+		userSetup: true,
+		file:      map[string]any{"edit": "allow", "bash": "allow"},
+		config:    map[string]any{"model": "pystino/mock-model"},
+	})
+	refusedHere := func(s backend.Session, name string) {
+		t.Helper()
+		ask, part, mark := r.tryCall(s, "bash", map[string]any{"command": "touch " + name, "description": "x"})
+		if ask != nil || !refused(part) || r.exists(name) {
+			t.Fatalf("%s: ask=%v part=%+v, want it refused", name, ask, part)
+		}
+		r.idle(s, mark)
+	}
+	created := r.session("created", "plan")
+	r.setMode(created, "ask")
+	refusedHere(created, "x")
+	switched := r.session("switched", "build")
+	r.setMode(switched, "allow")
+	if _, operr := r.mc.Handle(r.ctx, "session.setMode", []byte(`{"sessionId":"`+switched.ID+`","modeId":"plan"}`)); operr != nil {
+		t.Fatal(operr)
+	}
+	refusedHere(switched, "y")
 }

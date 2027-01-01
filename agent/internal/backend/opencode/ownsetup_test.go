@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -118,5 +119,24 @@ func TestPlanFileOnTheUsersSetup(t *testing.T) {
 	}
 	if !b.held("a") || b.held("b") || !b.anyHeld() {
 		t.Error("only the session on Plan is held")
+	}
+}
+
+// On the user's own setup the plan agent is Plan: held, in the plugin's list, and
+// not lifted by another word.
+func TestOwnSetupPlanAgentIsHeld(t *testing.T) {
+	b := New(Config{UserSetup: true, StateDir: t.TempDir(), Permissions: func() permrules.Layers { return permrules.Layers{} }})
+	if _, err := b.SetMode(context.Background(), "", "s1", "plan"); err != nil {
+		t.Logf("reading the session back: %v", err) // no server
+	}
+	if err := b.SetPermissionMode(context.Background(), "", "s1", permrules.Ask); err != nil {
+		t.Fatal(err)
+	}
+	if !b.held("s1") || !b.anyHeld() || b.PermissionMode("s1") != permrules.Deny {
+		t.Errorf("held=%v mode=%v", b.held("s1"), b.PermissionMode("s1"))
+	}
+	body, err := os.ReadFile(planFile(b.cfg))
+	if err != nil || string(body) != `["s1"]` {
+		t.Errorf("the plugin's list = %s, %v", body, err)
 	}
 }

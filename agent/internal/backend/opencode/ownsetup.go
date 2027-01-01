@@ -43,7 +43,7 @@ func (b *Backend) writePlanFile() error {
 	b.overlayMu.Lock()
 	ids := []string{}
 	for id, o := range b.overlay {
-		if o.Selector.Mode == permrules.Deny {
+		if b.inForce(o).Mode == permrules.Deny {
 			ids = append(ids, id)
 		}
 	}
@@ -70,7 +70,7 @@ func (b *Backend) anyHeld() bool {
 	b.overlayMu.Lock()
 	defer b.overlayMu.Unlock()
 	for _, o := range b.overlay {
-		if o.Selector.Mode == permrules.Deny {
+		if b.inForce(o).Mode == permrules.Deny {
 			return true
 		}
 	}

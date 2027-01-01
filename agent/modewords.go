@@ -78,7 +78,13 @@ func (mc *machine) setSessionMode(ctx context.Context, dir, sessionID, mode stri
 		return backend.Session{}, err
 	}
 	if !lacks {
-		return mc.backFor(sessionID).SetMode(ctx, dir, sessionID, mode)
+		s, err := mc.backFor(sessionID).SetMode(ctx, dir, sessionID, mode)
+		// a plan mode that is Plan itself (opencode on the user's own setup)
+		// answers what waits, as Plan does
+		if rh, ok := mc.ruleHost(sessionID); err == nil && mode == "plan" && ok && rh.PermissionMode(sessionID) == permrules.Deny {
+			mc.rejectTreePending(dir, sessionID)
+		}
+		return s, err
 	}
 	if mode == "plan" {
 		if err := mc.holdOnPlan(ctx, dir, sessionID); err != nil {
