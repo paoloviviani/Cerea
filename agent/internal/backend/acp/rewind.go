@@ -637,6 +637,9 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	child.modeConfigID, child.modelConfigID = cfg.modeConfigID, cfg.modelConfigID
 	child.effortConfigID, child.effortNow, child.effortValues = cfg.effortConfigID, cfg.effortID, cfg.effortValues
 	child.active, child.loaded = true, true
+	// its history is ours: not a terminal's, however recent
+	child.wroteAt, child.seenAt = time.Now(), time.Now()
+	b.writes.touch(id)
 	for _, e := range copied {
 		child.upsertMessage(e.Message)
 		for _, p := range e.Parts {

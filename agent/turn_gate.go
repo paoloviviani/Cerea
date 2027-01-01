@@ -42,6 +42,8 @@ func (mc *machine) checkTurn(ctx context.Context, back backend.Backend, dir, ses
 	if e, ok := back.(backend.ElsewhereChecker); ok && !force && e.OpenElsewhere(ctx, dir, sessionID) {
 		return &backend.OpenElsewhereError{Force: true, Agent: agentName(mc.engineOf(back))}
 	}
+	// What a terminal added is shown before the turn that follows it.
+	mc.refresh(ctx, sessionID)
 	return nil
 }
 
@@ -73,6 +75,13 @@ func (mc *machine) checkOwnModels(ctx context.Context, back backend.Backend, dir
 		return refuse(refusedRestart)
 	}
 	return nil
+}
+
+// refresh reads a session again if another program added to it.
+func (mc *machine) refresh(ctx context.Context, sessionID string) {
+	if mc.mat != nil {
+		mc.mat.Refresh(ctx, sessionID)
+	}
 }
 
 // send starts a turn, unless checkTurn refuses it.

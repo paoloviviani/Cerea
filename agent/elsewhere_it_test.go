@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	backendacp "galopin/internal/backend/acp"
 	backendopencode "galopin/internal/backend/opencode"
 	"galopin/internal/policy"
+	"galopin/internal/sessions"
 )
 
 // sayDone is a model that answers every turn with one word.
@@ -218,4 +220,161 @@ func TestOpencodeTurnOnAnotherServerIsToldIT(t *testing.T) {
 	if r.oc.OpenElsewhere(r.ctx, r.work, s.ID) {
 		t.Error("an ended turn is told")
 	}
+}
+
+// shown is what Cerea is given of a session it opens: galopin's refresh, then
+// its sync. The texts are the user's messages, in order.
+func shown(t *testing.T, mat *sessions.Materializer, id string) []string {
+	t.Helper()
+	mat.Refresh(context.Background(), id)
+	res, err := mat.Sync(context.Background(), id, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, e := range res.Snapshot.Messages {
+		for _, p := range e.Parts {
+			if e.Message.Role == "user" && p.Type == backend.PartText && !p.Synthetic {
+				said = append(said, strings.TrimSpace(strings.Trim(p.Text, `"`)))
+			}
+		}
+	}
+	return said
+}
+
+// cereaTurn is a turn sent as galopin's dispatch sends one.
+func cereaTurn(t *testing.T, mat *sessions.Materializer, b *backendacp.Backend, dir, id, text string) {
+	t.Helper()
+	mat.Refresh(context.Background(), id)
+	if err := turn(t, b, dir, id, text); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the events reach the materializer
+}
+
+// passesBetween has Cerea's turns and a terminal's follow each other in one
+// session galopin holds, and reads them all back once each, in order.
+func passesBetween(t *testing.T, here *backendacp.Backend, ws string, terminal func(id, text string), pause time.Duration) (*sessions.Materializer, string) {
+	t.Helper()
+	ctx := context.Background()
+	mat := sessions.New(here, policy.Default())
+	if err := mat.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s, err := here.CreateSession(ctx, ws, backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mat.TrackNew(ws, s)
+	want := []string{"cerea one"}
+	cereaTurn(t, mat, here, ws, s.ID, "cerea one")
+	check := func() {
+		t.Helper()
+		if got := shown(t, mat, s.ID); !slices.Equal(got, want) {
+			t.Fatalf("shown %q, want %q", got, want)
+		}
+	}
+	check()
+	for _, text := range []string{"terminal two", "terminal three"} {
+		time.Sleep(pause)
+		terminal(s.ID, text)
+		want = append(want, text)
+		check() // opened again
+		time.Sleep(pause)
+		terminal(s.ID, text+" more")
+		want = append(want, text+" more", "cerea after "+text)
+		cereaTurn(t, mat, here, ws, s.ID, "cerea after "+text) // prompted without opening
+		check()
+	}
+	return mat, s.ID
+}
+
+// With the real goose, which takes no lock: what `goose run` adds to a session
+// galopin holds is read when it is opened or prompted again, and opening it does
+// not pass for a turn of ours.
+func TestGooseTurnsOfATerminalAreReadAgainIT(t *testing.T) {
+	bin := os.Getenv("GALOPIN_GOOSE_BIN")
+	if bin == "" {
+		t.Skip("set GALOPIN_GOOSE_BIN to run")
+	}
+	userHome, root, ws := t.TempDir(), t.TempDir(), t.TempDir()
+	for name, value := range map[string]string{"HOME": userHome, "XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "", "GOOSE_PATH_ROOT": ""} {
+		t.Setenv(name, value)
+	}
+	creds := &credentials{ShimPort: sayDone(t), ShimSecret: "s"}
+	if err := writeGooseEngineConfig(root, creds, []gatewayModel{{ID: "m1", ContextWindow: 100000}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := gooseManifest.userConfig([]string{bin, "acp"}, policy.Default(), nil, t.Logf)
+	cfg.Env = gooseManifest.environ(root, os.Environ())
+	here := startIT(t, cfg)
+	terminal := func(id, text string) {
+		terminalRun(t, ws, slices.Clone(cfg.Env), bin, "run", "--resume", "--session-id", id, "-t", text)
+	}
+	mat, id := passesBetween(t, here, ws, terminal, 2*time.Second)
+	time.Sleep(2 * time.Second)
+	terminal(id, "terminal last")
+	shown(t, mat, id) // opened here
+	if !here.OpenElsewhere(context.Background(), ws, id) {
+		t.Error("opening it hid the terminal's turn")
+	}
+}
+
+// With the real Vibe: galopin lets go of the session, the terminal's program
+// adds to it, and it is read again.
+func TestVibeTurnsOfATerminalAreReadAgainIT(t *testing.T) {
+	bin := os.Getenv("GALOPIN_VIBE_BIN")
+	if bin == "" {
+		t.Skip("set GALOPIN_VIBE_BIN to run")
+	}
+	userHome, ws := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("VIBE_HOME", "")
+	port, _ := toolsModel(t)
+	if err := writeVibeEngineConfigWith(filepath.Join(userHome, ".vibe"), &credentials{ShimPort: port, ShimSecret: "s"}, []gatewayModel{{ID: "m1", ContextWindow: 100000}}, vibeOwnList{}, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg := vibeManifest.userConfig([]string{bin}, policy.Default(), nil, t.Logf)
+	cfg.Env = append(os.Environ(), "PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring")
+	cfg.IdleClose = 3 * time.Second
+	here := startIT(t, cfg)
+	passesBetween(t, here, ws, func(id, text string) {
+		terminalRun(t, ws, slices.Clone(cfg.Env), filepath.Join(filepath.Dir(bin), "vibe"), "--trust", "--resume", id, "-p", text)
+	}, 6*time.Second)
+}
+
+// With the real opencode: what `opencode run` adds, with a server of its own,
+// to a session galopin holds is read when it is opened again.
+func TestOpencodeTurnsOfATerminalAreReadAgainIT(t *testing.T) {
+	var cfg backendopencode.Config
+	r := newPermRig(t, permRigOpts{userSetup: true, saveConfig: &cfg})
+	s := r.session("shared", "build")
+	want := []string{"cerea one"}
+	send := func(text string) {
+		t.Helper()
+		r.mat.Refresh(r.ctx, s.ID)
+		mark := r.hub.mark()
+		if err := r.promptSession(s, text); err != nil {
+			t.Fatal(err)
+		}
+		r.idle(s, mark)
+	}
+	check := func() {
+		t.Helper()
+		if got := shown(t, r.mat, s.ID); !slices.Equal(got, want) {
+			t.Fatalf("shown %q, want %q", got, want)
+		}
+	}
+	send("cerea one")
+	check()
+	terminal := func(text string) {
+		terminalRun(t, r.work, slices.Clone(cfg.Env), "opencode", "run", "--standalone", "--session", s.ID, "--model", "pystino/mock-model", text)
+		want = append(want, text)
+	}
+	terminal("terminal two")
+	check()
+	terminal("terminal three")
+	want = append(want, "cerea four")
+	send("cerea four")
+	check()
 }

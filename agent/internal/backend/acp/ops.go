@@ -85,7 +85,8 @@ func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string)
 				if st.title == "" {
 					st.title = getStr(sm, "title")
 				}
-				if t, err := time.Parse(time.RFC3339, getStr(sm, "updatedAt")); err == nil && !st.active && !st.busy {
+				// A terminal's turn moves a session galopin holds too.
+				if t, exact := listedChange(sm); !t.IsZero() && !st.busy && (!st.active || exact && t.After(st.updatedAt)) {
 					st.updatedAt = t
 					if !st.loaded {
 						st.createdAt = t // the agent gives only the last activity
@@ -207,8 +208,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	st.mu.Lock()
 	st.loaded = true
 	st.active = true
-	st.wroteAt = time.Now()
-	b.writes.touch(id)
+	st.seenAt = time.Now()
 	st.title = opts.Title
 	st.modeID = curMode
 	st.modelID = curModel
@@ -427,9 +427,11 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		return fmt.Errorf("acp: a subagent's session cannot be prompted: it belongs to its parent's turn")
 	}
 	st.mu.Lock()
+	st.usedAt = time.Now() // keeps closeIfIdle off it
+	st.mu.Unlock()
+	b.forgetIfChanged(ctx, workspaceDir, st)
+	st.mu.Lock()
 	needOpen := !st.active && !st.busy
-	st.usedAt, st.wroteAt = time.Now(), time.Now() // keeps closeIfIdle off it
-	b.writes.touch(st.id)
 	st.mu.Unlock()
 	if needOpen {
 		if err := b.openSession(ctx, workspaceDir, st, false); err != nil {
@@ -544,7 +546,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	modelID := st.modelID
 	st.status = backend.StatusIdle
 	st.updatedAt = time.Now()
-	st.usedAt, st.wroteAt = st.updatedAt, st.updatedAt
+	st.usedAt, st.wroteAt, st.seenAt = st.updatedAt, st.updatedAt, st.updatedAt
 	b.writes.touch(st.id)
 
 	if msg.Error != nil {
@@ -701,8 +703,7 @@ func (b *Backend) Cancel(ctx context.Context, workspaceDir, sessionID string) er
 func (b *Backend) openIfClosed(ctx context.Context, workspaceDir string, st *sessionState) error {
 	st.mu.Lock()
 	closed := !st.active && !st.busy && st.parentID == ""
-	st.usedAt, st.wroteAt = time.Now(), time.Now() // it is about to be set
-	b.writes.touch(st.id)
+	st.usedAt = time.Now() // it is about to be set
 	st.mu.Unlock()
 	if !closed {
 		return nil
@@ -1018,6 +1019,7 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	st.reread = false
 	return st.toTranscript(), nil
 }
 
@@ -1092,6 +1094,7 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		raw json.RawMessage
 		ep  backend.MCPEndpoint
 	)
+	asked := time.Now()
 	for attempt := 0; ; attempt++ {
 		st.mu.Lock()
 		if method == "session/load" {
@@ -1185,8 +1188,10 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	st.loaded = true
 	st.active, st.agentHolds = true, false
 	st.replayed = method == "session/load"
-	st.usedAt, st.wroteAt = time.Now(), time.Now()
-	b.writes.touch(st.id)
+	if st.replayed {
+		st.seenAt = asked // what was written while it loaded is read next time
+	}
+	st.usedAt = time.Now()
 	st.mu.Unlock()
 	b.adoptMCP(st, ep)
 	b.syncEffort(ctx, workspaceDir, st)

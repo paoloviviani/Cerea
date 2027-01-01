@@ -28,15 +28,16 @@ func isOpenElsewhere(err error) bool {
 	return errors.As(err, &re) && (re.Code == errOpenElsewhere || strings.Contains(strings.ToLower(re.Message), "already open"))
 }
 
-// listedUpdatedAt is when the agent says the session last changed, zero if it
-// does not say.
-func (b *Backend) listedUpdatedAt(ctx context.Context, workspaceDir, sessionID string) time.Time {
+// changed is when the agent's listing says a session last changed, zero if it
+// does not say. exact: it is the time of the last message (goose), which neither
+// opening a session nor setting its mode moves, as they move goose's updatedAt.
+func (b *Backend) changed(ctx context.Context, workspaceDir, sessionID string) (at time.Time, exact bool) {
 	b.infoMu.Lock()
 	canList := b.agentCaps.sessionList
 	b.infoMu.Unlock()
 	conn, err := b.currentConn()
 	if !canList || err != nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
 	cursor := ""
 	for page := 0; page < maxListPages; page++ {
@@ -49,19 +50,27 @@ func (b *Backend) listedUpdatedAt(ctx context.Context, workspaceDir, sessionID s
 		cancel()
 		var m map[string]any
 		if err != nil || json.Unmarshal(raw, &m) != nil {
-			return time.Time{}
+			return time.Time{}, false
 		}
 		for _, sm := range asMaps(getSlice(m, "sessions")) {
 			if getStr(sm, "sessionId", "id") == sessionID {
-				t, _ := time.Parse(time.RFC3339, getStr(sm, "updatedAt"))
-				return t
+				return listedChange(sm)
 			}
 		}
 		if cursor = getStr(m, "nextCursor"); cursor == "" {
 			break
 		}
 	}
-	return time.Time{}
+	return time.Time{}, false
+}
+
+// listedChange reads changed's answer from one entry of a listing.
+func listedChange(sm map[string]any) (at time.Time, exact bool) {
+	if t, err := time.Parse(time.RFC3339, getStr(getMap(sm, "_meta"), "lastMessageAt")); err == nil {
+		return t, true
+	}
+	t, _ := time.Parse(time.RFC3339, getStr(sm, "updatedAt"))
+	return t, false
 }
 
 // OpenElsewhere implements backend.ElsewhereChecker for an agent that takes no
@@ -83,8 +92,11 @@ func (b *Backend) OpenElsewhere(ctx context.Context, workspaceDir, sessionID str
 	if kept := b.writes.at(sessionID); kept.After(ours) {
 		ours = kept
 	}
-	at := b.listedUpdatedAt(ctx, workspaceDir, sessionID)
-	return !at.IsZero() && time.Since(at) < b.cfg.ElsewhereWindow && (ours.IsZero() || at.After(ours.Add(timeSlack)))
+	at, exact := b.changed(ctx, workspaceDir, sessionID)
+	if !exact && !ours.IsZero() {
+		ours = ours.Add(timeSlack)
+	}
+	return !at.IsZero() && time.Since(at) < b.cfg.ElsewhereWindow && (ours.IsZero() || at.After(ours))
 }
 
 // closeIdle lets go of the sessions unused for IdleClose, until ctx ends.
@@ -142,23 +154,64 @@ func (b *Backend) closeIfIdle(ctx context.Context, st *sessionState) {
 	st.mu.Unlock()
 }
 
-// forgetIfChanged drops the history held of a session closed for being idle
-// when a terminal has added to it since, so that it is read again.
-func (b *Backend) forgetIfChanged(ctx context.Context, workspaceDir string, st *sessionState) {
+// Changed implements backend.ChangeChecker.
+func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, _ func(string) bool) bool {
+	st, ok := b.reg.get(sessionID)
+	if !ok {
+		return false
+	}
+	b.forgetIfChanged(ctx, workspaceDir, st)
 	st.mu.Lock()
-	closed := st.closedAt
-	skip := st.active || st.busy || closed.IsZero() || !st.loaded
+	defer st.mu.Unlock()
+	return st.reread && !st.busy
+}
+
+// forgetIfChanged drops the history held of an idle session that a terminal has
+// added to since galopin last knew it whole, so that it is read again (goose
+// takes no lock; a session Vibe was made to let go of is free too).
+func (b *Backend) forgetIfChanged(ctx context.Context, workspaceDir string, st *sessionState) {
+	b.infoMu.Lock()
+	canLoad := b.agentCaps.loadSession
+	b.infoMu.Unlock()
+	idle := func() bool {
+		return st.parentID == "" && !st.busy && !st.draining && !st.rewinding && !st.replaying &&
+			len(st.queue) == 0 && len(st.pending) == 0
+	}
+	st.mu.Lock()
+	skip := !canLoad || !idle()
 	st.mu.Unlock()
 	if skip {
 		return
 	}
-	if at := b.listedUpdatedAt(ctx, workspaceDir, st.id); at.After(closed.Add(time.Second)) {
-		st.mu.Lock()
-		st.loaded, st.lateReplay = false, false
-		st.messages, st.todos = nil, nil
-		st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
-		st.mu.Unlock()
+	at, exact := b.changed(ctx, workspaceDir, st.id)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	known := st.createdAt
+	for _, t := range []time.Time{st.seenAt, st.closedAt} {
+		if t.After(known) {
+			known = t
+		}
 	}
+	if !exact {
+		known = known.Add(time.Second) // an agent's own writes just after ours
+	}
+	// One the agent holds is read again only where the time is a message's: Vibe
+	// locks what it holds, so nothing else can have written to it.
+	if !idle() || st.active && !exact || !at.After(known) {
+		return
+	}
+	st.reread = true
+	if !st.loaded && len(st.messages) == 0 {
+		return
+	}
+	if st.active {
+		// the agent may keep the servers a session it holds was given; and the
+		// reload must leave the session on its mode and model (restoreChoices)
+		st.active, st.agentHolds, st.closedAt = false, true, time.Now()
+	}
+	st.loaded, st.lateReplay = false, false
+	st.messages, st.todos = nil, nil
+	st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
 }
 
 // restoreChoices puts a session the agent opened again back on the mode and
@@ -183,4 +236,7 @@ func (b *Backend) restoreChoices(ctx context.Context, workspaceDir string, st *s
 	}
 }
 
-var _ backend.ElsewhereChecker = (*Backend)(nil)
+var (
+	_ backend.ElsewhereChecker = (*Backend)(nil)
+	_ backend.ChangeChecker    = (*Backend)(nil)
+)

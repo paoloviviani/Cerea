@@ -34,4 +34,25 @@ func (b *Backend) OpenElsewhere(ctx context.Context, _, sessionID string) bool {
 	return !ours
 }
 
-var _ backend.ElsewhereChecker = (*Backend)(nil)
+var (
+	_ backend.ElsewhereChecker = (*Backend)(nil)
+	_ backend.ChangeChecker    = (*Backend)(nil)
+)
+
+// Changed implements backend.ChangeChecker: another server of the shared
+// database writes no event here, so the newest answer it holds is looked for.
+func (b *Backend) Changed(ctx context.Context, _, sessionID string, held func(string) bool) bool {
+	if b.revertPoint(ctx, sessionID) != "" {
+		return false // the newest stored answers are the ones rolled back
+	}
+	msgs, _, err := b.messagesPage(ctx, sessionID, "desc", "", 10)
+	if err != nil {
+		return false
+	}
+	for _, m := range asMaps(msgs) {
+		if getStr(m, "type") == "assistant" {
+			return !held(getStr(m, "id"))
+		}
+	}
+	return false
+}

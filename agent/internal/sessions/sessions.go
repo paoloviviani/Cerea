@@ -789,6 +789,33 @@ func (m *Materializer) transcript(ctx context.Context, workspaceDir, sessionID s
 	return src.Transcript(ctx, workspaceDir, sessionID)
 }
 
+// Refresh reads again an idle session that its backend says another program
+// added to, before it is shown or continued: no event told of it.
+func (m *Materializer) Refresh(ctx context.Context, sessionID string) {
+	m.mu.Lock()
+	st, ok := m.sessions[sessionID]
+	if !ok || st.deleted || st.status == backend.StatusBusy || st.status == backend.StatusRetry || !st.seeded && len(st.messages) == 0 {
+		m.mu.Unlock() // a session nothing was read of yet is read when asked for
+		return
+	}
+	src, ok := m.sources[m.sourceLocked(sessionID)]
+	if !ok {
+		src = m.sources[m.first]
+	}
+	workspaceDir := st.workspaceDir
+	m.mu.Unlock()
+	checker, ok := src.(backend.ChangeChecker)
+	if !ok || !checker.Changed(ctx, workspaceDir, sessionID, func(id string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		msg, ok := st.messages[id]
+		return ok && msg.CompletedAt != nil
+	}) {
+		return
+	}
+	m.resync(ctx, workspaceDir, sessionID)
+}
+
 // applyFrom is ApplyBackendEvent for an event a source delivered: the session
 // is that source's, known before anything decides about the event.
 func (m *Materializer) applyFrom(ctx context.Context, source string, be backend.BackendEvent) {

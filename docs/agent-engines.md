@@ -82,6 +82,9 @@ goose can then lose one of the two answers. Vibe locks an open session: close it
 in the terminal first. Cerea lets go of a Vibe session a minute after its last
 use.
 
+What you did in the terminal shows in Cerea when you next open the session or send
+in it.
+
 ## Cerea's tools in a terminal
 
 **Add Cerea's tools**, in an agent's **⋯** menu, adds one entry, `cerea`, to the

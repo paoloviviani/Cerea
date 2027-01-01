@@ -1300,6 +1300,7 @@ func (mc *machine) opSessionSync(ctx context.Context, args json.RawMessage) (any
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
 	}
+	mc.refresh(ctx, a.SessionID)
 	res, err := mc.mat.Sync(ctx, a.SessionID, a.Epoch, a.AfterSeq)
 	if err != nil {
 		if errors.Is(err, sessions.ErrDeletedSession) {

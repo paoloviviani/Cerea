@@ -104,9 +104,14 @@ type sessionState struct {
 	// restart-orphaned session must be reopened before it can be prompted.
 	active bool
 	// usedAt is the last time the session was prompted, read or set, and wroteAt
-	// the last time that wrote to it; closedAt is set when it was closed for
+	// the last time a turn of ours wrote to it; closedAt is set when it was closed for
 	// being idle (elsewhere.go).
 	usedAt, wroteAt, closedAt time.Time
+	// seenAt is when the held history was last known to be all of it (read
+	// from the agent, or a turn of ours ended); reread is set when it was found
+	// not to be, until the history is handed out again.
+	seenAt time.Time
+	reread bool
 	// agentHolds is set when galopin dropped a session the agent process still holds
 	// (history.go trimReplays): its reload offers the same MCP endpoint, because the
 	// agent may ignore the servers of a session it has.

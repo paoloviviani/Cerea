@@ -109,3 +109,10 @@ func (e *OpenElsewhereError) Is(target error) bool { return target == ErrNotSent
 type ElsewhereChecker interface {
 	OpenElsewhere(ctx context.Context, workspaceDir, sessionID string) bool
 }
+
+// ChangeChecker is implemented by a backend whose sessions another program can
+// add to: whether the history handed out before is no longer all of a session.
+// held says the caller has a finished message of that id.
+type ChangeChecker interface {
+	Changed(ctx context.Context, workspaceDir, sessionID string, held func(messageID string) bool) bool
+}
