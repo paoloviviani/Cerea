@@ -141,3 +141,36 @@ func TestASavedApprovalIsKeptAndStillAsked(t *testing.T) {
 		t.Errorf("the user's approval is gone: %s", got)
 	}
 }
+
+// On the user's own setup their rules decide, so a call they allow runs unasked;
+// a session on Plan is still refused every change.
+func TestOwnSetupPlanRefusesWhatTheUsersRulesAllow(t *testing.T) {
+	r := newPermRig(t, permRigOpts{
+		userSetup: true,
+		file:      map[string]any{"edit": "allow", "bash": "allow"},
+		config:    map[string]any{"model": "pystino/mock-model"},
+	})
+	s := r.session("own", "build")
+	runs := func(name string) {
+		t.Helper()
+		ask, part, mark := r.try(s, name)
+		if ask != nil || refused(part) || !r.exists(name) {
+			t.Fatalf("%s: ask=%v part=%+v, want it run on the user's allow", name, ask, part)
+		}
+		r.idle(s, mark)
+	}
+	runs("before.txt")
+	r.setMode(s, "deny")
+	ask, part, mark := r.try(s, "plan.txt")
+	if ask != nil || !refused(part) || r.exists("plan.txt") {
+		t.Fatalf("write on Plan: ask=%v part=%+v, want it refused", ask, part)
+	}
+	r.idle(s, mark)
+	ask, part, mark = r.tryCall(s, "bash", map[string]any{"command": "touch plan-sh.txt", "description": "x"})
+	if ask != nil || !refused(part) || r.exists("plan-sh.txt") {
+		t.Fatalf("command on Plan: ask=%v part=%+v, want it refused", ask, part)
+	}
+	r.idle(s, mark)
+	r.setMode(s, "ask")
+	runs("after.txt")
+}
