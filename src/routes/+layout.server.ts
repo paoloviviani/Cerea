@@ -12,6 +12,7 @@
  */
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
 import { callerIdentity } from "#lib/server/admin.ts";
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import {
 	byokAllowedFor,
 	codeAgentsAllowedFor,
@@ -69,6 +70,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// sidebar's `/code` row reads it, and the route's guard re-checks it
 		// server-side rather than trusting the prop.
 		codeAgentsEnabled: codeAllowed,
+		// "Allow models outside Pystino" (ADR 0180): whether the Pair dialog may untick
+		// "Force Pystino models".
+		codeOwnModels: codeAllowed && (await ownModelsAllowed()),
 		// The /code file explorer's deployment switch (the route 404s anyway).
 		codeFilesEnabled: codeAllowed && codeFilesEnabled(),
 		// Saving from the /code editor: the deployment half (default on); the

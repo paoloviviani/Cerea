@@ -23,6 +23,7 @@ import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { PROMPT_MAY_HAVE_RUN, promptRows } from "#lib/server/code/promptAudit.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import { findOfferedModel, findProfileModel } from "#lib/utils/activeModel.ts";
 import { stopPassTiming } from "#lib/server/code/stopAgentWork.ts";
 import { refusePermission } from "#lib/server/code/relay/tickets.ts";
@@ -621,7 +622,10 @@ async function sessionModel(
 	// The one filter both finds the default and says what else there is: a model listed as usable is
 	// never one called not available. The user's default stands for a model on their account; a
 	// profile holds the computer's own id for any model it offers, the user's own providers included.
-	const usable = models.filter((m) => allowsModel(device, m) && (profile || isGatewayModel(m)));
+	const ownModels = await ownModelsAllowed();
+	const usable = models.filter(
+		(m) => allowsModel(device, m, ownModels) && (profile || isGatewayModel(m))
+	);
 	const offered = profile
 		? findProfileModel(usable, profile.model)
 		: findOfferedModel(usable, preferred ?? "");

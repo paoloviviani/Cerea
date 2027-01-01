@@ -63,12 +63,14 @@ export interface AgentReviewSettings {
 	/** "Model" for every new coding session: a gateway model id, or null for the computer's default. */
 	sessionStartModel: string | null;
 	updatedAt?: Date;
+	/** The deployment's document only: "Allow models outside Pystino" (ADR 0180). */
+	ownModels?: boolean;
 	/** Earlier deployment-level documents carried this; nothing reads it any more. */
 	testedFingerprint?: string | null;
 }
 
 /** One user's settings (collection `agentReviewUserSettings`, one per user). */
-export type UserAgentReviewSettings = Omit<AgentReviewSettings, "testedFingerprint"> & {
+export type UserAgentReviewSettings = Omit<AgentReviewSettings, "testedFingerprint" | "ownModels"> & {
 	_id?: import("mongodb").ObjectId;
 	userId: OwnerKey;
 };

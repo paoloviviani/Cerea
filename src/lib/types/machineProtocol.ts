@@ -1572,9 +1572,13 @@ export const welcomeFrameSchema = def(
 		 * families (§5) it serves. Absent on an older Cerea. */
 		features: z
 			.object({
-				machineCalls: z.array(z.string()),
+				/** Absent for a connectors computer, which makes no machine call. */
+				machineCalls: z.array(z.string()).optional(),
 				/** The browser pipe Cerea speaks (§10.9); only on the browser endpoint. */
 				browserPipe: z.number().optional(),
+				/** The administrator allows models outside Pystino (ADR 0180). Absent from an
+				 * older Cerea, and for a browser extension. */
+				ownModels: z.boolean().optional(),
 			})
 			.optional(),
 	})

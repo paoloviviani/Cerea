@@ -21,6 +21,7 @@ import {
 	type PromptSource,
 } from "#lib/server/code/messageOrigins.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import {
 	OpError,
@@ -114,7 +115,7 @@ export async function modelDrivable(
 	backend?: string
 ): Promise<{ ok: true } | { ok: false; reason: ModelRefusal }> {
 	if (isCustomModelId(modelId)) return { ok: false, reason: "policy" };
-	if (allowsModel(device, { id: modelId })) return { ok: true };
+	if (allowsModel(device, { id: modelId }, await ownModelsAllowed())) return { ok: true };
 	const offer = async (workspaceArgs: { workspaceId?: string }) =>
 		(await link.backendModels({ ...(backend ? { backend } : {}), ...workspaceArgs })).models;
 	let models;
