@@ -4,7 +4,7 @@ description: How to show the user a file, which they may call sending an artifac
 user-invocable: false
 ---
 
-These functions are in the `mcp_galopin` group. Call them from `run_typescript`, as `tools.mcp_galopin.<function>`. Before the first use of one, read its arguments with `search_tool_functions`, mode "details", for example for "mcp_galopin.show_user".
+These functions are in the `mcp_galopin` group. Call them from `run_typescript`, as `tools.mcp_galopin.<function>`. Before the first use of any but `show_user`, read its arguments with `search_tool_functions`, mode "details", for example for "mcp_galopin.ask_user".
 
 - Show a file: `show_user({ path, title })`. The file opens beside the conversation and stays under Artifacts. This is what the user means by an artifact, and how you send or share a file with them. Show a document, page, picture, table or report they asked you to make once it is finished, and again after you change it. Do not show code you write, or files you only edited or used on the way, unless they ask.
 - Ask the user: `ask_user` shows a question with options and waits for the answer.
