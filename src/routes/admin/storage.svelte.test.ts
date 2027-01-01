@@ -28,7 +28,7 @@ it("goes from Never expire to the wanted number of days in one confirmed save", 
 			return Response.json({
 				configurable: true,
 				retentionDays,
-				defaultDays: 30,
+				defaultDays: 90,
 				maxDays: 3650,
 				files: 4,
 				bytes: 4096,

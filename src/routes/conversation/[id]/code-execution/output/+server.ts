@@ -75,7 +75,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
  *
  * Conversation-scoped by construction: the store keys rows by conversationId
  * (no cross-conversation index exists), so the panel shows this chat's files,
- * persistent across reloads and devices for the 30-day retention window.
+ * persistent across reloads and devices for the retention period.
  */
 export const GET: RequestHandler = async ({ params, locals, url }) => {
 	if (!locals.user && !locals.sessionId) error(401, "Unauthorized");
