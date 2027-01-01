@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // rpcMessage is one line of ACP's wire format: JSON-RPC 2.0, newline
@@ -70,6 +71,9 @@ func (e *rpcError) Error() string {
 // the load call's own response arrives (they are lines the same reader saw
 // first).
 type rpcConn struct {
+	// since is when this process was started.
+	since time.Time
+
 	w   io.Writer
 	wMu sync.Mutex
 
@@ -90,6 +94,7 @@ func newRPCConn(w io.Writer, onRequest func(id json.RawMessage, method string, p
 		logf = func(string, ...any) {}
 	}
 	return &rpcConn{
+		since:     time.Now(),
 		w:         w,
 		pending:   map[string]chan rpcMessage{},
 		onRequest: onRequest,

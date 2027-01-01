@@ -260,3 +260,87 @@ func TestASessionThatRanAShellIsKeptOpen(t *testing.T) {
 		t.Fatal("a session with no shell was kept open")
 	}
 }
+
+// A turn is not run on another mode or model than the session had.
+func TestATurnIsRefusedWhenTheChoicesCannotBePutBack(t *testing.T) {
+	var at atomic.Int64
+	var failing atomic.Bool
+	b, fa := newTestBackendCfg(t, false, func(c *Config) { c.IdleClose = time.Minute }, func(fa *fakeAgent) {
+		listing("sess-1", &at)(fa)
+		next := fa.hook
+		fa.hook = func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
+			if method == "session/set_mode" && failing.Load() {
+				_ = fa.conn.respond(id, nil, &rpcError{Code: -32000, Message: "no"})
+				return true
+			}
+			return next != nil && next(fa, id, method, p)
+		}
+	})
+	ctx := context.Background()
+	s, err := b.CreateSession(ctx, "/w", backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := b.reg.get(s.ID)
+	st.mu.Lock()
+	st.modeID = "code"
+	st.mu.Unlock()
+	past(st)
+	b.closeIfIdle(ctx, st)
+	failing.Store(true)
+	for range 2 {
+		if err := b.Prompt(ctx, "/w", s.ID, backend.Prompt{Text: "x"}); err == nil {
+			t.Fatal("sent on the wrong mode")
+		}
+	}
+	if n := len(fa.called("session/prompt")); n != 0 {
+		t.Fatalf("%d prompts reached the agent", n)
+	}
+	failing.Store(false)
+	if err := b.Prompt(ctx, "/w", s.ID, backend.Prompt{Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A session another program holds is said so at once; one the process before
+// may still hold is waited for without keeping others from opening.
+func TestOnlyAClosingProcessOfOursIsWaitedFor(t *testing.T) {
+	old, window := openBusyDelays, openBusyWindow
+	openBusyDelays = []time.Duration{300 * time.Millisecond, 300 * time.Millisecond}
+	defer func() { openBusyDelays, openBusyWindow = old, window }()
+	b, fa := newBackend(t, func(fa *fakeAgent) {
+		fa.hook = func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
+			if method != "session/load" || p["sessionId"] != "held" {
+				return false
+			}
+			_ = fa.conn.respond(id, nil, &rpcError{Code: -31011, Message: "This session is open in another Vibe window."})
+			return true
+		}
+	})
+	ctx := context.Background()
+	waiting := make(chan struct{})
+	go func() {
+		defer close(waiting)
+		_, _ = b.Transcript(ctx, "/w", "held")
+	}()
+	for len(fa.called("session/load")) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	start := time.Now()
+	if _, err := b.Transcript(ctx, "/w", "free"); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 250*time.Millisecond {
+		t.Errorf("another session waited %s", took)
+	}
+	<-waiting
+	openBusyWindow = 0 // long after the start
+	before := len(fa.called("session/load"))
+	var locked *backend.OpenElsewhereError
+	if _, err := b.Transcript(ctx, "/w", "held"); !errors.As(err, &locked) {
+		t.Fatalf("held = %v", err)
+	}
+	if n := len(fa.called("session/load")) - before; n != 1 {
+		t.Errorf("%d loads, want 1", n)
+	}
+}

@@ -447,6 +447,10 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		if err := b.pinProvider(ctx, workspaceDir, st); err != nil {
 			return err
 		}
+		if err := b.restoreChoices(ctx, workspaceDir, st); err != nil {
+			b.cfg.Logf("acp: session %s: %v", sessionID, err)
+			return backend.NotSentError("This session could not be put back on the mode and model it had, so nothing was sent.")
+		}
 	}
 
 	st.mu.Lock()
@@ -1069,6 +1073,23 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sessionState, withHistory bool) error {
 	b.forgetIfChanged(ctx, workspaceDir, st)
 	now, opened, err := b.openSessionLocked(ctx, workspaceDir, st, withHistory)
+	// Another process holds the session (Vibe keeps a lock per open one). Just
+	// after ours started it is most likely the one before, still shutting down:
+	// waited for, without keeping other sessions from opening. Any other holder
+	// is not going away, and is said at once.
+	for attempt := 0; attempt < len(openBusyDelays); attempt++ {
+		var held *backend.OpenElsewhereError
+		if conn, cerr := b.currentConn(); !errors.As(err, &held) || cerr != nil || time.Since(conn.since) >= openBusyWindow {
+			break
+		}
+		b.cfg.Logf("acp: session %s is open in another process, retrying in %s", st.id, openBusyDelays[attempt])
+		select {
+		case <-time.After(openBusyDelays[attempt]):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		now, opened, err = b.openSessionLocked(ctx, workspaceDir, st, withHistory)
+	}
 	if err != nil || !opened {
 		return err
 	}
@@ -1077,7 +1098,13 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	if err := b.pinProvider(ctx, workspaceDir, st); err != nil {
 		b.cfg.Logf("acp: session %s: %v", st.id, err)
 	}
-	b.restoreChoices(ctx, workspaceDir, st, now)
+	st.mu.Lock()
+	st.openedOn = now
+	st.mu.Unlock()
+	// A turn checks again and is refused; reading is not.
+	if err := b.restoreChoices(ctx, workspaceDir, st); err != nil {
+		b.cfg.Logf("acp: session %s: %v", st.id, err)
+	}
 	return ctx.Err()
 }
 
@@ -1127,61 +1154,44 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		ep  backend.MCPEndpoint
 	)
 	asked := time.Now()
-	for attempt := 0; ; attempt++ {
-		st.mu.Lock()
-		if method == "session/load" {
-			// The replay rebuilds the transcript, so what is held is dropped first
-			// (a re-open after an agent restart would otherwise double it).
-			st.messages, st.todos = nil, nil
-			st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
-			st.replaying, st.replayRole, st.replaySeq, st.replayMsgID = true, "", 0, ""
-		}
-		var kept backend.MCPEndpoint
-		if st.agentHolds {
-			kept = st.mcp
-		}
-		st.mu.Unlock()
-		callCtx, cancel := context.WithTimeout(ctx, timeout)
-		var servers []any
-		if kept != nil && b.MCPCapable() {
-			// ep stays nil: the endpoint is already bound, and no failure here may revoke it
-			servers = mcpEntry(kept)
-		} else {
-			servers, ep = b.mcpServers()
-		}
-		params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir, "mcpServers": servers}
-		if len(b.cfg.SessionMeta) > 0 {
-			params["_meta"] = b.cfg.SessionMeta
-		}
-		raw, err = b.callOpen(callCtx, conn, method, workspaceDir, params)
-		cancel()
-		st.mu.Lock()
-		st.replaying = false
-		if err != nil && method == "session/load" {
-			// Part of a history is not shown as the history: the next read loads it again.
-			st.messages, st.todos = nil, nil
-			st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
-			if errors.Is(err, context.DeadlineExceeded) {
-				st.lateReplay = true
-			}
-		}
-		st.mu.Unlock()
-		if err == nil || !isOpenElsewhere(err) || attempt >= len(openBusyDelays) {
-			break
-		}
-		// Another process holds the session (Vibe keeps a lock per open session: the
-		// previous agent process, still shutting down after a restart of galopin). It
-		// is gone within seconds; a load that waits for it beats an error the user sees.
-		if ep != nil {
-			ep.Revoke()
-		}
-		b.cfg.Logf("acp: %s %s: the session is open in another process, retrying in %s", method, sessionID, openBusyDelays[attempt])
-		select {
-		case <-time.After(openBusyDelays[attempt]):
-		case <-ctx.Done():
-			return cfg, false, ctx.Err()
+	st.mu.Lock()
+	if method == "session/load" {
+		// The replay rebuilds the transcript, so what is held is dropped first
+		// (a re-open after an agent restart would otherwise double it).
+		st.messages, st.todos = nil, nil
+		st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
+		st.replaying, st.replayRole, st.replaySeq, st.replayMsgID = true, "", 0, ""
+	}
+	var kept backend.MCPEndpoint
+	if st.agentHolds {
+		kept = st.mcp
+	}
+	st.mu.Unlock()
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	var servers []any
+	if kept != nil && b.MCPCapable() {
+		// ep stays nil: the endpoint is already bound, and no failure here may revoke it
+		servers = mcpEntry(kept)
+	} else {
+		servers, ep = b.mcpServers()
+	}
+	params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir, "mcpServers": servers}
+	if len(b.cfg.SessionMeta) > 0 {
+		params["_meta"] = b.cfg.SessionMeta
+	}
+	raw, err = b.callOpen(callCtx, conn, method, workspaceDir, params)
+	cancel()
+	st.mu.Lock()
+	st.replaying = false
+	if err != nil && method == "session/load" {
+		// Part of a history is not shown as the history: the next read loads it again.
+		st.messages, st.todos = nil, nil
+		st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
+		if errors.Is(err, context.DeadlineExceeded) {
+			st.lateReplay = true
 		}
 	}
+	st.mu.Unlock()
 	if err != nil {
 		switch {
 		case ep == nil:
@@ -1237,6 +1247,10 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	}
 	return cfg, true, caller.Err()
 }
+
+// openBusyWindow is how long after the agent's process started the one before it
+// may still hold a session.
+var openBusyWindow = 30 * time.Second
 
 // openBusyDelays are the waits between retries of a session/load or session/resume
 // that fails because another process holds the session (a variable for the tests).

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -216,25 +217,31 @@ func (b *Backend) forgetIfChanged(ctx context.Context, workspaceDir string, st *
 }
 
 // restoreChoices puts a session the agent opened again back on the mode and
-// model it had.
-func (b *Backend) restoreChoices(ctx context.Context, workspaceDir string, st *sessionState, now sessionConfig) {
+// model it had. Until it is, it is tried again.
+func (b *Backend) restoreChoices(ctx context.Context, workspaceDir string, st *sessionState) error {
 	st.mu.Lock()
-	mode, model, closed := st.modeID, st.modelID, st.closedAt
-	st.closedAt = time.Time{}
+	mode, model, closed, now := st.modeID, st.modelID, st.closedAt, st.openedOn
+	active := st.active
 	st.mu.Unlock()
-	if closed.IsZero() {
-		return
+	if closed.IsZero() || !active {
+		return nil
 	}
 	if mode != "" && mode != now.modeID && !b.modeHidden(mode) {
 		if _, err := b.SetMode(ctx, workspaceDir, st.id, mode); err != nil {
-			b.cfg.Logf("acp: putting session %s back on mode %s: %v", st.id, mode, err)
+			return fmt.Errorf("putting it back on mode %s: %w", mode, err)
 		}
 	}
 	if model != "" && model != now.modelID {
 		if _, err := b.SetModel(ctx, workspaceDir, st.id, model); err != nil {
-			b.cfg.Logf("acp: putting session %s back on model %s: %v", st.id, model, err)
+			return fmt.Errorf("putting it back on model %s: %w", model, err)
 		}
 	}
+	st.mu.Lock()
+	if st.closedAt.Equal(closed) {
+		st.closedAt = time.Time{}
+	}
+	st.mu.Unlock()
+	return nil
 }
 
 var (

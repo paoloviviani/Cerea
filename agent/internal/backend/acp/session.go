@@ -113,6 +113,8 @@ type sessionState struct {
 	// the last time a turn of ours wrote to it; closedAt is set when it was closed for
 	// being idle (elsewhere.go).
 	usedAt, wroteAt, closedAt time.Time
+	// openedOn is what the agent said it was on when last opened.
+	openedOn sessionConfig
 	// seenAt is when the held history was last known to be all of it (read
 	// from the agent, or a turn of ours ended); reread is set when it was found
 	// not to be, until the history is handed out again.
