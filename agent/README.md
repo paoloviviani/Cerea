@@ -436,6 +436,7 @@ To keep `run` up (start at login, restart if it stops), let galopin install it:
 ```sh
 galopin service install      # systemd user unit (Linux) or LaunchAgent (macOS)
 galopin service status
+galopin service restart
 galopin service uninstall
 galopin status               # service, terminal, LaunchAgent or container; how to stop it
 ```
@@ -458,7 +459,7 @@ loginctl enable-linger "$USER"     # keep it up while logged out
 
 The unit runs `~/.local/bin/galopin run` and does not restart after exit
 code 78 (the machine was revoked). After installing a new binary,
-`systemctl --user restart galopin`. Full flag reference, the same steps in
+`galopin service restart`. Full flag reference, the same steps in
 more detail, revocation and re-enrollment: `docs/galopin.md` at the
 Cerea repository root.
 

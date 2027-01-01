@@ -278,7 +278,7 @@ func TestLaunchAgainstAnOlderProxySaysToRestartIt(t *testing.T) {
 		},
 	} {
 		err := run()
-		if err == nil || !strings.Contains(err.Error(), "older galopin") || !strings.Contains(err.Error(), "systemctl --user restart galopin") || !strings.Contains(err.Error(), "galopin run") {
+		if err == nil || !strings.Contains(err.Error(), "older galopin") || !strings.Contains(err.Error(), "galopin service restart") || !strings.Contains(err.Error(), "galopin run") {
 			t.Errorf("%s: err = %v, want the restart-the-older-galopin message", name, err)
 		}
 	}

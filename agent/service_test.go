@@ -117,6 +117,24 @@ func TestServiceLinuxLifecycle(t *testing.T) {
 		t.Errorf("no linger hint:\n%s", out)
 	}
 
+	// Restart reads the unit again and changes nothing in it.
+	out.Reset()
+	if err := env.dispatch([]string{"restart"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := strings.TrimPrefix(readCalls(t, calls), c); strings.TrimSpace(c) != "systemctl --user daemon-reload\nsystemctl --user restart galopin.service" {
+		t.Errorf("restart called:\n%s", c)
+	}
+	if after, _ := os.ReadFile(env.unitPath()); string(after) != string(unit) || !strings.Contains(out.String(), "Restarted galopin") {
+		t.Errorf("restart said %q, unit:\n%s", out, after)
+	}
+	if err := env.dispatch([]string{"restart", "--machine-name", "x"}); err == nil {
+		t.Error("restart took flags")
+	}
+	if err := os.WriteFile(calls, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	// Re-install updates the unit and restarts.
 	out.Reset()
 	if err := env.dispatch([]string{"install"}); err != nil {
@@ -189,6 +207,15 @@ func TestServiceDarwinLifecycle(t *testing.T) {
 			t.Errorf("calls lack %q:\n%s", want, c)
 		}
 	}
+	if err := os.WriteFile(calls, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.dispatch([]string{"restart"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := readCalls(t, calls); strings.TrimSpace(c) != "launchctl kickstart -k gui/501/org.cerea.galopin" {
+		t.Errorf("restart called:\n%s", c)
+	}
 	// Re-install unloads what is loaded first.
 	if err := env.dispatch([]string{"install"}); err != nil {
 		t.Fatal(err)
@@ -244,5 +271,42 @@ func TestServiceRefusesWhileConnectorLaunchAgentPresent(t *testing.T) {
 	}
 	if _, statErr := os.Stat(e.plistPath()); statErr == nil {
 		t.Fatal("the galopin service was written despite the refusal")
+	}
+}
+
+// Without an installed service, restart says so, what to do, and touches nothing.
+func TestServiceRestartNotInstalled(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		if goos == "linux" && inContainer() {
+			continue
+		}
+		calls := fakeCtl(t, "no")
+		env, _ := testServiceEnv(t, goos)
+		err := env.dispatch([]string{"restart"})
+		if err == nil || !strings.Contains(err.Error(), "galopin service install") {
+			t.Errorf("%s: %v", goos, err)
+		}
+		if c := readCalls(t, calls); c != "" {
+			t.Errorf("%s: called:\n%s", goos, c)
+		}
+	}
+}
+
+// On macOS a service that is installed but not loaded is loaded, which starts it.
+func TestServiceRestartLoadsOnDarwin(t *testing.T) {
+	calls := fakeCtl(t, "no")
+	env, _ := testServiceEnv(t, "darwin")
+	if err := env.dispatch([]string{"install"}); err != nil {
+		t.Fatal(err)
+	}
+	launchctl := filepath.Join(filepath.Dir(calls), "launchctl")
+	if err := os.WriteFile(launchctl, []byte("#!/bin/sh\necho \"launchctl $*\" >> "+calls+"\n[ \"$1\" != kickstart ]\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.dispatch([]string{"restart"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := readCalls(t, calls); !strings.HasSuffix(strings.TrimSpace(c), "launchctl bootstrap gui/501 "+env.plistPath()) {
+		t.Errorf("calls:\n%s", c)
 	}
 }

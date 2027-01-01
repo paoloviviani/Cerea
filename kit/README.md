@@ -1603,7 +1603,7 @@ the last 7 days; the machine's own link to the chat is not affected.
 running as a systemd user unit, on macOS as a LaunchAgent (both files ship in
 `agent/packaging/`; the steps are in
 [Keeping it running](https://paoloviviani.github.io/Cerea/docs/galopin/#keeping-it-running)).
-After re-running the install line, `systemctl --user restart galopin` starts
+After re-running the install line, `galopin service restart` starts
 the new binary.
 
 ## Local connectors

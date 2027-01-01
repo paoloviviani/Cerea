@@ -203,7 +203,7 @@ workspaces, read only. What the assistant can do in these folders is in
 galopin](galopin.md)). A service does not read your shell profile: its `PATH` must include what the
 servers' commands need (`npx`, `uvx`), and every `${VAR}` an entry uses must be in the service's
 environment (on Linux, `Environment=` or an `EnvironmentFile=` with mode 0600). A changed
-environment needs a restart (`systemctl --user restart galopin`); edits to `mcp.json` do not.
+environment needs a restart (`galopin service restart`); edits to `mcp.json` do not.
 
 ## If something is off
 

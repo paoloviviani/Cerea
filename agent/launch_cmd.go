@@ -596,7 +596,7 @@ func ensureProxyShim(creds *credentials, credsPath string, port int, logf func(s
 		case probeOurs:
 			return func() {}, nil, nil
 		case probeOlder:
-			return nil, nil, fmt.Errorf("the galopin proxy on port %d is an older galopin; restart it to finish the upgrade: 'systemctl --user restart galopin' (if it runs as the service), or stop it and re-run 'galopin run'", port)
+			return nil, nil, fmt.Errorf("the galopin proxy on port %d is an older galopin; restart it to finish the upgrade: 'galopin service restart' (if it runs as the service), or stop it and re-run 'galopin run'", port)
 		}
 		return nil, nil, fmt.Errorf("port %d is in use and is not this machine's galopin proxy (%v); stop what holds it, or pass --port", port, listenErr)
 	}

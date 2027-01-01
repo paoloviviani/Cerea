@@ -308,6 +308,7 @@ restarts it if it stops. It is optional.
 ```sh
 galopin service install      # install, enable and start
 galopin service status       # running? starts at login? where is the log?
+galopin service restart      # stop and start again
 galopin service uninstall    # stop and remove
 galopin status               # how galopin runs here, and how to stop it
 ```
@@ -373,7 +374,7 @@ How it depends on your setup:
 | Docker                      | `docker pull` the new image and recreate the container          |
 
 Plain `curl ... | sh` (without `--upgrade`) only replaces the binary: restart
-galopin yourself afterwards (`systemctl --user restart galopin`).
+galopin yourself afterwards (`galopin service restart`).
 
 ## Sign-in problems
 

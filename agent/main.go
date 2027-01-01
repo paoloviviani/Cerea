@@ -59,7 +59,7 @@ Commands:
   reset     Return this machine's policy to the defaults (keeps credentials
             and the pairing with Cerea).
   service   Keep 'galopin run' going: start at login, restart if it stops
-            ('service install|uninstall|status').
+            ('service install|restart|uninstall|status').
   version   Print galopin's version.
   upgrade   Upgrade this galopin (and its engine) from the Cerea it is enrolled
             with, keeping enrollment and settings.
