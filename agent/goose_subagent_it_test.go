@@ -24,10 +24,7 @@ import (
 // that finished, and one whose turn the terminal never ended. Opened here,
 // neither goes back to that provider, asked for by the model or not.
 func TestGooseSubagentsFromATerminalStayThereIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	userHome, state, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "GOOSE_PATH_ROOT"} {
 		t.Setenv(v, "")

@@ -208,6 +208,10 @@
 		if (open) menuOpenId = id;
 		else if (menuOpenId === id) menuOpenId = null;
 	}
+	const ownModelsOff = (device: CodeDeviceView) =>
+		page.data.codeOwnModels === false &&
+		(device.policy?.ownModelsPaired === true || device.policy?.allowFreeModels === true);
+
 	/** A session that waits is on the page twice, and each row has a menu of its own. */
 	const sessionMenuId = (list: "waiting" | "workspace", deviceId: string, sessionId: string) =>
 		`${list}:${deviceId}:${sessionId}`;
@@ -387,6 +391,17 @@
 					<!-- The last read failed: any rows below are the last good ones. -->
 					<p class="mt-1 text-xs text-ink-faint" data-testid="computer-read-failed">
 						{m["code.start.unreachable"]()}
+					</p>
+				{/if}
+				{#if ownModelsOff(device)}
+					<!-- Paired to keep its own providers, which the administrator's switch holds back (ADR 0180). -->
+					<p class="mt-1.5 text-xs text-warn" data-testid="computer-own-models-off">
+						{m["code.agents.own_models_off"]()}
+						{#if page.data.gatewayIsAdmin === true}
+							<a class="underline" href="{base}/admin/agents#own-models"
+								>{m["code.agents.own_models_allow"]()}</a
+							>
+						{/if}
 					</p>
 				{/if}
 				{#if computer.reachable && !computer.connectorsOnly && !computer.revoked && device.machine?.capabilities?.agents}

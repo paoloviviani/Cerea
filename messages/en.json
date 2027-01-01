@@ -5403,6 +5403,8 @@
 	"code.agents.remove_message": "Sessions already started with it are not changed.",
 	"code.agents.remove_title": "Remove this profile",
 	"code.agents.rules": "Uses Cerea's settings, asks as you choose in each session",
+	"code.agents.own_models_off": "This computer's own providers and accounts are not used: models outside Pystino are off for everyone. Its choice is kept for when an administrator allows them.",
+	"code.agents.own_models_allow": "Allow them in Administration",
 	"code.agents.rules_own": "Uses your own settings, and asks only when they say so",
 	"code.agents.use_own": "Use my own settings",
 	"code.agents.use_cerea": "Use Cerea's settings",

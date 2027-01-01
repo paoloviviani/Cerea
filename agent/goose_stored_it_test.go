@@ -40,10 +40,7 @@ type storedRig struct {
 // newStoredRig has a terminal's provider that answers "SHELL:<n>" with the
 // command of that name, and "TASK:<n>" by delegating it.
 func newStoredRig(t *testing.T) *storedRig {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	r := &storedRig{t: t, provider: "ollama", bin: bin, home: t.TempDir(), ws: t.TempDir(), seen: map[string]bool{}, hang: make(chan struct{}, 8),
 		command: map[string]string{}, task: map[string]string{}, gatewayCase: map[string]string{}}
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "GOOSE_PATH_ROOT"} {

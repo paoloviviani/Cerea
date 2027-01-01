@@ -14,10 +14,7 @@ import (
 // galopin started in a project: goose does not start there, so the project's
 // hooks are not loaded into every session.
 func TestGooseDoesNotStartWhereGalopinDidIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "GOOSE_PATH_ROOT"} {
 		t.Setenv(v, "")
 	}

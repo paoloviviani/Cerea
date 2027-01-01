@@ -80,10 +80,7 @@ func delegating(t *testing.T, cases map[string]string) (url string, asked *atomi
 // A session made by the user's own goose on another provider, opened and prompted
 // here: nothing of the turn, or of what it delegates, reaches that provider.
 func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	userHome, state, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "GOOSE_PATH_ROOT"} {
 		t.Setenv(v, "")

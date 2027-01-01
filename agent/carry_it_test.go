@@ -17,10 +17,7 @@ import (
 // With the real goose: a store galopin kept apart is imported into the user's,
 // once, and kept.
 func TestGooseSessionsAreCarriedOverIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -138,10 +138,7 @@ func TestVibeSessionPassesBetweenTwoProgramsIT(t *testing.T) {
 // With the real goose, which takes no lock: our own turn does not count, one
 // `goose run` makes in the session does.
 func TestGooseSessionUsedInATerminalIsToldIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	userHome, root, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	for name, value := range map[string]string{"HOME": userHome, "XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "", "GOOSE_PATH_ROOT": ""} {
 		t.Setenv(name, value)
@@ -293,10 +290,7 @@ func passesBetween(t *testing.T, here *backendacp.Backend, ws string, terminal f
 // galopin holds is read when it is opened or prompted again, and opening it does
 // not pass for a turn of ours.
 func TestGooseTurnsOfATerminalAreReadAgainIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	userHome, root, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	for name, value := range map[string]string{"HOME": userHome, "XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "", "GOOSE_PATH_ROOT": ""} {
 		t.Setenv(name, value)

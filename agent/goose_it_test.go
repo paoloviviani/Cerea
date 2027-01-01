@@ -249,6 +249,20 @@ func useITGoose(t *testing.T) {
 	}
 }
 
+// itGoose is the goose a test starts itself: GALOPIN_GOOSE_BIN, or with
+// GALOPIN_GOOSE_IT=1 the one on PATH.
+func itGoose(t *testing.T) string {
+	t.Helper()
+	if os.Getenv("GALOPIN_GOOSE_IT") == "1" {
+		useITGoose(t)
+	}
+	bin := os.Getenv(gooseEnvOverride)
+	if bin == "" {
+		t.Skip("set GALOPIN_GOOSE_IT=1 with goose on PATH, or " + gooseEnvOverride + ", to run")
+	}
+	return bin
+}
+
 func mustGooseBin(t *testing.T) string {
 	t.Helper()
 	useITGoose(t)

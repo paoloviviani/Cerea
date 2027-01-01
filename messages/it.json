@@ -5470,6 +5470,8 @@
 	"code.agents.remove_message": "Le sessioni già avviate con questo profilo non cambiano.",
 	"code.agents.remove_title": "Rimuovi questo profilo",
 	"code.agents.rules": "Usa le impostazioni di Cerea, chiede come scegli in ogni sessione",
+	"code.agents.own_models_off": "I provider e gli account propri di questo computer non sono usati: i modelli esterni a Pystino sono disattivati per tutti. La scelta resta salvata per quando un amministratore li consentirà.",
+	"code.agents.own_models_allow": "Consentili in Amministrazione",
 	"code.agents.rules_own": "Usa le tue impostazioni, e chiede solo quando lo prevedono",
 	"code.agents.use_own": "Usa le mie impostazioni",
 	"code.agents.use_cerea": "Usa le impostazioni di Cerea",

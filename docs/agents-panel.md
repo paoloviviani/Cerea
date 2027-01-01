@@ -75,7 +75,9 @@ environment** (where your deployment offers it) and **New session**, then:
 
 Under **Agents and profiles**, each agent says whether it uses Cerea's settings or your own. Where your
 administrator allows models outside Pystino and the computer was paired for it, its **⋯** menu has
-**Use my own settings** and **Use Cerea's settings**.
+**Use my own settings** and **Use Cerea's settings**. While models outside Pystino are not allowed, a
+computer paired to keep its own providers says so, and uses them again as soon as they are, without
+pairing again.
 
 - **Cerea's settings:** your gateway's models (and the providers the computer was paired to keep), and it
   asks as you choose in each session.

@@ -91,10 +91,7 @@ func terminalRun(t *testing.T, dir string, env []string, program string, args ..
 // With the real goose: a terminal's run has the tools through the entry, and
 // galopin's session on the same settings is offered none of them.
 func TestGooseHasCereasToolsOnceIT(t *testing.T) {
-	bin := os.Getenv("GALOPIN_GOOSE_BIN")
-	if bin == "" {
-		t.Skip("set GALOPIN_GOOSE_BIN to run")
-	}
+	bin := itGoose(t)
 	_, state := usersHome(t)
 	usersEndpoint(t, state)
 	port, offered := toolsModel(t)
