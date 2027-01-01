@@ -104,6 +104,11 @@ const policy = z
 			.describe(
 				"The most a session may be allowed there, by permission; `*` is every one not named. Empty: no limit known."
 			),
+		ownModelsPaired: z
+			.boolean()
+			.describe(
+				"Paired to keep its own models, those outside Pystino. They are held back while `me.features.agentOwnModels` is false."
+			),
 	})
 	.meta({ id: "ComputerPolicy" });
 
@@ -138,8 +143,6 @@ const agentDetail = z
 				agentUpgrade: z.object({ inPlace: z.boolean(), reason: z.string() }).optional(),
 				agentRunMode: z.string().optional(),
 				upgradedVersion: z.string().optional(),
-				/** Paired to use models outside Pystino, whether or not that holds now. */
-				ownModelsPaired: z.boolean().optional(),
 			})
 			.optional()
 			.describe("Only for the web interface's own session. No part of the contract."),
