@@ -8,32 +8,59 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **galopin: agents know what an artifact is.** Asked to send a file as an artifact, an agent could answer that it has no way to do so. Mistral Vibe told its model only the name of galopin's tools group; a small skill in galopin's own Vibe home, `cerea-tools`, now says what the tools do (show a file, ask you, other sessions, schedules, connectors, documents). For every engine, the tool that shows a file now says that this is how to send an artifact. Update galopin on computers that run coding agents.
+
+## v0.108.0 — 2026-12-31
+
+Pins: Cerea `0.108.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.53.0`, other images unchanged.
+**To update from v0.107.0:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.108.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting. Pystino 0.53.0 runs two migrations (`0102` changes data, `0103` adds one column) when it starts. From an older version, read the notes of the versions in between too: v0.98.0 changes Pystino's database.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**Update galopin** on every computer that runs coding agents, right after Cerea (the **Computers** page offers the update; with the desktop app, update the app). Restart running cloud environments. If the sandbox host is a separate machine, update it too.
+**The first Python sandbox after an update** downloads its image (`cerea-sandbox-python`, about 220 MB) because `docker compose pull` does not fetch it. To avoid the wait, run `docker pull ghcr.io/paoloviviani/cerea-sandbox-python:0.108.0` after the update.
+**Going back to v0.107.0 takes a step first**, because Pystino 0.53.0 changed its database. Nothing is lost, except the stored copies of API keys if you turned that option on: the keys keep working. Before you put the v0.107.0 files back:
+
+```bash
+cd ~/cerea/kit
+docker compose stop gateway
+docker compose run --rm migrate alembic -c apps/gateway/alembic.ini downgrade 0101
+```
+
+Then put the v0.107.0 files back and run `docker compose pull && docker compose up -d`. Without that step Pystino 0.52.0 does not start on the new database. If a user was shown an API key again, their **Activity** on the **Users** page (and `GET /api/admin/identity-events`) does not load on Pystino 0.52.0.
+
+**Read these first. They change what users and administrators see:**
+- **Auto has one policy,** and the choices stored per kind of action no longer count. Without an approval model, commands and secrets come to the user, harmless listings too. File tools can still open credential files with no card, as with the old defaults.
+- **Edits to CI files run on Auto,** and writes into any `.git` folder ask. Agents reach the user's other computers with no card on Auto.
+- **Everyone gets the administrator's document reader.** Users who had chosen another one, a local reader included, now use it: administrators should check where it runs.
+- **Hidden values are stored with the answers for every user** (up to 500 per answer), and four settings are gone (how replies appear, paste text directly, showing hidden values, background access for schedules).
+- **Web search follows each billing group's own choice:** check the table on the console's **Web search** page after the update (see below).
+- **Computers need the new galopin.** **API revision 9:** `DELETE /api/v3/schedules/access` is gone.
+
 - **The administrator sets the document reader.** Users can no longer pick among the administrator's readers. Users and knowledge bases that had chosen another reader, a local one included, now use the default, so check where the default reader runs and that it handles scans. No database step, and files already read stay as they are.
 - **The default reader moved** from Administration → Knowledge to **Administration → Default reader**, under Models. Its value and `CHAT_OCR_MODEL` are unchanged, and it is there with knowledge off too.
 - **An administrator's own models are never a default.** A `my/` model can no longer be chosen as the default reader or the default search model, since it works only for its owner. A default reader already set to one is ignored.
 - **Read again.** In a knowledge base, a file that is ready can be read again with the default reader.
 - **API:** `GET /api/v3/document-readers` no longer lists the administrator's readers. Settings and knowledge bases answer no `documentReaderId` for a stored administrator's reader, and a request naming one is accepted as the default.
-- **galopin: its own files are refused in every file operation, and `@file` references in an ACP agent's command arguments are checked where they lead.** Update galopin on computers that run coding agents.
+- **galopin has two fixes.** Update galopin on computers that run coding agents.
 - **Fewer settings under Settings → Chats.** **How replies appear**, **Paste text directly** and **Show hidden values in the turn details** are gone. Replies always appear smoothly, and a long paste is always attached as a file, also for users who had chosen otherwise. **Vibration** is now under **Settings → Appearance**.
 - **Hidden values are now kept with each answer, for every user.** Where redaction hides values from the model, the turn details list them, and they are stored with the chat (up to 500 per answer, long ones shortened). Values from assistant instructions that you hide from users are left out. Values are still left out of Markdown and data exports. Administrators should know that this data is now stored for all users, not only those who had turned it on.
 - **Users can no longer stop background access for schedules.** **Background access for schedules** is gone from Settings, and scheduled chats run without any switch. Users who had stopped it have the access back. Their schedules that were switched off then stay off until they turn them on. No action needed, and no database step.
 - **The reviewer is now the approval model.** The model that judges agents' and tools' actions on **Auto** has this name everywhere, and its log is the **Approval model log**. **Never auto review requests** is now **Never use the approval model**. Only the names changed.
 - **Auto has one policy, and no choices per kind of action.** Editing files, web search and pages, agents and other tools run. With an approval model, it decides commands, access outside the project and secrets; without one, commands come to the user, and access outside the project follows the secret rules: a file tool may read or edit any file, password and key files included, and the user is asked when a secret would leave the computer. A repeated action comes to the user either way. Choices users had made per kind of action are gone and stored ones no longer count; no database step.
 - **What changes for users with an approval model.** Secrets used to come to the user and access outside the project followed the secret rules. Both now go to the approval model, which is then the only check on a secret leaving the computer.
-- **What changes for users without one.** Commands come to them, also for users who had set commands to run. If the approval model does not answer, commands and secrets come to the user; access outside the project by a file tool, with nothing secret in it, still runs by the secret rules. That needs an up-to-date galopin; with an older one it comes to the user.
+- **What changes for users without one.** Commands come to them, harmless listings (`ls`) included, also for users who had set commands to run. If the approval model does not answer, commands and secrets come to the user; access outside the project by a file tool, with nothing secret in it, still runs by the secret rules. That needs an up-to-date galopin; with an older one it comes to the user.
 - **The approval model has no settings of its own any more.** The acting threshold is fixed at 85% and a policy text a user had written is no longer used. The on/off switch is gone: choosing a model turns it on, **None** turns it off, and whoever had it off stays off. **Resources → For your agents → Approval model** holds the choice and says what Auto does.
 - **Changes to CI files run on Auto** with the editing tools, like any other edit. Changes to `.git`, to the agent's own configuration and repeated actions still come to the user, and on **Ask** an edit of a CI file still asks. Administrators should know that whoever can change a CI file can run code in the pipeline, and that this now needs no approval on Auto. It needs an up-to-date galopin: an older one still asks.
 - **Agents reaching the user's other computers** go ahead on Auto, with no approval, and the approval model no longer reads those messages. **Other computers** is now **Agent coordination permissions**; its switch is unchanged. On **Ask** each use still asks.
 - **Fewer cards for some.** Users who had web, other tools, agents, edits or access outside the project set to **You** no longer get those cards. A threshold set stricter than 85% no longer counts. Without an approval model, credential files opened by the file tools follow the secret rules, as they did by default before.
 - **More protected.** A write with the editing tools into the `.git` folder of any repository now asks on **Ask** and **Auto**, also in a safe directory such as `/tmp`, from a worktree into the main repository, or beside a path outside the project. Sessions on Auto in archived workspaces get the current rules too, and a session whose rules are out of date is brought up to date before a message is sent to it; if the rules cannot be updated, the message is not sent.
-- **Update galopin** for the rules above. An older galopin still runs some writes into `.git` outside the project, for example in `/tmp`, without asking.
+- **Update galopin** for the rules above: an older galopin does not apply all of them.
 - **API revision 9.** `showRedactionValues` left the settings, and `DELETE /api/v3/schedules/access` is removed (so is `DELETE /api/v2/user/schedule-grant`). Older clients that still send the removed settings are ignored. Saving `threshold`, `instructions` or `perClass` on `/api/v3/agents/auto-approval` no longer has an effect, `enabled: false` clears the model, and choosing a model turns the approval model on.
 - **Check this before and after updating: web search now follows each billing group's own choice.** Chats search with the backend of the user's billing group, set on the console's **Web search** page. A backend chosen in Cerea under **Administration** > **Web**, or in `WEB_SEARCH_MODEL`, is no longer used.
   - **Before updating** (the console is still the old one): open **Web search** and, under **Which backend each group searches through**, set a backend for every group that should search.
   - **After updating:** check the table **Who searches with what**. A group with exactly one granted backend and none chosen gets it by itself. A group with several and none chosen is **Off**.
   - A group that is **Off** has no web search in chats, including users with only a personal grant to a backend.
   - Remove `WEB_SEARCH_MODEL` from `.env` if it is set.
-  - This needs the Pystino release after 0.52.0, which this release pins.
+  - This needs Pystino 0.53.0, which this release pins.
 - **Connectors are two pages in Resources.** **Remote connectors** and **Local connectors** (the computers and their connectors) each have their own page. Old links still work. A user without local connectors no longer sees that part, or a message about it.
 - **Sign-ins to connectors come back to their page**, with the result shown, also when a sign-in to a remote connector fails.
 - **New session has the terminal icon**, so it is not taken for a new chat.
