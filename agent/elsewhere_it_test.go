@@ -77,7 +77,7 @@ func TestVibeSessionPassesBetweenTwoProgramsIT(t *testing.T) {
 	if bin == "" {
 		t.Skip("set GALOPIN_VIBE_BIN to run")
 	}
-	userHome, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
+	userHome, home, ws := vibeTempDir(t), vibeTempDir(t), t.TempDir()
 	t.Setenv("HOME", userHome)
 	t.Setenv("VIBE_HOME", "")
 	creds := &credentials{ShimPort: sayDone(t), ShimSecret: "s"}
@@ -321,7 +321,7 @@ func TestVibeTurnsOfATerminalAreReadAgainIT(t *testing.T) {
 	if bin == "" {
 		t.Skip("set GALOPIN_VIBE_BIN to run")
 	}
-	userHome, ws := t.TempDir(), t.TempDir()
+	userHome, ws := vibeTempDir(t), t.TempDir()
 	t.Setenv("HOME", userHome)
 	t.Setenv("VIBE_HOME", "")
 	port, _ := toolsModel(t)

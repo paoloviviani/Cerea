@@ -13,7 +13,7 @@ import (
 
 // usersHome is a home with none of the agents' settings.
 func usersHome(t *testing.T) (home, state string) {
-	home, state = t.TempDir(), t.TempDir()
+	home, state = vibeTempDir(t), t.TempDir()
 	t.Setenv("HOME", home)
 	for _, name := range []string{"XDG_CONFIG_HOME", "VIBE_HOME", "GOOSE_PATH_ROOT"} {
 		t.Setenv(name, "")

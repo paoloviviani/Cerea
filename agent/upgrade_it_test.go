@@ -42,7 +42,7 @@ func TestUpgradeOfAPairedComputerIT(t *testing.T) {
 }
 
 func upgradeOne(t *testing.T, prev, now, tmp, engine string) {
-	root := t.TempDir()
+	root := vibeTempDir(t)
 	env := []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + tmp,
 		"GALOPIN_GOOSE_BIN=" + os.Getenv(gooseEnvOverride), "GALOPIN_VIBE_BIN=" + os.Getenv("GALOPIN_VIBE_BIN")}
 	for name, dir := range map[string]string{"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
