@@ -43,7 +43,7 @@
 	} from "#lib/codeApi.ts";
 	import { hasCustomAgents, inUnusualMode, isStepMode, usualMode } from "#lib/utils/engineModes.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
-	import { backendOf } from "#lib/utils/computerAgents.ts";
+	import { backendOf, planOffered } from "#lib/utils/computerAgents.ts";
 	import { engineLabel } from "#lib/utils/engineLabel.ts";
 	import type {
 		CodeAgentSession,
@@ -235,6 +235,19 @@
 					(sessionsRead ? (agents[0] ?? "") : ""))
 	);
 	const engine = $derived(provider || backendOf(device)?.id);
+	/** The permission steps: Plan is left out for an agent that cannot be held to it, unless it
+	 * is what the schedule holds now. */
+	const planChoices = $derived(
+		(
+			[
+				["deny", m["code.permission_mode.plan"]()],
+				["ask", m["code.permission_mode.ask"]()],
+				["allow", thirdLabel],
+			] as const
+		).filter(
+			([step]) => step !== "deny" || permissionMode === "deny" || planOffered(device, engine)
+		)
+	);
 	/** The mode menu is for the user's own opencode agents. On other engines it shows only for a
 	 * mode that is not the usual one. */
 	const ownModes = $derived(modes.filter((x) => !isStepMode(x.id)));
@@ -955,7 +968,7 @@
 			<div class="mt-4">
 				<span class={s.LABEL} id="sched-perm-label">{m["code.schedule_editor.permission"]()}</span>
 				<div class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="sched-perm-label">
-					{#each [["deny", m["code.permission_mode.plan"]()], ["ask", m["code.permission_mode.ask"]()], ["allow", thirdLabel]] as const as [value, label] (value)}
+					{#each planChoices as [value, label] (value)}
 						<button
 							type="button"
 							role="radio"

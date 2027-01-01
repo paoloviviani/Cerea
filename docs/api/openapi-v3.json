@@ -46209,6 +46209,10 @@
 						"type": "boolean",
 						"description": "A thinking effort can be set."
 					},
+					"plan": {
+						"type": "boolean",
+						"description": "A session can be held to Plan."
+					},
 					"steer": {
 						"type": "boolean",
 						"description": "A message sent during a turn joins it."
@@ -46233,6 +46237,7 @@
 					"unrevert",
 					"fork",
 					"efforts",
+					"plan",
 					"steer",
 					"queue",
 					"showUser"

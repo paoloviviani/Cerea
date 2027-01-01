@@ -11,7 +11,7 @@
 		"error": {
 			"code": "open_elsewhere",
 			"message": "This session may be open in a terminal.",
-			"data": {
+			"details": {
 				"force": true,
 				"agent": "opencode"
 			}

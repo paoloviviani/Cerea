@@ -39,6 +39,7 @@
 					"unrevert": true,
 					"fork": false,
 					"efforts": true,
+					"plan": true,
 					"commands": true,
 					"toolImages": true,
 					"agentTools": true,

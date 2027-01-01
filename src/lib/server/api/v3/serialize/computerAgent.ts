@@ -87,6 +87,7 @@ function engine(backend: Backend, index: number): Detail["engines"][number] {
 			unrevert: c.unrevert ?? c.revert === true,
 			fork: c.fork === true,
 			efforts: c.efforts === true,
+			plan: c.plan !== false,
 			steer: c.steer === true,
 			queue: c.queue === true,
 			showUser: c.showUser === true,

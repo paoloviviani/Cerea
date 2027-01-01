@@ -24,6 +24,7 @@
 	person's message back, and the stream is the transcript's source of truth.
 -->
 <script lang="ts">
+	import { planOffered } from "#lib/utils/computerAgents.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { setContext, untrack } from "svelte";
 	import { replyOutcome } from "#lib/utils/permissionReply.ts";
@@ -610,6 +611,12 @@
 			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
 		return Boolean(caps?.efforts);
 	});
+	let planSupported = $derived(
+		planOffered(
+			codeDeviceList.devices.find((d) => d.id === deviceId),
+			agent?.provider
+		)
+	);
 	/** The `/` menu's capability gates: compact and rollback exist only for a
 	 * backend that reports them (the same word ContextMeter's "Compact now"
 	 * and the transcript's retry read). */
@@ -2280,6 +2287,7 @@
 					{lastCompaction}
 					{usageSupported}
 					{effortsSupported}
+					{planSupported}
 					{compactSupported}
 					{revertSupported}
 					{unrevertSupported}

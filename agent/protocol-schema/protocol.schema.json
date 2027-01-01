@@ -94,6 +94,9 @@
 						"efforts": {
 							"type": "boolean"
 						},
+						"plan": {
+							"type": "boolean"
+						},
 						"toolImages": {
 							"type": "boolean"
 						},
@@ -2675,13 +2678,6 @@
 									"type": "string"
 								},
 								"details": {
-									"type": "object",
-									"propertyNames": {
-										"type": "string"
-									},
-									"additionalProperties": {}
-								},
-								"data": {
 									"type": "object",
 									"propertyNames": {
 										"type": "string"

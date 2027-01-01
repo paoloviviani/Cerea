@@ -67,6 +67,7 @@ function mount(
 		modes?: Array<{ id: string; label: string; description: string }> | null;
 		onchanged?: () => void;
 		onpermissionchanged?: () => void;
+		planSupported?: boolean;
 	} = {}
 ) {
 	return renderWithApp(AgentComposer, {
@@ -96,6 +97,12 @@ beforeEach(async () => {
 });
 
 describe("the permission selector", () => {
+	it("does not offer Plan for an agent that cannot be held to it", async () => {
+		const screen = await mount(session(), { planSupported: false });
+		await expect.element(segment(screen, "ask")).toBeInTheDocument();
+		await expect.element(segment(screen, "deny")).not.toBeInTheDocument();
+	});
+
 	it("is four segments, Plan · Ask · Auto · Allow, with the machine's word selected", async () => {
 		const screen = await mount(session({ permissionMode: "allow" }));
 		const group = screen.getByRole("radiogroup", { name: "Permission for this session" });

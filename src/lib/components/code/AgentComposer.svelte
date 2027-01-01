@@ -171,6 +171,8 @@
 		/** Whether this agent's backend takes a per-session thinking effort
 		 * (`hello` capability `efforts`); the effort pill needs it too. */
 		effortsSupported?: boolean;
+		/** false where the agent cannot be held to Plan. */
+		planSupported?: boolean;
 		/** Signals the parent to re-read the agent snapshot. The pill labels
 		 * are the snapshot's, so a switch is only claimed once the daemon has
 		 * confirmed it in a fresh read — the same discipline as the tree's
@@ -261,6 +263,7 @@
 		onnew,
 
 		effortsSupported = false,
+		planSupported = true,
 		compact = false,
 	}: Props = $props();
 
@@ -893,6 +896,12 @@
 			title: m["code.composer.allow_title"],
 		},
 	];
+	/** A session already on Plan keeps showing it. */
+	let permissionSteps = $derived(
+		PERMISSION_SEGMENTS.filter(
+			(x) => x.mode !== "deny" || planSupported || permissionMode === "deny"
+		)
+	);
 	const permissionStepLabel = $derived(
 		PERMISSION_SEGMENTS.find((x) => x.mode === permissionMode)?.label() ?? ""
 	);
@@ -1235,7 +1244,7 @@
 														value as (typeof PERMISSION_SEGMENTS)[number]["mode"]
 													)}
 											>
-												{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+												{#each permissionSteps as segment (segment.mode)}
 													<DropdownMenu.RadioItem
 														value={segment.mode}
 														class={menuItemClass}
@@ -1266,7 +1275,7 @@
 										: m["code.composer.permission_title"]()}
 									class="flex h-7 flex-none items-center rounded-lg bg-hover p-0.5 max-sm:h-8"
 								>
-									{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+									{#each permissionSteps as segment (segment.mode)}
 										<button
 											type="button"
 											role="radio"

@@ -749,8 +749,8 @@ const PYSTINO_ONLY_REFUSAL =
 
 /** The session is open in a terminal (ADR 0180 item 18): said in Cerea's words, which a chat or a
  * schedule reports as they are. Neither of them ever forces. */
-function openElsewhere(error: { details?: unknown; data?: unknown }): OpError {
-	const given = (error.data ?? error.details ?? {}) as { force?: unknown; agent?: unknown };
+function openElsewhere(error: { details?: unknown }): OpError {
+	const given = (error.details ?? {}) as { force?: unknown; agent?: unknown };
 	const force = given.force === true;
 	return new OpError(
 		"open_elsewhere",

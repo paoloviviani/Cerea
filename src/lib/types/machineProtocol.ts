@@ -640,6 +640,8 @@ export const backendSchema = def(
 			revertPreview: z.boolean().optional(),
 			/** A per-session thinking effort (session.setEffort). */
 			efforts: z.boolean().optional(),
+			/** false: Plan cannot be guaranteed for this agent, so it is not offered. */
+			plan: z.boolean().optional(),
 			/** Tool calls list their images on the part (`attachments`) and `session.attachment`
 			 * serves the bytes (§6/§7). */
 			toolImages: z.boolean().optional(),
@@ -1625,8 +1627,6 @@ export const resFrameSchema = def(
 				/** The error's optional `details` (§5): `files.write`'s `conflict` carries
 				 * `{revision}`, what is on disk now. */
 				details: z.record(z.string(), z.unknown()).optional(),
-				/** `open_elsewhere`'s `{force, agent}`, under either name. */
-				data: z.record(z.string(), z.unknown()).optional(),
 			}),
 		}),
 	])
