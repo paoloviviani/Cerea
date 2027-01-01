@@ -36,6 +36,7 @@
 	Sending twice against a slow machine would print twice.
 -->
 <script lang="ts">
+	import { isOpenElsewhere, unlessOpenElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { tick, untrack } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
@@ -554,16 +555,20 @@
 
 	async function executeBackendCommand(full: CodeCommand, args: string, wasPasted?: boolean) {
 		try {
-			await runAgentCommand(deviceId, agentId, {
-				name: full.name,
-				arguments: args,
-				...(wasPasted === undefined ? {} : { pasted: wasPasted }),
-				...(full.templateHash ? { templateHash: full.templateHash } : {}),
-			});
+			await unlessOpenElsewhere((force) =>
+				runAgentCommand(deviceId, agentId, {
+					name: full.name,
+					arguments: args,
+					...(wasPasted === undefined ? {} : { pasted: wasPasted }),
+					...(full.templateHash ? { templateHash: full.templateHash } : {}),
+					...(force ? { force } : {}),
+				})
+			);
 			// The template a refused run described may have changed since the
 			// menu was filled; re-read so the next open is current.
 			void refreshBackendCommands();
 		} catch (err) {
+			if (isOpenElsewhere(err)) return;
 			if (err instanceof CodeApiError && err.status === 409) {
 				errorToast.set(m["code.composer.command_changed"]());
 			} else if (err instanceof Error) {
@@ -603,9 +608,10 @@
 		switch (command.name) {
 			case "compact": {
 				try {
-					await compactAgent(deviceId, agentId);
+					await unlessOpenElsewhere((force) => compactAgent(deviceId, agentId, force));
 					onchanged();
 				} catch (err) {
+					if (isOpenElsewhere(err)) return true;
 					if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 						errorToast.set(m["code.composer.cannot_compact"]());
 					} else {

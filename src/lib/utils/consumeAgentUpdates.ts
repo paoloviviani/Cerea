@@ -77,6 +77,8 @@ export interface AgentConsumeContext {
 	onHistoryMeta?: (meta: { hasMore: boolean; before?: string }) => void;
 	/** A `streamNotice`: why the stream is waiting, or nothing once it is back. */
 	onStreamNotice?: (message: string | undefined) => void;
+	/** The session is open in a terminal and cannot be read here. */
+	onOpenElsewhere?: (message: string) => void;
 }
 
 /** The fields a transcript frame owns; `id`, `from` and the rest stay as they were. */
@@ -333,6 +335,10 @@ export async function consumeAgentUpdates(
 					if (messageId) ctx.onUserMessage?.(messageId);
 				}
 				if (update.turn) ctx.onTurnEvent();
+				break;
+			}
+			case "openElsewhere": {
+				ctx.onOpenElsewhere?.(update.message);
 				break;
 			}
 			case "streamNotice": {
