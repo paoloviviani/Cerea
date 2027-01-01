@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The assistant is told not to run Python only to print a note.** Some models ran `print("next: ...")` between steps; notes and plans now belong in the reply.
+
 ## v0.109.0 — 2027-01-01
 
 Pins: Cerea `0.109.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.53.0` (unchanged), other images unchanged.
