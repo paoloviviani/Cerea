@@ -149,7 +149,9 @@ func runToolsMCP(args []string) error {
 // inGalopinSession says an agent galopin started is what started this process:
 // by the mark in the environment, and where the agent does not pass that on (an
 // MCP client that hands its servers only a few variables), by the mark in an
-// ancestor's. A terminal opened from Cerea carries none.
+// ancestor's. A terminal opened from Cerea carries none. It keeps a session from
+// listing these tools next to its own; a process that wants to shed the marks
+// can, so nothing rests on it.
 func inGalopinSession() bool {
 	if os.Getenv(backend.SessionEnv) != "" {
 		return true

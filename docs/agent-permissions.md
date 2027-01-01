@@ -92,6 +92,9 @@ you a file and starting a subagent need no approval: the subagent's own actions 
   folder (`~/.vibe/skills`, or `skills` in your `VIBE_HOME`), like any other file outside the
   project. Files only: listing or searching those folders, changing them, running a command that
   names them and sending them off the computer stay refused.
+- **galopin's tools command.** A shell command naming `galopin tools-mcp` (the command an agent's own
+  settings start for Cerea's tools) is asked for on Ask and Auto, and comes to you rather than to the
+  approval model.
 - **A local deny.** The computer's owner can refuse a kind of action on that computer whatever the step:
   `galopin policy set --deny command` (or `edit`, `web`, `outside`, `secrets`, `agents`, `tools`),
   lifted with `--no-deny`. It can also be set with `enroll --deny`. It is never settable from Cerea.
