@@ -747,6 +747,20 @@ function startStopPass(state: ConnectionState): void {
 const PYSTINO_ONLY_REFUSAL =
 	"Your administrator allows only Pystino's models. Choose one of them for this session.";
 
+/** The session is open in a terminal (ADR 0180 item 18): said in Cerea's words, which a chat or a
+ * schedule reports as they are. Neither of them ever forces. */
+function openElsewhere(error: { details?: unknown; data?: unknown }): OpError {
+	const given = (error.data ?? error.details ?? {}) as { force?: unknown; agent?: unknown };
+	const force = given.force === true;
+	return new OpError(
+		"open_elsewhere",
+		force
+			? "This session may be open in a terminal."
+			: "This session is open in a terminal. Close it there, then try again.",
+		{ force, agent: typeof given.agent === "string" ? given.agent : "" }
+	);
+}
+
 /** A request that was never sent, so nothing was done (`linkLost` marks one that was). */
 const notConnected = (message: string) =>
 	new OpError("unavailable", message, { notConnected: true });
@@ -933,6 +947,7 @@ export class MachineLink {
 		text: string;
 		clientMessageId?: string;
 		attachments?: Array<{ type: "file"; mime: string; filename: string; url: string }>;
+		force?: boolean;
 	}): Promise<Record<string, never>> {
 		return this.autoMapFirst(args.sessionId)
 			.then(() => this.requirePystinoModel(args.sessionId))
@@ -1372,7 +1387,7 @@ export class MachineLink {
 	sessionUnrevert(args: { sessionId: string }): Promise<Record<string, never>> {
 		return this.rewrite("session.unrevert", args);
 	}
-	sessionCompact(args: { sessionId: string }): Promise<Record<string, never>> {
+	sessionCompact(args: { sessionId: string; force?: boolean }): Promise<Record<string, never>> {
 		return this.requirePystinoModel(args.sessionId).then(() => this.call("session.compact", args));
 	}
 	/** One image a tool part listed (§6 session.attachment): base64 `data`,
@@ -1398,6 +1413,12 @@ export class MachineLink {
 	/** Which agent sessions use when none is named; galopin says so again in a new hello. */
 	agentsSetDefault(args: { engine: string }): Promise<unknown> {
 		return this.call("agents.setDefault", args);
+	}
+	agentsSetSetup(args: { engine: string; setup: "cerea" | "own" }): Promise<unknown> {
+		return this.call("agents.setSetup", args);
+	}
+	agentsTools(args: { engine: string; install: boolean }): Promise<unknown> {
+		return this.call("agents.tools", args);
 	}
 	/** This machine's delegate profiles (PROTOCOL.md §6 "Delegate profiles",
 	 * capability `delegateProfiles`): `unsupported` from a galopin that predates it. */
@@ -1492,6 +1513,7 @@ export class MachineLink {
 		clientMessageId?: string;
 		attachments?: Array<{ type: "file"; mime: string; filename: string; url: string }>;
 		templateHash?: string;
+		force?: boolean;
 	}): Promise<Record<string, never>> {
 		return this.autoMapFirst(args.sessionId)
 			.then(() => this.requirePystinoModel(args.sessionId))
@@ -1831,6 +1853,7 @@ export function acceptMachineConnection(
 				clearTimeout(pending.timer);
 				state.pending.delete(frame.id);
 				if (frame.ok) pending.resolve(frame.result);
+				else if (frame.error.code === "open_elsewhere") pending.reject(openElsewhere(frame.error));
 				else
 					pending.reject(new OpError(frame.error.code, frame.error.message, frame.error.details));
 				return;

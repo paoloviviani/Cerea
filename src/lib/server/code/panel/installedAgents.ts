@@ -17,19 +17,41 @@ export async function listInstalledAgents(link: MachineLink) {
 	return parseMachineAgents(await callOp(() => link.agentsList())).map(item);
 }
 
-/** galopin checks that the agent is ready, and says the new default in the hello it then sends. */
-export async function setDefaultAgent(
-	{ event, link, deviceId }: { event: RequestEvent; link: MachineLink; deviceId: string },
-	engine: string
+type Where = { event: RequestEvent; link: MachineLink; deviceId: string };
+
+/** A change to one agent, audited as sent or refused; galopin answers the list after it. */
+async function change(
+	{ event, deviceId }: Where,
+	audit: { action: string; name: string },
+	send: () => Promise<unknown>
 ) {
-	const audit = { action: "agents.setDefault", deviceId, name: engine };
-	const withSignIn = { ...audit, appSignInId: event.locals.appSignIn?.id };
+	const row = { ...audit, deviceId, appSignInId: event.locals.appSignIn?.id };
 	try {
-		const set = await callOp(() => link.agentsSetDefault({ engine }));
-		await recordCodeAudit(event, { ...withSignIn, outcome: "sent" });
+		const set = await callOp(send);
+		await recordCodeAudit(event, { ...row, outcome: "sent" });
 		return parseMachineAgents(set).map(item);
 	} catch (err) {
-		await recordCodeAudit(event, { ...withSignIn, outcome: "refused" });
+		await recordCodeAudit(event, { ...row, outcome: "refused" });
 		throw err;
 	}
 }
+
+/** galopin checks that the agent is ready, and says the new default in the hello it then sends. */
+export const setDefaultAgent = (where: Where, engine: string) =>
+	change(where, { action: "agents.setDefault", name: engine }, () =>
+		where.link.agentsSetDefault({ engine })
+	);
+
+/** Whose settings the agent runs with (ADR 0180): it restarts, so it reads `starting` first. */
+export const setAgentSetup = (where: Where, engine: string, setup: "cerea" | "own") =>
+	change(where, { action: `agents.setSetup.${setup}`, name: engine }, () =>
+		where.link.agentsSetSetup({ engine, setup })
+	);
+
+/** Cerea's tools in the agent's own settings: the one write galopin makes there, on request. */
+export const setAgentTools = (where: Where, engine: string, install: boolean) =>
+	change(
+		where,
+		{ action: install ? "agents.tools.add" : "agents.tools.remove", name: engine },
+		() => where.link.agentsTools({ engine, install })
+	);

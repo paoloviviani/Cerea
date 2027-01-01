@@ -1,0 +1,20 @@
+{
+	"_meta": {
+		"spec": "§5 (res error), §6",
+		"direction": "M→C",
+		"errorCode": "open_elsewhere"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": false,
+		"error": {
+			"code": "open_elsewhere",
+			"message": "This session may be open in a terminal.",
+			"data": {
+				"force": true,
+				"agent": "opencode"
+			}
+		}
+	}
+}

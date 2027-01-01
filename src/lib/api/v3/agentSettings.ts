@@ -320,6 +320,20 @@ const installedAgents = z.object({
 				state: openEnum(["ready", "starting", "failed"]),
 				detail: z.string().optional().describe("One sentence for the user."),
 				skill: z.boolean().describe("The delegation skill is in place for it."),
+				setup: openEnum(["cerea", "own"])
+					.optional()
+					.describe(
+						"Whose settings it runs with: Cerea's, or the user's own. Absent from an older galopin."
+					),
+				canChangeSetup: z
+					.boolean()
+					.optional()
+					.describe("`PUT /agents/installed/setup` can move it."),
+				tools: openEnum(["installed", "missing", "conflict"])
+					.optional()
+					.describe(
+						"Cerea's tools in the agent's own settings, for the agent started in a terminal. `conflict`: an entry of that name is not ours. Absent: they cannot be offered."
+					),
 			})
 			.meta({ id: "InstalledAgent" })
 	),
@@ -349,9 +363,39 @@ export const setDefaultAgentEndpoint = defineEndpoint({
 	response: installedAgents,
 });
 
+export const setAgentSetupEndpoint = defineEndpoint({
+	...common,
+	name: "setAgentSetup",
+	method: "PUT",
+	path: "/api/v3/agents/installed/setup",
+	summary:
+		"Makes an agent run with Cerea's settings or the user's own, where its `canChangeSetup` is true. The agent restarts: its `state` is `starting` meanwhile. `conflict` while one of its sessions is working.",
+	body: z.object({
+		computerId,
+		engine: z.string().min(1).max(32),
+		setup: z.enum(["cerea", "own"]),
+	}),
+	errors: COMPUTER_CALL_ERRORS,
+	response: installedAgents,
+});
+
+export const setAgentToolsEndpoint = defineEndpoint({
+	...common,
+	name: "setAgentTools",
+	method: "PUT",
+	path: "/api/v3/agents/installed/tools",
+	summary:
+		"Adds Cerea's tools to an agent's own settings on the computer, or removes them, where its `tools` says `missing` or `installed`.",
+	body: z.object({ computerId, engine: z.string().min(1).max(32), install: z.boolean() }),
+	errors: COMPUTER_CALL_ERRORS,
+	response: installedAgents,
+});
+
 export const agentSettingsEndpoints: readonly Endpoint[] = [
 	listInstalledAgentsEndpoint,
 	setDefaultAgentEndpoint,
+	setAgentSetupEndpoint,
+	setAgentToolsEndpoint,
 	getAgentConnectorsEndpoint,
 	updateAgentConnectorsEndpoint,
 	getSessionConnectorsEndpoint,

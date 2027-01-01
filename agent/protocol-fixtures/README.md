@@ -26,7 +26,7 @@ travels the WebSocket. `_meta` says where it comes from:
 | `ops/`    | `<op>.req.json` and `<op>.res.json` for every op Cerea sends (plus `.req.<variant>` / `.res.<variant>`)                                                                                                             |
 | `events/` | event envelopes (`{"type":"event",...}`), one per event kind and part type, with child-session, null and minimal variants                                                                                           |
 | `calls/`  | machine calls: `schedule.*` and `connector.*` `call` and `callres` frames, the `caller` facts, the six `callres` error codes                                                                                        |
-| `errors/` | one `res` error frame per error code (`not_found`, `invalid`, `forbidden`, `unavailable`, `backend`, `unsupported`, `conflict`, `too_large`)                                                                        |
+| `errors/` | one `res` error frame per error code (`not_found`, `invalid`, `forbidden`, `unavailable`, `backend`, `unsupported`, `conflict`, `too_large`, `open_elsewhere`)                                                      |
 
 `session.setAutoAccept` and `session.setRules` are retired and
 answer `unsupported`.

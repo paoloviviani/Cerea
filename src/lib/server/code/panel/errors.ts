@@ -53,6 +53,8 @@ export function opRefusal(err: OpError): { status: number; message: string } & P
 				return answer(404, "not_supported_by_computer");
 			case "conflict":
 				return answer(409, "conflict");
+			case "open_elsewhere":
+				return answer(409, "open_elsewhere", err.message, err.details);
 			case "too_large":
 				return answer(413, "file_too_large");
 			default:
