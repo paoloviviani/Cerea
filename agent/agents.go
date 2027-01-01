@@ -60,7 +60,10 @@ type agentStatus struct {
 	state, detail, version string
 	skill                  bool
 	back                   runningBackend
-	tried                  time.Time
+	// gone is the stopped backend a failed restart left in the machine, which
+	// keeps its sessions from being taken for another agent's.
+	gone  runningBackend
+	tried time.Time
 	// warning is the detail it started with, which comes back when it recovers.
 	warning string
 	// absent: its program was not there, so it is tried again as soon as it is.
@@ -169,6 +172,9 @@ func (h *agentHost) isDown(b backend.Backend) bool {
 		if s.back != nil && backend.Backend(s.back) == b {
 			return s.state == agentFailed
 		}
+		if s.gone != nil && backend.Backend(s.gone) == b {
+			return true
+		}
 	}
 	return false
 }
@@ -178,7 +184,7 @@ func (h *agentHost) engineOf(b backend.Backend) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for engine, s := range h.status {
-		if s.back != nil && backend.Backend(s.back) == b {
+		if s.back != nil && backend.Backend(s.back) == b || s.gone != nil && backend.Backend(s.gone) == b {
 			return engine
 		}
 	}
@@ -340,7 +346,11 @@ func (h *agentHost) claim(f agentFound) bool {
 	if h.stopped || s != nil && (s.state != agentFailed || s.back != nil || soon()) {
 		return false
 	}
-	h.status[engine] = &agentStatus{state: agentStarting, tried: h.now(), setup: setupCerea}
+	next := &agentStatus{state: agentStarting, tried: h.now(), setup: setupCerea}
+	if s != nil {
+		next.gone = s.gone
+	}
+	h.status[engine] = next
 	h.starting.Add(1)
 	return true
 }
@@ -377,11 +387,14 @@ func (h *agentHost) run(ctx context.Context, f agentFound) runningBackend {
 		if detail == "" {
 			detail = agentName(f.engine) + " did not start. The galopin log on that computer says why."
 		}
+		if s.back != nil {
+			s.gone = s.back // stopped before this start
+		}
 		s.state, s.detail, s.absent, s.back = agentFailed, detail, len(f.cmd) == 0, nil
 		h.logf("warning: %s is not offered: %v", agentName(f.engine), err)
 		return nil
 	}
-	s.detail, s.warning, s.back, s.skill = detail, detail, back, skill
+	s.detail, s.warning, s.back, s.gone, s.skill = detail, detail, back, nil, skill
 	h.logf("%s started (backend %s %s)", agentName(f.engine), back.ID(), back.Version())
 	return back
 }
@@ -407,6 +420,9 @@ func (h *agentHost) offered(b backend.Backend) bool {
 	for _, s := range h.status {
 		if s.back != nil && backend.Backend(s.back) == b {
 			return s.state == agentReady
+		}
+		if s.gone != nil && backend.Backend(s.gone) == b {
+			return false
 		}
 	}
 	return true
@@ -457,12 +473,31 @@ func (h *agentHost) waitFirst(wait, run context.Context) runningBackend {
 	}
 }
 
+// pairedOnly is a host that looks for no other agent: the paired one is started
+// as the run started it, wherever its program is.
+func (h *agentHost) pairedOnly(start func(context.Context) (runningBackend, error)) {
+	h.find = func(engine string) (agentFound, bool) {
+		return agentFound{engine: engine, cmd: []string{engine}}, engine == h.paired
+	}
+	h.start = func(ctx context.Context, _ agentFound) (runningBackend, string, string, error) {
+		b, err := start(ctx)
+		if err != nil {
+			return nil, "", "", err
+		}
+		return b, b.Version(), "", nil
+	}
+}
+
 // startRest starts, in parallel and in the background, every agent found that is
 // not running: none of them delays or breaks the one that runs already, or the
 // caller. The group is done once these starts are.
 func (h *agentHost) startRest(ctx context.Context) *sync.WaitGroup {
 	batch := &sync.WaitGroup{}
-	for _, engine := range agentOrder {
+	engines := agentOrder
+	if !h.discovering {
+		engines = []string{h.paired}
+	}
+	for _, engine := range engines {
 		batch.Add(1)
 		go func() {
 			defer batch.Done()
@@ -631,7 +666,7 @@ func (h *agentHost) changeSetup(ctx context.Context, engine, setup string) (then
 	s := h.status[engine]
 	same := s.setup == setup && s.state == agentReady
 	if s.state == agentFailed {
-		s.tried, s.back = time.Time{}, nil // tried again at once
+		s.tried = time.Time{} // tried again at once
 		same = false
 	}
 	h.mu.Unlock()
@@ -728,9 +763,7 @@ func (h *agentHost) watch(ctx context.Context) {
 			h.restartDue(ctx)
 		case <-t.C:
 			h.checkHealth()
-			if h.discovering {
-				h.startRest(ctx)
-			}
+			h.startRest(ctx)
 		}
 	}
 }

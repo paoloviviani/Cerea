@@ -439,14 +439,10 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 			}
 		}
 	} else if back, err = startBackend(agentCtx, opts, stateDir, pol, live, logf); err == nil {
-		agents.start = func(ctx context.Context, _ agentFound) (runningBackend, string, string, error) {
+		agents.pairedOnly(func(ctx context.Context) (runningBackend, error) {
 			refreshAtStart(ctx, paired, opts, *creds, credsPath, pol, sh)
-			b, err := startBackend(ctx, opts, stateDir, pol, live, logf)
-			if err != nil {
-				return nil, "", "", err
-			}
-			return b, b.Version(), "", nil
-		}
+			return startBackend(ctx, opts, stateDir, pol, live, logf)
+		})
 		agents.adopt(paired, back)
 		logf("%s started (backend %s %s)", opts.backendKind, back.ID(), back.Version())
 	}
