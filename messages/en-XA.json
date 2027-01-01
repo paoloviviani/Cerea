@@ -1649,7 +1649,7 @@
 	"workspace.agents.threshold_detail": "[Áľľóŵś áń áćťíóń ŵȟéń ťȟé áþþŕóǚáľ ḿóďéľ íś áť ľéáśť ťȟíś śúŕé íť íś śáƒé áńď ŕóúťíńé ({min}–{max}%, ďéƒáúľť {value}%).]",
 	"workspace.agents.threshold_bad": "[Ťȟé ťȟŕéśȟóľď ḿúśť ƀé ƀéťŵééń {min}% áńď {max}%.]",
 	"workspace.agents.instructions": "[Þóľíćý]",
-	"workspace.agents.instructions_detail": "[Ŵȟáť ćóúńťś áś ŕóúťíńé óń ýóúŕ ćóḿþúťéŕ, íń þľáíń ŵóŕďś. Íť śíťś íńśíďé á ƒíẋéď þŕóḿþť ýóú ćáńńóť ćȟáńǧé.]",
+	"workspace.agents.instructions_detail": "[Ŵȟáť ćóúńťś áś ŕóúťíńé óń ýóúŕ ćóḿþúťéŕ, íń þľáíń ŵóŕďś. Ýóúŕ óŵń ťéẋť ŕéþľáćéś áľľ óƒ ťȟé ďéƒáúľť þóľíćý, áľśó ŵȟéŕé íť ŕéƒúśéś ťó śȟóŵ óŕ śéńď śéćŕéťś, śó śáý ŵȟáť ḿúśť ćóḿé ťó ýóú. Íť śíťś íńśíďé á ƒíẋéď þŕóḿþť ýóú ćáńńóť ćȟáńǧé.]",
 	"workspace.agents.instructions_default": "[Ďéƒáúľť þóľíćý]",
 	"workspace.agents.instructions_custom": "[Ćúśťóḿ þóľíćý]",
 	"workspace.agents.instructions_reset": "[Ŕéśéť ťó ďéƒáúľť]",

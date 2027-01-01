@@ -130,7 +130,8 @@ export async function getUserReviewSettings(userId: ObjectId): Promise<AgentRevi
 	const row = await findOwnedRow(collections.agentReviewUserSettings, userId);
 	if (row) return normalize(row);
 	const seed = normalize(await collections.agentReviewConfig.findOne({}));
-	if (seed.decisionModelId === null) return seed;
+	// Without a model its threshold and policy text are not the user's either.
+	if (seed.decisionModelId === null) return defaultSettings();
 	try {
 		const owner = await writeOwnerKey(userId);
 		await collections.agentReviewUserSettings.updateOne(

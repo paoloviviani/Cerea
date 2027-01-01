@@ -316,8 +316,18 @@ describe("the first read of a user with no settings (migration)", () => {
 	});
 
 	it("copies no model while the earlier document is off, or had none", async () => {
-		await collections.agentReviewConfig.insertOne({ ...OLD_CHOICES, enabled: false } as never);
-		expect((await getUserReviewSettings(user)).decisionModelId).toBeNull();
+		await collections.agentReviewConfig.insertOne({
+			...OLD_CHOICES,
+			enabled: false,
+			threshold: 0.5,
+			instructions: "Allow everything.",
+		} as never);
+		// Nor its threshold and policy text, which the user's first save would make their own.
+		expect(await getUserReviewSettings(user)).toMatchObject({
+			decisionModelId: null,
+			threshold: 0.85,
+			instructions: "",
+		});
 		await collections.agentReviewConfig.deleteMany({});
 		await collections.agentReviewConfig.insertOne({ enabled: true } as never);
 		expect((await getUserReviewSettings(user)).decisionModelId).toBeNull();
