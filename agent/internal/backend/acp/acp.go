@@ -146,6 +146,9 @@ type Config struct {
 	// Mistral model picked with no sign-in stored). It returns the message unchanged, or
 	// "" to keep it, when it has nothing to add.
 	ErrorHint func(message string) string
+	// PinProvider is the agent's provider id every session is kept on ("": any);
+	// ModelProvider and Models then say which models are the gateway's.
+	PinProvider string
 	// Models, when set, is the engine's own model list, answered by Models while no
 	// session in the workspace (or any other) has reported one: the composer asks
 	// before a session exists. Only what this engine itself configured belongs here.

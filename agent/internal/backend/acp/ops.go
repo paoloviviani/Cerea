@@ -212,6 +212,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	st.title = opts.Title
 	st.modeID = curMode
 	st.modelID = curModel
+	st.agentProvider, st.agentModel, st.pinnedOn = cfg.providerID, curModel, nil
 	st.modeConfigID, st.modelConfigID = cfg.modeConfigID, cfg.modelConfigID
 	st.effortConfigID, st.effortNow, st.effortValues = cfg.effortConfigID, cfg.effortID, cfg.effortValues
 	st.spawnedBy = opts.SpawnedBy
@@ -440,6 +441,15 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	}
 
 	st.mu.Lock()
+	idle := !st.busy && !st.rewinding && (fromQueue || !st.draining)
+	st.mu.Unlock()
+	if idle { // a held prompt is checked when it goes out
+		if err := b.pinProvider(ctx, workspaceDir, st); err != nil {
+			return err
+		}
+	}
+
+	st.mu.Lock()
 	hidden := b.modeHidden(st.modeID)
 	cur := st.modeID
 	st.mu.Unlock()
@@ -448,6 +458,9 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		st.mu.Lock()
 		st.modeID = now
 		st.mu.Unlock()
+		if b.cfg.PinProvider != "" && b.modeHidden(now) {
+			return backend.NotSentError("This session could not be put back in a mode that asks, so nothing was sent.")
+		}
 	}
 
 	st.mu.Lock()
@@ -816,7 +829,7 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 		}
 	}
 	st.mu.Lock()
-	st.modelID = modelID
+	st.modelID, st.agentModel = modelID, modelID
 	st.updatedAt = time.Now()
 	st.mu.Unlock()
 	if modelID != prev {
@@ -874,6 +887,14 @@ func (b *Backend) applyConfigResult(workspaceDir string, st *sessionState, raw j
 // applyConfig records a session's selectors from a configOptions list (an
 // answer or a config_option_update). Only selectors the list names change.
 func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg sessionConfig) {
+	st.mu.Lock()
+	if cfg.providerID != "" {
+		st.agentProvider = cfg.providerID
+	}
+	if cfg.modelConfigID != "" {
+		st.agentModel = cfg.modelID
+	}
+	st.mu.Unlock()
 	if cfg.effortConfigID != "" {
 		st.mu.Lock()
 		st.effortConfigID, st.effortNow, st.effortValues = cfg.effortConfigID, cfg.effortID, cfg.effortValues
@@ -894,7 +915,9 @@ func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg session
 	if cfg.modelConfigID != "" {
 		st.modelConfigID = cfg.modelConfigID
 		st.modelID = cfg.modelID
-		caps.models = cfg.models
+		if b.cfg.PinProvider == "" || cfg.providerID == "" || cfg.providerID == b.cfg.PinProvider {
+			caps.models = cfg.models // another provider's are not offered
+		}
 	}
 	st.mu.Unlock()
 	b.reg.setCaps(workspaceDir, caps)
@@ -939,6 +962,11 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 		optionID = findOptionByKind(pending.options, "allow_once")
 	case backend.DecisionAlways:
 		optionID = findOptionByKind(pending.options, "allow_always", "allow_once")
+		// goose keeps an "always" for good, and a delegation must go on asking:
+		// what it names is checked here.
+		if b.cfg.PinProvider != "" && isDelegation(pending.request.Title) {
+			optionID = findOptionByKind(pending.options, "allow_once")
+		}
 	case backend.DecisionReject:
 		optionID = findOptionByKind(pending.options, "reject_once", "reject_always")
 	}
@@ -1044,7 +1072,11 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	if err != nil || !opened {
 		return err
 	}
-	// Outside the lock: setting them is a call of its own.
+	// Outside the lock: setting them is a call of its own. The provider first: a
+	// model is chosen among its own. Reading a session is not refused, a turn is.
+	if err := b.pinProvider(ctx, workspaceDir, st); err != nil {
+		b.cfg.Logf("acp: session %s: %v", st.id, err)
+	}
 	b.restoreChoices(ctx, workspaceDir, st, now)
 	return ctx.Err()
 }
@@ -1172,8 +1204,13 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	if json.Unmarshal(raw, &m) == nil {
 		cfg = parseSessionConfig(m, b.cfg.ModelProvider)
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
-		b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
+		caps := workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models}
+		if b.cfg.PinProvider != "" && cfg.providerID != b.cfg.PinProvider {
+			caps.models = b.reg.ownCaps(workspaceDir).models
+		}
+		b.reg.setCaps(workspaceDir, caps)
 		st.mu.Lock()
+		st.agentProvider, st.agentModel, st.pinnedOn = cfg.providerID, cfg.modelID, nil
 		if st.modeID == "" || b.modeHidden(st.modeID) {
 			st.modeID = curMode
 		}

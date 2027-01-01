@@ -74,6 +74,14 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	// and no title): complete it before it is classified.
 	p.ToolCall = b.enrichAsk(st, p.ToolCall)
 
+	if b.otherProvider(p.ToolCall) {
+		b.cfg.Logf("acp: session %s: a delegation to another provider, a recipe or an agent file is not allowed under Cerea's settings", p.SessionID)
+		if conn, err := b.currentConn(); err == nil {
+			_ = conn.respond(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": findOptionByKind(p.Options, "reject_once", "reject_always")}}, nil)
+		}
+		return
+	}
+
 	localID := fmt.Sprintf("%s:perm:%s", p.SessionID, getStr(p.ToolCall, "toolCallId"))
 	meta := askMetadata(p.ToolCall)
 	req := backend.PermissionRequest{

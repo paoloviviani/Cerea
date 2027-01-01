@@ -18,7 +18,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +28,10 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"galopin/internal/backend"
+	"galopin/internal/fsutil"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -348,4 +353,32 @@ func gooseVersionOf(bin string) string {
 // startGooseBackend starts the ACP backend over `goose acp` (see startEngineBackend).
 func startGooseBackend(ctx context.Context, opts *runOptions, credsPath, stateDir string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
 	return startEngineBackend(ctx, gooseManifest, nil, credsPath, pol, protect, logf)
+}
+
+// askForDelegations takes back an "always" for goose's delegate tool in
+// galopin's goose: it would run unasked, and what a delegation names is only
+// checked on its ask (acp/pin.go).
+func askForDelegations(root string) error {
+	path := filepath.Join(root, "config", "permission.yaml")
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var doc map[string]map[string][]string
+	if err := yaml.Unmarshal(body, &doc); err != nil {
+		return err
+	}
+	allowed := doc["user"]["always_allow"]
+	kept := slices.DeleteFunc(slices.Clone(allowed), func(t string) bool { return t == "delegate" })
+	if len(kept) == len(allowed) {
+		return nil
+	}
+	doc["user"]["always_allow"] = kept
+	if body, err = yaml.Marshal(doc); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(path, body, 0o600)
 }

@@ -231,6 +231,7 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// provider is local, and the free-model gate refuses it.
 		cfg.ModelProvider = gooseModelProvider(home)
 		cfg.Models = func() []backend.Model { return gooseConfiguredModels(home) }
+		cfg.PinProvider = m.Wiring.ProviderID
 	case "vibe-config-toml":
 		// Only a model whose config.toml entry names galopin's proxy as its provider is
 		// a gateway model (engine list and session-reported models alike).
@@ -285,6 +286,9 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			// The sessions link must exist even if the config was written by an older run.
 			if err := linkGooseSessions(home); err != nil {
 				return err
+			}
+			if err := askForDelegations(home); err != nil {
+				return fmt.Errorf("making goose ask before it delegates: %w", err)
 			}
 			// Only a guard against a rare hang: goose runs without it.
 			if err := blockGooseModelCatalog(home); err != nil {

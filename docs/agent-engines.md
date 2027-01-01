@@ -161,6 +161,12 @@ extension show them. A turn you run in goose Desktop skips Cerea's rules and
 approval model log. On Cerea's settings, sessions cannot read your own goose
 settings.
 
+On Cerea's settings, a session started elsewhere uses the gateway's provider
+and one of Pystino's models when it runs from Cerea. goose may still ask the
+session's former provider for its list of models while it opens the session.
+goose's own delegation works for plain tasks; a delegation that names another
+provider, a recipe or an agent file is not run.
+
 ## Your own goose
 
 To use your gateway's models in **your** goose app, CLI or editor extension:

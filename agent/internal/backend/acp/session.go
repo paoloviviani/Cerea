@@ -58,6 +58,10 @@ type sessionState struct {
 	// session/set_mode|set_model form).
 	modeConfigID  string
 	modelConfigID string
+	// agentProvider and agentModel are what the agent last said it is on, and
+	// pinnedOn the process they were put on the gateway's under (pin.go).
+	agentProvider, agentModel string
+	pinnedOn                  *rpcConn
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
 	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// the person's choice ("" for the model's default): see efforts.go.

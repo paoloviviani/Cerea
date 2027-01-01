@@ -502,3 +502,24 @@ func TestGooseSetupNoConnectorsWithdrawsAnEarlierOptIn(t *testing.T) {
 		t.Errorf("local connectors still offered: %+v", lc)
 	}
 }
+
+// An "always" once given to goose's delegate tool would skip the ask its
+// provider is checked on.
+func TestGooseKeepsNoAlwaysForDelegations(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "config", "permission.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "user:\n  always_allow:\n  - developer__shell\n  - delegate\n  ask_before: []\n  never_allow: []\n")
+	if err := askForDelegations(root); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "delegate") || !strings.Contains(string(body), "developer__shell") {
+		t.Errorf("permission.yaml = %s", body)
+	}
+}

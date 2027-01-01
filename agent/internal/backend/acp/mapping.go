@@ -244,6 +244,7 @@ type sessionConfig struct {
 	models                      []backend.Model
 	modeID, modelID             string
 	modeConfigID, modelConfigID string
+	providerID                  string // goose's "provider" option
 	// effortConfigID is the thinking-level select option ("" when the agent has none):
 	// its id, the value it is on and the values it offers (ACP's own category is
 	// "thought_level"; Vibe says "thinking").
@@ -293,6 +294,8 @@ func parseSessionConfigOptions(m map[string]any) sessionConfig {
 			}
 		}
 		switch {
+		case id == "provider":
+			c.providerID = getStr(opt, "currentValue")
 		case (cat == "mode" || (cat == "" && id == "mode")) && !haveMode:
 			haveMode = true
 			c.modeConfigID, c.modeID = id, getStr(opt, "currentValue")
