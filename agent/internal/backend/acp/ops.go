@@ -1047,6 +1047,8 @@ func (b *Backend) RefreshModels(ctx context.Context, workspaceDir string, asked 
 			b.cfg.Logf("acp: the models of one folder were not read again: %v", err)
 		}
 	}
+	// A folder without a list of its own goes by the one asked about, not by the last one read.
+	b.reg.setLastCaps(workspaceDir)
 	return nil
 }
 
