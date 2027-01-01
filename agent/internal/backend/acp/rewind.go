@@ -639,7 +639,7 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	child.active, child.loaded = true, true
 	// its history is ours: not a terminal's, however recent
 	child.wroteAt, child.seenAt = time.Now(), time.Now()
-	b.writes.touch(id)
+	b.writes.Touch(id)
 	for _, e := range copied {
 		child.upsertMessage(e.Message)
 		for _, p := range e.Parts {

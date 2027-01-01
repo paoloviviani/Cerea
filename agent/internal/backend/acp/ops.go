@@ -499,7 +499,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	st.textSeen = false
 	st.reasoningSeen = false
 	st.busy = true
-	b.writes.turn(st.id, true)
+	b.writes.Turn(st.id, true)
 	st.status = backend.StatusBusy
 	userMsg := backend.Message{ID: userMsgID, Role: "user", CreatedAt: time.Now(), ClientMessageID: prompt.ClientMessageID}
 	// A command run marks its own message (PROTOCOL.md §6 session.command):
@@ -530,7 +530,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	if err != nil {
 		st.mu.Lock()
 		st.busy = false
-		b.writes.turn(st.id, false)
+		b.writes.Turn(st.id, false)
 		st.status = backend.StatusIdle
 		st.mu.Unlock()
 		b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})
@@ -552,7 +552,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	b.diffs.EndTurn(sessionID)
 	st.mu.Lock()
 	st.busy = false
-	b.writes.turn(st.id, false)
+	b.writes.Turn(st.id, false)
 	finished := b.finishChildrenLocked(st)
 	st.draining = len(st.queue) > 0
 	assistantMsgID := st.assistantMsgID
@@ -560,7 +560,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	st.status = backend.StatusIdle
 	st.updatedAt = time.Now()
 	st.usedAt, st.wroteAt, st.seenAt = st.updatedAt, st.updatedAt, st.updatedAt
-	b.writes.touch(st.id)
+	b.writes.Touch(st.id)
 
 	if msg.Error != nil {
 		// The reason stays with the turn's answer: an event alone is gone at the idle

@@ -89,7 +89,7 @@ func (b *Backend) OpenElsewhere(ctx context.Context, workspaceDir, sessionID str
 			return false // the turn is ours
 		}
 	}
-	if kept := b.writes.at(sessionID); kept.After(ours) {
+	if kept := b.writes.At(sessionID); kept.After(ours) {
 		ours = kept
 	}
 	at, exact := b.changed(ctx, workspaceDir, sessionID)

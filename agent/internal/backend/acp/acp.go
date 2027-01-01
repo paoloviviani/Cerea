@@ -248,7 +248,7 @@ type Backend struct {
 	reg *registry
 	// sels is galopin's own selector state per session (permissions.go).
 	sels   selectors
-	writes writes
+	writes backend.Writes
 	// tools is the MCP tool subsystem's state (tools.go).
 	tools toolState
 	// diffs is galopin's own record of what edit tool calls changed (diffs.go).
@@ -285,7 +285,7 @@ func New(cfg Config) *Backend {
 	}
 	b.sels.load(cfg.PlanPath, cfg.Logf)
 	if cfg.ElsewhereWindow > 0 && cfg.PlanPath != "" {
-		b.writes.load(cfg.PlanPath+".wrote", cfg.ElsewhereWindow, cfg.Logf)
+		b.writes.Load(cfg.PlanPath+".wrote", cfg.ElsewhereWindow+timeSlack, cfg.Logf)
 	}
 	return b
 }

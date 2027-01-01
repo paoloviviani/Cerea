@@ -46,3 +46,34 @@ func TestOpenElsewhere(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// A turn of ours that a restart of galopin cut short stays busy in the database:
+// it is not a terminal's. One begun there afterwards is.
+func TestOurOwnTurnAfterARestartIsNotElsewhere(t *testing.T) {
+	var busy int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/session/active" {
+			_, _ = io.WriteString(w, `{"data":{}}`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"id":"ses_1","time":{"busy":%d,"idle":0,"updated":%d}}}`, busy, busy)
+	}))
+	defer srv.Close()
+	state := t.TempDir()
+	start := func() *Backend {
+		b := fakeServerBackend(t, srv)
+		b2 := New(Config{Hostname: b.cfg.Hostname, Port: b.cfg.Port, Password: "x", StateDir: state})
+		return b2
+	}
+	busy = time.Now().UnixMilli()
+	start().translateEvent("/w", "session.status", map[string]any{"sessionID": "ses_1", "status": map[string]any{"type": "busy"}})
+
+	again := start()
+	if again.OpenElsewhere(context.Background(), "/w", "ses_1") {
+		t.Error("our own turn reads as a terminal's")
+	}
+	busy = time.Now().Add(time.Second).UnixMilli()
+	if !again.OpenElsewhere(context.Background(), "/w", "ses_1") {
+		t.Error("a turn begun elsewhere since is not seen")
+	}
+}

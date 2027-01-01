@@ -1,7 +1,8 @@
-package acp
+package backend
 
 // When galopin last wrote each session, kept across restarts for an agent that
 // takes no lock: without it, its own turn of a minute ago reads as a terminal's.
+// ACP agents and opencode both use it.
 
 import (
 	"encoding/json"
@@ -19,7 +20,8 @@ type write struct {
 	Running bool      `json:"running,omitempty"`
 }
 
-type writes struct {
+// Writes is that record. The zero value, not loaded, keeps nothing.
+type Writes struct {
 	mu   sync.Mutex
 	m    map[string]write
 	path string // "" keeps nothing
@@ -27,10 +29,10 @@ type writes struct {
 	logf func(string, ...any)
 }
 
-// load reads what the last process wrote. A turn it left running ended with it,
+// Load reads what the last process wrote. A turn it left running ended with it,
 // so whatever the session holds by now is still ours.
-func (w *writes) load(path string, keep time.Duration, logf func(string, ...any)) {
-	w.path, w.keep, w.logf, w.m = path, keep+timeSlack, logf, map[string]write{}
+func (w *Writes) Load(path string, keep time.Duration, logf func(string, ...any)) {
+	w.path, w.keep, w.logf, w.m = path, keep, logf, map[string]write{}
 	if path == "" {
 		return
 	}
@@ -39,7 +41,7 @@ func (w *writes) load(path string, keep time.Duration, logf func(string, ...any)
 		err = json.Unmarshal(body, &w.m)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logf("acp: reading when sessions were last written: %v", err)
+		logf("reading when sessions were last written: %v", err)
 	}
 	if w.m == nil {
 		w.m = map[string]write{}
@@ -51,11 +53,11 @@ func (w *writes) load(path string, keep time.Duration, logf func(string, ...any)
 	}
 }
 
-// touch notes a write of a session now, and turn one of a turn that starts or ends.
-func (w *writes) touch(id string)         { w.note(id, nil) }
-func (w *writes) turn(id string, on bool) { w.note(id, &on) }
+// Touch notes a write of a session now, and Turn one of a turn that starts or ends.
+func (w *Writes) Touch(id string)         { w.note(id, nil) }
+func (w *Writes) Turn(id string, on bool) { w.note(id, &on) }
 
-func (w *writes) note(id string, running *bool) {
+func (w *Writes) note(id string, running *bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.path == "" {
@@ -78,11 +80,12 @@ func (w *writes) note(id string, running *bool) {
 		err = fsutil.WriteFileAtomic(w.path, body, 0o600)
 	}
 	if err != nil {
-		w.logf("acp: keeping when sessions were last written: %v", err)
+		w.logf("keeping when sessions were last written: %v", err)
 	}
 }
 
-func (w *writes) at(id string) time.Time {
+// At is when the session was last written, zero when nothing is held.
+func (w *Writes) At(id string) time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.m[id].At

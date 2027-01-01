@@ -147,6 +147,8 @@ type Backend struct {
 	// diffs is galopin's own record of edits, the fallback beside opencode's
 	// session diff (diffs.go).
 	diffs *filediff.Tracker
+	// turns is when this server's turns ran, kept across restarts (elsewhere.go).
+	turns backend.Writes
 
 	client *http.Client
 	// longClient carries the calls that legitimately run long — today only
@@ -334,6 +336,9 @@ func New(cfg Config) *Backend {
 		sessionModel:     map[string]string{},
 		commandMarkers:   map[string]backend.MessageCommand{},
 		jobs:             jobState{jobs: map[string]shellJob{}, dirs: map[string]string{}, sent: map[string]backend.BackgroundWork{}},
+	}
+	if cfg.StateDir != "" {
+		b.turns.Load(filepath.Join(cfg.StateDir, "opencode-turns.json"), elsewhereRecent, cfg.Logf)
 	}
 	b.asm.isPreface = b.isPreface
 	b.port.Store(int32(cfg.Port))

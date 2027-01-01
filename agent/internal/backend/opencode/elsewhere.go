@@ -14,8 +14,8 @@ import (
 const elsewhereRecent = 10 * time.Minute
 
 // OpenElsewhere implements backend.ElsewhereChecker: the database says a turn is
-// running in the session (busy after idle, written to lately) and this server is
-// not the one running it.
+// running in the session (busy after idle, written to lately), this server is not
+// the one running it and it is not one of ours that a restart cut short.
 func (b *Backend) OpenElsewhere(ctx context.Context, _, sessionID string) bool {
 	var s map[string]any
 	if b.doData(ctx, http.MethodGet, "/api/session/"+url.PathEscape(sessionID), nil, &s) != nil {
@@ -24,6 +24,10 @@ func (b *Backend) OpenElsewhere(ctx context.Context, _, sessionID string) bool {
 	t := getMap(s, "time")
 	busy := getFloat(t, "busy")
 	if busy <= getFloat(t, "idle") || time.Since(millisToTime(max(busy, getFloat(t, "updated")))) > elsewhereRecent {
+		return false
+	}
+	// Our own turn, left busy by a server that ended under it.
+	if ours := b.turns.At(sessionID); !ours.IsZero() && !millisToTime(busy).After(ours) {
 		return false
 	}
 	var active map[string]any
@@ -55,4 +59,12 @@ func (b *Backend) Changed(ctx context.Context, _, sessionID string, held func(st
 		}
 	}
 	return false
+}
+
+// noteTurn records the turns this server runs, across restarts of galopin. An end
+// says nothing of a session no turn of ours was noted in.
+func (b *Backend) noteTurn(sessionID string, running bool) {
+	if running || !b.turns.At(sessionID).IsZero() {
+		b.turns.Turn(sessionID, running)
+	}
 }
