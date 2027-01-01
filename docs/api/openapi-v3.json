@@ -6954,7 +6954,7 @@
 													"maxLength": 256
 												},
 												"engine": {
-													"description": "The agent that runs it: `opencode`, `vibe` or `goose`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true.",
+													"description": "The agent that runs it: `opencode`, `vibe`, `goose` or `claude`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true.",
 													"type": "string",
 													"maxLength": 32
 												}
@@ -43847,7 +43847,7 @@
 						"type": "string"
 					},
 					"engine": {
-						"description": "Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin.",
+						"description": "Which agent it is: `opencode`, `vibe`, `goose` or `claude`. Absent on an older galopin.",
 						"type": "string"
 					},
 					"default": {
@@ -46166,7 +46166,7 @@
 						"type": "string"
 					},
 					"engine": {
-						"description": "Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin.",
+						"description": "Which agent it is: `opencode`, `vibe`, `goose` or `claude`. Absent on an older galopin.",
 						"type": "string"
 					},
 					"default": {
@@ -50225,7 +50225,7 @@
 				"properties": {
 					"engine": {
 						"type": "string",
-						"description": "`opencode`, `vibe` or `goose`."
+						"description": "`opencode`, `vibe`, `goose` or `claude`."
 					},
 					"name": {
 						"type": "string"

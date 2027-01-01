@@ -261,7 +261,7 @@ const profileEngine = z
 	.max(32)
 	.optional()
 	.describe(
-		"The agent that runs it: `opencode`, `vibe` or `goose`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true."
+		"The agent that runs it: `opencode`, `vibe`, `goose` or `claude`. Left out on writing, the stored one stays while the model is unchanged, else the computer's default of this moment is stored. Kept only by a computer whose `capabilities.agents` is true."
 	);
 
 const profiles = z.object({
@@ -312,7 +312,7 @@ const installedAgents = z.object({
 	items: z.array(
 		z
 			.object({
-				engine: z.string().describe("`opencode`, `vibe` or `goose`."),
+				engine: z.string().describe("`opencode`, `vibe`, `goose` or `claude`."),
 				name: z.string(),
 				engineId: z.string().optional().describe("Its id in `GET /agents/engines`, when it runs."),
 				version: z.string().optional(),

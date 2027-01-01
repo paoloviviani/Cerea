@@ -1,6 +1,6 @@
 <!--
 	The engine's small mark beside its name in the Agents panel: a pixel "M" for
-	Mistral Vibe, a plain terminal glyph for any other engine. Decorative (the
+	Mistral Vibe, a plain terminal glyph for any other engine (Claude Code included). Decorative (the
 	name is always next to it), so it is hidden from assistive technology.
 -->
 <script lang="ts">

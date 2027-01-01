@@ -105,6 +105,7 @@
 	"code.elsewhere.title": "Questa sessione potrebbe essere aperta in un terminale",
 	"code.elsewhere.opencode": "opencode ci sta ancora lavorando altrove. Se continui, due turni vengono eseguiti insieme.",
 	"code.elsewhere.goose": "goose l'ha modificata negli ultimi due minuti, fuori da Cerea. Se entrambi ci lavorano insieme, una risposta può andare persa.",
+	"code.elsewhere.claude": "Claude Code ha la sessione aperta su quel computer. Se vi lavorano entrambi insieme, si possono perdere dei turni.",
 	"code.elsewhere.other": "{agent} potrebbe starci lavorando lì.",
 	"code.elsewhere.continue": "Continua qui",
 	"code.elsewhere.ok": "OK",

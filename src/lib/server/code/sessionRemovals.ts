@@ -49,7 +49,7 @@ export const GIVE_UP_AFTER_MS = 24 * 60 * 60_000;
 /** How long any partial listing holds a delete: it may hide a session started on another agent. */
 const HIDDEN_CHILD_WAIT_MS = 20 * 60_000;
 /** Engines that never give a session id out again. */
-const NEVER_REUSE = new Set(["opencode", "vibe"]);
+const NEVER_REUSE = new Set(["opencode", "vibe", "acp:@agentclientprotocol/claude-agent-acp"]);
 
 const retryDelay = (attempts: number) =>
 	Math.min(RETRY_FIRST_MS * 2 ** Math.max(0, attempts - 1), RETRY_MAX_MS);

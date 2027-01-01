@@ -8,7 +8,7 @@
 	import Modal from "#lib/components/Modal.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import { openElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
-	import { engineLabel } from "#lib/utils/engineLabel.ts";
+	import { engineKey, engineLabel } from "#lib/utils/engineLabel.ts";
 
 	const question = $derived(openElsewhere.question);
 	// Left with the question open: nothing is sent.
@@ -17,6 +17,7 @@
 	function reason(agent: string): string {
 		if (agent === "opencode") return m["code.elsewhere.opencode"]();
 		if (agent === "goose") return m["code.elsewhere.goose"]();
+		if (engineKey(agent) === "claude") return m["code.elsewhere.claude"]();
 		return m["code.elsewhere.other"]({ agent: engineLabel(agent) ?? agent });
 	}
 </script>

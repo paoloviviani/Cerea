@@ -105,6 +105,7 @@
 	"code.elsewhere.title": "This session may be open in a terminal",
 	"code.elsewhere.opencode": "opencode is still working on it somewhere else. If you continue, two turns run at once.",
 	"code.elsewhere.goose": "goose changed it in the last two minutes, outside Cerea. If both work on it at once, one answer can be lost.",
+	"code.elsewhere.claude": "Claude Code has it open on that computer. If both work on it at once, turns can be lost.",
 	"code.elsewhere.other": "{agent} may be working on it there.",
 	"code.elsewhere.continue": "Continue here",
 	"code.elsewhere.ok": "OK",
