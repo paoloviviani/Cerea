@@ -138,6 +138,8 @@ const agentDetail = z
 				agentUpgrade: z.object({ inPlace: z.boolean(), reason: z.string() }).optional(),
 				agentRunMode: z.string().optional(),
 				upgradedVersion: z.string().optional(),
+				/** Paired to use models outside Pystino, whether or not that holds now. */
+				ownModelsPaired: z.boolean().optional(),
 			})
 			.optional()
 			.describe("Only for the web interface's own session. No part of the contract."),

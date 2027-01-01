@@ -857,8 +857,8 @@ func buildHelloBase(pol policy.Policy) link.Hello {
 			AutoAccept:          autoAcceptRetired,
 			Permission:          permissionInfo(pol),
 			WorkspaceRoots:      roots,
-			AllowFreeModels:     pol.OutsideModelsAllowed(), // own providers count too
-			OwnModelsPaired:     pol.OwnPaired(),
+			AllowFreeModels:     pol.OutsideModelsAllowed(),             // own providers count too
+			OwnModelsPaired:     pol.OwnPaired() || pol.AllowFreeModels, // the older option keeps them too
 			Files:               filesRead,
 			FileDeny:            orEmptyStrings(pol.EffectiveFileDeny()),
 			FileWrite:           fileWriteAllowed,

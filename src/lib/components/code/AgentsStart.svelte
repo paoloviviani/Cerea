@@ -209,8 +209,7 @@
 		else if (menuOpenId === id) menuOpenId = null;
 	}
 	const ownModelsOff = (device: CodeDeviceView) =>
-		page.data.codeOwnModels === false &&
-		(device.policy?.ownModelsPaired === true || device.policy?.allowFreeModels === true);
+		page.data.codeOwnModels === false && device.policy?.ownModelsPaired === true;
 
 	/** A session that waits is on the page twice, and each row has a menu of its own. */
 	const sessionMenuId = (list: "waiting" | "workspace", deviceId: string, sessionId: string) =>
@@ -393,7 +392,7 @@
 						{m["code.start.unreachable"]()}
 					</p>
 				{/if}
-				{#if ownModelsOff(device)}
+				{#if !computer.connectorsOnly && !computer.revoked && ownModelsOff(device)}
 					<!-- Paired to keep its own providers, which the administrator's switch holds back (ADR 0180). -->
 					<p class="mt-1.5 text-xs text-warn" data-testid="computer-own-models-off">
 						{m["code.agents.own_models_off"]()}

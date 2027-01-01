@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **Check this before updating: a computer's own providers stop until you turn a switch on.** **Administration → Agents → Allow models outside Pystino** is new and off. While it is off, every computer uses your gateway's models only, also one paired with **Force Pystino models** off. If your users rely on their own providers or accounts, turn it on; their usage there has no Pystino quotas, privacy rules or costs. Without a gateway nothing changes.
+- **Check this before updating: a computer's own providers stop until you turn a switch on.** **Administration → Agents → Allow models outside Pystino** is new and off. While it is off, every computer uses your gateway's models only, also one paired with **Force Pystino models** off. If your users rely on their own providers or accounts, turn it on; their usage there has no Pystino quotas, privacy rules or costs. The **Computers** page says so on such a computer. Without a gateway nothing changes.
 - **Terminal sessions show in Cerea.** An up-to-date galopin uses the user's own session store, so the sessions they started in a terminal in a workspace's folder are listed, and sessions started in Cerea show in the terminal. Deleting a session in Cerea deletes it on the computer for both.
 - **An agent can run on the user's own settings** (with the switch on): its own models, account and rules, changed per agent on the **Computers** page. It may edit and run commands without asking, and Plan is not offered for goose or Mistral Vibe then.
 - **Add Cerea's tools** on the **Computers** page gives an agent started in a terminal the user's connectors.
@@ -31,6 +31,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **galopin in Docker:** a refused option in `GALOPIN_ENROLL_ARGS` stops the container. Remove it, and turn a feature off with `galopin policy set` on the container's volume, then restart ([docs](../docs/galopin.md)).
 - **Secret files are no longer a setting.** The file browser hides only the files you name with **Hide files** (`--file-deny`), so private keys and credential files now show in it. The same holds for files an agent shows you, the change review and files you copy. Shared folders, the files a shown page brings with it, `@file` in slash commands and files an agent sends to be read or transcribed still refuse them.
 - Update galopin on every computer that runs coding agents to get these changes. No new server setting.
+- **The slide preview follows the organisation's slide defaults**, as exports already did.
 - **The browser extension no longer signs users out when the browser takes back its access to an address** (site access set to **On click**). Its side panel now asks to **Allow access**. To get this, download the extension again and replace its files.
 - **Signing out of the browser extension is more reliable**, and no longer waits for the sign-in service. The same new download holds the fix.
 - **The browser extension's icon is white**, like the desktop app's.

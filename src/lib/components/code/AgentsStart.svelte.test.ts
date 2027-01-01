@@ -104,6 +104,14 @@ describe("the Computers page", () => {
 		await expect.element(page.getByText("Laptop").first()).toBeVisible();
 		expect(line.query()).toBeNull();
 		await unmountRendered();
+		// Used only for connectors: it runs no agents, so nothing is held back.
+		codeDeviceList.connectorsOnly = codeDeviceList.devices;
+		codeDeviceList.devices = [];
+		await show({ codeOwnModels: false });
+		await expect.element(page.getByText("Laptop").first()).toBeVisible();
+		expect(line.query()).toBeNull();
+		await unmountRendered();
+		codeDeviceList.connectorsOnly = [];
 		codeDeviceList.devices = [own as CodeDeviceView];
 		await show({ codeOwnModels: false });
 		await expect.element(page.getByText("Laptop").first()).toBeVisible();

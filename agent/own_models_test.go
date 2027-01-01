@@ -64,6 +64,12 @@ func TestCereasWordOnlyTakesModelsAway(t *testing.T) {
 	if !h.Policy.OwnModelsPaired || h.Policy.AllowFreeModels {
 		t.Errorf("hello: paired %v, effective %v", h.Policy.OwnModelsPaired, h.Policy.AllowFreeModels)
 	}
+	// The option before "Force Pystino models" is held back, and told, the same way.
+	older := policy.Default()
+	older.AllowFreeModels, older.Cerea = true, pol.Cerea
+	if h := buildHelloBase(older); !h.Policy.OwnModelsPaired || h.Policy.AllowFreeModels {
+		t.Errorf("hello of an older pairing: %+v", h.Policy)
+	}
 }
 
 // A turn on a model of the user's own is refused the moment the word is no.

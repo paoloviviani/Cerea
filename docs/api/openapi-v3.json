@@ -45965,6 +45965,9 @@
 							},
 							"upgradedVersion": {
 								"type": "string"
+							},
+							"ownModelsPaired": {
+								"type": "boolean"
 							}
 						},
 						"required": [

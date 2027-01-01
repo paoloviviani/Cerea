@@ -104,6 +104,10 @@ function webDetail(device: CodeDevice): NonNullable<Detail["web"]> {
 		...(device.agentUpgrade ? { agentUpgrade: device.agentUpgrade } : {}),
 		...(device.agentRunMode ? { agentRunMode: device.agentRunMode } : {}),
 		...(upgraded ? { upgradedVersion: upgraded } : {}),
+		// An older galopin says it as `allowFreeModels`.
+		...(device.policy?.ownModelsPaired || device.policy?.allowFreeModels
+			? { ownModelsPaired: true }
+			: {}),
 	};
 }
 
