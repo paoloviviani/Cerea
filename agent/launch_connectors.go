@@ -54,6 +54,10 @@ const connectorsServerName = "cerea-connectors"
 // otherwise cost a round trip over the machine link.
 var upstreamCacheTTL = 5 * time.Second
 
+// wholeForwardLimit is what tools-mcp gives the running galopin to list: over
+// what that one gives Cerea, under toolsListLimit.
+const wholeForwardLimit = cereaListLimit + 500*time.Millisecond
+
 // launchConnectors is the endpoint a launch serves for the tool's lifetime.
 type launchConnectors struct {
 	URL    string
@@ -218,14 +222,23 @@ func (s *launchSource) current(ctx context.Context, force bool) *launchSnapshot 
 }
 
 func (s *launchSource) build(ctx context.Context) *launchSnapshot {
-	snap := &launchSnapshot{routes: map[string]string{}, at: time.Now()}
+	snap := &launchSnapshot{routes: map[string]string{}}
+	// how old a listing is counts from when it ended: one may take long
+	defer func() { snap.at = time.Now() }()
 	if s.whole && s.upstream != nil {
 		snap.tools = (&localAgentSource{showUser: s.local.showUser}).Tools(ctx)
 		snap.localN = len(snap.tools)
-		if s.forward(ctx, snap) {
+		// leaving time to list this computer's own if it does not answer
+		fctx, cancel := context.WithTimeout(ctx, wholeForwardLimit)
+		defer cancel()
+		if s.forward(fctx, snap) {
 			return snap
 		}
-		snap = &launchSnapshot{routes: map[string]string{}, at: snap.at}
+		// not asked a second time
+		snap = &launchSnapshot{routes: map[string]string{}, upErr: snap.upErr}
+		snap.tools = s.local.Tools(ctx)
+		snap.localN = len(snap.tools)
+		return snap
 	}
 	snap.tools = s.local.Tools(ctx)
 	snap.localN = len(snap.tools)
@@ -364,7 +377,7 @@ func (ls *launchSession) startLaunchConnectors(ctx context.Context) *launchConne
 		ls.logf("connectors: not available (%v)", err)
 		return nil
 	}
-	src := &launchSource{local: &localAgentSource{}}
+	src := &launchSource{local: &localAgentSource{firstListLimit: launchListLimit}}
 	cfg, haveCfg := readLocalAgentsConfig(ls.stateDir)
 	var hub *mcpconn.Hub
 	// 'goose setup --no-connectors' withdraws this computer's own connectors.

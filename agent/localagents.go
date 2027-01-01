@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"galopin/internal/link"
@@ -42,6 +43,8 @@ const (
 	// Cerea's: both under what an agent's listing is answered in (toolsListLimit).
 	connectorListLimit = 5 * time.Second
 	cereaListLimit     = 6 * time.Second
+	// What 'galopin launch' gives a connector the first time.
+	launchListLimit = 30 * time.Second
 )
 
 // localAgentsConfig is the endpoint's address and secret, written once (by
@@ -161,6 +164,11 @@ type localAgentSource struct {
 	localOn func() bool
 	// showUser adds the terminal's show_user (usertools.go).
 	showUser bool
+	// firstListLimit is how long the first listing waits for one of this
+	// computer's connectors, when not connectorListLimit: 'galopin launch' has
+	// time for one that is slow to start.
+	firstListLimit time.Duration
+	listed         atomic.Bool
 
 	mu    sync.Mutex
 	index map[string]localAgentTool // name offered -> where it goes
@@ -248,7 +256,12 @@ func (s *localAgentSource) Tools(ctx context.Context) []localmcp.Tool {
 			cerea <- l
 		}()
 	}
-	limit, cancel := context.WithTimeout(ctx, connectorListLimit)
+	wait := connectorListLimit
+	if s.firstListLimit > 0 && !s.listed.Load() {
+		wait = s.firstListLimit
+	}
+	defer s.listed.Store(true)
+	limit, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for i, v := range local {
 		var tools []mcpconn.Tool

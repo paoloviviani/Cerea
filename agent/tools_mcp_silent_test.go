@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,4 +120,61 @@ func (s stuckSource) Tools(context.Context) []localmcp.Tool { <-s.release; retur
 func (s stuckSource) Call(context.Context, string, json.RawMessage) (string, error) {
 	<-s.release
 	return "", nil
+}
+
+// A listing that ends at the deadline hands over what it has.
+func TestTheToolsCommandOffersWhatWasListedAtItsLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if got := (boundedSource{Source: partialSource{}}).Tools(ctx); !slices.Equal(listedNames(got), []string{"listed"}) {
+		t.Fatalf("%v", got)
+	}
+}
+
+type partialSource struct{ stuckSource }
+
+func (partialSource) Tools(ctx context.Context) []localmcp.Tool {
+	<-ctx.Done()
+	time.Sleep(100 * time.Millisecond)
+	return []localmcp.Tool{{Name: "listed"}}
+}
+
+// A running galopin that did not answer is not asked again in the same listing,
+// and the listing's age counts from its end.
+func TestTheRunningGalopinIsAskedOnce(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		time.Sleep(300 * time.Millisecond)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	src := &launchSource{local: &localAgentSource{showUser: true}, whole: true,
+		upstream: &upstreamEndpoint{url: srv.URL + localmcp.Path, secret: "s"}}
+	start := time.Now()
+	snap := src.current(context.Background(), false)
+	if asked.Load() != 1 || snap.upErr == nil || snap.at.Sub(start) < 300*time.Millisecond {
+		t.Fatalf("asked %d times, %v, at %s", asked.Load(), snap.upErr, snap.at.Sub(start))
+	}
+}
+
+// The first listing of 'galopin launch' waits longer for a connector that is
+// slow to start.
+func TestLaunchWaitsForASlowConnector(t *testing.T) {
+	_, state := usersHome(t)
+	body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"slow": map[string]any{
+		"command": "/bin/sh", "args": []string{"-c", `sleep 6; exec "$0"`, os.Args[0]}, "env": map[string]string{"MCPFAKE_SERVER": "1"}}}})
+	writeFile(t, filepath.Join(state, "mcp.json"), string(body))
+	t.Setenv("GALOPIN_MCP_CONFIG", "")
+	ls := &launchSession{stateDir: state, logf: t.Logf}
+	c := ls.startLaunchConnectors(context.Background())
+	defer c.close()
+	select {
+	case <-c.ready:
+	case <-time.After(40 * time.Second):
+		t.Fatal("the first listing did not end")
+	}
+	if names := listedNames(c.src.Tools(context.Background())); !slices.Contains(names, "slow-read_file") {
+		t.Fatalf("%v", names)
+	}
 }

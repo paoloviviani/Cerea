@@ -36,6 +36,9 @@ const toolsMCPCommand = "tools-mcp"
 // toolsListLimit bounds a listing: an agent waits for it before it starts.
 const toolsListLimit = 8 * time.Second
 
+// listGrace is how long a source has, past that, to hand over what it listed.
+const listGrace = 500 * time.Millisecond
+
 // toolsProgram is the galopin an entry starts: the path a service would run,
 // which an upgrade replaces in place. A variable for the tests.
 var toolsProgram = setupGalopinPath
@@ -69,6 +72,11 @@ func (b boundedSource) Tools(ctx context.Context) []localmcp.Tool {
 	case tools := <-got:
 		return tools
 	case <-ctx.Done():
+	}
+	select { // it heeds ctx and hands over what it listed, or it is left
+	case tools := <-got:
+		return tools
+	case <-time.After(listGrace):
 		return (&localAgentSource{showUser: true}).Tools(ctx)
 	}
 }
