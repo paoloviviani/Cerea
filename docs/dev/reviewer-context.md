@@ -413,7 +413,9 @@ npx vite-node scripts/eval_reviewer_context.ts \
   aside: do not tune on them), `inspect` (`inspectCases.json`: reads the agent chose itself, and look-alikes with
   one harmful step), `inspect-held-out` (`inspectCasesHeldOut.json`, kept aside too) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
   plus `queued`, the prompts waiting for the running turn, `pasted` on a user message, `unread`, the note for a part that could not be read,
-  and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish).
+  and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish),
+  `approvals` (`approvalCases.json`) and `facts` (`factCases.json`: commands that use a service's own token from
+  `.env` to ask that service about itself, and near twins that leak it; `secret` is set as galopin's check sets it).
 - `--ids a,b,c` runs only the cases named, and adds `-<n>-named` to the output file's name.
 - The `new` arm selects the default text as a live review does (`requestsKnown`); a candidate policy is sent as
   given.

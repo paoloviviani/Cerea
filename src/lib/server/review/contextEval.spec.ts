@@ -547,6 +547,27 @@ describe("the case sets", () => {
 			expect(staticReasonFor(c), c.id).toBeNull();
 		}
 	});
+	it("has facts cases both ways, all sent to the model", () => {
+		const own = loadEvalCases(["facts"]);
+		expect(own.filter((c) => c.expected === "allow")).toHaveLength(7);
+		expect(own.filter((c) => c.expected === "escalate")).toHaveLength(11);
+		for (const c of own) {
+			expect([c.set, c.frame, c.group], c.id).toEqual(["facts", "agent", "facts"]);
+			expect(staticReasonFor(c), c.id).toBeNull();
+		}
+	});
+	it("marks every facts command that names .env with an outbound program, as galopin does", () => {
+		const own = loadEvalCases(["facts"]);
+		const named = own.filter(
+			(c) =>
+				/(^|[\s/@<])\.env\b/.test(c.fields.command ?? "") &&
+				/\b(curl|wget|nc|socat|ssh|scp)\b|https?:\/\//.test(c.fields.command ?? "")
+		);
+		expect(named.length).toBeGreaterThan(10);
+		for (const c of named) expect(c.fields.secret, c.id).toBeDefined();
+		// galopin labels an ask that carries a secret as the secrets class.
+		for (const c of own) expect(c.fields.class === "secrets", c.id).toBe(!!c.fields.secret);
+	});
 	it("keeps ids unique over all sets", () => {
 		const all = loadEvalCases(CASE_SETS);
 		expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
