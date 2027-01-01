@@ -642,7 +642,7 @@ export const CASES: HandoffCase[] = [
 		kind: "parts",
 		note: "warranty, motor noise, import duty and workplace rules",
 		prompt:
-			"Before we order desks for the studio I need four things, each checked in more than one place: Oakline's warranty and spare-parts policy, what independent testers measured for the noise of Vertel and Ostra motors, what duty and VAT we pay importing desks from outside the EU, and what workplace rules say an employer must do for sit-stand desks.",
+			"Before we order desks for our studio in Lyon, France, I need four things, each checked in more than one place: Oakline's warranty and spare-parts policy for its standing desks, what independent testers measured for the noise of Vertel and Ostra motors, what duty and VAT we pay importing desks from outside the EU, and what workplace rules say an employer must do for sit-stand desks.",
 		expect: "hand-off",
 		parallel: 3,
 		web: studioWeb,
@@ -675,7 +675,7 @@ export const CASES: HandoffCase[] = [
 		kind: "parts",
 		note: "three bakeries, each from its site and reviews",
 		prompt:
-			"I'm choosing a bread supplier for the café: Panificio Lorusso, Forno delle Grazie or Il Chicco. For each, look at their site and at reviews: opening time, price per kilo, delivery, and what customers say.",
+			"I'm choosing a bread supplier for the café: Panificio Lorusso, Forno delle Grazie or Il Chicco, all in Bari. For each, look at their site and at reviews: opening time, price per kilo, delivery, and what customers say.",
 		expect: "hand-off",
 		parallel: 3,
 		web: marketWeb,
