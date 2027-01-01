@@ -1,0 +1,100 @@
+# Sub-chats
+
+A sub-chat is a chat with a parent, `Conversation.parentConversationId`: the chat that started it
+(ADR 0174). Nothing in the app creates one yet; there is no UI, tool or route for them.
+
+## Rules
+
+- One level: a sub-chat has no sub-chats. The parent has the same owner.
+- A sub-chat is in no list, search or count of chats, and does not count towards the chat limit.
+- It is archived, moved between projects and deleted with its parent, and cannot be archived or
+  moved on its own. Deleting the parent treats the sub-chat's agent sessions like the parent's.
+- `createSubChat`, `listSubChats` and `keepAsOwnChat` are in `server/subChats/index.ts`.
+  `keepAsOwnChat` removes the parent, and copies the parent's `approvedTools`.
+
+## Leaving sub-chats out
+
+`server/subChats/listed.ts` is the one way to say it:
+
+- `NOT_SUB_CHAT` in a filter, for a read that fetches documents anyway;
+- `isListedChat` on rows already read, for a read an index answers alone: project
+  `parentConversationId` and have it in the index. A `null` filter fetches every document, messages
+  and all, even when the field is indexed;
+- `countListedChats` for counts: all matches minus the sub-chats, which a partial index holds.
+
+The covering indexes (`database.ts`) carry the field: the event stream's, and the project one, which
+also answers the ids of a user's past chats. `subChats/explain.spec.ts` measures both, and that the
+other lists read no more documents than without the rule when there are no sub-chats. One exception:
+the archived list and its search skip rows inside their index, so a later page now fetches the rows
+it skips.
+
+A new list, search or count of chats must use one of the three, and get a row in
+`subChats/listing.spec.ts`.
+
+## Races
+
+A sub-chat can be created while its parent is deleted, archived or moved. Whoever changes a parent
+writes the parent first, then looks for sub-chats; `createSubChat` inserts, then reads the parent
+again and follows it. Deleting removes the sub-chats, then the parent, then looks once more
+(`removeLateSubChats`). A sub-chat kept as its own chat while its parent is deleted stays.
+
+## Every read of `conversations`
+
+237 places in the code (specs not counted) when the rule was added.
+
+### Left out
+
+| File                                                                                     | What it does                                                   | Why                                                              |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `server/conversation/list.ts`                                                            | Chat list, archived list, title and content search (v2 and v3) | A list of chats                                                  |
+| `server/api/v3/events.ts`                                                                | The event stream's conversation list                           | Says chats appeared, changed or went; filtered in code           |
+| `server/conversationProject.ts` (`ownProjectChats`)                                      | A project's chats (v2 and v3)                                  | A list of chats                                                  |
+| `routes/api/v2/projects/[id]/conversations`, `routes/api/v3/projects/[id]/conversations` | `othersCount` and the user's own count                         | A count of chats                                                 |
+| `server/projects.ts` (`projectView`)                                                     | A project's chat counts                                        | A count of chats                                                 |
+| `server/projects.ts` (`searchPastChats`)                                                 | Past-chat search                                               | A search of chats                                                |
+| `server/projects.ts` (`indexConversation`)                                               | Project memory indexing                                        | Never indexed, so never found                                    |
+| `server/conversation/create.ts`                                                          | The chat-number limit                                          | Sub-chats do not count                                           |
+| `server/abandonedFirstChats.ts`                                                          | Removes failed first chats                                     | A failed sub-chat is its parent's; a chat with sub-chats is kept |
+| `server/conversation/manage.ts` (`deleteAllConversations`)                               | The number returned                                            | Deletes sub-chats too, counts chats                              |
+
+### Follow the parent
+
+| File                                                                 | What it does                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `server/conversation/manage.ts`, `routes/conversation/[id]` (DELETE) | Delete, with sub-chats, their stored things and sessions                 |
+| `server/projectManage.ts`                                            | Project deletion: sub-chats are deleted or detached as their parents are |
+| `server/conversationArchive.ts`                                      | Archive and unarchive; refused for a sub-chat                            |
+| `server/conversationProject.ts`                                      | Move, remove and detach; refused for a sub-chat                          |
+| `server/conversation/messageStore.ts`                                | A message that unarchives a chat unarchives its sub-chats                |
+
+### Kept in
+
+| File                                                                                                       | What it does                                | Why                                                     |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------- |
+| `routes/api/v2/export`                                                                                     | Data export                                 | The user's data; each sub-chat carries its parent's id  |
+| `server/identity/erasure.ts`, `userKeyedCollections.ts`                                                    | Erasure and account merge                   | Owner-wide                                              |
+| `server/knowledge/orphanSweep.ts`, `server/files/orphanAttachments.ts`, `server/artifactVersions/prune.ts` | Sweeps                                      | Housekeeping of stored things                           |
+| `server/customModelWrites.ts`                                                                              | Moves chats off a deleted custom model      | Every chat of the user needs it                         |
+| `jobs/refresh-conversation-stats.ts`, `migrations/routines/*`                                              | Statistics and migrations                   | About the data, not a list                              |
+| `server/knowledge/transcripts.ts`                                                                          | Which transcripts are the reader's own      | An ownership check; no sub-chat has one                 |
+| `server/code/panel/startedSessions.ts`                                                                     | Sessions the delete dialog offers to delete | They go with the parent; reported under the parent's id |
+
+### Lookups by id
+
+The other places (about 180) read or write one chat, or a given set, by id: the chat page's
+routes, the generation pipeline, `/api/v3` for one conversation, files and editors, wake-ups and
+session bookkeeping. They are unchanged: a sub-chat is a full chat.
+
+## Open
+
+For when sub-chats get a UI; all unchanged for now, so a sub-chat would show in them:
+
+- The Artifacts pages (`server/artifactsList.ts`, `server/api/v3/artifacts.ts`) list a sub-chat's
+  files under its title.
+- `GET /api/v3/agents/conversations` (`code/panel/sessionChats.ts`) links a session to the sub-chat
+  that started it, a chat the sidebar does not list.
+- Waiting cards (`/api/v3/approvals`, `/api/v2/browse/approvals`) and the live feed
+  (`/api/v2/generations/live`, and the reply, approval and waiting events of `/api/v3/events`) name a
+  sub-chat like any chat. Leaving it out would leave a card with nowhere to answer it.
+- A schedule can be pointed at a sub-chat by its id; the picker does not offer it.
+- The public API's view of one conversation does not say it has a parent.
