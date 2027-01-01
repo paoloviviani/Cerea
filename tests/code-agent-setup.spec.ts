@@ -98,15 +98,32 @@ test.describe("an agent's settings and a session open in a terminal", () => {
 			machine.opLog.filter(
 				(e) => e.op === "backend.models" && !!(e.args as { refresh?: boolean }).refresh === refresh
 			).length;
-		machine.model.models = [...machine.model.models, { id: "gw/new", label: "Brand New" }];
+		machine.model.models = [
+			...machine.model.models,
+			{ id: "pystino/new", label: "Brand New", providerId: "pystino" },
+		];
 		await agent.getByRole("button", { name: "Actions for opencode" }).click();
 		await page.getByRole("menuitem", { name: "Refresh models" }).click();
-		await expect(agent).toContainText(`Up to date: ${machine.model.models.length} model`);
+		await expect(agent).toContainText("Up to date: 1 model.");
 		expect(reads(true)).toBe(1);
 
 		await page.getByRole("button", { name: "New session in repo" }).click();
 		await page.getByRole("button", { name: "Start session" }).click();
 		await expect(page.getByRole("dialog")).toHaveCount(0);
+
+		// The first opening shows what the page read with the session; a later one, what is new.
+		const picker = page.getByRole("button", { name: /^Model/ });
+		await picker.click();
+		await expect(page.getByText("Brand New")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(page.getByText("Brand New")).toHaveCount(0);
+		machine.model.models = [
+			...machine.model.models,
+			{ id: "pystino/newer", label: "Even Newer", providerId: "pystino" },
+		];
+		await picker.click();
+		await expect(page.getByText("Even Newer")).toBeVisible();
+		await page.keyboard.press("Escape");
 
 		machine.onOp<{ force?: boolean }>("session.prompt", (args) => {
 			if (args.force) return {};
