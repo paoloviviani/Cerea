@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -117,19 +118,26 @@ func (mc *machine) refreshModels(ctx context.Context, back backend.Backend, dir 
 // agent. Unasked, a config whose models did not change is left alone. On the
 // user's own setup only opencode is offered them.
 func (s *agentStarter) refreshModels(ctx context.Context, engine string, own, asked bool) error {
-	if s.opts.noRefreshModels || s.opts.noShim || own && engine != engineOpencode {
+	creds := s.creds
+	if own && engine != engineOpencode {
 		return nil
 	}
-	creds := s.creds
+	paired := engine == engineOpencode && engine == s.paired
+	if s.opts.noRefreshModels || s.opts.noShim || paired && (creds.OpencodeConfig == "" || s.opts.opencodeConfig != creds.OpencodeConfig) {
+		if asked && !own {
+			return errors.New("galopin was started with options that keep its model list as it is")
+		}
+		return nil
+	}
 	var err error
 	switch engine {
 	case engineOpencode:
-		if engine != s.paired {
+		if !paired {
 			var models []gatewayModel
 			if models, err = discoverModels(ctx, &creds, s.sh.Token); err == nil {
 				err = writeAgentOpencodeConfig(agentOpencodeConfigFor(s.credsPath), &creds, models, s.pol)
 			}
-		} else if creds.OpencodeConfig != "" && s.opts.opencodeConfig == creds.OpencodeConfig {
+		} else {
 			_, err = refreshModels(ctx, &creds, s.sh.Token)
 		}
 	case engineGoose:

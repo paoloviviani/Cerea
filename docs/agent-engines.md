@@ -52,7 +52,8 @@ after your administrator added one. Nothing restarts, and running sessions go on
 Opening a session's model menu does it too when the list is over a minute old,
 except for goose and Vibe on your own settings: use the menu, or start a new
 session. If you start opencode with your own `OPENCODE_CONFIG`, new gateway models
-appear in it once galopin restarts.
+appear in it once galopin restarts. So does a change to a model you already
+have, such as its context size, where opencode also loads a project's own setup.
 
 A computer in a container and a cloud environment run opencode only. This needs
 an up-to-date galopin: an older one runs the single agent it was paired with.

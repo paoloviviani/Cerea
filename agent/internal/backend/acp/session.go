@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -434,15 +435,11 @@ func (r *registry) setCaps(workspaceDir string, c workspaceCaps) {
 	r.capsMu.Unlock()
 }
 
-// shareModels gives every workspace the models last reported for one of them.
-func (r *registry) shareModels(from string) {
+// capsDirs is every workspace whose caps are known.
+func (r *registry) capsDirs() []string {
 	r.capsMu.Lock()
 	defer r.capsMu.Unlock()
-	models := r.caps[from].models
-	for dir, c := range r.caps {
-		c.models = models
-		r.caps[dir] = c
-	}
+	return slices.Sorted(maps.Keys(r.caps))
 }
 
 // getCaps is the caps for workspaceDir, or, when none were filled for it yet, the

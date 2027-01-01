@@ -1025,8 +1025,9 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 }
 
 // RefreshModels implements backend.ModelRefresher. Without a list galopin wrote,
-// only a session says which models the agent has: one is opened for it, when the
-// user asked, and deleted at once.
+// only a session says which models the agent has in a folder (a project can have
+// its own): one is opened for it, when the user asked, and deleted at once. The
+// other folders with a known list are read after it; one that fails keeps its list.
 func (b *Backend) RefreshModels(ctx context.Context, workspaceDir string, asked bool) error {
 	if b.cfg.Models != nil || !asked {
 		return nil
@@ -1034,14 +1035,32 @@ func (b *Backend) RefreshModels(ctx context.Context, workspaceDir string, asked 
 	if workspaceDir == "" {
 		workspaceDir = b.cfg.Dir
 	}
-	s, err := b.CreateSession(ctx, workspaceDir, backend.CreateSessionOptions{})
+	others := b.reg.capsDirs()
+	if err := b.readModels(ctx, workspaceDir); err != nil {
+		return err
+	}
+	for _, dir := range others {
+		if dir == workspaceDir {
+			continue
+		}
+		if err := b.readModels(ctx, dir); err != nil {
+			b.cfg.Logf("acp: the models of one folder were not read again: %v", err)
+		}
+	}
+	return nil
+}
+
+func (b *Backend) readModels(ctx context.Context, dir string) error {
+	s, err := b.CreateSession(ctx, dir, backend.CreateSessionOptions{})
 	if err != nil {
 		return err
 	}
-	if err := b.DeleteSession(ctx, workspaceDir, s.ID); err != nil {
+	// The time for reading may be used up by now: the session goes all the same.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := b.DeleteSession(dctx, dir, s.ID); err != nil {
 		b.cfg.Logf("acp: the session opened to read the models was not deleted: %v", err)
 	}
-	b.reg.shareModels(workspaceDir)
 	return nil
 }
 

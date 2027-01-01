@@ -70,6 +70,12 @@ func TestUserSetupOnlyAdds(t *testing.T) {
 	if body, err := os.ReadFile(file); err != nil || json.Unmarshal(body, &offered) != nil || len(offered) != 1 || offered["provider"]["pystino"] == nil {
 		t.Errorf("the config file added holds %v (%v), want the gateway's provider alone", offered, err)
 	}
+	// A project's config wins over the file, not over the added config: where the
+	// requests go is there.
+	pinned, _ := content["provider"].(map[string]any)["pystino"].(map[string]any)
+	if inFile, _ := offered["provider"]["pystino"].(map[string]any); pinned["options"] == nil || pinned["models"] != nil || inFile["options"] != nil || inFile["models"] == nil {
+		t.Errorf("added config %v, file %v: want the address in the first, the models in the second", pinned, offered)
+	}
 	if v, _ := envValue(env, "ANTHROPIC_API_KEY"); v != "k" {
 		t.Error("their key was stripped")
 	}

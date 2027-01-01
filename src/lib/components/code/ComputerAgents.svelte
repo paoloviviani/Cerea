@@ -175,6 +175,7 @@
 		changing = true;
 		try {
 			found = await setAgentSetup(device.id, engine, setup);
+			delete refreshed[engine]; // another list now
 			setTimeout(() => void refreshCodeDevices(), 1500);
 		} finally {
 			changing = false;

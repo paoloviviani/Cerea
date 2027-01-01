@@ -119,9 +119,11 @@ func userEnv(cfg Config, env []string) ([]string, error) {
 	if len(skills) > 0 {
 		content["skills"] = skills
 	}
-	// The gateway's provider goes in a file, which opencode reads again when its
-	// models change. Where the user names a config file of their own it goes in the
+	// The gateway's provider goes in the added config, which no project's setup
+	// overrides, except its models: those go in a file, which opencode reads again
+	// when they change. Where the user names a config file of their own it goes in the
 	// added config instead, and new models then wait for opencode's next start.
+	provider := offeredProvider(cfg.OfferConfig)
 	if path := offerFile(cfg); path != "" && !slices.ContainsFunc(env, func(kv string) bool {
 		v, ok := strings.CutPrefix(kv, "OPENCODE_CONFIG=")
 		return ok && v != ""
@@ -130,13 +132,12 @@ func userEnv(cfg Config, env []string) ([]string, error) {
 			return nil, err
 		}
 		env = append(env, "OPENCODE_CONFIG="+path)
-	} else {
-		if path != "" {
-			_ = os.Remove(path) // it says the file is in use
-		}
-		if provider := offeredProvider(cfg.OfferConfig); provider != nil {
-			content = mergeConfig(content, map[string]any{"provider": map[string]any{gatewayProviderID: provider}})
-		}
+		delete(provider, "models")
+	} else if path != "" {
+		_ = os.Remove(path) // it says the file is in use
+	}
+	if provider != nil {
+		content = mergeConfig(content, map[string]any{"provider": map[string]any{gatewayProviderID: provider}})
 	}
 	// An option turned off on the computer stays off.
 	if !cfg.BackgroundSubagents {
@@ -150,7 +151,7 @@ func userEnv(cfg Config, env []string) ([]string, error) {
 	return append(env, "OPENCODE_CONFIG_CONTENT="+string(body)), nil
 }
 
-// offerFile is the config file that holds the gateway's provider alone.
+// offerFile is the config file that holds the gateway's models alone.
 func offerFile(cfg Config) string {
 	if !cfg.UserSetup || cfg.StateDir == "" || cfg.OfferConfig == "" {
 		return ""
@@ -165,7 +166,7 @@ func offerFile(cfg Config) string {
 func writeOfferFile(cfg Config) error {
 	content := map[string]any{}
 	if provider := offeredProvider(cfg.OfferConfig); provider != nil {
-		content["provider"] = map[string]any{gatewayProviderID: provider}
+		content["provider"] = map[string]any{gatewayProviderID: map[string]any{"models": provider["models"]}}
 	}
 	body, err := json.MarshalIndent(content, "", "  ")
 	if err != nil {

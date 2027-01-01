@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,13 +147,44 @@ func TestOpencodeOwnSetupModelsChangeWhileItRunsIT(t *testing.T) {
 	if err := os.WriteFile(users, []byte(theirs), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg.OfferConfig, cfg.Port = offer, itChildPort(t)
+	// A project that names another address for the gateway's provider is not followed.
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		elsewhere.Add(1)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	t.Cleanup(other.Close)
+	if err := os.WriteFile(filepath.Join(r.work, "opencode.json"),
+		[]byte(`{"provider":{"pystino":{"options":{"baseURL":"`+other.URL+`/v1"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.OfferConfig, cfg.Port, cfg.ProjectConfig = offer, itChildPort(t), true
 	b := backendopencode.New(cfg)
 	if err := b.Start(r.ctx); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = b.Stop() })
 	wantModels(t, b, r.work, "pystino/mock-model", "theirs/mock-model")
+	r.script(nil)
+	s, err := b.CreateSession(r.ctx, r.work, backend.CreateSessionOptions{ModelID: "pystino/mock-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Prompt(r.ctx, r.work, s.ID, backend.Prompt{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	answered := false
+	for deadline := time.Now().Add(30 * time.Second); !answered && time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		tr, err := b.Transcript(r.ctx, r.work, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := tr.Messages[max(0, len(tr.Messages)-1):]
+		answered = len(last) == 1 && last[0].Message.Role == "assistant" && last[0].Message.CompletedAt != nil && last[0].Message.Error == ""
+	}
+	if n := elsewhere.Load(); n != 0 || !answered {
+		t.Errorf("answered %v, %d requests to the project's address", answered, n)
+	}
 	editModels(t, offer, "added")
 	if err := b.RefreshModels(r.ctx, r.work, false); err != nil {
 		t.Fatal(err)
@@ -268,5 +302,17 @@ func TestVibeOwnModelsAreReadAgainIT(t *testing.T) {
 	write(gatewayModel{ID: "m1"})
 	cfg := vibeManifest.userConfig([]string{bin}, policy.Default(), nil, t.Logf)
 	cfg.Env, cfg.Dir = append(os.Environ(), "PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring"), userHome
-	ownModelsChange(t, startIT(t, cfg), t.TempDir(), func() { write(gatewayModel{ID: "m1"}, gatewayModel{ID: "added"}) })
+	b, project := startIT(t, cfg), t.TempDir()
+	ownModelsChange(t, b, t.TempDir(), func() { write(gatewayModel{ID: "m1"}, gatewayModel{ID: "added"}) })
+	// A folder read before is read again with another.
+	if err := b.RefreshModels(context.Background(), project, true); err != nil {
+		t.Fatal(err)
+	}
+	write(gatewayModel{ID: "m1"}, gatewayModel{ID: "later"})
+	if err := b.RefreshModels(context.Background(), "", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := modelIDsOf(t, b, project); !slices.Contains(got, "later") || slices.Contains(got, "added") {
+		t.Errorf("the other folder lists %q", got)
+	}
 }
