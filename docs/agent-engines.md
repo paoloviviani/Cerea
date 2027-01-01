@@ -81,7 +81,8 @@ Cerea says so before it sends. For opencode and goose you can continue anyway;
 goose can then lose one of the two answers. Vibe locks an open session: close it
 in the terminal first. Cerea lets go of a Vibe session a minute after its last
 use; on your own Vibe settings it keeps one that ran a shell command or a
-subagent, since closing it would end a command still running.
+subagent, since closing it would end a command still running. Such a session
+stays locked, so a terminal cannot open it, until galopin or Vibe restarts.
 
 What you did in the terminal shows in Cerea when you next open the session or send
 in it.
@@ -167,8 +168,18 @@ settings.
 On Cerea's settings, a session started elsewhere uses the gateway's provider
 and one of Pystino's models when it runs from Cerea. goose may still ask the
 session's former provider for its list of models while it opens the session.
-goose's own delegation works for plain tasks; a delegation that names another
-provider, a recipe or an agent file is not run.
+goose's own delegation works for plain tasks. On Cerea's settings:
+
+- A delegation may name a recipe or an agent file when exactly one file on the
+  computer has that name. A recipe may set `temperature`, `max_turns` and the
+  model, and may not set a provider, extensions, retries or subrecipes, or be a
+  template (`{{ }}`, `{% %}`).
+- A delegation that names another provider is not run.
+- A subagent can be continued only in the session here that started it, until
+  galopin restarts. One a terminal left unfinished continues on your gateway's
+  model and asks.
+
+A delegation that is not run says why on its card.
 
 ## Your own goose
 
