@@ -357,9 +357,8 @@ func (h *agentHost) claim(f agentFound) bool {
 
 // run starts a claimed agent and records what became of it. Until ready is
 // called it stays "starting", so that listings are not taken as whole while the
-// machine does not have its sessions yet.
+// machine does not have its sessions yet. Its caller then calls starting.Done.
 func (h *agentHost) run(ctx context.Context, f agentFound) runningBackend {
-	defer h.starting.Done()
 	var (
 		back            runningBackend
 		version, detail string
@@ -449,8 +448,12 @@ func (h *agentHost) boot(ctx context.Context) runningBackend {
 		if !ok || !h.claim(f) {
 			continue
 		}
-		if b := h.run(ctx, f); b != nil {
+		b := h.run(ctx, f)
+		if b != nil {
 			h.ready(f.engine) // the machine is built over it before it serves anything
+		}
+		h.starting.Done()
+		if b != nil {
 			return b
 		}
 	}
@@ -506,13 +509,16 @@ func (h *agentHost) startRest(ctx context.Context) *sync.WaitGroup {
 				return
 			}
 			b := h.run(ctx, f)
+			if b != nil {
+				if h.attach != nil {
+					h.attach(ctx, b)
+				}
+				h.ready(f.engine)
+			}
+			h.starting.Done()
 			if b == nil {
 				return
 			}
-			if h.attach != nil {
-				h.attach(ctx, b)
-			}
-			h.ready(f.engine)
 			if h.changed != nil {
 				h.changed()
 			}
@@ -619,6 +625,7 @@ func (h *agentHost) relaunch(ctx context.Context, engine string, old runningBack
 			}
 			h.ready(engine)
 		}
+		h.starting.Done()
 		if h.changed != nil {
 			h.changed()
 		}

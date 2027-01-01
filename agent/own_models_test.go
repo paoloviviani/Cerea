@@ -281,6 +281,7 @@ func TestAgentsStartedOnWhatNoLongerHoldsAreRestarted(t *testing.T) {
 		t.Fatal("not started")
 	}
 	h.ready(engineGoose)
+	h.starting.Done()
 	h.busy = func(backend.Backend) bool { return true }
 	h.restartDue(ctx)
 	h.starting.Wait()
