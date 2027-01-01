@@ -8,15 +8,19 @@
  * administrator's switch is on and the user chose a decision model.
  * Off: no reviewer runs and Auto's cards come to the user.
  */
-import { FENCE_MARKERS } from "#lib/server/review/policyText.ts";
+import { FENCE_MARKERS, storedPolicy } from "#lib/server/review/policyText.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import {
 	autoPolicy,
+	INSTRUCTIONS_MAX,
 	MAX_PER_HOUR_DEFAULT,
 	MAX_PER_HOUR_MAX,
 	SECRET_RULES_CLASS,
 	SUMMARY_MAX,
+	THRESHOLD_DEFAULT,
+	THRESHOLD_MAX,
+	THRESHOLD_MIN,
 	type AgentReviewLogEntry,
 	type AgentReviewSettings,
 	type ReviewAnswerer,
@@ -50,6 +54,8 @@ export function defaultSettings(): AgentReviewSettings {
 	return {
 		enabled: false,
 		decisionModelId: null,
+		threshold: THRESHOLD_DEFAULT,
+		instructions: "",
 		maxPerHourPerMachine: MAX_PER_HOUR_DEFAULT,
 		sessionStartStep: "ask",
 		sessionStartModel: null,
@@ -58,8 +64,8 @@ export function defaultSettings(): AgentReviewSettings {
 
 /**
  * Fills gaps; never throws on stored data. A model counts only where the stored document also says
- * it is on: a user who had switched their reviewer off keeps it off. Whatever else an older
- * document holds (a threshold, a policy text, choices per kind of action) is not read.
+ * it is on: a user who had switched their reviewer off keeps it off. A stored threshold is kept
+ * within its limits. Choices per kind of action, which an older document may hold, are not read.
  */
 export function normalize(
 	raw: Partial<AgentReviewSettings> | null | undefined
@@ -70,6 +76,10 @@ export function normalize(
 		typeof raw.maxPerHourPerMachine === "number" && raw.maxPerHourPerMachine >= 1
 			? Math.min(Math.floor(raw.maxPerHourPerMachine), MAX_PER_HOUR_MAX)
 			: d.maxPerHourPerMachine;
+	const t =
+		typeof raw.threshold === "number" && Number.isFinite(raw.threshold)
+			? raw.threshold
+			: d.threshold;
 	const model =
 		raw.enabled === true && typeof raw.decisionModelId === "string"
 			? raw.decisionModelId.trim() || null
@@ -77,6 +87,8 @@ export function normalize(
 	return {
 		enabled: model !== null,
 		decisionModelId: model,
+		threshold: Math.min(Math.max(t, THRESHOLD_MIN), THRESHOLD_MAX),
+		instructions: typeof raw.instructions === "string" ? storedPolicy(raw.instructions) : "",
 		maxPerHourPerMachine: cap,
 		// A stored value that is not a step reads as Ask.
 		sessionStartStep: PERMISSION_STEPS.includes(raw.sessionStartStep as PermissionStep)
@@ -118,7 +130,8 @@ export async function getUserReviewSettings(userId: ObjectId): Promise<AgentRevi
 	const row = await findOwnedRow(collections.agentReviewUserSettings, userId);
 	if (row) return normalize(row);
 	const seed = normalize(await collections.agentReviewConfig.findOne({}));
-	if (seed.decisionModelId === null) return seed;
+	// Without a model its threshold and policy text are not the user's either.
+	if (seed.decisionModelId === null) return defaultSettings();
 	try {
 		const owner = await writeOwnerKey(userId);
 		await collections.agentReviewUserSettings.updateOne(
@@ -139,6 +152,8 @@ export type ReviewSettingsChange = Partial<
 		AgentReviewSettings,
 		| "enabled"
 		| "decisionModelId"
+		| "threshold"
+		| "instructions"
 		| "sessionStartStep"
 		| "sessionStartModel"
 		| "maxPerHourPerMachine"
@@ -149,7 +164,8 @@ export type ReviewSettingsChange = Partial<
  * Validates and stores one user's settings; what is not sent stays. A model turns the reviewer on
  * and no model turns it off; `enabled: false` (an older client) clears the model, and
  * `enabled: true` with no model at all is refused with `SettingsInvalid`, a sentence for the user.
- * The standard-case test never gates this.
+ * So are (rather than clamped) a threshold outside the limits, an over-long policy text and one
+ * holding a fence marker. The standard-case test never gates this.
  */
 export async function saveUserReviewSettings(
 	userId: ObjectId,
@@ -165,9 +181,29 @@ export async function saveUserReviewSettings(
 	if (input.enabled === true && !model) {
 		throw new SettingsInvalid("Choose a decision model before turning the approval model on.");
 	}
+	if (
+		input.threshold !== undefined &&
+		!(input.threshold >= THRESHOLD_MIN && input.threshold <= THRESHOLD_MAX)
+	) {
+		throw new SettingsInvalid(
+			`The threshold must be between ${THRESHOLD_MIN} and ${THRESHOLD_MAX}.`
+		);
+	}
+	const text = input.instructions?.trim() ?? "";
+	if (text.length > INSTRUCTIONS_MAX) {
+		throw new SettingsInvalid(`The instructions may be at most ${INSTRUCTIONS_MAX} characters.`);
+	}
+	const marker = FENCE_MARKERS.find((m) => text.includes(m));
+	if (marker) {
+		throw new SettingsInvalid(
+			`The instructions may not contain "${marker.trim()}": it marks the fixed frame.`
+		);
+	}
 	const next = normalize({
 		enabled: model !== null,
 		decisionModelId: model,
+		threshold: input.threshold ?? stored.threshold,
+		instructions: input.instructions ?? stored.instructions,
 		maxPerHourPerMachine: input.maxPerHourPerMachine ?? stored.maxPerHourPerMachine,
 		sessionStartStep: input.sessionStartStep ?? stored.sessionStartStep,
 		sessionStartModel:

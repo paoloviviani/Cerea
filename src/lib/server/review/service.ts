@@ -34,7 +34,6 @@ import { accessTokenFor } from "#lib/server/schedules/grants.ts";
 import type { ReviewContext } from "#lib/types/ChatToolReview.ts";
 import {
 	autoPolicy,
-	THRESHOLD_DEFAULT,
 	type AgentReviewSettings,
 	type ReviewAnswerer,
 	type ReviewOutcome,
@@ -62,6 +61,7 @@ import {
 	type ContextLink,
 	type MachineContextDeps,
 } from "./machineContext";
+import { isDefaultPolicy } from "./policyText";
 import { realContextStore } from "./machineContextStore";
 import {
 	allowedNote,
@@ -651,15 +651,14 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 		const modelId = settings.decisionModelId ?? "";
 		// How large a request would be, for the narrow build.
 		const size: BodySize = {
-			request: (c) => bodyBytes(decisionBody(modelId, "", fields, c)),
+			request: (c) => bodyBytes(decisionBody(modelId, settings.instructions, fields, c)),
 			block: (block) => bodyBytes(blockDecisionBody(modelId, fields, block)),
 		};
 		const ask = () =>
 			deps.call({
 				token,
 				modelId,
-				// Auto's policy text is always the default one.
-				instructions: "",
+				instructions: settings.instructions,
 				fields,
 				...(context ? { context } : {}),
 			});
@@ -677,10 +676,13 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 		}
 		const blocks = context?.olderWords ?? [];
 		// A block checked is words of the user's the request counts on: newer ones are looked for too.
-		if (context && (context.requestsKnown || blocks.length)) {
+		if (
+			context &&
+			(context.requestsKnown || blocks.length || !isDefaultPolicy(settings.instructions))
+		) {
 			recheck = read;
 		}
-		if (result.ok && result.probability >= THRESHOLD_DEFAULT && blocks.length) {
+		if (result.ok && result.probability >= settings.threshold && blocks.length) {
 			older = await checkOlder(deps, { token, modelId, fields }, blocks);
 		}
 	} finally {
@@ -711,9 +713,9 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	}
 	noteCallOk(route);
 	if (older.kind === "forbidden") return esc(olderLimitNote(), "escalated", result.probability);
-	if (result.probability >= THRESHOLD_DEFAULT)
+	if (result.probability >= settings.threshold)
 		return { kind: "allowed", probability: result.probability, ...(recheck ? { recheck } : {}) };
-	return esc(belowNote(result.probability, THRESHOLD_DEFAULT), "escalated", result.probability);
+	return esc(belowNote(result.probability, settings.threshold), "escalated", result.probability);
 }
 
 /** A late answer after the ask went to the user: logged, never applied (audit M6). */
