@@ -90,8 +90,8 @@ coding agent on its own. To run agents:
 The other rows are your [connectors](local-connectors.md), the app's own
 [browser](browser-use.md) and the folders the chat may use (none until you add
 one). Each profile has its own pairing and folders, and only the active profile
-is connected. The app cannot run [Claude Code](agent-engines.md#claude-code-with-your-own-subscription):
-that needs galopin installed from the command line.
+is connected. A [Claude Code](agent-engines.md#claude-code-with-your-own-subscription)
+you installed yourself is offered beside the agents you add.
 
 ## A disposable container
 

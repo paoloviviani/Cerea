@@ -5,24 +5,26 @@
     Which program runs your agent sessions, how to choose it, and what each one
     can do. Pair a computer first: [Getting started](agent-machines.md).
 
-A computer can run several agents. galopin finds opencode, Mistral Vibe and goose,
+A computer can run several agents. galopin finds opencode, Mistral Vibe, goose and Claude Code,
 starts each one it finds, and offers them all: you pick one when you start a
 session. One of them is the **default**. They use your gateway and follow the
-same permission rules, unless an agent is on [your own settings](#cereas-settings-or-your-own). You can also use Claude Code with your own
-subscription.
+same permission rules, unless an agent is on [your own settings](#cereas-settings-or-your-own).
+[Claude Code](#claude-code-with-your-own-subscription) is offered when you have
+installed it yourself.
 
-|                    | opencode        | goose            | Mistral Vibe                          | Claude Code (your subscription) |
-| ------------------ | --------------- | ---------------- | ------------------------------------- | ------------------------------- |
-| Choose it          | default         | `--engine goose` | `--engine vibe`                       | `run --backend acp`             |
-| Models and billing | your gateway    | your gateway     | your gateway, or your Mistral account | your Claude subscription        |
-| Subagents          | yes             | no               | yes, without a timeline               | no                              |
-| Message mid-turn   | steers the turn | waits            | waits                                 | waits                           |
-| Undo a turn        | yes, with redo  | no               | yes, no redo                          | no                              |
-| Desktop app        | yes             | yes              | yes                                   | no                              |
-| Docker image       | yes             | no               | no                                    | no                              |
+|                    | opencode        | goose            | Mistral Vibe                          | Claude Code                          |
+| ------------------ | --------------- | ---------------- | ------------------------------------- | ------------------------------------ |
+| Choose it          | default         | `--engine goose` | `--engine vibe`                       | install it yourself                  |
+| Models and billing | your gateway    | your gateway     | your gateway, or your Mistral account | your gateway, or your Claude account |
+| Subagents          | yes             | no               | yes, without a timeline               | within the turn                      |
+| Message mid-turn   | steers the turn | waits            | waits                                 | waits                                |
+| Undo a turn        | yes, with redo  | no               | yes, no redo                          | no                                   |
+| Desktop app        | yes             | yes              | yes                                   | yes, if installed                    |
+| Docker image       | yes             | no               | no                                    | no                                   |
 
 Plan, Ask, Auto and Allow work with all of them (see [Permissions](agent-permissions.md)).
-With goose and Vibe, their own modes that skip asking are not offered. Neither has a plan
+With goose, Vibe and Claude Code, their own modes that skip asking are not offered on
+Cerea's settings. goose and Vibe have no plan
 agent: on them **Plan** is the permission step alone, and galopin refuses every change.
 
 ## Choosing an engine
@@ -31,7 +33,8 @@ When you pair, **Pair a computer** asks what to **Install and configure**.
 **Automatic**, the default, uses the agents already on the computer and installs
 opencode if there are none. You can also name one to be installed. On the command
 line it is `galopin enroll --engine auto`, `goose`, `vibe` or `opencode`; without
-`--engine`, a computer paired before keeps its choice. The
+`--engine`, a computer paired before keeps its choice. A computer is never paired
+with Claude Code, and galopin never installs it. The
 [desktop app](agent-machines.md#on-a-mac) asks when you add coding agents.
 
 For each agent galopin runs the first it finds of: the binary named by
@@ -68,7 +71,7 @@ Each agent runs on one of two:
   accounts, rules, connectors and skills. It asks only when your settings say so,
   so it may edit files and run commands without asking. galopin writes nothing
   into your settings. **Plan** still holds for opencode; it is not offered for
-  goose and Mistral Vibe, whose own "always allow" would get past it.
+  goose, Mistral Vibe and Claude Code, whose own "always allow" would get past it.
 
 Your own settings need a computer paired with **Force Pystino models** off, and
 an administrator who allows models outside Pystino. There, an agent found for the
@@ -87,7 +90,8 @@ once; the old copy is kept, renamed with `.carried`.
 **Work in one place at a time.** If a session seems to be in use in a terminal,
 Cerea says so before it sends. For opencode and goose you can continue anyway;
 goose can then lose one of the two answers. Vibe locks an open session: close it
-in the terminal first. Cerea lets go of a Vibe session a minute after its last
+in the terminal first. Claude Code takes no lock: Cerea asks when one running on
+the computer has the session, and if both work on it, turns can be lost. Cerea lets go of a Vibe session a minute after its last
 use; on your own Vibe settings it keeps one that ran a shell command or a
 subagent, since closing it would end a command still running. Such a session
 stays locked, so a terminal cannot open it, until galopin or Vibe restarts.
@@ -393,71 +397,64 @@ turned on pay-as-you-go.
 
 ## Claude Code with your own subscription
 
-Claude Code can run as an agent session, signed in to **your** Claude
-subscription on **your** computer. Model calls go from Claude Code straight to
-Anthropic: they do not use your gateway or your Cerea quota. This is for agent
-sessions only, not the chat.
+galopin drives the Claude Code installed on the computer, like its other agents.
+On **Cerea's settings** it runs on your gateway's models and needs no Claude
+account. On **your own settings** it is your Claude Code as in a terminal, signed
+in as you signed it in.
 
-**Needs:** galopin installed from the command line and paired with coding agents
-(not the desktop app), Node 22 or newer, and Claude Code signed in (run `claude`
-once).
+!!! note "Your Claude subscription"
 
-1. Install the adapter, at a version a few weeks old
-   (`npm view @agentclientprotocol/claude-agent-acp time` lists them):
+    You install Claude Code and sign in to it yourself. Cerea never installs it,
+    offers no Claude sign-in and never holds the credentials. You are responsible
+    for keeping to the terms of your plan. Anthropic's terms restrict such use by
+    other products without its approval, and Anthropic may disallow it.
 
-   ```sh
-   npm i -g @agentclientprotocol/claude-agent-acp@<version>
-   ```
+**Needs:** Claude Code 2.1.327 or later (tested with 2.1.358), on Linux or a Mac.
+It is found within a minute or so of being installed. galopin then installs what
+drives it (the [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp)
+adapter, in `galopin-claude/` beside galopin, every package checked against a
+hash), and Node 22 where the computer has none. Until that is done the agent
+shows as starting. `galopin engine install claude` does the same from a terminal.
+galopin never installs or updates Claude Code.
 
-2. Stop any running galopin, then try it:
+**What works:** approvals, changes, history, model choice, thinking effort,
+connectors, `/compact`, context, and sessions started in the `claude` terminal.
 
-   ```sh
-   galopin run --backend acp --acp-command "claude-agent-acp"
-   ```
+**What does not:** undo, fork, separate subagent sessions, steering (a message
+sent mid-turn waits), and `/login` and `/logout`.
 
-3. In the panel, start a **New session** on that computer.
-4. To keep it running, use the **full path**, because a service does not see your
-   shell's PATH:
+### On Cerea's settings
 
-   ```sh
-   galopin service install -- --backend acp --acp-command "$(command -v claude-agent-acp)"
-   ```
+Claude Code has a configuration folder of galopin's own: your `~/.claude`
+settings, sign-in and keys are not used. Only the sessions (`~/.claude/projects`)
+are shared with your terminal.
 
-**What works:** prompts, streamed answers, tool calls, diffs, approval cards,
-your slash commands, attachments Claude Code accepts, and sessions you started in
-the Claude Code terminal, with their history. **Always allow** stays a galopin
-rule and is not written into Claude Code.
+- Every tool call is decided by the session's [permission step](agent-permissions.md),
+  and **Always allow** stays a galopin rule. Claude Code's modes that skip asking
+  are not offered. In its plan mode, galopin also refuses every change.
+- A project's `CLAUDE.md`, agents, skills and commands are read. Its **hooks do
+  not run**, its `.mcp.json` servers are not started, and shell lines inside its
+  skills and commands are not run.
+- A project cannot choose the model or the address requests go to. Subagents and
+  Claude Code's background calls run on the first of your gateway's models,
+  whatever model the session is on.
+- If the gateway refuses or cannot be reached, the turn fails. Your own sign-in
+  is never used instead.
 
-**Limits:**
+Rules an administrator of the computer sets for Claude Code (its managed
+settings) still apply.
 
-- No undo, no separate subagent sessions, no steering mid-turn.
-- Commands that need the terminal, such as `/login`, `/config` and `/model`, do
-  not work.
-- Context and cost show only what the adapter reports, and subscription use is
-  not counted by Cerea.
-- galopin's hidden-file list covers what the panel shows. Claude Code reads files
-  under its own permission rules: set them there too.
+### On your own settings
 
-!!! note "Terms of use"
+Claude Code runs with your settings, sign-in, keys, hooks, MCP servers and
+permission mode, and galopin writes nothing into them. Model calls go where your
+Claude Code sends them: they may not use your gateway or your Cerea quota.
+Without a `defaultMode` in your settings it starts in its **auto** mode, as in a
+terminal. **Plan** as a permission step is not offered. If it is not signed in,
+sign in by running `claude` on that computer.
 
-    Anthropic's terms restrict third-party products that offer Claude sign-in or
-    use its rate limits without approval. Here each user runs the official Claude
-    Code on their own computer, and Cerea never holds the credentials. Check the
-    current terms before offering this to an organisation.
-
-### Claude Code through your gateway
-
-To bill a group and apply your deployment's privacy rules instead, give the
-galopin process (your shell or the service) a gateway key:
-
-```sh
-ANTHROPIC_BASE_URL=https://<your-cerea>    # no /v1
-ANTHROPIC_AUTH_TOKEN=<a gateway key>
-ANTHROPIC_MODEL=<a model your gateway serves>
-```
-
-For Claude Code in your own terminal, [`galopin launch claude`](galopin.md#galopin-launch)
-does this for you.
+For Claude Code in your own terminal on your gateway's models,
+[`galopin launch claude`](galopin.md#galopin-launch) sets it up.
 
 ## Other agents
 
