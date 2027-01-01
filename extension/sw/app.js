@@ -670,11 +670,11 @@ export class App {
 	}
 
 	async signOut() {
-		const link = this.link;
-		link?.stop();
+		this.link?.stop();
 		await this.#endSession();
+		await this.auth.signOut();
 		// A wake-up that still found the sign-in may have started the link again.
-		await this.auth.signOut(() => link?.stop());
+		this.link?.stop();
 		this.notice = null;
 		this.linkState = { state: "off" };
 		await this.#updateForbidden();

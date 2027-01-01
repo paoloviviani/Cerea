@@ -332,6 +332,16 @@ test("the periodic wake-up during a sign-out does not bring the link back", asyn
 	assert.equal(app.linkState.state, "off");
 });
 
+test("a sign-out does not wait for the provider to revoke the token", async () => {
+	const { app } = await start(browser(), {
+		credential: { revocationEndpoint: "https://id.example.org/revoke" },
+		fetch: () => new Promise(() => {}),
+	});
+	await app.signOut();
+	assert.equal(await app.auth.credential(), null);
+	assert.equal(app.linkState.state, "off");
+});
+
 test("the periodic wake-up during a sign-in leaves one link, the one signing out closes", async () => {
 	const { app, api } = await start();
 	const held = await api.storage.local.get("auth");
