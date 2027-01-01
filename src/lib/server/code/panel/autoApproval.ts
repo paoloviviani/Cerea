@@ -2,7 +2,7 @@
  * The user's auto-approval settings (ADR 0109), shared by the code panel's routes and
  * `/api/v3/agents/auto-approval`: the settings of the session's user only, never another's; saving
  * is never gated on the standard-case test. Auto has one policy (`autoPolicy`); what a user sets is
- * the approval model and how new sessions begin.
+ * the approval model, its threshold and policy text, and how new sessions begin.
  */
 import type { ObjectId } from "mongodb";
 import {
@@ -10,6 +10,7 @@ import {
 	autoPermissionsEnabled,
 	getDeploymentReviewEnabled,
 	getUserReviewSettings,
+	normalize,
 	saveUserReviewSettings,
 	SettingsInvalid,
 	type ReviewSettingsChange,
@@ -21,7 +22,7 @@ import { serializedFor } from "#lib/server/code/relay/limits.ts";
 import { reviewFrameView } from "#lib/server/review/frame.ts";
 import { resendAutoMap } from "#lib/server/review/resend.ts";
 import { visibleModels, webModels } from "#lib/server/visibleModels.ts";
-import { autoPolicy, THRESHOLD_DEFAULT } from "#lib/types/AgentReview.ts";
+import { autoPolicy, type AgentReviewSettings } from "#lib/types/AgentReview.ts";
 import { refuse } from "./refusal.ts";
 
 /** The models this user's catalogue shows, for the "Model" default of new coding sessions. */
@@ -47,10 +48,10 @@ export async function reviewSettingsView(locals: App.Locals, userId: ObjectId) {
 		settings: {
 			enabled: settings.enabled,
 			decisionModelId: settings.decisionModelId,
-			// Fixed, and answered because installed apps read them: the threshold, no policy text of the
-			// user's own, and who answers each kind of request now.
-			threshold: THRESHOLD_DEFAULT,
-			instructions: "",
+			threshold: settings.threshold,
+			instructions: settings.instructions,
+			// Nothing to choose, and answered because installed apps read it: who answers each kind of
+			// request now.
 			perClass: autoPolicy(await approvalModelOn(userId)),
 			sessionStartStep: settings.sessionStartStep,
 			sessionStartModel: settings.sessionStartModel,
@@ -98,8 +99,9 @@ async function checkSessionModel(
 }
 
 /**
- * Check, store and apply what the user changes; what is not sent stays. Only the model, the two
- * "New coding sessions" fields and an older client's `enabled` count: anything else is not read.
+ * Check, store and apply what the user changes; what is not sent stays. Only the model, its
+ * threshold and policy text, the two "New coding sessions" fields and an older client's `enabled`
+ * count: anything else is not read.
  * A model is checked when it is a new one.
  */
 export async function changeReviewSettings(
@@ -129,18 +131,29 @@ export async function changeReviewSettings(
 	// The policy that follows reaches the user's sessions that are on Auto now (best effort, never
 	// fails the save). Outside the queue above, so that no save waits on a computer while holding it.
 	await resendAutoMap(userId);
+	// Who and what changed, never the text.
 	logger.info(
-		{ user: String(userId), model: saved.decisionModelId },
+		{ user: String(userId), model: saved.decisionModelId, threshold: saved.threshold },
 		"agent_review_user_settings_changed"
 	);
 }
 
-/** The standard cases against a model, with the fixed threshold and policy text and the caller's
- * own token. It records nothing. */
-export function testReviewer(
+/**
+ * The standard cases against a model, with the threshold and policy text sent, or the user's saved
+ * ones where not sent, and the caller's own token. It records nothing.
+ */
+export async function testReviewer(
 	run: ReviewTester,
-	decisionModelId: string,
+	userId: ObjectId,
+	candidate: { decisionModelId: string } & Partial<
+		Pick<AgentReviewSettings, "threshold" | "instructions">
+	>,
 	token: string | undefined
 ) {
-	return run({ decisionModelId, threshold: THRESHOLD_DEFAULT, instructions: "", token });
+	const saved = await getUserReviewSettings(userId);
+	const { threshold, instructions } = normalize({
+		threshold: candidate.threshold ?? saved.threshold,
+		instructions: candidate.instructions ?? saved.instructions,
+	});
+	return run({ decisionModelId: candidate.decisionModelId, threshold, instructions, token });
 }

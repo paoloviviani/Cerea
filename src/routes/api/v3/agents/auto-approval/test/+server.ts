@@ -8,9 +8,10 @@ import { testReviewer } from "#lib/server/code/panel/autoApproval.ts";
 export const POST = apiRoute(
 	testAutoApprovalEndpoint,
 	({ locals, body }) => {
+		if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
 		const run = reviewTester();
 		if (!run) throw new ApiProblem("unavailable", "The standard-case test is not available here.");
-		return testReviewer(run, body.decisionModelId, locals.token);
+		return testReviewer(run, locals.user._id, body, locals.token);
 	},
 	{ before: requireAgents }
 );

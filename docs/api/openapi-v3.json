@@ -2341,6 +2341,15 @@
 										],
 										"maxLength": 200
 									},
+									"threshold": {
+										"description": "0.5 to 0.99.",
+										"type": "number"
+									},
+									"instructions": {
+										"description": "At most 4000 characters; empty is the default policy.",
+										"type": "string",
+										"maxLength": 4200
+									},
 									"sessionStartStep": {
 										"type": "string",
 										"enum": [
@@ -2602,7 +2611,7 @@
 		"/api/v3/agents/auto-approval/test": {
 			"post": {
 				"operationId": "testAutoApproval",
-				"summary": "Try a model on the standard cases, with the fixed threshold and policy text. It uses the model as the user, records nothing and saves nothing.",
+				"summary": "Try a model, threshold and instructions on the standard cases; what is not sent is the user's saved value. It uses the model as the user, records nothing and saves nothing.",
 				"tags": [
 					"agents"
 				],
@@ -2623,6 +2632,15 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 200
+									},
+									"threshold": {
+										"type": "number",
+										"minimum": 0.5,
+										"maximum": 0.99
+									},
+									"instructions": {
+										"type": "string",
+										"maxLength": 4000
 									}
 								},
 								"required": [
@@ -45016,11 +45034,11 @@
 							},
 							"threshold": {
 								"type": "number",
-								"description": "Fixed."
+								"description": "The probability at or above which an action is allowed."
 							},
 							"instructions": {
 								"type": "string",
-								"description": "Always empty: the policy text is the default one."
+								"description": "The user's own policy text; empty means the default one."
 							},
 							"perClass": {
 								"type": "object",

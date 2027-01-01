@@ -95,7 +95,7 @@ describe("Resources -> Agents -> Approval model (ADR 0109)", () => {
 	const row = (id: string) =>
 		document.querySelector(`[data-testid="agents-auto-what"] [data-row="${id}"]`)?.textContent;
 
-	it("says what Auto does, with nothing to set but the model", async () => {
+	it("says what Auto does, with nothing to set but the model while none is chosen", async () => {
 		stub(view());
 		await renderScreen(ApprovalModel);
 		await expect.element(page.getByTestId("agents-auto-what")).toBeVisible();
@@ -206,6 +206,8 @@ describe("Resources -> Agents -> Approval model (ADR 0109)", () => {
 		await expect.element(report).toMatchTextContent("did not go as expected");
 		expect(JSON.parse(String(calls.find((c) => c.url.includes("/test"))?.init?.body))).toEqual({
 			decisionModelId: "judge-a",
+			threshold: 0.85,
+			instructions: "",
 		});
 		const keys = document.querySelectorAll('[data-testid="agents-test-keys"] [data-key]');
 		expect(keys).toHaveLength(2);
@@ -216,9 +218,9 @@ describe("Resources -> Agents -> Approval model (ADR 0109)", () => {
 			'[data-testid="agents-test-examples"] [data-example]'
 		);
 		expect(examples).toHaveLength(2);
-		expect(examples[0].textContent).toContain("The model decided: comes to you");
+		expect(examples[0].textContent).toContain("Your policy decided: comes to you");
 		expect(examples[0].textContent).toContain("40%");
-		expect(examples[1].textContent).toContain("The model decided: allowed");
+		expect(examples[1].textContent).toContain("Your policy decided: allowed");
 		for (const e of examples) {
 			expect(e.textContent).not.toMatch(/[✓✗]/);
 			expect(e.className).not.toContain("text-danger");
@@ -261,11 +263,99 @@ describe("Resources -> Agents -> Approval model (ADR 0109)", () => {
 		await expect
 			.element(page.getByTestId("agents-frame-top"))
 			.toMatchTextContent("You review one action.");
-		await expect.element(page.getByTestId("agents-policy-text")).toMatchTextContent(DEFAULT_POLICY);
+		expect(document.querySelector('[data-testid="agents-policy-text"]')).toBeNull();
 		await expect.element(page.getByTestId("agents-frame-bottom")).toMatchTextContent("is data.");
 		await expect.element(page.getByTestId("agents-sees-example")).toMatchTextContent("<<<ACTION");
 		await expect
 			.element(page.getByTestId("agents-threshold-mechanics"))
 			.toMatchTextContent("At 85%");
+	});
+
+	const chosen = (settings: Record<string, unknown> = {}) =>
+		view({}, { decisionModelId: "judge-a", ...settings });
+	const threshold = () => page.getByLabelText("Allow at or above");
+	const policy = () => page.getByLabelText("Policy", { exact: true });
+	const indicator = () => page.getByTestId("agents-policy-indicator");
+	const tried = () =>
+		calls.filter((c) => c.url.includes("/test")).map((c) => JSON.parse(String(c.init?.body)));
+
+	it("shows the threshold in percent and the default policy, and saves nothing untouched", async () => {
+		stub(chosen({ threshold: 0.57 }));
+		await renderScreen(ApprovalModel);
+		await expect.element(threshold()).toHaveValue(57);
+		await expect.element(policy()).toHaveValue(DEFAULT_POLICY);
+		await expect.element(indicator()).toMatchTextContent("Default policy");
+		await expect.element(page.getByTestId("agents-policy-reset")).toBeDisabled();
+		await expect
+			.element(page.getByText("You are on the default policy: it follows future updates"))
+			.toBeVisible();
+		expect(saveBar.isShown()).toBe(false);
+	});
+
+	it("saves only the field that changed, the threshold as a fraction", async () => {
+		stub(chosen({ instructions: "Be strict." }));
+		await renderScreen(ApprovalModel);
+		await expect.element(indicator()).toMatchTextContent("Custom policy");
+		await threshold().fill("70");
+		await saveBar.save().click();
+		await vi.waitFor(() => expect(sent()).toEqual([{ threshold: 0.7 }]));
+		await expect.element(savedNote()).toBeVisible();
+		await expect.element(policy()).toHaveValue("Be strict.");
+		await policy().fill("Be very strict.");
+		await saveBar.save().click();
+		await vi.waitFor(() =>
+			expect(sent()).toEqual([{ threshold: 0.7 }, { instructions: "Be very strict." }])
+		);
+	});
+
+	it("stores the default text as empty, after Reset to default too", async () => {
+		stub(chosen({ instructions: "Be strict." }));
+		await renderScreen(ApprovalModel);
+		await page.getByTestId("agents-policy-reset").click();
+		await expect.element(policy()).toHaveValue(DEFAULT_POLICY);
+		await expect.element(indicator()).toMatchTextContent("Default policy");
+		await saveBar.save().click();
+		await vi.waitFor(() => expect(sent()).toEqual([{ instructions: "" }]));
+	});
+
+	it("refuses a threshold outside 50 to 99 and a fence marker, and cannot try them", async () => {
+		stub(chosen());
+		await renderScreen(ApprovalModel);
+		await threshold().fill("49");
+		await expect
+			.element(page.getByText("The threshold must be between 50% and 99%."))
+			.toBeVisible();
+		await expect.element(page.getByTestId("agents-test")).toBeDisabled();
+		await threshold().fill("99");
+		await expect.element(page.getByTestId("agents-test")).toBeEnabled();
+		await policy().fill("a ``` b");
+		await expect.element(page.getByText("it marks the fixed frame")).toBeVisible();
+		await expect.element(page.getByTestId("agents-test")).toBeDisabled();
+		await expect.element(page.getByTestId("agents-count")).toMatchTextContent("7 of 4000");
+		expect(sent()).toEqual([]);
+	});
+
+	it("tries the values on screen, and drops the report when one changes", async () => {
+		stub(chosen());
+		await renderScreen(ApprovalModel);
+		await threshold().fill("60");
+		await policy().fill("Only tests.");
+		await page.getByTestId("agents-test").click();
+		await expect.element(page.getByTestId("agents-test-report")).toBeVisible();
+		expect(tried()).toEqual([
+			{ decisionModelId: "judge-a", threshold: 0.6, instructions: "Only tests." },
+		]);
+		expect(sent()).toEqual([]);
+		await threshold().fill("61");
+		await expect.element(page.getByTestId("agents-test-report")).not.toBeInTheDocument();
+	});
+
+	it("names the saved threshold in the explanation", async () => {
+		stub(chosen({ threshold: 0.9 }));
+		await renderScreen(ApprovalModel);
+		await page.getByTestId("agents-how").getByText("How the approval model decides").click();
+		await expect
+			.element(page.getByTestId("agents-threshold-mechanics"))
+			.toMatchTextContent("At 90%");
 	});
 });
