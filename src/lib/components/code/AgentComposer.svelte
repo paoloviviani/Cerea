@@ -552,11 +552,15 @@
 			confirming = { command: full, args, pasted };
 			return false;
 		}
-		await executeBackendCommand(full, args, pasted);
-		return true;
+		return executeBackendCommand(full, args, pasted);
 	}
 
-	async function executeBackendCommand(full: CodeCommand, args: string, wasPasted?: boolean) {
+	/** False when the session is open in a terminal and the user did not go on: the draft stays. */
+	async function executeBackendCommand(
+		full: CodeCommand,
+		args: string,
+		wasPasted?: boolean
+	): Promise<boolean> {
 		try {
 			await unlessOpenElsewhere((force) =>
 				runAgentCommand(deviceId, agentId, {
@@ -571,7 +575,7 @@
 			// menu was filled; re-read so the next open is current.
 			void refreshBackendCommands();
 		} catch (err) {
-			if (isOpenElsewhere(err)) return;
+			if (isOpenElsewhere(err)) return false;
 			if (err instanceof CodeApiError && err.status === 409) {
 				errorToast.set(m["code.composer.command_changed"]());
 			} else if (err instanceof Error) {
@@ -580,6 +584,7 @@
 				errorToast.set(m["code.composer.command_refused"]());
 			}
 		}
+		return true;
 	}
 
 	async function confirmBackendCommand() {
@@ -614,7 +619,7 @@
 					await unlessOpenElsewhere((force) => compactAgent(deviceId, agentId, force));
 					onchanged();
 				} catch (err) {
-					if (isOpenElsewhere(err)) return true;
+					if (isOpenElsewhere(err)) return false;
 					if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 						errorToast.set(m["code.composer.cannot_compact"]());
 					} else {

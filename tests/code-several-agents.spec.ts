@@ -67,7 +67,7 @@ test.describe("several agents on one computer", () => {
 		for (const name of ["opencode", "goose", "Vibe"]) {
 			const row = agents.filter({ hasText: name });
 			await expect(row).toContainText("Uses Cerea's settings", { timeout: 90_000 });
-			await expect(row).toContainText("Delegation skill");
+			await expect(row).toContainText("Add Cerea's tools");
 		}
 		await expect(agents.filter({ hasText: "opencode" })).toContainText("Default");
 

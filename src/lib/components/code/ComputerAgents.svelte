@@ -310,12 +310,6 @@
 									<p class="mt-0.5 text-xs text-warn">{m["code.agents.tools_conflict"]()}</p>
 								{/if}
 							</div>
-							{#if agent.skill}
-								<p class="mt-1 flex shrink-0 items-center gap-1 text-xs text-ink-faint sm:mt-0">
-									<LucideCheck class="size-3.5" aria-hidden="true" />
-									{m["code.agents.skill"]()}
-								</p>
-							{/if}
 							{#if agent.tools === "installed"}
 								<p
 									class="mt-1 flex shrink-0 items-center gap-1 text-xs text-ink-faint sm:mt-0"

@@ -343,7 +343,7 @@ gateway; without one there is nothing to force and the switch is not shown.
 While it is off, computers use your gateway's models only, also one paired with the option off and one
 with an older galopin: Cerea neither offers nor accepts another model. Changing it reaches connected computers
 at once: their connection closes and comes back with the new value. Turning it off stops the turns
-that run on a user's own settings.
+that run on a user's own settings, on computers with this version of galopin or later.
 
 ## Storage
 

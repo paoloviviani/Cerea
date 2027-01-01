@@ -445,7 +445,7 @@
 	"code.nav.add_workspace_title": "Add a workspace to this computer",
 	"code.nav.archive": "Archive",
 	"code.nav.archive_session": "Archive session",
-	"code.nav.archive_session_message": "Archiving a session deletes it for good, with its transcript and any files attached to it. Local files on the computer are untouched.",
+	"code.nav.archive_session_message": "Archiving a session deletes it for good on the computer too, also for the agent in a terminal, with its transcript and any files attached to it. Local files on the computer are untouched.",
 	"code.nav.archive_workspace": "Archive workspace",
 	"code.nav.archive_workspace_message": "The workspace and its sessions leave the active list and their transcripts are archived with them. Files on the computer are untouched.",
 	"code.nav.archiving": "Archiving…",
@@ -5412,7 +5412,6 @@
 	"code.agents.remove_tools": "Remove Cerea's tools",
 	"code.agents.tools_conflict": "This agent already has another entry named like Cerea's tools, so they are not added.",
 	"code.agents.tools_hint": "Cerea's tools give an agent your connectors when you start it in a terminal on this computer.",
-	"code.agents.skill": "Delegation skill",
 	"code.agents.starting": "Starting",
 	"code.agents.title": "Agents and profiles"
 }

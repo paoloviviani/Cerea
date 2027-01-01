@@ -88,7 +88,7 @@ in it.
 
 ## Cerea's tools in a terminal
 
-**Add Cerea's tools**, in an agent's **⋯** menu, adds one entry, `cerea`, to the
+**Add Cerea's tools**, a button on an agent's line on the Computers page, adds one entry, `cerea`, to the
 agent's own settings: a galopin command the agent starts, so no secret is written
 there. Started in a terminal, the agent then has the computer's connectors, and
 your Cerea connectors while `galopin run` or the service runs. While it runs, the
