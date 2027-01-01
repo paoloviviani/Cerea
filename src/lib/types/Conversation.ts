@@ -13,6 +13,13 @@ export interface Conversation extends Timestamps {
 	/** Owner: the `ObjectId` of a user, or their person key (ADR 0161). Compare with `isKeyOfUser`. */
 	userId?: OwnerKey;
 
+	/**
+	 * Set on a sub-chat only (ADR 0174): the chat that started it. A chat with a parent is in no
+	 * list, search or count of chats, and is archived, moved and deleted with it
+	 * (`server/subChats/`, `docs/dev/sub-chats.md`). Absent, never null, on an ordinary chat.
+	 */
+	parentConversationId?: ObjectId;
+
 	model: string;
 
 	/**
