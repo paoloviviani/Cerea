@@ -174,7 +174,10 @@ func TestLaunchWaitsForASlowConnector(t *testing.T) {
 	case <-time.After(40 * time.Second):
 		t.Fatal("the first listing did not end")
 	}
-	if names := listedNames(c.src.Tools(context.Background())); !slices.Contains(names, "slow-read_file") {
+	// what that first one found
+	c.src.mu.Lock()
+	defer c.src.mu.Unlock()
+	if names := listedNames(c.src.snap.tools); !slices.Contains(names, "slow-read_file") {
 		t.Fatalf("%v", names)
 	}
 }
