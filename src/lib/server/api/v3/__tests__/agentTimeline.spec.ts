@@ -1749,3 +1749,45 @@ describe("a turn that failed", () => {
 		expect(failures((await load(s)).messages as never)).toEqual(framed);
 	});
 });
+
+describe("attachments-only user messages in AgentTranscript", () => {
+	it("publishes a user message with files and no text, and hides one with neither", async () => {
+		const transcript = new AgentTranscript({ sessionId: "s1", web: true });
+		await transcript.apply([
+			{ update: { type: "messageBoundary", role: "user", messageId: "u-empty" } },
+			{ update: { type: "user", text: "", messageId: "c-empty" } },
+			{ update: { type: "messageBoundary", role: "user", messageId: "u-paste" } },
+			{
+				update: {
+					type: "user",
+					text: "",
+					messageId: "c-paste",
+					files: [
+						{
+							type: "hash",
+							value: "h1",
+							name: "Pasted Content",
+							mime: "application/vnd.chatui.clipboard",
+						},
+					],
+				},
+			},
+			{ update: { type: "historyDone" } },
+		]);
+		expect(transcript.messages()).toEqual([
+			expect.objectContaining({
+				id: "u-paste",
+				role: "user",
+				messageId: "c-paste",
+				parts: [],
+				files: [
+					expect.objectContaining({
+						fileId: "h1",
+						name: "Pasted Content",
+						mime: "application/vnd.chatui.clipboard",
+					}),
+				],
+			}),
+		]);
+	});
+});

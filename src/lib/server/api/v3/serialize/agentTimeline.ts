@@ -481,16 +481,19 @@ export class AgentTranscript {
 		entry.messageId = update.messageId ?? entry.messageId;
 		entry.command = update.command ?? entry.command;
 		entry.files = update.files ?? entry.files;
-		// The engine announces a message again: the same part, or the same words.
-		const same =
-			(from && entry.texts.find((t) => t.part === from.partId)) ||
-			entry.texts.find((t) => t.text === update.text && (!from || !t.part));
-		if (same) {
-			same.text = update.text;
-			same.part ??= from?.partId;
-		} else {
-			entry.texts.push({ part: from?.partId, text: update.text });
+		if (update.text) {
+			// The engine announces a message again: the same part, or the same words.
+			const same =
+				(from && entry.texts.find((t) => t.part === from.partId)) ||
+				entry.texts.find((t) => t.text === update.text && (!from || !t.part));
+			if (same) {
+				same.text = update.text;
+				same.part ??= from?.partId;
+			} else {
+				entry.texts.push({ part: from?.partId, text: update.text });
+			}
 		}
+		if (!shown(entry)) return;
 		if (JSON.stringify(this.published(entry)) === before) return;
 		if (this.replaying) entry.dirty = true;
 		else this.whole(entry);
@@ -600,7 +603,9 @@ export class AgentTranscript {
 		if (!entry && asked && !loose) {
 			// The newest answer of this turn. A sub-agent may ask after the turn that started it:
 			// its ask joins the last answer then.
-			const newest = this.find((e) => e.role === "assistant" || e.texts.length > 0);
+			const newest = this.find(
+				(e) => e.role === "assistant" || e.texts.length > 0 || (e.files?.length ?? 0) > 0
+			);
 			if (newest?.role === "assistant") entry = newest;
 			else if (update.request.childSessionId) entry = this.lastAssistant();
 			if (entry) published.afterPart = entry.reply.partCount;
@@ -617,7 +622,10 @@ export class AgentTranscript {
 
 /** An empty user message is one the engine wrote for itself: nothing to draw. */
 const shown = (entry: Entry) =>
-	entry.role === "assistant" || entry.texts.length > 0 || entry.updates.size > 0;
+	entry.role === "assistant" ||
+	entry.texts.length > 0 ||
+	(entry.files?.length ?? 0) > 0 ||
+	entry.updates.size > 0;
 
 /** An update without what differs each time it is made. */
 const saying = (update: AgentUpdate) =>

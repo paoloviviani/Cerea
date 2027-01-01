@@ -517,6 +517,27 @@ describe("messages and turns", () => {
 		expect(origin?.appSignInId).toEqual(expect.any(String));
 	});
 
+	it("sends uploads alone (e.g. a long paste chip) with no extra text", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		const body = "x".repeat(4000);
+		const id = await upload(owner, body, "Pasted Content", "application/vnd.chatui.clipboard");
+		const res = await api(messages.POST, {
+			computerId: deviceId,
+			agentId: sessionId,
+			messageId: "paste-only-1",
+			pasted: false,
+			uploads: [id],
+		});
+		expect([res.status, res.body]).toEqual([202, { messageId: "paste-only-1" }]);
+		const [sent] = ops(m, "session.prompt") as Array<Sent & { clientMessageId: string }>;
+		expect(sent.text).toBe("");
+		expect(sent.clientMessageId).toBe("paste-only-1");
+		expect(sent.attachments?.map((a) => [a.filename, a.mime, textOf(a.url)])).toEqual([
+			["Pasted Content", "text/plain", body],
+		]);
+		expect(await stateOf(id)).toBe("used");
+	});
+
 	it("leaves the uploads to be sent again when the send fails", async () => {
 		const { m, deviceId, sessionId } = await machine();
 		const id = await upload(owner, "kept", "k.txt", "text/plain");

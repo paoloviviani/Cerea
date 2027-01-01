@@ -23,6 +23,7 @@ import { serializedFor } from "#lib/server/code/relay/limits.ts";
 import { isAskHeld } from "#lib/server/review/wording.ts";
 import { agentFactsOf, askedByLabel, relayFactsOf, relayTitleOf } from "#lib/utils/approvalText.ts";
 import { CONFIRM_ALWAYS_TAGS, RISK_LABELS, summarizeApproval } from "#lib/utils/approvalSummary.ts";
+import { secretNote } from "#lib/utils/secretNote.ts";
 import { permissionToElicitation, questionToElicitation } from "#lib/utils/codeInboxCards.ts";
 import { MAX_OTHER_CHARS } from "#lib/types/McpElicitation.ts";
 import type { RelayCardView } from "#lib/types/CodeRelay.ts";
@@ -183,14 +184,8 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 	const relay = relayOf(request);
 	const item = base(row, computerId);
 	if (relay) item.notes.push(m["chat.approval.relay.badge"]());
-	if (card.secretValue) {
-		item.notes.push(
-			m["chat.approval.secret_value"]({
-				key: card.secretValue.key,
-				file: card.secretValue.file,
-			})
-		);
-	}
+	const secret = card.secretValue && secretNote(card.secretValue);
+	if (secret) item.notes.push(secret);
 	if (card.reviewNote) item.notes.push(card.reviewNote);
 
 	let title: string;

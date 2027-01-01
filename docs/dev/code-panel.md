@@ -403,7 +403,8 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
   down, placeholders skipped; `dirLeakKey`); git is deliberately not a dir tool. The outbound list (`outboundRe`) covers
   every `gh`/`glab` command and the mail, sync and deploy tools; `python -c`/`node -e` text is not scanned (a documented limit). `Decide` makes any leak
   a `secret-value` card in every mode but Plan/deny/floor (which refuse first). The card's wording is the existing
-  "contains the value of {key} from {file}"; no UI change. Who answers that card on Auto
+  "contains the value of {key} from {file}" for a value, and for the keys that name no value, what was seen
+  (`lib/utils/secretNote.ts`). Who answers that card on Auto
   is Cerea's choice, not galopin's: the approval model if the user has one, else the user
   (`docs/dev/reviewer-context.md`). On a root on Secret rules the card is stamped with the class and leak `Decide`
   found (`cardFinding`, `permissions.go`); otherwise with `ClassOf` and the value guard. A credential store in an outbound line is already a card

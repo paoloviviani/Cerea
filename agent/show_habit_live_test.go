@@ -147,7 +147,7 @@ func TestShowHabitLive(t *testing.T) {
 	for _, e := range engines {
 		for _, c := range habitCases {
 			t.Run(e.name+"/"+c.name, func(t *testing.T) {
-				h := e.start(t)
+				h, engine := e.start(t), e.name
 				if err := os.WriteFile(filepath.Join(h.work, "calc.py"), []byte("def add(a, b):\n    return a - b\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -186,6 +186,8 @@ func TestShowHabitLive(t *testing.T) {
 									}
 									_ = asker.ReplyQuestion(ctx, h.work, s.ID, e.QuestionRequestID, answers)
 								}
+							case e.Kind == backend.EventError:
+								t.Logf("HABIT %s/%s: the turn failed: %s", engine, c.name, e.ErrorMessage)
 							case e.Kind == backend.EventStatus && e.Status == backend.StatusIdle:
 								busy = false
 							}

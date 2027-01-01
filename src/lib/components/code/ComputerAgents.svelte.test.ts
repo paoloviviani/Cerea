@@ -89,7 +89,7 @@ describe("ComputerAgents", () => {
 		const screen = await mount();
 		await screen.getByRole("button", { name: /Mistral Vibe/ }).click();
 		expect(localStorage.getItem("codeAgentsOpen:d1")).toBe("1");
-		await expect.element(block()).toMatchTextContent("3.2.9 · Set up by Cerea");
+		await expect.element(block()).toMatchTextContent("3.2.9 · Uses Cerea's settings");
 		await expect.element(block()).toMatchTextContent("goose did not start.");
 		await expect.element(block()).toMatchTextContent("Mistral Vibe · Nano");
 		await expect.element(block()).toMatchTextContent("opencode · Deep");

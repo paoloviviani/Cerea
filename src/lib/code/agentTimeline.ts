@@ -471,7 +471,9 @@ export class AgentTimeline {
 			computerId: message.sentBy.computerId,
 			computer: message.sentBy.computer,
 		};
-		texts(message).forEach((part, i) => {
+		const parts = texts(message);
+		const bubbles = parts.length > 0 ? parts : files ? [{ text: "" }] : [];
+		bubbles.forEach((part, i) => {
 			const id = `agent:${message.id}#${i}`;
 			this.given.add(id);
 			out.push({

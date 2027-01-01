@@ -268,4 +268,35 @@ describe("AgentTimeline", () => {
 			expect(after.find((u) => u.type === type)).toBe(before.find((u) => u.type === type));
 		}
 	});
+
+	it("shows a user message that carries only files (such as a long paste chip)", async () => {
+		const r = reader();
+		await r.take("message", {
+			message: {
+				id: "u1",
+				role: "user",
+				createdAt: AT,
+				messageId: "paste-1",
+				parts: [],
+				updates: [],
+				files: [
+					{
+						fileId: "sha-1",
+						name: "Pasted Content",
+						mime: "application/vnd.chatui.clipboard",
+						available: true,
+					},
+				],
+			},
+		});
+		await r.take("message", message("a1", "assistant", "Got it."));
+		expect(r.messages).toHaveLength(2);
+		expect(r.messages[0]).toMatchObject({
+			from: "user",
+			content: "",
+			machineMessageId: "u1",
+			files: [{ name: "Pasted Content", mime: "application/vnd.chatui.clipboard" }],
+		});
+		expect(r.messages[1]).toMatchObject({ from: "assistant", content: "Got it." });
+	});
 });
