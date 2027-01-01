@@ -400,8 +400,8 @@ Full reference: [docs/dev/long-chats.md](docs/dev/long-chats.md).
 
 ### Sub-chats (ADR 0174)
 
-A chat with a parent is in no list, search or count of chats, and is archived, moved and deleted with
-its parent. Nothing creates one yet. A new read of `conversations` that lists or counts must leave
+A chat with a parent is in no list, search or count of chats, and is moved and deleted with its
+parent; it is archived on its own. Nothing creates one yet. A new read of `conversations` that lists or counts must leave
 sub-chats out (`server/subChats/listed.ts`); in a read an index answers alone, filter in code.
 
 Full reference: [docs/dev/sub-chats.md](docs/dev/sub-chats.md).

@@ -7,10 +7,14 @@ A sub-chat is a chat with a parent, `Conversation.parentConversationId`: the cha
 
 - One level: a sub-chat has no sub-chats. The parent has the same owner.
 - A sub-chat is in no list, search or count of chats, and does not count towards the chat limit.
-- It is archived, moved between projects and deleted with its parent, and cannot be archived or
-  moved on its own. Deleting the parent treats the sub-chat's agent sessions like the parent's.
+- It is moved between projects and deleted with its parent, and cannot be moved on its own.
+  Deleting the parent treats the sub-chat's agent sessions like the parent's.
+- It is archived and unarchived on its own, and stays in the project. Its `archivedAt` never says
+  that the parent is archived: an archived parent hides its sub-chats because they show only under
+  it. A reader of `archivedAt` that reaches a sub-chat by id has to look at the parent too.
 - `createSubChat`, `listSubChats` and `keepAsOwnChat` are in `server/subChats/index.ts`.
-  `keepAsOwnChat` removes the parent, and copies the parent's `approvedTools`.
+  `keepAsOwnChat` removes the parent and copies the parent's `approvedTools`; an archived sub-chat
+  leaves its project then, as an archived chat is in none.
 
 ## Leaving sub-chats out
 
@@ -33,7 +37,7 @@ A new list, search or count of chats must use one of the three, and get a row in
 
 ## Races
 
-A sub-chat can be created while its parent is deleted, archived or moved. Whoever changes a parent
+A sub-chat can be created while its parent is deleted or moved. Whoever changes a parent
 writes the parent first, then looks for sub-chats; `createSubChat` inserts, then reads the parent
 again and follows it. Deleting removes the sub-chats, then the parent, then looks once more
 (`removeLateSubChats`). A sub-chat kept as its own chat while its parent is deleted stays.
@@ -59,13 +63,12 @@ again and follows it. Deleting removes the sub-chats, then the parent, then look
 
 ### Follow the parent
 
-| File                                                                 | What it does                                                             |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `server/conversation/manage.ts`, `routes/conversation/[id]` (DELETE) | Delete, with sub-chats, their stored things and sessions                 |
-| `server/projectManage.ts`                                            | Project deletion: sub-chats are deleted or detached as their parents are |
-| `server/conversationArchive.ts`                                      | Archive and unarchive; refused for a sub-chat                            |
-| `server/conversationProject.ts`                                      | Move, remove and detach; refused for a sub-chat                          |
-| `server/conversation/messageStore.ts`                                | A message that unarchives a chat unarchives its sub-chats                |
+| File                                                                 | What it does                                                                       |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `server/conversation/manage.ts`, `routes/conversation/[id]` (DELETE) | Delete, with sub-chats, their stored things and sessions                           |
+| `server/projectManage.ts`                                            | Project deletion: sub-chats are deleted or detached as their parents are           |
+| `server/conversationProject.ts`                                      | Move, remove and detach (also when the parent is archived); refused for a sub-chat |
+| `server/code/panel/sessionChats.ts`                                  | A session of an archived chat's sub-chat is put away with it                       |
 
 ### Kept in
 
@@ -90,7 +93,7 @@ session bookkeeping. They are unchanged: a sub-chat is a full chat.
 For when sub-chats get a UI; all unchanged for now, so a sub-chat would show in them:
 
 - The Artifacts pages (`server/artifactsList.ts`, `server/api/v3/artifacts.ts`) list a sub-chat's
-  files under its title.
+  files under its title, also when its parent is archived.
 - `GET /api/v3/agents/conversations` (`code/panel/sessionChats.ts`) links a session to the sub-chat
   that started it, a chat the sidebar does not list.
 - Waiting cards (`/api/v3/approvals`, `/api/v2/browse/approvals`) and the live feed

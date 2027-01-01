@@ -15,8 +15,9 @@ export interface Conversation extends Timestamps {
 
 	/**
 	 * Set on a sub-chat only (ADR 0174): the chat that started it. A chat with a parent is in no
-	 * list, search or count of chats, and is archived, moved and deleted with it
-	 * (`server/subChats/`, `docs/dev/sub-chats.md`). Absent, never null, on an ordinary chat.
+	 * list, search or count of chats, and is moved and deleted with it. It is archived on its own:
+	 * its `archivedAt` never says that the parent is (`server/subChats/`, `docs/dev/sub-chats.md`).
+	 * Absent, never null, on an ordinary chat.
 	 */
 	parentConversationId?: ObjectId;
 

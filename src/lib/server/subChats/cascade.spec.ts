@@ -1,4 +1,4 @@
-/** What happens to a chat happens to its sub-chats: delete, archive, project. */
+/** Sub-chats go and move with their parent, and are archived on their own. */
 import { ObjectId } from "mongodb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -40,8 +40,8 @@ const { deleteProject } = await import("#lib/server/projectManage.ts");
 const { setConversationArchived } = await import("#lib/server/conversationArchive.ts");
 const { moveConversationToProject, removeFromProject } =
 	await import("#lib/server/conversationProject.ts");
-const { appendTurnMessages } = await import("#lib/server/conversation/messageStore.ts");
 const webRoute = await import("../../../routes/conversation/[id]/+server.ts");
+const { sessionChatPage } = await import("#lib/server/code/panel/sessionChats.ts");
 const { family, row, exists, projectFor } = await import("./subChatTestKit.ts");
 
 beforeAll(async () => {
@@ -52,6 +52,7 @@ afterEach(async () => {
 	await cleanupTestData();
 	await collections.projects.deleteMany({});
 	await collections.toolRuns.deleteMany({});
+	await collections.agentSessionChats.deleteMany({});
 });
 
 const storedFor = async (id: ObjectId) => {
@@ -166,7 +167,10 @@ describe("deleting", () => {
 });
 
 describe("archiving", () => {
-	it("follows the parent both ways, and takes sub-chats out of the project", async () => {
+	const archive = (locals: App.Locals, id: ObjectId, archived: boolean) =>
+		setConversationArchived({ locals, conversationId: String(id), archived });
+
+	async function inProject() {
 		const user = await createTestUser();
 		const projectId = await projectFor(user);
 		const parent = await conversationOf(user, { projectId });
@@ -174,60 +178,73 @@ describe("archiving", () => {
 			parentId: parent,
 			title: "t",
 		});
-		const set = (archived: boolean) =>
-			setConversationArchived({ locals: user.locals, conversationId: String(parent), archived });
-		await set(true);
-		expect((await row(sub))?.archivedAt).toEqual((await row(parent))?.archivedAt);
-		expect(await row(sub)).not.toHaveProperty("projectId");
-		await set(false);
+		return { user, projectId, parent, sub };
+	}
+
+	it("one sub-chat sets and clears only its own date, and leaves it in the project", async () => {
+		const { user, projectId, parent, sub } = await inProject();
+		expect(await archive(user.locals, sub, true)).toMatchObject({ leftProject: false });
+		expect((await row(sub))?.archivedAt).toBeInstanceOf(Date);
+		expect((await row(sub))?.projectId).toEqual(projectId);
+		expect(await row(parent)).not.toHaveProperty("archivedAt");
+		await archive(user.locals, sub, false);
 		expect(await row(sub)).not.toHaveProperty("archivedAt");
+		expect((await row(sub))?.projectId).toEqual(projectId);
 	});
 
-	it("comes back with a message sent in the parent", async () => {
-		const { user, parent, sub } = await family();
-		await setConversationArchived({
-			locals: user.locals,
-			conversationId: String(parent),
-			archived: true,
+	it("the parent leaves its sub-chats' dates alone, and takes them out of the project", async () => {
+		const { user, parent, sub } = await inProject();
+		const { conversationId: put } = await createSubChat(user.locals, {
+			parentId: parent,
+			title: "put away",
 		});
-		const message = {
-			id: "next",
-			from: "user",
-			content: "Again",
-			ancestors: ["s", "u", "a"],
-			children: [],
-			createdAt: new Date(),
-			updatedAt: new Date(),
-		} as never;
-		expect(await appendTurnMessages(parent, [message], undefined)).toBe("appended");
-		expect(await row(sub)).not.toHaveProperty("archivedAt");
-	});
-
-	it("is not a sub-chat's to do", async () => {
-		const { user, sub } = await family();
+		await archive(user.locals, put, true);
+		const own = (await row(put))?.archivedAt;
 		for (const archived of [true, false]) {
-			await expect(
-				setConversationArchived({ locals: user.locals, conversationId: String(sub), archived })
-			).rejects.toMatchObject({ status: 400 });
+			await archive(user.locals, parent, archived);
+			expect(await row(sub)).not.toHaveProperty("archivedAt");
+			expect((await row(put))?.archivedAt).toEqual(own);
 		}
-		expect(await row(sub)).not.toHaveProperty("archivedAt");
+		expect(await row(sub)).not.toHaveProperty("projectId");
+		expect(await row(put)).not.toHaveProperty("projectId");
 	});
 
-	it("is taken over by a sub-chat created while it happens", async () => {
-		const user = await createTestUser();
-		const parent = await conversationOf(user);
-		const insert = collections.conversations.insertOne.bind(collections.conversations);
-		vi.spyOn(collections.conversations, "insertOne").mockImplementationOnce(async (doc) => {
-			// The parent was read already; the archive runs before the sub-chat is there.
-			await setConversationArchived({
-				locals: user.locals,
-				conversationId: String(parent),
-				archived: true,
-			});
-			return insert(doc);
-		});
+	it("is not taken over by a new sub-chat", async () => {
+		const { user, parent } = await family();
+		await archive(user.locals, parent, true);
 		const { conversationId } = await createSubChat(user.locals, { parentId: parent, title: "t" });
-		expect((await row(conversationId))?.archivedAt).toEqual((await row(parent))?.archivedAt);
+		expect(await row(conversationId)).not.toHaveProperty("archivedAt");
+	});
+
+	it("kept as its own chat, an archived sub-chat leaves the project", async () => {
+		const { user, sub } = await inProject();
+		await archive(user.locals, sub, true);
+		await keepAsOwnChat(user.locals, sub);
+		expect((await row(sub))?.archivedAt).toBeInstanceOf(Date);
+		expect(await row(sub)).not.toHaveProperty("projectId");
+	});
+
+	it("of the parent puts its sub-chats' agent sessions away", async () => {
+		const { user, parent, sub } = await family();
+		await collections.agentSessionChats.insertOne({
+			_id: new ObjectId(),
+			userId: user.user._id,
+			deviceId: "d",
+			sessionId: "s",
+			startedIn: sub,
+		} as never);
+		const links = async (includeArchived: boolean) =>
+			(
+				await sessionChatPage(user.locals, user.user._id, {
+					limit: 10,
+					includeArchived,
+					includeDetached: false,
+				})
+			).links;
+		expect(await links(false)).toHaveLength(1);
+		await archive(user.locals, parent, true);
+		expect(await links(false)).toEqual([]);
+		expect(await links(true)).toMatchObject([{ conversationId: String(sub), archived: true }]);
 	});
 });
 

@@ -83,14 +83,7 @@ export async function appendTurnMessages(
 			{ $unset: "archivedAt" },
 		]
 	);
-	if (result.matchedCount > 0) {
-		// Its sub-chats come back from the archive with it.
-		await collections.conversations.updateMany(
-			{ parentConversationId: conversationId, archivedAt: { $type: "date" } },
-			{ $unset: { archivedAt: "" } }
-		);
-		return "appended";
-	}
+	if (result.matchedCount > 0) return "appended";
 
 	const current = await collections.conversations.findOne(
 		{ _id: conversationId },

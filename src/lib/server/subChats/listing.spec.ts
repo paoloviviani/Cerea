@@ -130,12 +130,15 @@ const v3 = async ({ user }: Listed, query = "") => {
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
 	return (res.body.items as { title: string }[]).map((c) => c.title);
 };
-const archive = async ({ user, parent }: Listed) => {
-	await setConversationArchived({
-		locals: user.locals,
-		conversationId: String(parent),
-		archived: true,
-	});
+/** Each on its own: a sub-chat's date is not its parent's. */
+const archive = async ({ user, parent, sub }: Listed) => {
+	for (const id of [parent, sub]) {
+		await setConversationArchived({
+			locals: user.locals,
+			conversationId: String(id),
+			archived: true,
+		});
+	}
 };
 
 const surfaces: [string, (l: Listed) => Promise<string[]>][] = [

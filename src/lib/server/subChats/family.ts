@@ -1,4 +1,4 @@
-/** What a chat does to its sub-chats when it is archived or changes project: they follow it. */
+/** Reaching a chat's sub-chats: they follow it when it changes project. */
 import type { Filter, UpdateFilter } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";

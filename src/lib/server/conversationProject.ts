@@ -138,10 +138,7 @@ export async function moveConversationToProject(options: {
 		{ _id: conversation._id },
 		{ $set: { projectId: project._id }, $unset: { archivedAt: "" } }
 	);
-	await updateSubChats(conversation, {
-		$set: { projectId: project._id },
-		$unset: { archivedAt: "" },
-	});
+	await updateSubChats(conversation, { $set: { projectId: project._id } });
 	ringChatsOfRow(conversation);
 	if (current) {
 		await deleteDerived({ conversationId: conversation._id }).catch((err) =>

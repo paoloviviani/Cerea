@@ -27,18 +27,11 @@ const PARENT_FIELDS = {
 	toolApprovalOverride: 1,
 	reasoningEffort: 1,
 	loadedConnectors: 1,
-	archivedAt: 1,
 } as const;
 
 function notFound(): never {
 	error(404, "Conversation not found");
 }
-
-/** What follows the parent afterwards too. */
-const placeOf = ({ projectId, archivedAt }: Pick<Conversation, "projectId" | "archivedAt">) => ({
-	projectId: projectId?.toString(),
-	archivedAt: archivedAt?.getTime(),
-});
 
 /**
  * Starts a sub-chat under a chat of the caller's. It takes over the parent's project, model,
@@ -90,11 +83,10 @@ export async function createSubChat(
 		...(parent.toolApprovalOverride ? { toolApprovalOverride: parent.toolApprovalOverride } : {}),
 		...(parent.reasoningEffort ? { reasoningEffort: parent.reasoningEffort } : {}),
 		...(parent.loadedConnectors ? { loadedConnectors: parent.loadedConnectors } : {}),
-		...(parent.archivedAt ? { archivedAt: parent.archivedAt } : {}),
 	});
 
-	// The parent may have been deleted, moved or archived meanwhile. Whoever did so looked for
-	// sub-chats after writing the parent, so either they saw this one or this read sees the change.
+	// The parent may have been deleted or moved meanwhile. Whoever did so looked for sub-chats
+	// after writing the parent, so either they saw this one or this read sees the change.
 	for (;;) {
 		const current = await readParent();
 		if (!current) {
@@ -102,23 +94,12 @@ export async function createSubChat(
 			await deleteConversationStorage(_id);
 			notFound();
 		}
-		const [was, is] = [placeOf(parent), placeOf(current)];
-		if (was.projectId === is.projectId && was.archivedAt === is.archivedAt) break;
+		const { projectId } = current;
+		if (projectId?.toString() === parent.projectId?.toString()) break;
 		parent = current;
-		const set = {
-			...(current.projectId ? { projectId: current.projectId } : {}),
-			...(current.archivedAt ? { archivedAt: current.archivedAt } : {}),
-		};
-		const unset = {
-			...(current.projectId ? {} : { projectId: "" as const }),
-			...(current.archivedAt ? {} : { archivedAt: "" as const }),
-		};
 		await collections.conversations.updateOne(
 			{ _id },
-			{
-				...(Object.keys(set).length ? { $set: set } : {}),
-				...(Object.keys(unset).length ? { $unset: unset } : {}),
-			}
+			projectId ? { $set: { projectId } } : { $unset: { projectId: "" } }
 		);
 	}
 
@@ -173,5 +154,10 @@ export async function keepAsOwnChat(locals: App.Locals, id: ObjectId): Promise<v
 		}
 	);
 	if (!kept.matchedCount) notFound();
+	// As an ordinary chat, an archived one is in no project. It was never indexed into it.
+	await collections.conversations.updateOne(
+		{ _id: id, archivedAt: { $type: "date" } },
+		{ $unset: { projectId: "" } }
+	);
 	ringChats(locals);
 }
