@@ -360,6 +360,7 @@ describe("GET /computers?include=agents", () => {
 						unrevert: false,
 						fork: false,
 						efforts: false,
+						plan: true,
 						steer: false,
 						queue: false,
 						showUser: false,

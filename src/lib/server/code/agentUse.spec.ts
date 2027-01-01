@@ -173,7 +173,8 @@ describe("switching agents off and on", () => {
 		const again = agent();
 		const welcome = await again.hello();
 		expect(welcome).toMatchObject({ deviceId, status: "paired" });
-		expect(again.features).toBeUndefined();
+		// Only the administrator's word on models, which every computer is told.
+		expect(again.features).toEqual({ ownModels: true });
 		expect(deviceMode(deviceId)).toBe("connectors");
 		const row = await rowOf(deviceId);
 		expect(row?.status).toBe("paired");

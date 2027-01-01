@@ -2,6 +2,7 @@
  * The computer's delegate profiles (PROTOCOL.md §6 "Delegate profiles"): a name and a model each,
  * shared by the code panel's route and `/api/v3/agents/profiles`.
  */
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
@@ -76,7 +77,7 @@ export async function saveProfiles(
 	};
 	// Only an older galopin on its own providers, with the administrator's switch off, can take a
 	// profile on a model Cerea must not offer.
-	if (await link.runsOwnModels()) {
+	if (device.policy?.allowFreeModels === true && !(await ownModelsAllowed())) {
 		for (const profile of set.profiles) {
 			const backend = backendForEngine(device, profile.engine)?.id;
 			const check = await modelDrivable(link, device, profile.model, undefined, backend);

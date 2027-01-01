@@ -1,5 +1,6 @@
 {
 	"_meta": {
+		"null": true,
 		"spec": "\u00a76",
 		"direction": "M\u2192C",
 		"op": "agents.setDefault"
@@ -17,7 +18,10 @@
 					"version": "2.6.0",
 					"default": true,
 					"state": "ready",
-					"skill": true
+					"skill": true,
+					"setup": "cerea",
+					"canChangeSetup": false,
+					"tools": null
 				},
 				{
 					"engine": "vibe",
@@ -26,7 +30,10 @@
 					"default": false,
 					"state": "failed",
 					"detail": "Mistral Vibe 3.1.0 is installed, and version 3.2 or later is needed.",
-					"skill": false
+					"skill": false,
+					"setup": "cerea",
+					"canChangeSetup": false,
+					"tools": null
 				}
 			]
 		}
