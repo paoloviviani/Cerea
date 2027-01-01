@@ -1066,6 +1066,7 @@
 	"code.view.restore_none": "No files will change: only the session is rolled back.",
 	"code.view.retry": "Retry",
 	"code.view.retry_confirm": "Roll back and send",
+	"code.view.retry_files_unreadable": "The attached files could not be read, so nothing was rolled back.",
 	"code.view.retry_message": "The session is rolled back to before this prompt, which is then sent again. {files}",
 	"code.view.retry_title": "Retry from here?",
 	"code.view.rolling_back": "Rolling back…",
