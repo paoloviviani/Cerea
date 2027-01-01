@@ -257,6 +257,15 @@ func judgeVersion(engine, have, tested string) (ok bool, detail string) {
 	return true, ""
 }
 
+// usedTooOld is the detail for a paired agent older than judgeVersion accepts,
+// which is used all the same: worded so that it does not read as unusable.
+func usedTooOld(engine, have, tested string) string {
+	if have == "" {
+		return agentName(engine) + " did not say which version it is. It is used, but update it."
+	}
+	return fmt.Sprintf("%s %s is older than galopin was tested with (%s). It is used, but update it.", agentName(engine), have, tested)
+}
+
 // ownVersion asks a user's own install for its version, in the environment
 // galopin runs that agent in, so it reads galopin's home and not the user's.
 func ownVersion(ctx context.Context, f agentFound, credsPath string) string {

@@ -354,6 +354,22 @@ func TestAUsersOwnInstallIsHeldToTheTestedVersion(t *testing.T) {
 	}
 }
 
+// The paired agent is used however old, and the detail does not read as a refusal.
+func TestAPairedAgentTooOldIsSaidToBeUsed(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "opencode")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 2.4.3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &agentStarter{credsPath: filepath.Join(dir, "credentials.json"), paired: engineOpencode,
+		configured: func(context.Context, agentFound) (runningBackend, error) { return &fxRunningBackend{&fxStubBackend{}}, nil }}
+	_, _, detail, err := s.start(context.Background(), agentFound{engine: engineOpencode, cmd: []string{bin}, own: true})
+	want := "opencode 2.4.3 is older than galopin was tested with (" + testedVersion(engineOpencode) + "). It is used, but update it."
+	if err != nil || detail != want {
+		t.Errorf("detail = %q, %v", detail, err)
+	}
+}
+
 func TestAgentOpencodeConfigPinsTheGatewayAndIsProtected(t *testing.T) {
 	dir := t.TempDir()
 	creds := &credentials{ShimPort: 1234, ShimSecret: "s"}

@@ -68,7 +68,7 @@ func (s *agentStarter) start(ctx context.Context, f agentFound) (runningBackend,
 			return nil, version, detail, fmt.Errorf("%s", detail)
 		default:
 			// The pairing's ran before galopin looked at versions: it still does.
-			detail += " This computer is paired with it, so it is run anyway: update it."
+			detail = usedTooOld(f.engine, version, testedVersion(f.engine))
 		}
 	}
 	run := s.startConfigured
