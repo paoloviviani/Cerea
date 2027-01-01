@@ -778,7 +778,8 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		// agents: the agents.* ops, and profiles that name their agent.
 		"agents": true,
 		// agentSetup: agents.setSetup and agents.tools.
-		"agentSetup": true,
+		"agentSetup":    true,
+		"openElsewhere": true,
 		// fileWrite: this build implements files.write.
 		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "fileTransfer": true, "folderDownload": true, "browserStage": true, "terminal": terminal.Supported,
 		// Delegate profiles (PROTOCOL.md §6): the profiles.list/set ops, with

@@ -1,0 +1,29 @@
+{
+	"_meta": {
+		"spec": "\u00a76",
+		"direction": "C\u2192M",
+		"op": "session.command",
+		"variant": "force"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.command",
+		"args": {
+			"sessionId": "ses_01",
+			"name": "review",
+			"arguments": "main",
+			"clientMessageId": "cm_03",
+			"attachments": [
+				{
+					"type": "file",
+					"mime": "image/png",
+					"filename": "shot.png",
+					"url": "data:image/png;base64,iVBORw0KGgo="
+				}
+			],
+			"templateHash": "9f86d081884c7d65",
+			"force": true
+		}
+	}
+}

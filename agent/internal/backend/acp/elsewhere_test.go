@@ -1,0 +1,166 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"galopin/internal/backend"
+)
+
+// listing makes the fake agent list one session of /w with this updatedAt.
+func listing(id string, at *atomic.Int64) func(*fakeAgent) {
+	return func(fa *fakeAgent) {
+		fa.hook = func(fa *fakeAgent, req json.RawMessage, method string, _ map[string]any) bool {
+			if method != "session/list" {
+				return false
+			}
+			fa.respond(req, map[string]any{"sessions": []any{map[string]any{"sessionId": id, "cwd": "/w",
+				"updatedAt": time.Unix(at.Load(), 0).UTC().Format(time.RFC3339)}}})
+			return true
+		}
+	}
+}
+
+func past(st *sessionState) {
+	st.mu.Lock()
+	st.usedAt = time.Now().Add(-time.Hour)
+	st.mu.Unlock()
+}
+
+// A session is closed once unused, not while anything runs or waits in it, and
+// the next use opens it again on the mode and model it had.
+func TestAnIdleSessionIsClosedAndReopens(t *testing.T) {
+	var at atomic.Int64
+	b, fa := newTestBackendCfg(t, false, func(c *Config) { c.IdleClose = time.Minute }, listing("sess-1", &at))
+	ctx := context.Background()
+	s, err := b.CreateSession(ctx, "/w", backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := b.reg.get(s.ID)
+	closes := func() int { return len(fa.called("session/close")) }
+	b.closeIfIdle(ctx, st)
+	if closes() != 0 {
+		t.Fatal("closed although just used")
+	}
+	for name, hold := range map[string]func(bool){
+		"a turn":  func(on bool) { st.busy = on },
+		"a queue": func(on bool) { st.queue = map[bool][]queuedPrompt{true: {{}}}[on] },
+		"a permission": func(on bool) {
+			st.pending = map[string]pendingPermission{}
+			if on {
+				st.pending["p"] = pendingPermission{}
+			}
+		},
+	} {
+		st.mu.Lock()
+		hold(true)
+		st.mu.Unlock()
+		past(st)
+		b.closeIfIdle(ctx, st)
+		if closes() != 0 {
+			t.Fatalf("closed with %s waiting", name)
+		}
+		st.mu.Lock()
+		hold(false)
+		st.mu.Unlock()
+	}
+	st.mu.Lock()
+	st.modeID, st.modelID = "code", "m2"
+	st.mu.Unlock()
+	past(st)
+	b.closeIfIdle(ctx, st)
+	if closes() != 1 {
+		t.Fatalf("session/close %d times, want 1", closes())
+	}
+	if err := b.Prompt(ctx, "/w", s.ID, backend.Prompt{Text: "again"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fa.called("session/resume")) != 1 {
+		t.Errorf("not opened again: %v", fa.called("session/resume"))
+	}
+	if m := fa.called("session/set_mode"); len(m) == 0 || m[len(m)-1]["modeId"] != "code" {
+		t.Errorf("mode not put back: %v", m)
+	}
+	if m := fa.called("session/set_model"); len(m) == 0 || m[len(m)-1]["modelId"] != "m2" {
+		t.Errorf("model not put back: %v", m)
+	}
+}
+
+// What a terminal added to a closed session is read again; nothing else is.
+func TestAClosedSessionATerminalAddedToIsReadAgain(t *testing.T) {
+	var at atomic.Int64
+	b, fa := newTestBackendCfg(t, false, func(c *Config) { c.IdleClose = time.Minute }, listing("sess-1", &at))
+	ctx := context.Background()
+	s, err := b.CreateSession(ctx, "/w", backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := b.reg.get(s.ID)
+	past(st)
+	b.closeIfIdle(ctx, st)
+	at.Store(time.Now().Add(-time.Minute).Unix())
+	if _, err := b.Transcript(ctx, "/w", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(fa.called("session/load")); n != 0 {
+		t.Fatalf("unchanged, yet loaded %d times", n)
+	}
+	at.Store(time.Now().Add(time.Minute).Unix())
+	if _, err := b.Transcript(ctx, "/w", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(fa.called("session/load")); n != 1 {
+		t.Errorf("session/load %d times, want 1", n)
+	}
+}
+
+// With no lock to go by, a change of the last minutes that galopin did not make
+// is another program's.
+func TestOpenElsewhereByTime(t *testing.T) {
+	var at atomic.Int64
+	b, _ := newTestBackendCfg(t, false, func(c *Config) { c.ElsewhereWindow = 2 * time.Minute }, listing("ext", &at))
+	ctx := context.Background()
+	check := func(name string, want bool) {
+		if got := b.OpenElsewhere(ctx, "/w", "ext"); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	at.Store(time.Now().Add(-time.Hour).Unix())
+	check("old", false)
+	at.Store(time.Now().Unix())
+	check("just changed", true)
+	st, _ := b.reg.getOrCreateListed("ext", "/w")
+	st.mu.Lock()
+	st.wroteAt = time.Now()
+	st.mu.Unlock()
+	check("by our own turn", false)
+	st.mu.Lock()
+	st.wroteAt = time.Now().Add(-time.Minute)
+	st.mu.Unlock()
+	check("changed since our turn", true)
+}
+
+// Vibe's answer for a session another Vibe has open.
+func TestALockedSessionCannotBeForced(t *testing.T) {
+	old := openBusyDelays
+	openBusyDelays = nil
+	defer func() { openBusyDelays = old }()
+	b, _ := newBackend(t, func(fa *fakeAgent) {
+		fa.hook = func(fa *fakeAgent, id json.RawMessage, method string, _ map[string]any) bool {
+			if method != "session/load" && method != "session/resume" {
+				return false
+			}
+			_ = fa.conn.respond(id, nil, &rpcError{Code: -31011, Message: "This session is open in another Vibe window."})
+			return true
+		}
+	})
+	var locked *backend.OpenElsewhereError
+	if err := b.Prompt(context.Background(), "/w", "ext", backend.Prompt{Text: "x"}); !errors.As(err, &locked) || locked.Force {
+		t.Errorf("prompt: %v", err)
+	}
+}

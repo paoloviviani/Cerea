@@ -81,17 +81,21 @@ type engineModes struct {
 }
 
 type engineFlags struct {
-	Usage           bool           `json:"usage"`
-	CompactCommand  string         `json:"compact_command"`
-	SessionMeta     map[string]any `json:"session_meta"`
-	Efforts         bool           `json:"efforts"`
-	EffortDefault   string         `json:"effort_default"`
-	MCPHTTP         bool           `json:"mcp_http"`
-	Rewind          bool           `json:"rewind"`
-	DeleteExtension bool           `json:"delete_extension"`
-	Fork            bool           `json:"fork"`
-	Subagents       bool           `json:"subagents"`
-	HiddenCommands  []string       `json:"hidden_commands"`
+	Usage          bool           `json:"usage"`
+	CompactCommand string         `json:"compact_command"`
+	SessionMeta    map[string]any `json:"session_meta"`
+	Efforts        bool           `json:"efforts"`
+	EffortDefault  string         `json:"effort_default"`
+	MCPHTTP        bool           `json:"mcp_http"`
+	// IdleCloseSeconds and ElsewhereWindowSeconds are how a session shared with
+	// a terminal is kept usable there (backendacp.Config).
+	IdleCloseSeconds       int      `json:"idle_close_seconds"`
+	ElsewhereWindowSeconds int      `json:"elsewhere_window_seconds"`
+	Rewind                 bool     `json:"rewind"`
+	DeleteExtension        bool     `json:"delete_extension"`
+	Fork                   bool     `json:"fork"`
+	Subagents              bool     `json:"subagents"`
+	HiddenCommands         []string `json:"hidden_commands"`
 }
 
 type engineManifest struct {

@@ -29,6 +29,9 @@ func (b *Backend) SetEffort(ctx context.Context, workspaceDir, sessionID, effort
 	if !ok {
 		return backend.Session{}, unknownSession(sessionID)
 	}
+	if err := b.openIfClosed(ctx, workspaceDir, st); err != nil {
+		return backend.Session{}, err
+	}
 	st.mu.Lock()
 	if st.effortConfigID == "" {
 		st.mu.Unlock()

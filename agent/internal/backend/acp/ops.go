@@ -207,6 +207,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	st.mu.Lock()
 	st.loaded = true
 	st.active = true
+	st.wroteAt = time.Now()
 	st.title = opts.Title
 	st.modeID = curMode
 	st.modelID = curModel
@@ -426,6 +427,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	}
 	st.mu.Lock()
 	needOpen := !st.active && !st.busy
+	st.usedAt, st.wroteAt = time.Now(), time.Now() // keeps closeIfIdle off it
 	st.mu.Unlock()
 	if needOpen {
 		if err := b.openSession(ctx, workspaceDir, st, false); err != nil {
@@ -537,6 +539,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	modelID := st.modelID
 	st.status = backend.StatusIdle
 	st.updatedAt = time.Now()
+	st.usedAt, st.wroteAt = st.updatedAt, st.updatedAt
 
 	if msg.Error != nil {
 		// The reason stays with the turn's answer: an event alone is gone at the idle
@@ -692,6 +695,7 @@ func (b *Backend) Cancel(ctx context.Context, workspaceDir, sessionID string) er
 func (b *Backend) openIfClosed(ctx context.Context, workspaceDir string, st *sessionState) error {
 	st.mu.Lock()
 	closed := !st.active && !st.busy && st.parentID == ""
+	st.usedAt, st.wroteAt = time.Now(), time.Now() // it is about to be set
 	st.mu.Unlock()
 	if !closed {
 		return nil
@@ -990,7 +994,9 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 	}
 	st, ok := b.reg.get(sessionID)
 	if ok {
+		b.forgetIfChanged(ctx, workspaceDir, st)
 		st.mu.Lock()
+		st.usedAt = time.Now()
 		// While a load runs only part of the history is here: wait for it in openSession.
 		ok = st.loaded || st.busy || (len(st.messages) > 0 && !st.lateReplay && !st.replaying)
 		st.mu.Unlock()
@@ -1024,6 +1030,18 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 // caller finds the session open, and this one gets its context's error, so nothing is
 // sent for a caller that is gone.
 func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sessionState, withHistory bool) error {
+	b.forgetIfChanged(ctx, workspaceDir, st)
+	now, opened, err := b.openSessionLocked(ctx, workspaceDir, st, withHistory)
+	if err != nil || !opened {
+		return err
+	}
+	// Outside the lock: setting them is a call of its own.
+	b.restoreChoices(ctx, workspaceDir, st, now)
+	return ctx.Err()
+}
+
+// openSessionLocked opens the session; opened is false when there was nothing to do.
+func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st *sessionState, withHistory bool) (cfg sessionConfig, opened bool, err error) {
 	b.loadMu.Lock()
 	defer b.loadMu.Unlock()
 	st.mu.Lock()
@@ -1031,10 +1049,10 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	withHistory = withHistory || !st.loaded
 	st.mu.Unlock()
 	if done {
-		return nil
+		return cfg, false, nil
 	}
 	if err := ctx.Err(); err != nil { // gone while it waited: do not start a load for it
-		return err
+		return cfg, false, err
 	}
 	b.infoMu.Lock()
 	canLoad, canResume := b.agentCaps.loadSession, b.agentCaps.sessionResume
@@ -1052,11 +1070,11 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 		st.mu.Lock()
 		st.loaded = true
 		st.mu.Unlock()
-		return nil
+		return cfg, false, nil
 	}
 	conn, err := b.currentConn()
 	if err != nil {
-		return err
+		return cfg, false, err
 	}
 	caller, timeout := ctx, rpcCallTimeout
 	if method == "session/load" {
@@ -1106,7 +1124,7 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 			}
 		}
 		st.mu.Unlock()
-		if err == nil || !isSessionBusy(err) || attempt >= len(openBusyDelays) {
+		if err == nil || !isOpenElsewhere(err) || attempt >= len(openBusyDelays) {
 			break
 		}
 		// Another process holds the session (Vibe keeps a lock per open session: the
@@ -1119,7 +1137,7 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 		select {
 		case <-time.After(openBusyDelays[attempt]):
 		case <-ctx.Done():
-			return ctx.Err()
+			return cfg, false, ctx.Err()
 		}
 	}
 	if err != nil {
@@ -1135,11 +1153,14 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 		default:
 			ep.Revoke()
 		}
-		return b.hintErr(fmt.Errorf("acp: %s: %w", method, err))
+		if isOpenElsewhere(err) {
+			return cfg, false, &backend.OpenElsewhereError{Agent: b.cfg.Name}
+		}
+		return cfg, false, b.hintErr(fmt.Errorf("acp: %s: %w", method, err))
 	}
 	var m map[string]any
 	if json.Unmarshal(raw, &m) == nil {
-		cfg := parseSessionConfig(m, b.cfg.ModelProvider)
+		cfg = parseSessionConfig(m, b.cfg.ModelProvider)
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
 		b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
 		st.mu.Lock()
@@ -1157,25 +1178,19 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	st.loaded = true
 	st.active, st.agentHolds = true, false
 	st.replayed = method == "session/load"
+	st.usedAt, st.wroteAt = time.Now(), time.Now()
 	st.mu.Unlock()
 	b.adoptMCP(st, ep)
 	b.syncEffort(ctx, workspaceDir, st)
 	if method == "session/load" {
 		b.trimReplays(sessionID)
 	}
-	return caller.Err()
+	return cfg, true, caller.Err()
 }
 
 // openBusyDelays are the waits between retries of a session/load or session/resume
 // that fails because another process holds the session (a variable for the tests).
 var openBusyDelays = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second}
-
-// isSessionBusy reports Vibe's "Session is already open" answer (code -31002, the
-// agent's generic configuration error, so the message is what tells it apart).
-func isSessionBusy(err error) bool {
-	var re *rpcError
-	return errors.As(err, &re) && strings.Contains(strings.ToLower(re.Message), "already open")
-}
 
 // hintErr is hint for an error returned to the caller: when the engine has a better
 // message for it, that message replaces the error's text.

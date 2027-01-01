@@ -173,6 +173,13 @@ func withVibeSessions(home string) func(*engineTemplateData) {
 	return func(d *engineTemplateData) { d.SessionDir = vibeSessionStore(home) }
 }
 
+// userVibeShellTools says the user's Vibe config turns on the shell tools that
+// leave a command running after its turn, which galopin cannot see.
+func userVibeShellTools() bool {
+	body, _ := os.ReadFile(filepath.Join(userVibeHome(), "config.toml"))
+	return vibeShellToolsOn.Match(body)
+}
+
 // pinVibeSessions makes an existing config.toml name the session store: a config
 // a skipped model refresh left may predate it.
 func pinVibeSessions(home string) error {
@@ -413,9 +420,10 @@ var (
 	vibeModelName = regexp.MustCompile(`(?m)^name = (.*)$`)
 	vibeAllowed   = regexp.MustCompile(`(?m)^allowed_models = .*$`)
 
-	tomlTable       = regexp.MustCompile(`(?m)^\s*\[`)
-	vibeShellTools  = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=.*\n?`)
-	vibeSessionLine = regexp.MustCompile(`(?m)^session_logging = .*\n`)
+	tomlTable        = regexp.MustCompile(`(?m)^\s*\[`)
+	vibeShellTools   = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=.*\n?`)
+	vibeShellToolsOn = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=[ \t]*true`)
+	vibeSessionLine  = regexp.MustCompile(`(?m)^session_logging = .*\n`)
 )
 
 // pinVibeShellTools makes an existing config.toml say managed_shell_tools_enabled = false.

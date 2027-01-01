@@ -79,6 +79,9 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 		Efforts:         m.Flags.Efforts,
 		EffortDefault:   m.Flags.EffortDefault,
 		MCPHTTP:         m.Flags.MCPHTTP,
+		Name:            m.DisplayName,
+		IdleClose:       time.Duration(m.Flags.IdleCloseSeconds) * time.Second,
+		ElsewhereWindow: time.Duration(m.Flags.ElsewhereWindowSeconds) * time.Second,
 		Rewind:          m.Flags.Rewind,
 		Fork:            m.Flags.Fork,
 		DeleteExtension: m.Flags.DeleteExtension,
@@ -132,6 +135,10 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 	// galopin's own record, kept where Cerea's setup keeps it, so that a session
 	// put on Plan there is not forgotten here.
 	cfg.PlanPath = filepath.Join(home, planSessionsFile)
+	if m.ID == engineVibe && userVibeShellTools() {
+		// Closing a session ends the background commands it started.
+		cfg.IdleClose = 0
+	}
 	acpBackend := backendacp.New(cfg)
 	if err := acpBackend.Start(ctx); err != nil {
 		_ = acpBackend.Stop()
@@ -152,6 +159,9 @@ func (m *engineManifest) userConfig(cmd []string, pol policy.Policy, protect fun
 		CompactCommand:  m.Flags.CompactCommand,
 		Efforts:         m.Flags.Efforts,
 		MCPHTTP:         m.Flags.MCPHTTP,
+		Name:            m.DisplayName,
+		IdleClose:       time.Duration(m.Flags.IdleCloseSeconds) * time.Second,
+		ElsewhereWindow: time.Duration(m.Flags.ElsewhereWindowSeconds) * time.Second,
 		Rewind:          m.Flags.Rewind,
 		Fork:            m.Flags.Fork,
 		DeleteExtension: m.Flags.DeleteExtension,

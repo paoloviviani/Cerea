@@ -233,6 +233,10 @@ func backendErr(err error) *link.OpError {
 	if errors.As(err, &refused) {
 		return &link.OpError{Code: refused.code, Message: refused.message, Details: refused.details}
 	}
+	var elsewhere *backend.OpenElsewhereError
+	if errors.As(err, &elsewhere) {
+		return &link.OpError{Code: "open_elsewhere", Message: elsewhere.Error(), Details: map[string]any{"force": elsewhere.Force, "agent": elsewhere.Agent}}
+	}
 	if errors.Is(err, backend.ErrNoPlan) {
 		return opErrf("unsupported", "%v", err)
 	}
@@ -921,6 +925,7 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 		Text            string               `json:"text"`
 		ClientMessageID string               `json:"clientMessageId,omitempty"`
 		Attachments     []backend.Attachment `json:"attachments,omitempty"`
+		Force           bool                 `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -936,9 +941,12 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 	cancelSnap()
 	// Cancellation notes held since the person's Stop ride with this prompt.
 	preface, held := mc.takeHeldFor(a.SessionID)
-	err := mc.send(ctx, mc.backFor(a.SessionID), dir, a.SessionID, backend.Prompt{
-		Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Preface: preface,
-	})
+	err := mc.checkTurn(ctx, mc.backFor(a.SessionID), dir, a.SessionID, a.Force)
+	if err == nil {
+		err = mc.backFor(a.SessionID).Prompt(ctx, dir, a.SessionID, backend.Prompt{
+			Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Preface: preface,
+		})
+	}
 	if err != nil {
 		if len(held) > 0 {
 			mc.agentTools.restoreHeld(a.SessionID, held)
@@ -1654,6 +1662,7 @@ func validSHA256(s string) bool {
 func (mc *machine) opSessionCompact(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
 	var a struct {
 		SessionID string `json:"sessionId"`
+		Force     bool   `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -1666,7 +1675,7 @@ func (mc *machine) opSessionCompact(ctx context.Context, args json.RawMessage) (
 	if !ok || !mc.backFor(a.SessionID).Capabilities().Compact {
 		return nil, opErrf("unsupported", "backend %s has no compact capability", mc.backFor(a.SessionID).ID())
 	}
-	if err := mc.checkTurn(ctx, mc.backFor(a.SessionID), dir, a.SessionID); err != nil {
+	if err := mc.checkTurn(ctx, mc.backFor(a.SessionID), dir, a.SessionID, a.Force); err != nil {
 		return nil, backendErr(err)
 	}
 	if err := compactor.Compact(ctx, dir, a.SessionID); err != nil {
@@ -2049,6 +2058,7 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 		ClientMessageID string               `json:"clientMessageId,omitempty"`
 		Attachments     []backend.Attachment `json:"attachments,omitempty"`
 		TemplateHash    string               `json:"templateHash,omitempty"`
+		Force           bool                 `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -2202,7 +2212,7 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 		}
 	}
 
-	if err := mc.checkTurn(ctx, back, dir, a.SessionID); err != nil {
+	if err := mc.checkTurn(ctx, back, dir, a.SessionID, a.Force); err != nil {
 		return nil, backendErr(err)
 	}
 	mc.audit.command(command.Name, origin, shellWord, "run")

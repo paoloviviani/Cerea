@@ -103,6 +103,10 @@ type sessionState struct {
 	// (created, loaded or resumed since the agent last started); a listed or
 	// restart-orphaned session must be reopened before it can be prompted.
 	active bool
+	// usedAt is the last time the session was prompted, read or set, and wroteAt
+	// the last time that wrote to it; closedAt is set when it was closed for
+	// being idle (elsewhere.go).
+	usedAt, wroteAt, closedAt time.Time
 	// agentHolds is set when galopin dropped a session the agent process still holds
 	// (history.go trimReplays): its reload offers the same MCP endpoint, because the
 	// agent may ignore the servers of a session it has.
@@ -176,7 +180,7 @@ func newSessionState(id, workspaceDir string) *sessionState {
 	now := time.Now()
 	return &sessionState{
 		id: id, workspaceDir: workspaceDir,
-		status: backend.StatusIdle, createdAt: now, updatedAt: now,
+		status: backend.StatusIdle, createdAt: now, updatedAt: now, usedAt: now,
 		msgIndex: map[string]int{}, partIndex: map[string]int{}, partOwner: map[string]int{},
 		pending: map[string]pendingPermission{}, entryIDs: map[string]string{},
 	}

@@ -29,13 +29,20 @@ const (
 	refusedRestart  = "This agent is restarting under Cerea's settings. Send it again in a moment."
 )
 
-// checkTurn refuses a turn that may not start now.
-func (mc *machine) checkTurn(ctx context.Context, back backend.Backend, dir, sessionID string) error {
+// checkTurn refuses a turn that may not start now. force is the user's "send it
+// all the same" to a session that may be open in a terminal; nothing else sets it.
+func (mc *machine) checkTurn(ctx context.Context, back backend.Backend, dir, sessionID string, force bool) error {
 	// A session put on Plan before its agent went onto the user's own setup.
 	if back.Capabilities().NoPlan && mc.permissionMode(sessionID) == string(permrules.Deny) {
 		return &turnRefusal{code: "unsupported", message: backend.ErrNoPlan.Error()}
 	}
-	return mc.checkOwnModels(ctx, back, dir, sessionID)
+	if err := mc.checkOwnModels(ctx, back, dir, sessionID); err != nil {
+		return err
+	}
+	if e, ok := back.(backend.ElsewhereChecker); ok && !force && e.OpenElsewhere(ctx, dir, sessionID) {
+		return &backend.OpenElsewhereError{Force: true, Agent: agentName(mc.engineOf(back))}
+	}
+	return nil
 }
 
 // checkOwnModels holds once Cerea has turned models outside Pystino off on a
@@ -70,7 +77,7 @@ func (mc *machine) checkOwnModels(ctx context.Context, back backend.Backend, dir
 
 // send starts a turn, unless checkTurn refuses it.
 func (mc *machine) send(ctx context.Context, back backend.Backend, dir, sessionID string, p backend.Prompt) error {
-	if err := mc.checkTurn(ctx, back, dir, sessionID); err != nil {
+	if err := mc.checkTurn(ctx, back, dir, sessionID, false); err != nil {
 		return err
 	}
 	return back.Prompt(ctx, dir, sessionID, p)

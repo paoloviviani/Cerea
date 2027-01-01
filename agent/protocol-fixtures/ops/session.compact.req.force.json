@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "\u00a76",
+		"direction": "C\u2192M",
+		"op": "session.compact",
+		"variant": "force"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.compact",
+		"args": {
+			"sessionId": "ses_01",
+			"force": true
+		}
+	}
+}

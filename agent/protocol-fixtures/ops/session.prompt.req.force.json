@@ -1,0 +1,27 @@
+{
+	"_meta": {
+		"spec": "\u00a76",
+		"direction": "C\u2192M",
+		"op": "session.prompt",
+		"variant": "force"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.prompt",
+		"args": {
+			"sessionId": "ses_01",
+			"text": "fix it",
+			"clientMessageId": "cm_01",
+			"attachments": [
+				{
+					"type": "file",
+					"mime": "image/png",
+					"filename": "shot.png",
+					"url": "data:image/png;base64,iVBORw0KGgo="
+				}
+			],
+			"force": true
+		}
+	}
+}

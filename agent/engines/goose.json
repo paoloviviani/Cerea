@@ -55,6 +55,7 @@
 	},
 	"modes": { "safe": "approve", "hidden": ["auto", "smart_approve"] },
 	"flags": {
+		"elsewhere_window_seconds": 120,
 		"usage": true,
 		"compact_command": "/compact",
 		"session_meta": { "client": "galopin" }

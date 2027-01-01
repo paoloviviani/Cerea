@@ -86,3 +86,26 @@ func (NotSentError) Is(target error) bool { return target == ErrNotSent }
 type SendChecker interface {
 	CheckSend(ctx context.Context, workspaceDir string) error
 }
+
+// OpenElsewhereError says a session is open in a terminal, so no turn started
+// (ADR 0180). Force says one can be sent all the same.
+type OpenElsewhereError struct {
+	Force bool
+	Agent string
+}
+
+func (e *OpenElsewhereError) Error() string {
+	if e.Force {
+		return "This session may be open in a terminal."
+	}
+	return "This session is open in a terminal. Close it there, then try again."
+}
+
+// Is: nothing was sent.
+func (e *OpenElsewhereError) Is(target error) bool { return target == ErrNotSent }
+
+// ElsewhereChecker is implemented by a backend that can tell, but not for sure,
+// that another program is using a session.
+type ElsewhereChecker interface {
+	OpenElsewhere(ctx context.Context, workspaceDir, sessionID string) bool
+}

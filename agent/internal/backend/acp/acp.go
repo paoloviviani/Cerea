@@ -67,6 +67,12 @@ type Config struct {
 	// FreeModes are the engine's own modes on the user's own setup, which
 	// galopin neither hides nor counts as restricting anything.
 	FreeModes []string
+	// Name is the agent's name, in what a user reads.
+	Name string
+	// IdleClose closes a session unused that long, for an agent that locks the
+	// ones it holds; ElsewhereWindow is how recent another program's change to a
+	// session must be to be told (an agent that takes no lock). 0: neither.
+	IdleClose, ElsewhereWindow time.Duration
 	// NoPlan says Plan cannot be guaranteed here: the user's own settings can
 	// let a call run without asking, whatever mode the session is in.
 	NoPlan bool
@@ -336,6 +342,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	b.stopCh = make(chan struct{})
 	b.doneCh = make(chan struct{})
 	go b.superviseLoop(ctx)
+	if b.cfg.IdleClose > 0 {
+		go b.closeIdle(ctx)
+	}
 
 	timeout := b.cfg.StartupTimeout
 	if timeout == 0 {

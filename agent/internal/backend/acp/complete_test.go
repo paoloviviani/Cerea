@@ -3,8 +3,8 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -597,7 +597,8 @@ func TestOpeningASessionAnotherProcessHoldsIsRetried(t *testing.T) {
 
 	// still held after every retry: the error says so
 	busy = 100
-	if _, err := b.Transcript(context.Background(), "/w", "ext-2"); err == nil || !strings.Contains(err.Error(), "already open") {
-		t.Errorf("err = %v, want the agent's own 'already open'", err)
+	var locked *backend.OpenElsewhereError
+	if _, err := b.Transcript(context.Background(), "/w", "ext-2"); !errors.As(err, &locked) || locked.Force {
+		t.Errorf("err = %v, want open elsewhere, not to be forced", err)
 	}
 }
