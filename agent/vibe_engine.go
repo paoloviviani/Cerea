@@ -192,9 +192,23 @@ func pinVibeSessions(home string) error {
 		return err
 	}
 	out := vibeSessionLine.ReplaceAllString(string(body), "")
+	line := ""
 	if dir := vibeSessionStore(home); dir != "" {
+		line = "save_dir = " + tomlString(dir)
+	}
+	// Vibe writes its config back with a table, which may be declared only once.
+	if head := vibeLoggingTable.FindStringIndex(out); head != nil {
+		table, rest := out[head[1]:], ""
+		if next := tomlTable.FindStringIndex(table); next != nil {
+			table, rest = table[:next[0]], table[next[0]:]
+		}
+		if line != "" {
+			line += "\n"
+		}
+		out = out[:head[1]] + line + vibeSaveLine.ReplaceAllString(table, "") + rest
+	} else if line != "" {
 		// Before the first table: a key after one would belong to it.
-		line := "session_logging = { save_dir = " + tomlString(dir) + " }\n"
+		line = "session_logging = { " + line + " }\n"
 		if loc := tomlTable.FindStringIndex(out); loc != nil {
 			out = out[:loc[0]] + line + out[loc[0]:]
 		} else {
@@ -424,6 +438,8 @@ var (
 	vibeShellTools   = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=.*\n?`)
 	vibeShellToolsOn = regexp.MustCompile(`(?m)^[ \t]*managed_shell_tools_enabled[ \t]*=[ \t]*true`)
 	vibeSessionLine  = regexp.MustCompile(`(?m)^session_logging = .*\n`)
+	vibeLoggingTable = regexp.MustCompile(`(?m)^\[session_logging\][ \t]*\n`)
+	vibeSaveLine     = regexp.MustCompile(`(?m)^[ \t]*save_dir[ \t]*=.*\n`)
 )
 
 // pinVibeShellTools makes an existing config.toml say managed_shell_tools_enabled = false.

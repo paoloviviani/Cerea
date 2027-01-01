@@ -208,6 +208,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	st.loaded = true
 	st.active = true
 	st.wroteAt = time.Now()
+	b.writes.touch(id)
 	st.title = opts.Title
 	st.modeID = curMode
 	st.modelID = curModel
@@ -428,6 +429,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	st.mu.Lock()
 	needOpen := !st.active && !st.busy
 	st.usedAt, st.wroteAt = time.Now(), time.Now() // keeps closeIfIdle off it
+	b.writes.touch(st.id)
 	st.mu.Unlock()
 	if needOpen {
 		if err := b.openSession(ctx, workspaceDir, st, false); err != nil {
@@ -482,6 +484,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	st.textSeen = false
 	st.reasoningSeen = false
 	st.busy = true
+	b.writes.turn(st.id, true)
 	st.status = backend.StatusBusy
 	userMsg := backend.Message{ID: userMsgID, Role: "user", CreatedAt: time.Now(), ClientMessageID: prompt.ClientMessageID}
 	// A command run marks its own message (PROTOCOL.md §6 session.command):
@@ -512,6 +515,7 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	if err != nil {
 		st.mu.Lock()
 		st.busy = false
+		b.writes.turn(st.id, false)
 		st.status = backend.StatusIdle
 		st.mu.Unlock()
 		b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})
@@ -533,6 +537,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	b.diffs.EndTurn(sessionID)
 	st.mu.Lock()
 	st.busy = false
+	b.writes.turn(st.id, false)
 	finished := b.finishChildrenLocked(st)
 	st.draining = len(st.queue) > 0
 	assistantMsgID := st.assistantMsgID
@@ -540,6 +545,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	st.status = backend.StatusIdle
 	st.updatedAt = time.Now()
 	st.usedAt, st.wroteAt = st.updatedAt, st.updatedAt
+	b.writes.touch(st.id)
 
 	if msg.Error != nil {
 		// The reason stays with the turn's answer: an event alone is gone at the idle
@@ -696,6 +702,7 @@ func (b *Backend) openIfClosed(ctx context.Context, workspaceDir string, st *ses
 	st.mu.Lock()
 	closed := !st.active && !st.busy && st.parentID == ""
 	st.usedAt, st.wroteAt = time.Now(), time.Now() // it is about to be set
+	b.writes.touch(st.id)
 	st.mu.Unlock()
 	if !closed {
 		return nil
@@ -1179,6 +1186,7 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	st.active, st.agentHolds = true, false
 	st.replayed = method == "session/load"
 	st.usedAt, st.wroteAt = time.Now(), time.Now()
+	b.writes.touch(st.id)
 	st.mu.Unlock()
 	b.adoptMCP(st, ep)
 	b.syncEffort(ctx, workspaceDir, st)

@@ -65,3 +65,26 @@ func TestVibeSessionsAreCarriedToTheUsersStore(t *testing.T) {
 		t.Errorf("a second time:\n%s", got)
 	}
 }
+
+// Vibe rewrites its config with a [session_logging] table: the store is named
+// inside it, never a second time.
+func TestVibeSessionStoreInAWrittenOutTable(t *testing.T) {
+	user, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("VIBE_HOME", "")
+	config := filepath.Join(home, "config.toml")
+	writeFile(t, config, "a = 1\n[session_logging]\nsave_dir = \"/old\"\nenabled = true\n[tools.bash]\n")
+	for range 2 {
+		if err := pinVibeSessions(home); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "a = 1\n[session_logging]\nsave_dir = " + tomlString(userVibeSessions()) + "\nenabled = true\n[tools.bash]\n"
+	if string(got) != want {
+		t.Errorf("config:\n%s\nwant:\n%s", got, want)
+	}
+}

@@ -243,13 +243,13 @@ func TestThreeAgentsIT(t *testing.T) {
 		}
 	})
 
-	// Goose is only discovered here: it keeps its own session store.
+	// Goose is only discovered here: its sessions are in the user's store all
+	// the same, where their own goose lists them.
 	defer func() {
-		if fi, err := os.Lstat(filepath.Join(gooseRootFor(credsPath), "data", "sessions")); err != nil || !fi.IsDir() {
-			t.Errorf("a discovered goose has no store of its own: %v %v", fi, err)
-		}
-		if _, err := os.Stat(filepath.Join(root, "data", "goose")); err == nil {
-			t.Error("a discovered goose made the user's goose store")
+		at, err := filepath.EvalSymlinks(filepath.Join(gooseRootFor(credsPath), "data", "sessions"))
+		users, uerr := filepath.EvalSymlinks(filepath.Join(root, "data", "goose", "sessions"))
+		if err != nil || uerr != nil || at != users {
+			t.Errorf("goose's sessions are in %q (%v), the user's in %q (%v)", at, err, users, uerr)
 		}
 	}()
 	hello := cerea.wait("a hello with three agents", 4*time.Minute, func(f map[string]any) bool {

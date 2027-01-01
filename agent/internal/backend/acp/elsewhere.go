@@ -80,6 +80,9 @@ func (b *Backend) OpenElsewhere(ctx context.Context, workspaceDir, sessionID str
 			return false // the turn is ours
 		}
 	}
+	if kept := b.writes.at(sessionID); kept.After(ours) {
+		ours = kept
+	}
 	at := b.listedUpdatedAt(ctx, workspaceDir, sessionID)
 	return !at.IsZero() && time.Since(at) < b.cfg.ElsewhereWindow && (ours.IsZero() || at.After(ours.Add(timeSlack)))
 }

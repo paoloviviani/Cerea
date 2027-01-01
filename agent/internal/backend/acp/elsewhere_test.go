@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,5 +164,41 @@ func TestALockedSessionCannotBeForced(t *testing.T) {
 	var locked *backend.OpenElsewhereError
 	if err := b.Prompt(context.Background(), "/w", "ext", backend.Prompt{Text: "x"}); !errors.As(err, &locked) || locked.Force {
 		t.Errorf("prompt: %v", err)
+	}
+}
+
+// A restart does not make galopin's own writes read as a terminal's, and a turn
+// it cut short counts as written until now.
+func TestOwnWritesSurviveARestart(t *testing.T) {
+	var at atomic.Int64
+	plan := filepath.Join(t.TempDir(), "plan.json")
+	start := func() *Backend {
+		b, _ := newTestBackendCfg(t, false, func(c *Config) {
+			c.ElsewhereWindow, c.PlanPath = 2*time.Minute, plan
+		}, listing("sess-1", &at))
+		return b
+	}
+	ctx := context.Background()
+	first := start()
+	if _, err := first.CreateSession(ctx, "/w", backend.CreateSessionOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	at.Store(time.Now().Unix())
+	if start().OpenElsewhere(ctx, "/w", "sess-1") {
+		t.Error("its own write read as another program's")
+	}
+	// A turn begun long ago and never ended: the agent wrote until it died.
+	old := `{"sess-1":{"at":"2020-01-01T00:00:00Z","running":true}}`
+	if err := os.WriteFile(plan+".wrote", []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if start().OpenElsewhere(ctx, "/w", "sess-1") {
+		t.Error("a turn cut short read as another program's")
+	}
+	if err := os.Remove(plan + ".wrote"); err != nil {
+		t.Fatal(err)
+	}
+	if !start().OpenElsewhere(ctx, "/w", "sess-1") {
+		t.Error("with nothing of ours kept it is another program's")
 	}
 }
