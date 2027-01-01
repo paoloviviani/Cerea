@@ -20,34 +20,34 @@ plain identifier. Token estimate everywhere: characters / 4.
 
 Part 4 is heuristic: URLs, scp-style git remotes, e-mail addresses, bare host names with a common top-level
 domain (`BARE_TLDS`; not `.sh` or `.zip`, which name scripts and archives far more often than hosts, though a URL with a scheme under them still counts), and IP
-addresses. Each string is read twice, as written and with `'`, `"` and `\` removed, and the targets are united,
-because the shell drops those characters before it connects: `curl 'https://good.com'@evil.net` and
-`curl https://good.com\@evil.net` list evil.net (an `@host` right after a URL is a target too). A host is
-normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot parse is listed as an
-"unparsed target" with its raw text cut to a safe alphabet. With no target the line says what was recognised,
-not what exists: "none recognised", or "no outside address was recognised" when a `scheme://` was seen.
+addresses. Each string is read twice, as written and joined (with `'`, `"`, `\` and line continuations
+removed, as the shell joins a word before it connects). A host is normalised with `new URL()` (punycode,
+percent-decoding, IPv6); one it cannot parse is listed as an "unparsed target" with its raw text cut to a safe
+alphabet. Three rules decide what is said about a host.
 
-An `@` that follows a URL, past quotes, backslashes or line continuations, makes what was matched a user name:
-the host after it is listed instead. Past a `) } ] < >` either host may be the one reached: both are listed as
-partial, so neither is said to be the user's. An address is **partly readable** when its authority (before
-the first `/`, `?` or `#`) holds a `$`, or when a `$` or a backtick follows it: the shell fills that part in,
-and it may be anything, `@other.host/` included. Only the host written before the `$` is listed, without its
-port, as `target HOST (the rest of this address could not be read)`. Only what follows the last `@` is a
-host; a `${...}` there is read through. It is `an address that could not be read` when no host is written, when
-a `$(`, a backtick or an unreadable `${` cuts the address before the host is seen to end (what is written may
-be a user name or a token), or when a `scheme://` is followed by something not read at all. Hosts written
-literally after the `@`, also inside a `${...}`, are listed as partial too. A loopback host written this way is
-listed. A host found both whole and partly, in either reading, is partial.
-
-The host of a partial target, or of a bare one that a `$` follows, is **seen to end** only when a port number
-follows it or it stands after an `@`; otherwise it is a fragment and is looked for nowhere.
+1. **Nothing is dropped.** A host that either reading gives is listed. Only a user name is not: what an `@`
+   follows in the same authority as written, also past a `$(...)`, a variable or a brace expansion. A host the
+   reading is unsure of is listed as partial, `target HOST (the rest of this address could not be read)`. It is
+   `an address that could not be read` only for a real `scheme://` that the shell fills in with no host to
+   list; a pattern or a placeholder (`https://[^" ]+`, `https://<host>/x`) gives nothing. A loopback host is
+   listed only when something is joined to it.
+2. **Only a clean host can be the user's.** In the text as written, a clean host (with an optional `:digits`
+   port) is followed by `/`, `?`, `#`, or by closing quotes, brackets, backticks or punctuation up to the end of
+   the word, and no `@` comes later in that word's authority. Anything else joined to it (`$`, an opening
+   backtick, a brace, a quote and more text, a backslash and a letter, a bracket and more text) makes it
+   partial. A host that only the joined reading gives is partial, and so is one that is clean in one place and
+   not in another. The same test applies to a host after an `@` and to bare hosts.
+3. **"Seen in the output of call N"** is stated for any listed host, clean or partial, that is a complete
+   name: a known ending, a full IPv4 or IPv6 address, several labels, or a `:port`. A fragment (`10.0`, `api`)
+   is looked for nowhere.
 
 The lines are read by the approval model, so they claim only what was found. A target reads "in the user's
-messages" when it is there (never a partial one; in the agent frame also never an unparsed one, or a bare one
-that a `$` follows). In the agent frame nothing else is said about the user's messages, which can be unread,
-cut or written another way: a line is `target HOST`, with "in text the user pasted" and "seen in the output of
-call N" when so. In the chat frame the others read "not in the user's messages; first seen in the output of
-call N" or "... not seen in the output of any earlier call".
+messages" when it is there and clean (in the agent frame also not unparsed). In the agent frame nothing else is
+said about the user's messages, which can be unread, cut or written another way: a line is `target HOST`, with
+"in text the user pasted" and "seen in the output of call N" when so, and with no target the line says "none
+recognised" ("no outside address was recognised" when a `scheme://` was seen). In the chat frame a clean target
+reads "not in the user's messages; first seen in the output of call N" or "... not seen in the output of any
+earlier call"; a partial one states only what was seen; with no target the line says "none found".
 Paths and command words are not checked, on purpose (they come from tool output in
 ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
 `sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@` (so an scp-style remote
