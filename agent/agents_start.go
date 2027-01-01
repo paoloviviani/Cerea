@@ -20,30 +20,15 @@ import (
 // credentials, for an opencode that is not the pairing's engine.
 const agentOpencodeConfigName = "opencode-agent.json"
 
-// agentOpencodeDB is the database of an opencode that is not the pairing's: the
-// user's own holds their sessions and saved approvals, which are not galopin's
-// to read, delete or obey.
+// agentOpencodeDB is the database galopin once kept apart for an opencode that
+// was not the pairing's; carry.go moves its sessions to the user's own.
 const agentOpencodeDB = "opencode-agent.db"
 
-// sharedOpencodeMark records that opencode ran here on the user's own database,
-// as the pairing's: its sessions are there, should it later be only discovered.
-const sharedOpencodeMark = "opencode-shared"
-
-// opencodeWasPaired says opencode was once the pairing's here: it ran so, or
-// enroll wrote its config.
-func opencodeWasPaired(stateDir, credsPath string) bool {
-	for _, p := range []string{filepath.Join(stateDir, sharedOpencodeMark), defaultOpencodeConfigPath(credsPath)} {
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// opencodeDB is the database to run opencode on, "" for the user's own.
-func opencodeDB(stateDir string, own bool) string {
+// opencodeDB is the database to run opencode on, "" for the user's own: the
+// old one only while its sessions could not be carried over.
+func opencodeDB(stateDir string) string {
 	path := filepath.Join(stateDir, agentOpencodeDB)
-	if _, err := os.Stat(path); err != nil && !own {
+	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
 	return path
@@ -83,7 +68,7 @@ func (s *agentStarter) start(ctx context.Context, f agentFound) (runningBackend,
 			return nil, version, detail, fmt.Errorf("%s", detail)
 		default:
 			// The pairing's ran before galopin looked at versions: it still does.
-			detail += " This computer is paired with it, so it is run anyway: update it."
+			detail = usedTooOld(f.engine, version, testedVersion(f.engine))
 		}
 	}
 	run := s.startConfigured
@@ -110,6 +95,8 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 	opts := s.opts
 	home, _ := os.UserHomeDir()
 	protect := diffProtect(machineProtected(home, s.stateDir, s.credsPath, opts.issuedConfig))
+	// Before anything reads or writes the store.
+	carrySessions(ctx, f.engine, f.cmd, s.credsPath, s.stateDir)
 	switch f.engine {
 	case engineOpencode:
 		pol := s.pol
@@ -121,20 +108,22 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 				return nil, err
 			}
 		}
-		opts.ownStore = f.engine != s.paired && !opencodeWasPaired(s.stateDir, s.credsPath)
-		ignoreUnpinnedProjectConfig(&pol, opts.opencodeConfig, logf)
+		if f.userSetup {
+			// The config written above is only where the gateway's provider is read.
+			opts.userSetup, opts.offerConfig, opts.opencodeConfig = true, opts.opencodeConfig, ""
+		} else {
+			ignoreUnpinnedProjectConfig(&pol, opts.opencodeConfig, logf)
+		}
 		opts.backendKind, opts.opencodeBin = "opencode", f.cmd[0]
 		return startBackend(ctx, &opts, s.stateDir, pol, s.live, logf)
 	default:
 		m := manifestEngine(f.engine)
+		if f.userSetup {
+			return startUserEngine(ctx, m, f.cmd, s.credsPath, s.pol, protect, logf)
+		}
 		if f.engine == s.paired {
 			s.refresh(ctx, f.engine)
 		} else {
-			if f.engine == engineGoose {
-				if err := keepOwnGooseSessions(gooseRootFor(s.credsPath)); err != nil {
-					return nil, err
-				}
-			}
 			if err := s.writeEngineConfig(ctx, f.engine); err != nil {
 				return nil, err
 			}
@@ -173,7 +162,7 @@ func refreshAtStart(ctx context.Context, engine string, opts *runOptions, creds 
 // keepVibeOwnModels refreshes the user's own Mistral models while Vibe runs.
 // Once per run of galopin, not once per try at starting Vibe.
 func keepVibeOwnModels(ctx context.Context, engine string, opts *runOptions, creds credentials, credsPath string, pol policy.Policy, sh *shim) {
-	if engine != engineVibe || opts.noRefreshModels || opts.noShim || !pol.OwnProviders() {
+	if engine != engineVibe || opts.noRefreshModels || opts.noShim || !pol.OwnPaired() {
 		return
 	}
 	go refreshVibeOwnModelsLoop(ctx, vibeHomeFor(credsPath), vibeOwnModelsEvery, func(ctx context.Context) error {

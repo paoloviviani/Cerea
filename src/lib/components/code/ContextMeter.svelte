@@ -38,6 +38,7 @@
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { base } from "#lib/utils/base.ts";
 	import { CodeApiError, compactAgent, getAgentGatewayUsage } from "#lib/codeApi.ts";
+	import { isOpenElsewhere, unlessOpenElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
 	import {
 		formatCost,
 		formatTokens,
@@ -213,9 +214,10 @@
 		compacting = true;
 		compactFailure = null;
 		try {
-			await compactAgent(deviceId, agentId);
+			await unlessOpenElsewhere((force) => compactAgent(deviceId, agentId, force));
 			onchanged?.();
 		} catch (err) {
+			if (isOpenElsewhere(err)) return;
 			if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 				compactUnsupported = true;
 			} else {

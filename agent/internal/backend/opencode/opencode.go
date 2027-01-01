@@ -92,6 +92,14 @@ type Config struct {
 	// UnpinnedProject loads a project's config above a ConfigPath with no provider
 	// allowlist: the owner keeps opencode's own providers.
 	UnpinnedProject bool
+	// UserSetup runs opencode on the user's own setup (ownsetup.go): ConfigPath
+	// is empty, and OfferConfig is galopin's config whose gateway provider is
+	// offered beside the user's.
+	UserSetup   bool
+	OfferConfig string
+	// ForceGateway limits a ConfigPath that keeps opencode's own providers to
+	// the gateway's: Cerea no longer allows others.
+	ForceGateway bool
 	// BackgroundSubagents is whether the machine has the subagent tool. opencode 2
 	// runs every subagent in the background and has no switch for it, so false (the
 	// zero value) denies the tool outright in the floor (floor.go). Set only from
@@ -139,6 +147,8 @@ type Backend struct {
 	// diffs is galopin's own record of edits, the fallback beside opencode's
 	// session diff (diffs.go).
 	diffs *filediff.Tracker
+	// turns is when this server's turns ran, kept across restarts (elsewhere.go).
+	turns backend.Writes
 
 	client *http.Client
 	// longClient carries the calls that legitimately run long — today only
@@ -327,6 +337,9 @@ func New(cfg Config) *Backend {
 		commandMarkers:   map[string]backend.MessageCommand{},
 		jobs:             jobState{jobs: map[string]shellJob{}, dirs: map[string]string{}, sent: map[string]backend.BackgroundWork{}},
 	}
+	if cfg.StateDir != "" {
+		b.turns.Load(filepath.Join(cfg.StateDir, "opencode-turns.json"), elsewhereRecent, cfg.Logf)
+	}
 	b.asm.isPreface = b.isPreface
 	b.port.Store(int32(cfg.Port))
 	return b
@@ -442,6 +455,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	if err := b.loadOverlay(); err != nil {
 		return err
 	}
+	if err := b.writePlanFile(); err != nil {
+		return fmt.Errorf("opencode: writing the sessions on Plan: %w", err)
+	}
 	if err := b.startTools(); err != nil {
 		return err
 	}
@@ -467,7 +483,9 @@ func (b *Backend) Start(ctx context.Context) error {
 		return err
 	}
 	b.cfg.Logf("opencode: healthy on %s", b.baseURL())
-	if b.cfg.Permissions != nil {
+	// The user's saved approvals are theirs: nothing of their setup is checked
+	// or changed.
+	if b.cfg.Permissions != nil && !b.cfg.UserSetup {
 		b.checkFloor(ctx)
 	}
 	return nil
@@ -563,6 +581,9 @@ func childEnv(cfg Config) ([]string, error) {
 		env = os.Environ()
 	}
 	env = append([]string{}, env...)
+	if cfg.Logf == nil {
+		cfg.Logf = func(string, ...any) {}
+	}
 	if cfg.TmpDir != "" {
 		// The previous start's extracted libraries are dead now: clear them.
 		if err := os.RemoveAll(cfg.TmpDir); err != nil {
@@ -581,6 +602,9 @@ func childEnv(cfg Config) ([]string, error) {
 	}
 	if cfg.DB != "" {
 		env = append(slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "OPENCODE_DB=") }), "OPENCODE_DB="+cfg.DB)
+	}
+	if cfg.UserSetup {
+		return userEnv(cfg, env)
 	}
 	if cfg.ConfigPath != "" {
 		env = append(env, "OPENCODE_CONFIG="+cfg.ConfigPath)
@@ -609,7 +633,8 @@ func childEnv(cfg Config) ([]string, error) {
 	if tools := toolsConfig(cfg.ToolsDir); tools != nil {
 		fix = mergeConfig(fix, tools)
 	}
-	if !cfg.ProjectConfig || (!PinsProviders(cfg.ConfigPath) && (!cfg.UnpinnedProject || cfg.ConfigPath == "")) {
+	pins := PinsProviders(cfg.ConfigPath) || cfg.ForceGateway
+	if !cfg.ProjectConfig || cfg.ConfigPath == "" || !pins && !cfg.UnpinnedProject {
 		env = append(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_CONFIG_PROJECT_DISABLE=1")
 	} else {
 		pinned, err := pinnedConfig(cfg.ConfigPath)
@@ -621,6 +646,15 @@ func childEnv(cfg Config) ([]string, error) {
 			return nil, fmt.Errorf("pinning the gateway config: %w", err)
 		}
 		content = pinnedMap
+	}
+	if cfg.ForceGateway {
+		if content == nil {
+			content = map[string]any{}
+			if pinned, err := pinnedConfig(cfg.ConfigPath); err == nil {
+				_ = json.Unmarshal([]byte(pinned), &content)
+			}
+		}
+		forceGateway(content)
 	}
 	if cfg.Permissions != nil || content != nil {
 		// `plugins` is an array, so it is joined by hand: the pinned config's,
@@ -670,6 +704,7 @@ func (b *Backend) runOnce(ctx context.Context) error {
 	}
 	env = append(env, "OPENCODE_SERVER_PASSWORD="+b.cfg.Password)
 	env = append(env, b.toolEnv()...)
+	env = append(env, backend.SessionEnv+"=1")
 	cmd.Env = env
 	cmd.Stdout = nil
 	// Only a bounded tail is kept, and only logged if opencode dies (see
@@ -793,6 +828,7 @@ func (b *Backend) Stop() error {
 	if doneCh != nil {
 		<-doneCh
 	}
+	b.turns.Close()
 	b.stopTools()
 	return b.saveOverlay()
 }

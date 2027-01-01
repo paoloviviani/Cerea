@@ -24,6 +24,9 @@ func (b *ownModes) LacksMode(ctx context.Context, dir, _, id string) (bool, erro
 	return !slices.ContainsFunc(modes, func(m backend.Mode) bool { return m.ID == id }), err
 }
 func (b *ownModes) SafeMode() string { return "approve" }
+func (b *ownModes) Restricts(mode string) bool {
+	return mode != "" && mode != "build" && mode != "approve"
+}
 func (b *ownModes) SetMode(_ context.Context, _, id, mode string) (backend.Session, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

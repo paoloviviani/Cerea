@@ -123,6 +123,8 @@ type machine struct {
 	// machine around one backend.
 	agents    *agentHost
 	attaching sync.Mutex
+	// ctx is the run's own, nil in tests.
+	ctx       context.Context
 	mcpSrv    *mcpGate
 	wireUsage func(backend.Backend)
 }
@@ -227,6 +229,17 @@ func sessionGone() *link.OpError {
 // mid-turn — is the caller's mistake, not the backend's: it answers with
 // the invalid code every other invalid-state refusal uses, not "backend".
 func backendErr(err error) *link.OpError {
+	var refused *turnRefusal
+	if errors.As(err, &refused) {
+		return &link.OpError{Code: refused.code, Message: refused.message, Details: refused.details}
+	}
+	var elsewhere *backend.OpenElsewhereError
+	if errors.As(err, &elsewhere) {
+		return &link.OpError{Code: "open_elsewhere", Message: elsewhere.Error(), Details: map[string]any{"force": elsewhere.Force, "agent": elsewhere.Agent}}
+	}
+	if errors.Is(err, backend.ErrNoPlan) {
+		return opErrf("unsupported", "%v", err)
+	}
 	if errors.Is(err, backend.ErrSessionBusy) {
 		return opErrf("invalid", "%v", err)
 	}
@@ -379,6 +392,10 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opAgentsList()
 	case "agents.setDefault":
 		return mc.opAgentsSetDefault(args)
+	case "agents.setSetup":
+		return mc.opAgentsSetSetup(args)
+	case "agents.tools":
+		return mc.opAgentsTools(args)
 
 	case "session.list":
 		return mc.opSessionList(ctx, args)
@@ -910,6 +927,7 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 		Text            string               `json:"text"`
 		ClientMessageID string               `json:"clientMessageId,omitempty"`
 		Attachments     []backend.Attachment `json:"attachments,omitempty"`
+		Force           bool                 `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -925,9 +943,12 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 	cancelSnap()
 	// Cancellation notes held since the person's Stop ride with this prompt.
 	preface, held := mc.takeHeldFor(a.SessionID)
-	err := mc.backFor(a.SessionID).Prompt(ctx, dir, a.SessionID, backend.Prompt{
-		Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Preface: preface,
-	})
+	err := mc.checkTurn(ctx, mc.backFor(a.SessionID), dir, a.SessionID, a.Force)
+	if err == nil {
+		err = mc.backFor(a.SessionID).Prompt(ctx, dir, a.SessionID, backend.Prompt{
+			Text: a.Text, ClientMessageID: a.ClientMessageID, Attachments: a.Attachments, Preface: preface,
+		})
+	}
 	if err != nil {
 		if len(held) > 0 {
 			mc.agentTools.restoreHeld(a.SessionID, held)
@@ -1279,6 +1300,7 @@ func (mc *machine) opSessionSync(ctx context.Context, args json.RawMessage) (any
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
 	}
+	mc.refresh(ctx, a.SessionID)
 	res, err := mc.mat.Sync(ctx, a.SessionID, a.Epoch, a.AfterSeq)
 	if err != nil {
 		if errors.Is(err, sessions.ErrDeletedSession) {
@@ -1643,6 +1665,7 @@ func validSHA256(s string) bool {
 func (mc *machine) opSessionCompact(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
 	var a struct {
 		SessionID string `json:"sessionId"`
+		Force     bool   `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -1654,6 +1677,9 @@ func (mc *machine) opSessionCompact(ctx context.Context, args json.RawMessage) (
 	compactor, ok := mc.backFor(a.SessionID).(backend.Compactor)
 	if !ok || !mc.backFor(a.SessionID).Capabilities().Compact {
 		return nil, opErrf("unsupported", "backend %s has no compact capability", mc.backFor(a.SessionID).ID())
+	}
+	if err := mc.checkTurn(ctx, mc.backFor(a.SessionID), dir, a.SessionID, a.Force); err != nil {
+		return nil, backendErr(err)
 	}
 	if err := compactor.Compact(ctx, dir, a.SessionID); err != nil {
 		return nil, backendErr(err)
@@ -1700,6 +1726,9 @@ func (mc *machine) opPermissionReply(ctx context.Context, args json.RawMessage) 
 		// call this session's own word lets run, and for outside access Secret
 		// rules would have run.
 		return nil, opErrf("invalid", "a rule reply is only for an ask the machine marked read-only, outside access the secret rules would run, or a call to another computer this session's permissions allow")
+	}
+	if actor.Kind == actorReviewModel && asked != nil && asked.Metadata["ownSetup"] == true {
+		return nil, opErrf("invalid", "a turn on an agent with your own settings is yours to allow")
 	}
 	// A write into a git directory is never the approval model's to allow, however the path
 	// reaches it: a link from outside the project can look like any other outside file.
@@ -2035,6 +2064,7 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 		ClientMessageID string               `json:"clientMessageId,omitempty"`
 		Attachments     []backend.Attachment `json:"attachments,omitempty"`
 		TemplateHash    string               `json:"templateHash,omitempty"`
+		Force           bool                 `json:"force,omitempty"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
@@ -2188,6 +2218,9 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 		}
 	}
 
+	if err := mc.checkTurn(ctx, back, dir, a.SessionID, a.Force); err != nil {
+		return nil, backendErr(err)
+	}
 	mc.audit.command(command.Name, origin, shellWord, "run")
 	run := backend.CommandRun{
 		Name:            command.Name,

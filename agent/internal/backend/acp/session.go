@@ -58,6 +58,19 @@ type sessionState struct {
 	// session/set_mode|set_model form).
 	modeConfigID  string
 	modelConfigID string
+	// agentProvider and agentModel are what the agent last said it is on, and
+	// pinnedOn the process they were put on the gateway's under (pin.go).
+	agentProvider, agentModel string
+	pinnedOn                  *rpcConn
+	// Delegations under Cerea's settings (pin.go): the subagents the history names,
+	// those started here, the delegate calls let through and why others were
+	// refused, and the subrecipes the session carries.
+	ownSubagents, letThrough map[string]bool
+	// turnRefusal is why no turn of this session runs here (pin.go), "" for none.
+	turnRefusal string
+	refused     map[string]string
+	// usedShell: a shell, or a subagent that may have, ran in it.
+	usedShell bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
 	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// the person's choice ("" for the model's default): see efforts.go.
@@ -103,6 +116,17 @@ type sessionState struct {
 	// (created, loaded or resumed since the agent last started); a listed or
 	// restart-orphaned session must be reopened before it can be prompted.
 	active bool
+	// usedAt is the last time the session was prompted, read or set, and wroteAt
+	// the last time a turn of ours wrote to it; closedAt is set when it was closed for
+	// being idle (elsewhere.go).
+	usedAt, wroteAt, closedAt time.Time
+	// openedOn is what the agent said it was on when last opened.
+	openedOn sessionConfig
+	// seenAt is when the held history was last known to be all of it (read
+	// from the agent, or a turn of ours ended); reread is set when it was found
+	// not to be, until the history is handed out again.
+	seenAt time.Time
+	reread bool
 	// agentHolds is set when galopin dropped a session the agent process still holds
 	// (history.go trimReplays): its reload offers the same MCP endpoint, because the
 	// agent may ignore the servers of a session it has.
@@ -176,7 +200,7 @@ func newSessionState(id, workspaceDir string) *sessionState {
 	now := time.Now()
 	return &sessionState{
 		id: id, workspaceDir: workspaceDir,
-		status: backend.StatusIdle, createdAt: now, updatedAt: now,
+		status: backend.StatusIdle, createdAt: now, updatedAt: now, usedAt: now,
 		msgIndex: map[string]int{}, partIndex: map[string]int{}, partOwner: map[string]int{},
 		pending: map[string]pendingPermission{}, entryIDs: map[string]string{},
 	}

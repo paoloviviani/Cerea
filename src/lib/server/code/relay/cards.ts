@@ -25,7 +25,13 @@ import {
 	settleTicket,
 	spoilTicket,
 } from "./tickets";
-import { bothSettleByRule, relayRoute, type RelayRoute } from "./policy";
+import {
+	bothSettleByRule,
+	ownSetupEscalation,
+	relayRoute,
+	type RelayRoute,
+	type RelayTarget,
+} from "./policy";
 import { relayedCoordinationOn } from "./switch";
 import { codeRelayedCoordinationEnabled } from "#lib/server/codeEnabled.ts";
 import { collections } from "#lib/server/database.ts";
@@ -78,6 +84,7 @@ export class RelayAskRefused extends Error {}
 export interface Settling {
 	ticket: CodeRelayTicket;
 	computerId: string;
+	called: RelayTarget;
 }
 
 /**
@@ -157,10 +164,15 @@ export async function recordRelayAsk(
 				sessionId: m.sessionId,
 				workspaceId: m.workspaceId,
 			});
+			const called: RelayTarget = { computerId: m.computerId, op: m.op, sessionId: m.sessionId };
+			const ownSetup = await ownSetupEscalation(deviceId, callerSessionId, called);
 			fresh = {
-				facts: cardFacts(m.op, caller, caller.sessionTitle, target, covered),
+				facts: {
+					...cardFacts(m.op, caller, caller.sessionTitle, target, covered),
+					...(ownSetup ? { ownSetup } : {}),
+				},
 				route: bothSettleByRule(deviceId, m.computerId)
-					? await relayRoute(userId, deviceId, callerSessionId)
+					? await relayRoute(userId, deviceId, callerSessionId, called)
 					: "card",
 			};
 		} catch (err) {
@@ -215,7 +227,14 @@ export async function recordRelayAsk(
 			await noteAsk(userId, deviceId);
 			return { view };
 		}
-		return { view, settle: { ticket, computerId: m.computerId } };
+		return {
+			view,
+			settle: {
+				ticket,
+				computerId: m.computerId,
+				called: { computerId: m.computerId, op: m.op, sessionId: m.sessionId },
+			},
+		};
 	});
 }
 
@@ -372,7 +391,7 @@ async function settleAsk(
 	userId: ObjectId,
 	deviceId: string,
 	request: PermissionRequest & { sessionId: string },
-	{ ticket, computerId }: Settling,
+	{ ticket, computerId, called }: Settling,
 	toUser: () => void
 ): Promise<void> {
 	const link = new MachineLink(deviceId);
@@ -380,7 +399,7 @@ async function settleAsk(
 	// Read again right before the answer goes out: the step or a computer may have changed.
 	if (
 		!bothSettleByRule(deviceId, computerId) ||
-		(await relayRoute(userId, deviceId, request.sessionId)) !== "run"
+		(await relayRoute(userId, deviceId, request.sessionId, called)) !== "run"
 	) {
 		return toUser();
 	}

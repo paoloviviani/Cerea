@@ -145,6 +145,8 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 			text: str,
 			clientMessageId: str.optional(),
 			attachments: z.array(attachmentSchema).optional(),
+			/** Send it although the session may be open in a terminal (`open_elsewhere`). */
+			force: bool.optional(),
 		}),
 		res: empty,
 	},
@@ -221,7 +223,7 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		res: sessionChangesResultSchema,
 	},
 	"session.children": { req: sessionArgs, res: sessionsResult },
-	"session.compact": { req: sessionArgs, res: empty },
+	"session.compact": { req: sessionArgs.extend({ force: bool.optional() }), res: empty },
 	"session.attachment": {
 		req: z.object({ sessionId: str, sha256: str }),
 		res: z.object({ mime: str, data: str }),
@@ -244,6 +246,7 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 			clientMessageId: str.optional(),
 			attachments: z.array(attachmentSchema).optional(),
 			templateHash: str.optional(),
+			force: bool.optional(),
 		}),
 		res: empty,
 	},
@@ -392,6 +395,11 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 	},
 	"agents.list": { req: empty, res: agentsListResultSchema },
 	"agents.setDefault": { req: z.object({ engine: str }), res: agentsListResultSchema },
+	"agents.setSetup": {
+		req: z.object({ engine: str, setup: z.enum(["cerea", "own"]) }),
+		res: agentsListResultSchema,
+	},
+	"agents.tools": { req: z.object({ engine: str, install: bool }), res: agentsListResultSchema },
 	"profiles.list": { req: empty, res: delegateProfilesSchema },
 	"profiles.set": {
 		req: z.object({

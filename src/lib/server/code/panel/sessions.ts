@@ -28,7 +28,7 @@ import {
 } from "#lib/types/machineProtocol.ts";
 import { callOp } from "./errors.ts";
 import { toFileChanges } from "./mappers.ts";
-import { refuse } from "./refusal.ts";
+import { panelRefusal, refuse } from "./refusal.ts";
 
 type AuditEvent = Parameters<typeof recordCodeAudit>[0];
 
@@ -219,6 +219,8 @@ interface Sending {
 	appSignInId?: string;
 	/** Whether the composer saw pasted or quoted text (ADR 0156); absent when nothing tracked it. */
 	pasted?: boolean;
+	/** Send although the session may be open in a terminal: the user chose to. */
+	force?: boolean;
 	/** The files that travel with it, read only once nothing else would refuse the send. */
 	attachments: () => Promise<Attachment[]>;
 }
@@ -271,14 +273,23 @@ export async function promptSession(
 		clientMessageId,
 		ownWords("typed", input, attachments)
 	);
-	await callOp(() =>
-		link.sessionPrompt({
-			sessionId,
-			text: input.text,
-			clientMessageId,
-			...(attachments.length ? { attachments } : {}),
-		})
-	);
+	try {
+		await callOp(() =>
+			link.sessionPrompt({
+				sessionId,
+				text: input.text,
+				clientMessageId,
+				...(attachments.length ? { attachments } : {}),
+				...(input.force ? { force: true } : {}),
+			})
+		);
+	} catch (err) {
+		// Refused before it was sent: nothing of this message is in the session.
+		if (panelRefusal(err)?.code === "open_elsewhere") {
+			await markWithdrawn({ userId: device.userId, deviceId, sessionId }, clientMessageId);
+		}
+		throw err;
+	}
 	await releaseSession(device.userId, deviceId, sessionId);
 	return clientMessageId;
 }
@@ -330,6 +341,7 @@ export async function runSessionCommand(
 				clientMessageId: commandMessageId,
 				...(input.templateHash ? { templateHash: input.templateHash } : {}),
 				...(attachments.length ? { attachments } : {}),
+				...(input.force ? { force: true } : {}),
 			})
 		);
 	} catch (err) {

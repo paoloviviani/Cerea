@@ -345,6 +345,8 @@ export const OP_NAMES = [
 	"profiles.set",
 	"agents.list",
 	"agents.setDefault",
+	"agents.setSetup",
+	"agents.tools",
 	"machine.upgrade",
 	"session.command",
 	"terminal.list",
@@ -435,6 +437,8 @@ export const ERROR_CODES = [
 	"unsupported",
 	"conflict",
 	"too_large",
+	/** The session is open in a terminal (ADR 0180 item 18): `data: {force, agent}`. */
+	"open_elsewhere",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -636,6 +640,8 @@ export const backendSchema = def(
 			revertPreview: z.boolean().optional(),
 			/** A per-session thinking effort (session.setEffort). */
 			efforts: z.boolean().optional(),
+			/** false: Plan cannot be guaranteed for this agent, so it is not offered. */
+			plan: z.boolean().optional(),
 			/** Tool calls list their images on the part (`attachments`) and `session.attachment`
 			 * serves the bytes (§6/§7). */
 			toolImages: z.boolean().optional(),
@@ -688,6 +694,9 @@ export const policySchema = def(
 		// `limits` (an older galopin still sends it) is not read: ADR 0109, no machine limits.
 		workspaceRoots: z.array(z.string()),
 		allowFreeModels: z.boolean(),
+		/** The computer was paired with "Force Pystino models" off (ADR 0180).
+		 * `allowFreeModels` is what holds now: paired so and allowed by Cerea. */
+		ownModelsPaired: z.boolean().optional(),
 		/** The explorer's read access (§9): "read", or "off" from a connectors-only computer or an
 		 * older galopin with it turned off. */
 		files: z.enum(["read", "off"]).optional(),
@@ -750,6 +759,10 @@ const machineCapabilitiesSchema = z.object({
 	/** `agents.list` / `agents.setDefault` work, a profile can name an agent, and
 	 * `session.create` and `backend.*` honour `backend` (§6). */
 	agents: z.boolean().optional(),
+	/** `agents.setSetup` and `agents.tools` work (§6). */
+	agentSetup: z.boolean().optional(),
+	/** A turn on a session open in a terminal is refused `open_elsewhere` (§6). */
+	openElsewhere: z.boolean().optional(),
 	/** This galopin sends `coord.*` machine calls and answers the `coord.*` requests
 	 * (§5, §6, ADR 0121). Whether the owner allows it is the policy's `relayedCoordination`. */
 	relayedCoordination: z.boolean().optional(),
@@ -1572,9 +1585,13 @@ export const welcomeFrameSchema = def(
 		 * families (§5) it serves. Absent on an older Cerea. */
 		features: z
 			.object({
-				machineCalls: z.array(z.string()),
+				/** Absent for a connectors computer, which makes no machine call. */
+				machineCalls: z.array(z.string()).optional(),
 				/** The browser pipe Cerea speaks (§10.9); only on the browser endpoint. */
 				browserPipe: z.number().optional(),
+				/** The administrator allows models outside Pystino (ADR 0180). Absent from an
+				 * older Cerea, and for a browser extension. */
+				ownModels: z.boolean().optional(),
 			})
 			.optional(),
 	})
@@ -1962,6 +1979,14 @@ export const machineAgentSchema = z.object({
 	detail: z.string().nullish(),
 	/** Whether the delegation skill is in place for it. */
 	skill: z.boolean(),
+	/** Whose settings it runs with (ADR 0180): `cerea` or `own`. Absent from an older galopin,
+	 * as are the two below. */
+	setup: z.string().nullish(),
+	/** Own models are effective on the computer and the agent can run on the user's setup. */
+	canChangeSetup: z.boolean().nullish(),
+	/** Cerea's tools in the agent's own settings: `installed`, `missing`, `conflict` (an entry of
+	 * that name that is not ours); null where they cannot be offered. */
+	tools: z.string().nullish(),
 });
 export const agentsListResultSchema = z.object({ agents: z.array(machineAgentSchema).nullish() });
 
@@ -1974,18 +1999,26 @@ export interface MachineAgent {
 	state: "ready" | "starting" | "failed";
 	detail?: string;
 	skill: boolean;
+	setup?: "cerea" | "own";
+	canChangeSetup?: boolean;
+	tools?: "installed" | "missing" | "conflict";
 }
 
 export function parseMachineAgents(raw: unknown): MachineAgent[] {
 	const parsed = agentsListResultSchema.safeParse(raw);
 	if (!parsed.success) return [];
-	return (parsed.data.agents ?? []).map(({ backend, version, detail, state, ...a }) => ({
-		...a,
-		state: state === "ready" || state === "starting" ? state : "failed",
-		...(backend ? { backend } : {}),
-		...(version ? { version } : {}),
-		...(detail ? { detail } : {}),
-	}));
+	return (parsed.data.agents ?? []).map(
+		({ backend, version, detail, state, setup, canChangeSetup, tools, ...a }) => ({
+			...a,
+			...(setup === "cerea" || setup === "own" ? { setup } : {}),
+			...(canChangeSetup ? { canChangeSetup } : {}),
+			...(tools === "installed" || tools === "missing" || tools === "conflict" ? { tools } : {}),
+			state: state === "ready" || state === "starting" ? state : "failed",
+			...(backend ? { backend } : {}),
+			...(version ? { version } : {}),
+			...(detail ? { detail } : {}),
+		})
+	);
 }
 
 // -- profiles.list / profiles.set (§6 "Delegate profiles") --------------------

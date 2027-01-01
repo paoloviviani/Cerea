@@ -219,6 +219,9 @@ func (b *Backend) learnEntryIDs(ctx context.Context, workspaceDir string, st *se
 	if err != nil {
 		return err
 	}
+	if err := b.prepareLoad(context.WithoutCancel(ctx), workspaceDir, st, conn); err != nil {
+		return err
+	}
 	// No MCP endpoint: the agent ignores the servers of a session it holds. Not cancelled with
 	// the caller: a replay still arriving after this returns would be taken for new messages.
 	params := map[string]any{"sessionId": st.id, "cwd": workspaceDir, "mcpServers": []any{}}
@@ -637,6 +640,9 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	child.modeConfigID, child.modelConfigID = cfg.modeConfigID, cfg.modelConfigID
 	child.effortConfigID, child.effortNow, child.effortValues = cfg.effortConfigID, cfg.effortID, cfg.effortValues
 	child.active, child.loaded = true, true
+	// its history is ours: not a terminal's, however recent
+	child.wroteAt, child.seenAt = time.Now(), time.Now()
+	b.writes.Touch(id)
 	for _, e := range copied {
 		child.upsertMessage(e.Message)
 		for _, p := range e.Parts {

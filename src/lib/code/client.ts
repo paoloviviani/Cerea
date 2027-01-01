@@ -10,7 +10,9 @@ export class CodeApiError extends Error {
 		message: string,
 		readonly status: number,
 		/** The API's error code, where the answer had one. */
-		readonly code?: string
+		readonly code?: string,
+		/** What the API says more about it, by code. */
+		readonly details?: Record<string, unknown>
 	) {
 		super(message);
 		this.name = "CodeApiError";

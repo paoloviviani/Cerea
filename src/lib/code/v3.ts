@@ -18,7 +18,7 @@ export function codeError(err: unknown, badInput?: string): unknown {
 		badInput && err.code === "invalid_request" && err.fields.length > 0
 			? badInput
 			: errorSentence(err, err.message);
-	return new CodeApiError(sentence, err.status, err.code);
+	return new CodeApiError(sentence, err.status, err.code, err.details);
 }
 
 export interface CodeV3Options extends ApiV3Options {

@@ -24,6 +24,7 @@
 	person's message back, and the stream is the transcript's source of truth.
 -->
 <script lang="ts">
+	import { planOffered } from "#lib/utils/computerAgents.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { setContext, untrack } from "svelte";
 	import { replyOutcome } from "#lib/utils/permissionReply.ts";
@@ -149,6 +150,8 @@
 	import { codeDraftKey } from "#lib/utils/composerDraft.ts";
 	import { quoteBlock } from "#lib/utils/diffHunks.ts";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
+	import OpenElsewhereDialog from "./OpenElsewhereDialog.svelte";
+	import { isOpenElsewhere, unlessOpenElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
 	import RetryNotice from "./RetryNotice.svelte";
 	import SubagentCard from "./SubagentCard.svelte";
 	import HandoffDialog from "./HandoffDialog.svelte";
@@ -258,6 +261,9 @@
 	let failure = $state<string | null>(null);
 	/** Why the stream is waiting, while it is. */
 	let streamNotice = $state<string | null>(null);
+	/** The session is open in a terminal and cannot be read: the sentence, in the transcript's
+	 * place. */
+	let lockedElsewhere = $state<string | null>(null);
 	/** The machine's whole transcript is still replaying into `messages`
 	 * (a fresh subscription's history, or a rollback's re-replay): the
 	 * transcript area shows a loading state instead of the turns, and the
@@ -606,6 +612,12 @@
 			?.backends?.find((b) => b.id === agent?.provider)?.capabilities;
 		return Boolean(caps?.efforts);
 	});
+	let planSupported = $derived(
+		planOffered(
+			codeDeviceList.devices.find((d) => d.id === deviceId),
+			agent?.provider
+		)
+	);
 	/** The `/` menu's capability gates: compact and rollback exist only for a
 	 * backend that reports them (the same word ContextMeter's "Compact now"
 	 * and the transcript's retry read). */
@@ -972,6 +984,7 @@
 		historyFetching = false;
 		historyError = null;
 		streamNotice = null;
+		lockedElsewhere = null;
 		pagingEpoch += 1;
 		const abort = new AbortController();
 		// The array the fold appends to: `messages` itself on a cold open,
@@ -1029,6 +1042,15 @@
 						onUserMessage: arrived,
 						onCompaction: (c) => (lastCompaction = c),
 						onStreamNotice: (message) => (streamNotice = message ?? null),
+						onOpenElsewhere: (message) => {
+							lockedElsewhere = message;
+							// What was read before it was locked is not the session as it is now.
+							dropTranscript(key);
+							target.length = 0;
+							messages = target;
+							cachedView = false;
+							historyHasMore = null;
+						},
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onBackgroundWork: (counts) => noteBackgroundWork(counts),
 						onHistoryDone: () => {
@@ -1736,7 +1758,10 @@
 			if (err instanceof CodeApiError && err.status === 401) {
 				codeEnrollment[deviceId] = "expired";
 			}
-			failure = err instanceof Error ? err.message : m["code.view.could_not_send"]();
+			// The dialog has said it.
+			if (!isOpenElsewhere(err)) {
+				failure = err instanceof Error ? err.message : m["code.view.could_not_send"]();
+			}
 			// Tell the composer it did not land, so it keeps the draft.
 			throw err;
 		}
@@ -1781,7 +1806,9 @@
 		try {
 			// Files go up first; the message takes them.
 			if (files.length) uploads = await uploadFiles(files);
-			await sendFollowUp(computer, session, text, messageId, uploads, pasted);
+			await unlessOpenElsewhere((force) =>
+				sendFollowUp(computer, session, text, messageId, uploads, pasted, force)
+			);
 			uploadsSent(uploads);
 			unanswered = null;
 		} catch (err) {
@@ -2215,11 +2242,19 @@
 			{/snippet}
 			{#snippet introduction()}
 				<div class="flex h-full flex-col items-center justify-center gap-2 pb-24 text-center">
-					<LucideCodeXml class="size-10 text-ink-faint" />
-					<p class="text-sm font-medium text-ink">{m["code.view.ready"]()}</p>
-					<p class="max-w-xs text-xs text-ink-muted">
-						{m["code.view.ready_detail"]()}
-					</p>
+					{#if lockedElsewhere}
+						<p class="max-w-xs text-sm text-ink" data-testid="session-locked">{lockedElsewhere}</p>
+						<!-- The introduction sits in a layer the pointer passes through. -->
+						<button type="button" class="{s.SECONDARY} pointer-events-auto" onclick={restartStream}>
+							{m["code.view.retry"]()}
+						</button>
+					{:else}
+						<LucideCodeXml class="size-10 text-ink-faint" />
+						<p class="text-sm font-medium text-ink">{m["code.view.ready"]()}</p>
+						<p class="max-w-xs text-xs text-ink-muted">
+							{m["code.view.ready_detail"]()}
+						</p>
+					{/if}
 				</div>
 			{/snippet}
 			{#snippet composer()}
@@ -2280,6 +2315,7 @@
 					{lastCompaction}
 					{usageSupported}
 					{effortsSupported}
+					{planSupported}
 					{compactSupported}
 					{revertSupported}
 					{unrevertSupported}
@@ -2387,6 +2423,8 @@
 		onpaired={() => (showReenroll = false)}
 	/>
 {/if}
+
+<OpenElsewhereDialog />
 
 {#snippet restoreList()}
 	{#if restore}

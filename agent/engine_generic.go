@@ -12,8 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"galopin/internal/backend"
 	backendacp "galopin/internal/backend/acp"
+	"galopin/internal/localmcp"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -68,6 +71,11 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 	if w := m.overrideWarning(); w != "" {
 		logf("%s", w)
 	}
+	// absolute: the agent starts in another folder than galopin
+	credsPath, err := filepath.Abs(credsPath)
+	if err != nil {
+		return nil, err
+	}
 	cfg := backendacp.Config{
 		Command:         cmd,
 		StartupTimeout:  90 * time.Second,
@@ -79,6 +87,9 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 		Efforts:         m.Flags.Efforts,
 		EffortDefault:   m.Flags.EffortDefault,
 		MCPHTTP:         m.Flags.MCPHTTP,
+		Name:            m.DisplayName,
+		IdleClose:       time.Duration(m.Flags.IdleCloseSeconds) * time.Second,
+		ElsewhereWindow: time.Duration(m.Flags.ElsewhereWindowSeconds) * time.Second,
 		Rewind:          m.Flags.Rewind,
 		Fork:            m.Flags.Fork,
 		DeleteExtension: m.Flags.DeleteExtension,
@@ -95,6 +106,7 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 			return nil, fmt.Errorf("galopin's %s config is missing under %s: re-run 'galopin enroll --engine %s'", m.DisplayName, home, m.ID)
 		}
 		cfg.Env = m.environ(home, os.Environ())
+		cfg.Dir = home
 		cfg.PlanPath = filepath.Join(home, planSessionsFile)
 		if err := m.prepare(&cfg, home, pol, protect, logf); err != nil {
 			return nil, err
@@ -109,6 +121,7 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 		}
 		// No home of its own here: kept in galopin's state directory, one file per engine.
 		cfg.PlanPath = filepath.Join(filepath.Dir(credsPath), m.ID+"-"+planSessionsFile)
+		cfg.Dir = filepath.Dir(credsPath)
 	}
 	acpBackend := backendacp.New(cfg)
 	if err := acpBackend.Start(ctx); err != nil {
@@ -116,6 +129,107 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 		return nil, fmt.Errorf("starting %s: %w", m.DisplayName, err)
 	}
 	return acpBackend, nil
+}
+
+// startUserEngine starts an ACP engine on the user's own setup (ADR 0180): their
+// program, configuration home, environment, keys, sign-in, MCP servers and
+// skills, as if started in a terminal. Nothing of theirs is written. galopin
+// adds its tools to each session and decides the asks the agent raises.
+func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, credsPath string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
+	home := m.homeFor(credsPath)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, err
+	}
+	cfg := m.userConfig(cmd, pol, protect, logf)
+	cfg.Env = os.Environ()
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Dir = userHome
+	hideUsersTools(m.ID, &cfg, filepath.Dir(credsPath))
+	// galopin's own record, kept where Cerea's setup keeps it, so that a session
+	// put on Plan there is not forgotten here.
+	cfg.PlanPath = filepath.Join(home, planSessionsFile)
+	// Closing a session ends the background commands it started. Their config,
+	// their environment or a project can turn the shell that leaves them on.
+	cfg.KeepShellSessions = m.ID == engineVibe
+	acpBackend := backendacp.New(cfg)
+	if err := acpBackend.Start(ctx); err != nil {
+		_ = acpBackend.Stop()
+		return nil, fmt.Errorf("starting %s: %w", m.DisplayName, err)
+	}
+	return acpBackend, nil
+}
+
+// hideUsersTools keeps Cerea's tools of the agent's own settings (usertools.go)
+// out of galopin's sessions, which get them for the session instead. The command
+// offers nothing there by itself; this also keeps goose from running an entry of
+// the earlier, address kind, and Vibe from starting the command at all.
+func hideUsersTools(engine string, cfg *backendacp.Config, stateDir string) {
+	switch engine {
+	case engineGoose:
+		// Only for an entry of that kind: it costs each session two more calls.
+		if gooseHasToolsAddress() {
+			cfg.DropExtension = isUserToolsURL
+		}
+	case engineVibe:
+		cfg.Shadow = func() (string, string) {
+			la, ok := readLocalAgentsConfig(stateDir)
+			if !ok || userToolsState(engineVibe) != toolsInstalled {
+				return "", ""
+			}
+			return userToolsName, strings.TrimSuffix(la.URL(), localmcp.Path) + localmcp.NonePath
+		}
+	}
+}
+
+// gooseHasToolsAddress says goose's settings hold Cerea's tools as the address
+// an earlier 'galopin goose setup' wrote.
+func gooseHasToolsAddress() bool {
+	paths, _ := userToolsFiles(engineGoose)
+	for _, p := range paths {
+		body, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var c struct {
+			Extensions map[string]struct {
+				URI string `yaml:"uri"`
+			} `yaml:"extensions"`
+		}
+		if yaml.Unmarshal(body, &c) == nil && isUserToolsURL(c.Extensions[gooseExtKey].URI) {
+			return true
+		}
+	}
+	return false
+}
+
+// userConfig is the ACP backend's Config on the user's own setup: no mode is
+// hidden or forced, and no model is the gateway's.
+func (m *engineManifest) userConfig(cmd []string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) backendacp.Config {
+	return backendacp.Config{
+		Command:         cmd,
+		StartupTimeout:  90 * time.Second,
+		Tools:           pol.AgentToolsAllowed(),
+		Protect:         protect,
+		SessionMeta:     m.Flags.SessionMeta,
+		CompactCommand:  m.Flags.CompactCommand,
+		Efforts:         m.Flags.Efforts,
+		MCPHTTP:         m.Flags.MCPHTTP,
+		Name:            m.DisplayName,
+		IdleClose:       time.Duration(m.Flags.IdleCloseSeconds) * time.Second,
+		ElsewhereWindow: time.Duration(m.Flags.ElsewhereWindowSeconds) * time.Second,
+		Rewind:          m.Flags.Rewind,
+		Fork:            m.Flags.Fork,
+		DeleteExtension: m.Flags.DeleteExtension,
+		Subagents:       m.Flags.Subagents,
+		HiddenCommands:  m.Flags.HiddenCommands,
+		FreeModes:       append([]string{m.Modes.Safe}, m.Modes.Hidden...),
+		// Their own "always allow" runs a call without an ask in any mode.
+		NoPlan: true,
+		Logf:   func(format string, args ...any) { logf(format, args...) },
+	}
 }
 
 // prepare runs the manifest's model source and named extensions on cfg: the only
@@ -128,6 +242,7 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// provider is local, and the free-model gate refuses it.
 		cfg.ModelProvider = gooseModelProvider(home)
 		cfg.Models = func() []backend.Model { return gooseConfiguredModels(home) }
+		cfg.PinProvider = m.Wiring.ProviderID
 	case "vibe-config-toml":
 		// Only a model whose config.toml entry names galopin's proxy as its provider is
 		// a gateway model (engine list and session-reported models alike).
@@ -136,6 +251,9 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// rewritten while Vibe runs: a new session reads it again, an open one when told to
 		cfg.ModelsCurrent, cfg.ReloadCommand = true, "/reload"
 		// a skipped or failed model refresh leaves an older config.toml
+		if err := pinVibeSessions(home); err != nil {
+			return fmt.Errorf("naming Vibe's session store: %w", err)
+		}
 		if err := pinVibeShellTools(home); err != nil {
 			return fmt.Errorf("turning Vibe's managed shell tools off: %w", err)
 		}
@@ -163,6 +281,11 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			}
 			cfg.ErrorHint = vibeErrorHint
 			cfg.ModelErrorHint = vibeModelErrorHint(home)
+		} else if pol.OwnPaired() {
+			// Cerea switched outside models off: a config the refresh did not rewrite still has them.
+			if err := dropVibeMistral(home); err != nil {
+				return fmt.Errorf("taking Vibe's own models out of its config: %w", err)
+			}
 		}
 	}
 	for _, e := range m.Extensions {
@@ -174,6 +297,9 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			// The sessions link must exist even if the config was written by an older run.
 			if err := linkGooseSessions(home); err != nil {
 				return err
+			}
+			if err := askForDelegations(home); err != nil {
+				return fmt.Errorf("making goose ask before it delegates: %w", err)
 			}
 			// Only a guard against a rare hang: goose runs without it.
 			if err := blockGooseModelCatalog(home); err != nil {

@@ -74,6 +74,15 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	// and no title): complete it before it is classified.
 	p.ToolCall = b.enrichAsk(st, p.ToolCall)
 
+	if why := b.delegationRefusal(st, p.ToolCall); why != "" {
+		b.cfg.Logf("acp: session %s: %s", p.SessionID, why)
+		st.refuse(getStr(p.ToolCall, "toolCallId"), why)
+		if conn, err := b.currentConn(); err == nil {
+			_ = conn.respond(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": findOptionByKind(p.Options, "reject_once", "reject_always")}}, nil)
+		}
+		return
+	}
+
 	localID := fmt.Sprintf("%s:perm:%s", p.SessionID, getStr(p.ToolCall, "toolCallId"))
 	meta := askMetadata(p.ToolCall)
 	req := backend.PermissionRequest{
@@ -90,6 +99,13 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	}
 
 	st.mu.Lock()
+	if isDelegation(req.Title) {
+		if st.letThrough == nil {
+			st.letThrough = map[string]bool{}
+		}
+		st.letThrough[req.CallID] = true
+		delete(st.refused, req.CallID) // an id can come again
+	}
 	st.pending[localID] = pendingPermission{jsonrpcID: id, options: p.Options, request: req}
 	workspaceDir := st.workspaceDir
 	st.mu.Unlock()
@@ -120,6 +136,9 @@ func (b *Backend) handleNotify(method string, params json.RawMessage) {
 	}
 	kind := getStr(upd, "sessionUpdate")
 
+	if _, ok := b.muted.Load(p.SessionID); ok {
+		return
+	}
 	st, ok := b.reg.get(p.SessionID)
 	if !ok {
 		st = b.reg.getOrCreate(p.SessionID, "")
@@ -336,6 +355,8 @@ func (b *Backend) handleToolCall(st *sessionState, upd map[string]any) {
 	st.mu.Lock()
 	st.rememberCall(callID, upd)
 	replaying := st.replaying
+	// A replayed call's commands ended with the process that ran it.
+	st.usedShell = st.usedShell || !replaying && mayLeaveACommand(upd)
 	msgID := ""
 	if _, ok := st.partIndex[partID]; ok {
 		msgID = st.messages[st.partOwner[partID]].Message.ID
@@ -409,6 +430,7 @@ func (b *Backend) handleToolCall(st *sessionState, upd map[string]any) {
 		part.Tool = "show_user"
 		backend.LiftPresented(&part)
 	}
+	b.noteDelegation(st, &part)
 	childSess := b.noteSubagent(st, &part, upd)
 	st.upsertPart(part)
 	workspaceDir := st.workspaceDir
@@ -534,6 +556,15 @@ var ownShowUserNames = []string{
 	"mcp__galopin__show_user",
 	"mcp_galopin_show_user",
 	"mcp_galopin.show_user",
+}
+
+// mayLeaveACommand says a call could leave a command running after its turn.
+// Vibe does not say which of its two shells ran.
+func mayLeaveACommand(upd map[string]any) bool {
+	meta := getMap(upd, "_meta")
+	name := getStr(meta, "tool_name")
+	return getStr(meta, "effect_kind") == "shell" || getStr(upd, "kind") == "execute" ||
+		name == "task" || strings.HasPrefix(name, "bash")
 }
 
 // isOwnShowUser says whether a call is galopin's show_user. Vibe says which tool ran in
@@ -702,4 +733,13 @@ func echoMatches(echo, prompt string) bool {
 		return true
 	}
 	return strings.Contains(strings.TrimSpace(echo), p)
+}
+
+func (st *sessionState) refuse(callID, why string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.refused == nil {
+		st.refused = map[string]string{}
+	}
+	st.refused[callID] = why
 }

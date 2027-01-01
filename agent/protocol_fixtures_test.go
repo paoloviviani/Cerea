@@ -638,7 +638,7 @@ type (
 // production type only so a test can name it would change galopin for no behaviour.
 func resultTarget(op string) any {
 	switch op {
-	case "agents.list", "agents.setDefault":
+	case "agents.list", "agents.setDefault", "agents.setSetup", "agents.tools":
 		return &agentsAnswer{}
 	case "workspace.list":
 		return &struct {
@@ -1115,6 +1115,7 @@ func (b *fxStubBackend) Subscribe(context.Context) (<-chan backend.BackendEvent,
 // refuses for a reason of this rig's, not of the shape: the worktree needs a
 // real git repo to branch from.
 var reqExceptions = map[string]string{
+	"ops/agents.setSetup.req.json":           "the rig's computer has no Vibe",
 	"ops/workspace.create.req.worktree.json": "needs a real git repository to branch from",
 	"ops/git.status.req.json":                "the rig's workspace is a plain folder: the git ops refuse it by design (git_dispatch_test.go runs them on real repositories)",
 	"ops/git.diff.req.json":                  "same: a plain folder is no repository",
@@ -1131,6 +1132,10 @@ var reqExceptions = map[string]string{
 // answers invalid (bad arguments) or unknown op for them. Rewrites the
 // fixtures' workspace and path stand-ins for the rig's real ones.
 func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
+	// Some ops write the user's settings (agents.tools): never the real ones.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, f := range protofix.Load(t) {
 		h := f.Head(t)
 		if h.Type != "req" {
@@ -1140,6 +1145,7 @@ func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
 		t.Run(f.File, func(t *testing.T) {
 			back := &fxStubBackend{session: backend.Session{ID: "ses_01", Backend: "stub", Status: backend.StatusIdle}}
 			mc := newTestMachine(t, back)
+			mc.policyPath = filepath.Join(t.TempDir(), policyFileName)
 			dir := t.TempDir()
 			w, err := mc.workspaces.Create("ws", dir, nil)
 			if err != nil {
@@ -1148,7 +1154,7 @@ func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
 			for _, id := range []string{"ses_01", "ses_02"} {
 				mc.trackSession(w, backend.Session{ID: id, Backend: "stub", Status: backend.StatusIdle})
 			}
-			mc.agents = newAgentHost(t.TempDir(), engineOpencode)
+			mc.agents = newAgentHost(filepath.Dir(mc.policyPath), engineOpencode)
 			mc.agents.adopt(engineOpencode, &fxRunningBackend{back})
 			t.Cleanup(func() { mc.terminals.CloseAll(true) })
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ import (
 // permrules, so what a grant, the ceiling and the machine's rules do together is
 // the production composition and not a canned answer.
 type coordBackend struct {
+	// added: another program wrote to a session since it was read.
+	added atomic.Bool
+
 	mu          sync.Mutex
 	sessions    map[string]backend.Session
 	dirs        map[string]string
@@ -497,4 +501,8 @@ func withAgentsRule(action string) any {
 // withDeny is the owner's local --deny CLASS.
 func withDeny(classes ...string) func(*policy.Policy) {
 	return func(p *policy.Policy) { p.Permission.Deny = append(p.Permission.Deny, classes...) }
+}
+
+func (b *coordBackend) Changed(context.Context, string, string, func(string, bool) bool) bool {
+	return b.added.Load()
 }

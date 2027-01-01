@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "C→M",
+		"op": "agents.setSetup"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "agents.setSetup",
+		"args": {
+			"engine": "vibe",
+			"setup": "own"
+		}
+	}
+}

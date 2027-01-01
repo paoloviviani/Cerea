@@ -97,7 +97,10 @@ test("archiving a chat puts its session away and unarchiving brings it back", as
 	session,
 	seedConversation,
 }) => {
-	const { there } = await ownedSession(page, db, session, seedConversation);
+	const { shop, there } = await ownedSession(page, db, session, seedConversation);
+	// The sidebar lists a workspace's most recent sessions only.
+	const owned = shop.fake.model.sessions.find((s) => s.id === SESSION);
+	if (owned) owned.updatedAt = new Date().toISOString();
 
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto(`${E2E_APP_BASE}/`);

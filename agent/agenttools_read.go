@@ -147,6 +147,7 @@ func (at *agentTools) read(ctx context.Context, tc *toolCaller, call backend.Too
 		return "", targetID, declined(message)
 	}
 
+	at.mc.mat.Refresh(ctx, targetID) // what a terminal added since
 	res, err := at.mc.mat.Sync(ctx, targetID, "", 0)
 	if err != nil || res.Snapshot == nil {
 		return "", targetID, refuse("the session's messages could not be read right now")

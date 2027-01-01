@@ -70,10 +70,14 @@ var selfAskingTools = []string{
 // galopin's own tools, the names another tool is asked for under a different
 // one, and the narrower list of those for a tool with a namespace.
 const floorPluginJS = `// Written by galopin at every start; do not edit. Every tool call asks galopin.
+import { readFileSync } from "node:fs";
 const denied = new Set(%s);
 const asks = new Set(%s);
 const named = new Set(%s);
 const unasked = new Set(%s);
+// On the user's own setup, the sessions on Plan are listed in this file and only
+// they are made to ask; "" under Cerea's settings, where every session is.
+const planFile = %s;
 
 // galopin's tools plugin adds its input schemas here; whichever loads first makes it.
 const galopin = (globalThis[Symbol.for("galopin.tools")] ??= new Set());
@@ -84,7 +88,7 @@ const own = (t) => t !== undefined && asks.has(t.id) && (typeof t.input === "fun
 let gateway; // undefined: not pinned
 try {
   const pin = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
-  if (pin.enabled_providers) gateway = pin.provider?.["` + gatewayProviderID + `"]?.options?.baseURL ?? "";
+  if (planFile === "" && pin.enabled_providers) gateway = pin.provider?.["` + gatewayProviderID + `"]?.options?.baseURL ?? "";
 } catch { gateway = ""; }
 // opencode's tools that call a model of another kind than chat: their requests do not
 // pass the hooks below, and galopin writes no such model.
@@ -102,9 +106,28 @@ const toGateway = (url) => {
 export default {
   id: "` + floorPluginID + `",
   async setup(ctx) {
+    // Whether this session, or one it was started by, is held to asking. A list
+    // or a session that cannot be read holds it.
+    const held = async (sid) => {
+      if (planFile === "") return true;
+      let plan;
+      try { plan = new Set(JSON.parse(readFileSync(planFile, "utf8"))); } catch { return true; }
+      for (let i = 0; plan.size && sid && i < 20; i++) {
+        if (plan.has(sid)) return true;
+        try { sid = (await ctx.session.get({ sessionID: sid })).parentID; } catch { return true; }
+      }
+      return false;
+    };
     await ctx.session.hook("http.request", (e) => toGateway(e.request.url));
     await ctx.session.hook("experimental.ws.handshake", (e) => toGateway(e.url));
+    // Cerea's tools of the user's own settings (a terminal's): galopin's sessions
+    // have their own, so this server is not started here.
     await ctx.mcp.transform((mcp) => {
+      for (const [, server] of mcp.list()) {
+        if (Array.isArray(server.command) && server.command[1] === "tools-mcp") server.disabled = true;
+      }
+    });
+    if (planFile === "") await ctx.mcp.transform((mcp) => {
       for (const [, server] of mcp.list()) server.codemode = false;
     });
     // An agent whose own rules allow Code Mode would look for tools behind it:
@@ -119,7 +142,7 @@ export default {
         }
       });
     };
-    await listDirectly();
+    if (planFile === "") await listDirectly();
     // A tool with a namespace (an MCP server's) asks again itself: per call,
     // that ask is let through once, for the same session, message and input.
     const passes = new Map();
@@ -142,16 +165,24 @@ export default {
     await ctx.session.hook("context", async (e) => {
       // The session's calls have ended, however they ended.
       for (const key of passes.keys()) if (key.startsWith(e.sessionID + " ")) passes.delete(key);
+      if (!(await held(e.sessionID))) return;
       delete e.tools.execute;
       // A tool registered after ours is still behind it: go last again, for
       // the next request.
-      if ((await ctx.tool.list()).some(hidden)) await listDirectly();
+      if (planFile === "" && (await ctx.tool.list()).some(hidden)) await listDirectly();
     });
-    await ctx.permission.hook("evaluate", (e) => {
-      if (denied.has(e.action)) e.effect = "deny";
+    const decide = (e) => {
+      // Code Mode would run tools behind one ask.
+      if (e.action === "execute") e.effect = "deny";
       else if (e.effect !== "deny") {
         e.effect = e.resources.every((r) => r === "*") && passed(e) ? "allow" : "ask";
       }
+    };
+    // Synchronous unless the session has to be looked up.
+    await ctx.permission.hook("evaluate", (e) => {
+      if (denied.has(e.action)) e.effect = "deny";
+      else if (planFile === "") decide(e);
+      else return held(e.sessionID).then((h) => { if (h) decide(e); });
     });
     await ctx.tool.hook("execute.before", async (e) => {
       if (gateway !== undefined && otherModelTools.has(e.tool)) throw new Error("With a project's own opencode setup loaded, " + e.tool + " is not available.");
@@ -163,6 +194,7 @@ export default {
       const names = [e.tool, tool?.options?.permission].filter(Boolean);
       // Throwing, here or in assert: the tool does not run and the model reads why.
       if (names.some((n) => denied.has(n))) throw new Error("This computer does not allow " + e.tool + ".");
+      if (!(await held(e.sessionID))) return;
       const renamed = tool?.options?.namespace ? unasked : named;
       const action = renamed.has(e.tool) ? "plugin_" + e.tool : e.tool;
       const assert = (name, galopinAsk) => ctx.permission.assert({
@@ -198,7 +230,10 @@ export default {
 // an agent's rules say: Code Mode (execute), subagents where the machine has
 // none, and the owner's own file denies.
 func machineDenies(cfg Config, denies map[string]bool) []string {
-	out := []string{"execute"}
+	var out []string
+	if !cfg.UserSetup {
+		out = append(out, "execute") // Code Mode; a held session refuses it in the plugin
+	}
 	if !cfg.BackgroundSubagents {
 		out = append(out, "task")
 	}
@@ -255,12 +290,13 @@ func writeFloorPlugin(cfg Config) (string, error) {
 			unasked = append(unasked, name)
 		}
 	}
-	deniedJSON, _ := json.Marshal(denied)
+	deniedJSON, _ := json.Marshal(append([]string{}, denied...))
 	asksJSON, _ := json.Marshal(asks)
 	namedJSON, _ := json.Marshal(named)
 	unaskedJSON, _ := json.Marshal(unasked)
+	planJSON, _ := json.Marshal(planFile(cfg))
 	path := filepath.Join(dir, "index.js")
-	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON, namedJSON, unaskedJSON))
+	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON, namedJSON, unaskedJSON, planJSON))
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, body) {
 		return dir, os.Chmod(path, 0o600)
 	}
@@ -370,7 +406,7 @@ func (b *Backend) awaitFloor(ctx context.Context, dir, want string, loading, wro
 // still opening lists its plugins later, so it is waited for as long as the
 // caller's deadline allows.
 func (b *Backend) confirmFloor(ctx context.Context, workspaceDir, sessionID string) error {
-	if b.cfg.Permissions == nil {
+	if !b.held(sessionID) {
 		return nil
 	}
 	want, err := floorPluginDir(b.cfg)
@@ -430,7 +466,7 @@ func (b *Backend) CheckSend(ctx context.Context, workspaceDir string) error {
 // recheckFloor looks again at a folder whose plugins changed, off the event
 // path, one check per folder at a time.
 func (b *Backend) recheckFloor(dir string) {
-	if b.cfg.Permissions == nil || dir == "" {
+	if !b.anyHeld() || dir == "" {
 		return
 	}
 	b.perm.floorMu.Lock()

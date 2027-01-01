@@ -3193,6 +3193,10 @@
 										"maxLength": 200,
 										"pattern": "^[A-Za-z0-9_.:~-]+$",
 										"description": "The session, from `GET /agents`."
+									},
+									"force": {
+										"description": "`true` sends although the session may be open in a terminal: only after the user chose to, on an `open_elsewhere` whose `details.force` is true.",
+										"type": "boolean"
 									}
 								},
 								"required": [
@@ -3256,7 +3260,7 @@
 						}
 					},
 					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, open_elsewhere.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -5675,6 +5679,400 @@
 				}
 			}
 		},
+		"/api/v3/agents/installed/setup": {
+			"put": {
+				"operationId": "setAgentSetup",
+				"summary": "Makes an agent run with Cerea's settings or the user's own, where its `canChangeSetup` is true. The agent restarts: its `state` is `starting` meanwhile. `conflict` while one of its sessions is working.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"engine": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 32
+									},
+									"setup": {
+										"type": "string",
+										"enum": [
+											"cerea",
+											"own"
+										]
+									}
+								},
+								"required": [
+									"computerId",
+									"engine",
+									"setup"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/InstalledAgent"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/agents/installed/tools": {
+			"put": {
+				"operationId": "setAgentTools",
+				"summary": "Adds Cerea's tools to an agent's own settings on the computer, or removes them, where its `tools` says `missing` or `installed`.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"engine": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 32
+									},
+									"install": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"computerId",
+									"engine",
+									"install"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/InstalledAgent"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/messages": {
 			"post": {
 				"operationId": "sendAgentMessage",
@@ -5752,6 +6150,10 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"force": {
+										"description": "`true` sends although the session may be open in a terminal: only after the user chose to, on an `open_elsewhere` whose `details.force` is true.",
+										"type": "boolean"
 									}
 								},
 								"required": [
@@ -5830,7 +6232,7 @@
 						}
 					},
 					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, open_elsewhere.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -45563,6 +45965,9 @@
 							},
 							"upgradedVersion": {
 								"type": "string"
+							},
+							"ownModelsPaired": {
+								"type": "boolean"
 							}
 						},
 						"required": [
@@ -45807,6 +46212,10 @@
 						"type": "boolean",
 						"description": "A thinking effort can be set."
 					},
+					"plan": {
+						"type": "boolean",
+						"description": "A session can be held to Plan."
+					},
 					"steer": {
 						"type": "boolean",
 						"description": "A message sent during a turn joins it."
@@ -45831,6 +46240,7 @@
 					"unrevert",
 					"fork",
 					"efforts",
+					"plan",
 					"steer",
 					"queue",
 					"showUser"
@@ -49827,6 +50237,27 @@
 					"skill": {
 						"type": "boolean",
 						"description": "The delegation skill is in place for it."
+					},
+					"setup": {
+						"description": "Whose settings it runs with: Cerea's, or the user's own. Absent from an older galopin.",
+						"type": "string",
+						"x-extensible-enum": [
+							"cerea",
+							"own"
+						]
+					},
+					"canChangeSetup": {
+						"description": "`PUT /agents/installed/setup` can move it.",
+						"type": "boolean"
+					},
+					"tools": {
+						"description": "Cerea's tools in the agent's own settings, for the agent started in a terminal. `conflict`: an entry of that name is not ours. Absent: they cannot be offered.",
+						"type": "string",
+						"x-extensible-enum": [
+							"installed",
+							"missing",
+							"conflict"
+						]
 					}
 				},
 				"required": [
@@ -51174,6 +51605,7 @@
 							"message_not_found",
 							"method_not_allowed",
 							"conflict",
+							"open_elsewhere",
 							"too_many_uploads",
 							"computer_offline",
 							"not_supported_by_computer",
@@ -51230,7 +51662,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `worktree_has_changes`: `output`, what git said. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `worktree_has_changes`: `output`, what git said. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `open_elsewhere`: `agent`, and `force`, true when the same request with `force: true` goes through. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"

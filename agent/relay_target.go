@@ -343,6 +343,7 @@ func (at *agentTools) coordRead(ctx context.Context, a coordArgs) (any, *link.Op
 	if oe := at.coordCheckFrom(op, a); oe != nil {
 		return nil, oe
 	}
+	at.mc.mat.Refresh(ctx, a.SessionID) // what a terminal added since
 	res, err := at.mc.mat.Sync(ctx, a.SessionID, "", 0)
 	if err != nil || res.Snapshot == nil {
 		return nil, at.coordRefuse(op, a, "unavailable", "the session's messages could not be read right now")
@@ -379,7 +380,7 @@ func (at *agentTools) coordSend(ctx context.Context, a coordArgs) (any, *link.Op
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := at.mc.backFor(a.SessionID).Prompt(ctx, target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := at.mc.send(ctx, at.mc.backFor(a.SessionID), target.ws.Path, a.SessionID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the message was not accepted: %v", err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, a.SessionID, "ok")
@@ -471,7 +472,7 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	if err := back.Prompt(ctx, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
+	if err := at.mc.send(ctx, back, w.Path, child.ID, backend.Prompt{Text: env, SentBy: peerSender(a.From, a.Hop)}); err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	at.mc.audit.coordRecv(op, a.RelayID, a.From.ComputerID, child.ID, "ok")

@@ -416,6 +416,17 @@ export async function setDefaultAgent(deviceId: string, engine: string): Promise
 	return set.items;
 }
 
+async function changeAgent(path: string, body: Record<string, unknown>): Promise<InstalledAgent[]> {
+	const set = await agentV3<{ items: InstalledAgent[] }>(path, { method: "PUT", body });
+	return set.items;
+}
+
+export const setAgentSetup = (deviceId: string, engine: string, setup: "cerea" | "own") =>
+	changeAgent("/agents/installed/setup", { computerId: deviceId, engine, setup });
+
+export const setAgentTools = (deviceId: string, engine: string, install: boolean) =>
+	changeAgent("/agents/installed/tools", { computerId: deviceId, engine, install });
+
 /** The machine's delegate profiles (a name and a model each, one default). A
  * galopin that predates them answers 404, an offline one 502. */
 export async function getDelegateProfiles(deviceId: string): Promise<DelegateProfiles> {
@@ -640,14 +651,16 @@ export async function runAgentCommand(
 		messageId?: string;
 		templateHash?: string;
 		pasted?: boolean;
+		/** Run it although the session may be open in a terminal. */
+		force?: boolean;
 	}
 ): Promise<{ ok: boolean }> {
-	const { messageId = crypto.randomUUID(), pasted, ...command } = input;
+	const { messageId = crypto.randomUUID(), pasted, force, ...command } = input;
 	return send(
 		deviceId,
 		agentId,
 		messageId,
-		{ command, ...(pasted === undefined ? {} : { pasted }) },
+		{ command, ...(pasted === undefined ? {} : { pasted }), ...(force ? { force } : {}) },
 		agentsCommand.bodyError
 	);
 }
@@ -788,7 +801,9 @@ export async function sendFollowUp(
 	/** Files already up at `/api/v3/uploads`. */
 	uploads: string[] = [],
 	/** Whether the text holds pasted or quoted words; absent when not known (ADR 0156). */
-	pasted?: boolean
+	pasted?: boolean,
+	/** Send it although the session may be open in a terminal: the user chose to. */
+	force?: boolean
 ): Promise<{ ok: boolean }> {
 	return send(
 		deviceId,
@@ -798,6 +813,7 @@ export async function sendFollowUp(
 			...(text ? { text } : {}),
 			...(uploads.length ? { uploads } : {}),
 			...(pasted === undefined ? {} : { pasted }),
+			...(force ? { force } : {}),
 		},
 		agentsMessages.bodyError
 	);
@@ -896,8 +912,12 @@ export async function dequeueAgentMessage(
  * this only carries the request. 404s (`CodeApiError.status === 404`) when
  * the backend has no `compact` capability — the meter hides the button in
  * that case, so a caller reaching this without checking is the exception. */
-export async function compactAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return act("/agents/compact", deviceId, agentId);
+export async function compactAgent(
+	deviceId: string,
+	agentId: string,
+	force?: boolean
+): Promise<{ ok: boolean }> {
+	return act("/agents/compact", deviceId, agentId, force ? { force } : {});
 }
 
 /** Set the thinking effort sent with the agent's prompts; null = the model's default. */

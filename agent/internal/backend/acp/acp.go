@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type Config struct {
 	// means inherit os.Environ(), matching internal/backend/opencode's
 	// Config.Env).
 	Env []string
+	// Dir is the folder the agent starts in, "" for galopin's own. An agent reads
+	// that folder's plugins and hooks, which are not its sessions' business.
+	Dir string
 	// StartupTimeout bounds Start's wait for the initialize handshake to
 	// complete (default 30s).
 	StartupTimeout time.Duration
@@ -64,6 +68,26 @@ type Config struct {
 	HiddenModes []string
 	// ForceMode is the mode a session is put back in (see HiddenModes).
 	ForceMode string
+	// FreeModes are the engine's own modes on the user's own setup, which
+	// galopin neither hides nor counts as restricting anything.
+	FreeModes []string
+	// Name is the agent's name, in what a user reads.
+	Name string
+	// IdleClose closes a session unused that long, for an agent that locks the
+	// ones it holds; ElsewhereWindow is how recent another program's change to a
+	// session must be to be told (an agent that takes no lock). 0: neither.
+	IdleClose, ElsewhereWindow time.Duration
+	// KeepShellSessions leaves open a session in which a shell may have left a
+	// command running, which closing it would end.
+	KeepShellSessions bool
+	// Shadow names a server of the agent's own settings to replace, in galopin's
+	// sessions, with the one at url ("": none). DropExtension names those to take
+	// out of a session once open (goose, which keeps both of one name).
+	Shadow        func() (name, url string)
+	DropExtension func(url string) bool
+	// NoPlan says Plan cannot be guaranteed here: the user's own settings can
+	// let a call run without asking, whatever mode the session is in.
+	NoPlan bool
 	// Usage says the caller feeds token usage in with RecordUsage (goose reports
 	// none over ACP; galopin reads it off its own provider proxy). It turns the
 	// usage capability on.
@@ -128,6 +152,9 @@ type Config struct {
 	// Mistral model picked with no sign-in stored). It returns the message unchanged, or
 	// "" to keep it, when it has nothing to add.
 	ErrorHint func(message string) string
+	// PinProvider is the agent's provider id every session is kept on ("": any);
+	// ModelProvider and Models then say which models are the gateway's.
+	PinProvider string
 	// Models, when set, is the engine's own model list, answered by Models while no
 	// session in the workspace (or any other) has reported one: the composer asks
 	// before a session exists. Only what this engine itself configured belongs here.
@@ -226,9 +253,12 @@ type Backend struct {
 
 	reg *registry
 	// sels is galopin's own selector state per session (permissions.go).
-	sels selectors
+	sels   selectors
+	writes backend.Writes
 	// tools is the MCP tool subsystem's state (tools.go).
 	tools toolState
+	// turns says which turns galopin ran (pin.go).
+	turns turnLog
 	// diffs is galopin's own record of what edit tool calls changed (diffs.go).
 	diffs *filediff.Tracker
 	// loadMu serializes session/load replays (Transcript).
@@ -243,7 +273,10 @@ type Backend struct {
 	// questionTimeout is how long an ask_user question waits (0: the default; tests shorten it).
 	questionTimeout time.Duration
 
-	events   chan backend.BackendEvent
+	events chan backend.BackendEvent
+	// muted holds the sessions whose notifications are dropped (pin.go).
+	muted sync.Map
+
 	eventsMu sync.Mutex
 }
 
@@ -262,6 +295,14 @@ func New(cfg Config) *Backend {
 		ready: make(chan struct{}),
 	}
 	b.sels.load(cfg.PlanPath, cfg.Logf)
+	turns := ""
+	if cfg.PlanPath != "" {
+		turns = cfg.PlanPath + ".turns"
+	}
+	b.turns.load(turns, cfg.Logf)
+	if cfg.ElsewhereWindow > 0 && cfg.PlanPath != "" {
+		b.writes.Load(cfg.PlanPath+".wrote", cfg.ElsewhereWindow+timeSlack, cfg.Logf)
+	}
 	return b
 }
 
@@ -300,7 +341,7 @@ func (b *Backend) Capabilities() backend.Capabilities {
 	// opencode's (permissions.go), so the Plan/Ask/Allow selector works here too.
 	return backend.Capabilities{
 		Diff: true, HistoryPaging: true, Usage: true, Compact: b.cfg.CompactCommand != "", Permissions: true,
-		Efforts: b.cfg.Efforts,
+		Efforts: b.cfg.Efforts, NoPlan: b.cfg.NoPlan,
 		// Queue: a prompt sent mid-turn waits and is sent when the turn ends (queue.go).
 		Queue: true,
 		// Revert/Fork/Children: the engine's own rewind, fork and subagent reports (rewind.go).
@@ -330,6 +371,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	b.stopCh = make(chan struct{})
 	b.doneCh = make(chan struct{})
 	go b.superviseLoop(ctx)
+	if b.cfg.IdleClose > 0 {
+		go b.closeIdle(ctx)
+	}
 
 	timeout := b.cfg.StartupTimeout
 	if timeout == 0 {
@@ -395,11 +439,12 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 // blocks until the connection ends (stdout closes) or the process exits.
 func (b *Backend) runOnce(ctx context.Context) error {
 	cmd := exec.Command(b.cfg.Command[0], b.cfg.Command[1:]...)
+	cmd.Dir = b.cfg.Dir
 	env := b.cfg.Env
 	if env == nil {
 		env = os.Environ()
 	}
-	cmd.Env = env
+	cmd.Env = append(slices.Clip(env), backend.SessionEnv+"=1")
 	setProcAttrs(cmd)
 
 	stdin, err := cmd.StdinPipe()
@@ -575,5 +620,7 @@ func (b *Backend) Stop() error {
 	if doneCh != nil {
 		<-doneCh
 	}
+	b.writes.Close()
+	b.turns.close()
 	return nil
 }

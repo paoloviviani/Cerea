@@ -556,8 +556,11 @@ func (at *agentTools) crossMode(tc *toolCaller, from, to backend.Backend, asked 
 	if at.mc.rootState(rules, tc.session.ID).Mode == permrules.Deny || current == "plan" || asked == "plan" {
 		return "plan", false, true, nil
 	}
-	own, hasOwn := from.(backend.OwnModes)
-	if current != "" && current != "build" && !(hasOwn && current == own.SafeMode()) {
+	restricted := current != "" && current != "build"
+	if own, ok := from.(backend.OwnModes); ok {
+		restricted = own.Restricts(current)
+	}
+	if restricted {
 		return "", false, false, refuse("no session was created: this session is in the mode %q, which %s has no equal of", current, agentName(at.mc.engineOf(to)))
 	}
 	if asked == "" || asked == "inherit" || asked == "build" {
@@ -579,6 +582,19 @@ func (at *agentTools) carryAuto(ctx context.Context, tc *toolCaller, from, to ba
 		return nil
 	}
 	return target.SetAuto(ctx, tc.dir, childID, classes)
+}
+
+// ownSetupNote is what a card says of an agent on the user's own setup (ADR
+// 0180): the card is marked "ownSetup" too, and the approval model may not
+// answer it.
+const ownSetupNote = "This agent uses your own settings and may act without asking."
+
+// ownEscalation says a turn would run on an agent on the user's own setup,
+// asked for by one that is not: its own rules decide what it asks about, so a
+// person decides, as for any looser mode.
+func (at *agentTools) ownEscalation(from, to backend.Backend) bool {
+	h := at.mc.agents
+	return h != nil && h.ownSetup(to) && !h.ownSetup(from)
 }
 
 // liveSpawnedUnder counts the running sessions spawned under root. One not in
@@ -753,7 +769,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	}
 	if lacks {
 		caller := tc.session.ModeID
-		escalates = asked == "build" && caller != "" && caller != "build" && caller != back.(backend.OwnModes).SafeMode()
+		escalates = asked == "build" && back.(backend.OwnModes).Restricts(caller)
 		childMode = asked
 	}
 	// An agent with no plan mode of its own is held on Plan by createSession.
@@ -827,6 +843,8 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	at.spawnLog[root] = append(at.spawnLog[root], now)
 	at.mu.Unlock()
 
+	own := at.ownEscalation(from, back)
+	escalates = escalates || own
 	// An allow skips the card unless the child could be less restricted than
 	// its caller: then a person decides, seeing both modes and the word the
 	// child starts with.
@@ -848,11 +866,12 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 		meta["escalates"] = true
 		meta["callerModeId"] = modeLabel(tc.session.ModeID)
 	}
-	decision, message, err := at.approve(ctx, tc, call, auto, "", reasonAllowedByRules, backend.PermissionRequest{
-		Tool:     "session_spawn",
-		Title:    "Start a new session: " + title,
-		Metadata: meta,
-	})
+	card := backend.PermissionRequest{Tool: "session_spawn", Title: "Start a new session: " + title, Metadata: meta}
+	if own {
+		meta["ownSetup"] = true
+		card.Title += ". " + ownSetupNote
+	}
+	decision, message, err := at.approve(ctx, tc, call, auto, "", reasonAllowedByRules, card)
 	if err != nil {
 		return "", "", err
 	}
@@ -936,7 +955,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	if spec.group != "" {
 		at.joinGroup(child.ID, spec.group)
 	}
-	if err := back.Prompt(ctx, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
+	if err := at.mc.send(ctx, back, tc.dir, child.ID, backend.Prompt{Text: prompt}); err != nil {
 		return "", child.ID, refuse("the new session %q was created but its first prompt was not accepted: %v", child.ID, err)
 	}
 	result := map[string]any{
@@ -1136,6 +1155,8 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	fromSubagent := tc.session.ParentID != "" || at.mc.mat.RootOf(tc.session.ID) != tc.session.ID
 	auto := grant == permrules.Allow &&
 		(at.rootOnAllow(tc) || (!hopFallback && target.ws.ID == tc.workspaceID && !fromSubagent))
+	own := at.ownEscalation(at.mc.backFor(tc.session.ID), at.mc.backFor(targetID))
+	auto = auto && !own
 	// The delegate relationship (ADR 0099) is part of the grant above (the
 	// decision function's delegate rule); on Ask and Auto the hop limit, the
 	// workspace and the subagent rule stand over it, while on Allow it runs
@@ -1160,11 +1181,12 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 			meta["parentTitle"] = parent.Title
 		}
 	}
-	decision, message, err := at.approve(ctx, tc, call, auto, targetID, reasonAllowedByRules, backend.PermissionRequest{
-		Tool:     "session_send",
-		Title:    "Send a message to " + target.s.Title,
-		Metadata: meta,
-	})
+	card := backend.PermissionRequest{Tool: "session_send", Title: "Send a message to " + target.s.Title, Metadata: meta}
+	if own {
+		meta["ownSetup"] = true
+		card.Title += ". " + ownSetupNote
+	}
+	decision, message, err := at.approve(ctx, tc, call, auto, targetID, reasonAllowedByRules, card)
 	if err != nil {
 		return "", targetID, err
 	}
@@ -1186,7 +1208,7 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	if waiting != nil {
 		prompt.ClientMessageID = waiting.ID // how the message is known again
 	}
-	if err := at.mc.backFor(targetID).Prompt(ctx, target.ws.Path, targetID, prompt); err != nil {
+	if err := at.mc.send(ctx, at.mc.backFor(targetID), target.ws.Path, targetID, prompt); err != nil {
 		if waiting != nil {
 			at.dropAsk(targetID, waiting)
 		}

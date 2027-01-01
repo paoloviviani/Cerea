@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backendForEngine, backendOf, runningBackendId } from "./computerAgents.ts";
+import { backendForEngine, backendOf, runningBackendId, planOffered } from "./computerAgents.ts";
 
 const computer = {
 	backends: [{ id: "opencode" }, { id: "acp:@mistralai/mistral-vibe", engine: "vibe" }],
@@ -23,5 +23,21 @@ describe("a computer's agents", () => {
 		expect(backendForEngine(computer, "opencode")?.id).toBe("opencode");
 		expect(backendForEngine(computer, undefined)?.id).toBe("opencode");
 		expect(backendForEngine(computer, "goose")).toBeUndefined();
+	});
+});
+
+describe("planOffered", () => {
+	const device = {
+		backends: [
+			{ id: "opencode", capabilities: {} },
+			{ id: "acp:goose", capabilities: { plan: false } },
+		],
+	};
+	it("holds unless the agent says Plan cannot be guaranteed", () => {
+		expect(planOffered(device, "opencode")).toBe(true);
+		expect(planOffered(device, "acp:goose")).toBe(false);
+		// No name is the default agent; a computer not yet read hides nothing.
+		expect(planOffered(device, undefined)).toBe(true);
+		expect(planOffered(undefined, "acp:goose")).toBe(true);
 	});
 });

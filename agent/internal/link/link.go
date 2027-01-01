@@ -106,6 +106,9 @@ type PolicyInfo struct {
 	Permission      PermissionInfo `json:"permission"`
 	WorkspaceRoots  []string       `json:"workspaceRoots"`
 	AllowFreeModels bool           `json:"allowFreeModels"`
+	// OwnModelsPaired: the computer was paired with "Force Pystino models" off.
+	// AllowFreeModels is what holds now: paired so and allowed by Cerea.
+	OwnModelsPaired bool `json:"ownModelsPaired,omitempty"`
 	// Files and FileWrite are not settings: a computer that runs coding agents
 	// always sends "read" and "allowed", a connectors-only one "off" and
 	// "denied" (PROTOCOL.md §5). An older Cerea requires these words.
@@ -219,7 +222,10 @@ type Config struct {
 	// OnWelcome, when set, runs as each connection's welcome arrives, on the same goroutine as
 	// Hello.
 	OnWelcome func()
-	Handler   Handler
+	// OnOwnModels, when set, is told welcome.features.ownModels (nil: not sent),
+	// before anything that came with the welcome is handled.
+	OnOwnModels func(*bool)
+	Handler     Handler
 	// Binary is consulted for every inbound binary frame (term.input,
 	// term.ack). Left nil on a build/config with no terminal support, in
 	// which case inbound binary frames are simply dropped.
@@ -334,6 +340,8 @@ type Link struct {
 	// when the current connection's welcome arrived (zero before it).
 	held       string
 	welcomedAt time.Time
+	// again says Reconnect dropped the connection: not a failure to wait after.
+	again bool
 
 	callSeq uint64
 	pending map[string]chan callResult // call id -> its waiter, for the current connection
@@ -449,6 +457,10 @@ func (l *Link) Run(ctx context.Context) error {
 			backoff = l.cfg.MinBackoff
 			quick = 0
 		}
+		if l.takeAgain() {
+			l.cfg.Logf("link: reconnecting with a fresh hello (%v)", err)
+			continue
+		}
 		var dead *deadLinkError
 		if errors.As(err, &dead) {
 			backoff = l.cfg.MinBackoff
@@ -483,6 +495,15 @@ func (l *Link) Run(ctx context.Context) error {
 			backoff = l.cfg.MaxBackoff
 		}
 	}
+}
+
+// takeAgain says the connection ended through Reconnect, and forgets it.
+func (l *Link) takeAgain() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	again := l.again
+	l.again = false
+	return again
 }
 
 // takeUptime is how long the connection that just ended was up (zero when it
@@ -719,6 +740,7 @@ func (l *Link) runConn(connCtx context.Context, conn *websocket.Conn, connCancel
 		Status   string `json:"status"`
 		Features struct {
 			MachineCalls []string `json:"machineCalls"`
+			OwnModels    *bool    `json:"ownModels"`
 		} `json:"features"`
 	}
 	// A server may put a frame of its own (a req about a session it is
@@ -755,6 +777,10 @@ func (l *Link) runConn(connCtx context.Context, conn *websocket.Conn, connCancel
 			return fmt.Errorf("expected welcome, got %q", head.Type)
 		}
 		early = append(early, raw)
+	}
+	// A welcome still awaiting confirmation says nothing by leaving it out.
+	if l.cfg.OnOwnModels != nil && (welcome.Features.OwnModels != nil || welcome.Status == "paired") {
+		l.cfg.OnOwnModels(welcome.Features.OwnModels)
 	}
 	l.setPaired(welcome.Status == "paired")
 	l.mu.Lock()
@@ -983,10 +1009,11 @@ func opTimeout(cfg Config, op string) time.Duration {
 }
 
 // Reconnect drops the current connection so Run dials again and sends a fresh hello (a policy
-// that tightened while running, so Cerea learns of it). A no-op while not connected.
+// that tightened while running, so Cerea learns of it), at once. A no-op while not connected.
 func (l *Link) Reconnect() {
 	l.mu.Lock()
 	conn := l.conn
+	l.again = l.again || conn != nil
 	l.mu.Unlock()
 	if conn != nil {
 		_ = conn.CloseNow()

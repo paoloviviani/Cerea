@@ -129,12 +129,20 @@ export async function seedUser(db: Db, sessionId: string, sub: string): Promise<
 	return insertedId;
 }
 
+/** The user's own shell on the computer. */
+export interface Terminal {
+	home: string;
+	workspace: string;
+	env: NodeJS.ProcessEnv;
+}
+
 export interface Machine {
 	name: string;
 	root: string;
 	/** A git-initialised directory the test registers as a workspace. */
 	workspace: string;
 	refreshToken: string;
+	terminal: Terminal;
 	logs(): string;
 	restart(): Promise<void>;
 	stop(): Promise<void>;
@@ -180,6 +188,8 @@ export const ENROLL_DEFAULT_MAX: Record<string, "ask" | "deny"> = {
 export interface MachinePolicy {
 	permission?: MachinePermission;
 	allowFreeModels?: boolean;
+	/** Paired with "Force Pystino models" off (`enroll --allow-opencode-provider`). */
+	allowEngineProviders?: boolean;
 	workspaceRoots?: string[];
 	/** The owner's own list of files to hide (`--file-deny`). */
 	fileDeny?: string[];
@@ -266,6 +276,9 @@ export async function startMachine(input: {
 	playwrightEngine?: boolean;
 	/** The pairing code `enroll` keeps beside the credentials (file `pairing-code`), which `run` sends. */
 	pairingCode?: string;
+	/** Runs before galopin starts, with the home and workspace it will have: what the user did in a
+	 * terminal before. */
+	before?: (terminal: Terminal) => void | Promise<void>;
 }): Promise<Machine> {
 	await buildAgent();
 	const name = input.name ?? `e2e-box-${randomUUID().slice(0, 6)}`;
@@ -352,6 +365,23 @@ export async function startMachine(input: {
 	// developer's own sessions, auth or config.
 	const home = join(root, "home");
 	mkdirSync(home);
+	const terminal: Terminal = {
+		home,
+		workspace,
+		env: {
+			...process.env,
+			HOME: home,
+			XDG_CONFIG_HOME: join(home, ".config"),
+			XDG_DATA_HOME: join(home, ".local/share"),
+			XDG_STATE_HOME: join(home, ".local/state"),
+			TMPDIR: tmp,
+			// Shared across runs: opencode installs its provider packages here on first start,
+			// and a cold install per test would dominate the run.
+			XDG_CACHE_HOME:
+				process.env.PYSTINO_E2E_OPENCODE_CACHE ?? join(E2E_CACHE_ROOT, "opencode-cache"),
+		},
+	};
+	await input.before?.(terminal);
 	const stateDir = join(root, "state");
 	mkdirSync(stateDir);
 	// Always written: a machine enrolled by the real command has a policy.json
@@ -375,6 +405,7 @@ export async function startMachine(input: {
 					: {}),
 			},
 			allowFreeModels: policy.allowFreeModels ?? false,
+			...(policy.allowEngineProviders ? { allowEngineProviders: true } : {}),
 			workspaceRoots: policy.workspaceRoots ?? [],
 			...(policy.fileDeny ? { fileDeny: policy.fileDeny } : {}),
 			// a fresh enroll allows background subagents, and opencode 2 has only that kind
@@ -428,18 +459,7 @@ export async function startMachine(input: {
 				// Detached: galopin leads its own process group, so stopping it
 				// takes its opencode child with it (stopTree kills the group).
 				detached: true,
-				env: {
-					...process.env,
-					HOME: home,
-					XDG_CONFIG_HOME: join(home, ".config"),
-					XDG_DATA_HOME: join(home, ".local/share"),
-					XDG_STATE_HOME: join(home, ".local/state"),
-					TMPDIR: tmp,
-					// Shared across runs: opencode installs its provider packages here on first start,
-					// and a cold install per test would dominate the run.
-					XDG_CACHE_HOME:
-						process.env.PYSTINO_E2E_OPENCODE_CACHE ?? join(E2E_CACHE_ROOT, "opencode-cache"),
-				},
+				env: terminal.env,
 				stdio: ["ignore", "pipe", "pipe"],
 			}
 		);
@@ -460,6 +480,7 @@ export async function startMachine(input: {
 		root,
 		workspace,
 		refreshToken: minted.refresh_token,
+		terminal,
 		logs: () => output,
 		stop: async () => {
 			await stopTree(child);

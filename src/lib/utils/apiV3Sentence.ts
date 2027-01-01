@@ -30,6 +30,9 @@ export function errorSentence(
 	if (!(err instanceof ApiV3Error)) return thrownSentence(err, fallback);
 	// Trying again cannot work, whatever the screen says about its other failures.
 	if (err.code === "unauthenticated") return m["app.signed_out"]();
+	if (err.code === "open_elsewhere") {
+		return err.details.force === true ? m["code.elsewhere.title"]() : m["code.elsewhere.closed"]();
+	}
 	if (!err.code || OWN_SENTENCE.has(err.code)) return withStatus(err.status);
 	return err.message;
 }

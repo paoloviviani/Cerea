@@ -226,7 +226,9 @@ type Materializer struct {
 	// sources are the backends whose events and transcripts it reads, by id;
 	// first is the one a session nothing has named is read from.
 	sources map[string]Source
-	first   string
+	// stops ends the reading of one source's events, by id (guarded by mu).
+	stops map[string]context.CancelFunc
+	first string
 	// owner is the source that named each session (guarded by mu).
 	owner  map[string]string
 	policy policy.Policy
@@ -296,6 +298,7 @@ func New(b backend.Backend, pol policy.Policy) *Materializer {
 	}
 	m := &Materializer{
 		sources:  map[string]Source{},
+		stops:    map[string]context.CancelFunc{},
 		owner:    map[string]string{},
 		policy:   pol,
 		live:     policy.NewLive(pol.Permission),
@@ -694,7 +697,8 @@ func (m *Materializer) Start(ctx context.Context) error {
 	return nil
 }
 
-// AddSource subscribes one more backend, at any time.
+// AddSource subscribes one more backend, at any time. One with the id of an
+// earlier source takes its place.
 func (m *Materializer) AddSource(ctx context.Context, src Source) error {
 	id := src.ID()
 	m.mu.Lock()
@@ -707,11 +711,20 @@ func (m *Materializer) AddSource(ctx context.Context, src Source) error {
 }
 
 func (m *Materializer) consume(ctx context.Context, id string, src Source) error {
+	ctx, stop := context.WithCancel(ctx)
 	ch, err := src.Subscribe(ctx)
 	if err != nil {
+		stop()
 		return fmt.Errorf("subscribing to backend: %w", err)
 	}
+	m.mu.Lock()
+	if earlier := m.stops[id]; earlier != nil {
+		earlier()
+	}
+	m.stops[id] = stop
+	m.mu.Unlock()
 	go func() {
+		defer stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -774,6 +787,33 @@ func (m *Materializer) transcript(ctx context.Context, workspaceDir, sessionID s
 		return backend.Transcript{}, ErrUnknownSession
 	}
 	return src.Transcript(ctx, workspaceDir, sessionID)
+}
+
+// Refresh reads again an idle session that its backend says another program
+// added to, before it is shown or continued: no event told of it.
+func (m *Materializer) Refresh(ctx context.Context, sessionID string) {
+	m.mu.Lock()
+	st, ok := m.sessions[sessionID]
+	if !ok || st.deleted || st.status == backend.StatusBusy || st.status == backend.StatusRetry || !st.seeded && len(st.messages) == 0 {
+		m.mu.Unlock() // a session nothing was read of yet is read when asked for
+		return
+	}
+	src, ok := m.sources[m.sourceLocked(sessionID)]
+	if !ok {
+		src = m.sources[m.first]
+	}
+	workspaceDir := st.workspaceDir
+	m.mu.Unlock()
+	checker, ok := src.(backend.ChangeChecker)
+	if !ok || !checker.Changed(ctx, workspaceDir, sessionID, func(id string, completed bool) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		msg, ok := st.messages[id]
+		return ok && (msg.CompletedAt != nil || !completed)
+	}) {
+		return
+	}
+	m.resync(ctx, workspaceDir, sessionID)
 }
 
 // applyFrom is ApplyBackendEvent for an event a source delivered: the session

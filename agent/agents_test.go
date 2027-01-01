@@ -354,6 +354,24 @@ func TestAUsersOwnInstallIsHeldToTheTestedVersion(t *testing.T) {
 	}
 }
 
+// The paired agent is used however old, and the detail does not read as a refusal.
+func TestAPairedAgentTooOldIsSaidToBeUsed(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "opencode")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 2.4.3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &agentStarter{credsPath: filepath.Join(dir, "credentials.json"), paired: engineOpencode,
+		configured: func(context.Context, agentFound) (runningBackend, error) {
+			return &fxRunningBackend{&fxStubBackend{}}, nil
+		}}
+	_, _, detail, err := s.start(context.Background(), agentFound{engine: engineOpencode, cmd: []string{bin}, own: true})
+	want := "opencode 2.4.3 is older than galopin was tested with (" + testedVersion(engineOpencode) + "). It is used, but update it."
+	if err != nil || detail != want {
+		t.Errorf("detail = %q, %v", detail, err)
+	}
+}
+
 func TestAgentOpencodeConfigPinsTheGatewayAndIsProtected(t *testing.T) {
 	dir := t.TempDir()
 	creds := &credentials{ShimPort: 1234, ShimSecret: "s"}
@@ -403,5 +421,84 @@ func TestDelegationSkillPerAgent(t *testing.T) {
 	}
 	if !delegationSkillFor(engineOpencode, credsPath, true) || delegationSkillFor(engineOpencode, credsPath, false) {
 		t.Error("opencode's skill follows its tools")
+	}
+}
+
+// A restart that fails leaves a stopped process behind: it is not offered, and
+// it is tried again, without looking for the program where none is looked for.
+func TestAFailedRestartIsNotOfferedAndIsRetried(t *testing.T) {
+	ctx := context.Background()
+	h := newAgentHost(t.TempDir(), engineOpencode)
+	h.logf = t.Logf
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	old := fakeAgent(engineOpencode)
+	var next *agentFake
+	h.pairedOnly(func(context.Context) (runningBackend, error) {
+		if next == nil {
+			return nil, errors.New("boom")
+		}
+		return next, nil
+	})
+	h.adopt(engineOpencode, old)
+	h.restartAll(ctx, true)
+	h.starting.Wait()
+	if !old.stopped || h.offered(old) || h.rank(old) < len(agentOrder) || h.engineOf(old) != engineOpencode {
+		t.Fatalf("the stopped backend: stopped %v, offered %v", old.stopped, h.offered(old))
+	}
+	now = now.Add(agentsRetryEvery)
+	h.startRest(ctx).Wait()
+	if h.offered(old) {
+		t.Fatal("offered after a second failure")
+	}
+	next = fakeAgent(engineOpencode)
+	now = now.Add(agentsRetryEvery)
+	h.startRest(ctx).Wait()
+	if b, _ := h.backendOf(engineOpencode); b != next || !h.offered(next) {
+		t.Fatalf("not retried: %+v", h.status[engineOpencode])
+	}
+}
+
+// Changing the setup of an agent that keeps dying ends the process it had.
+func TestChangingTheSetupOfAnUnstableAgentStopsIt(t *testing.T) {
+	ctx := context.Background()
+	allowed, known := true, true
+	h, backs, _ := ownHost(t, engineOpencode, []string{engineOpencode}, &allowed, &known)
+	h.boot(ctx)
+	old := backs[engineOpencode]
+	old.unstable = true
+	h.checkHealth()
+	then, err := h.changeSetup(ctx, engineOpencode, setupOwn)
+	if err != nil || then == nil {
+		t.Fatal(err)
+	}
+	then()
+	h.starting.Wait()
+	if !old.stopped {
+		t.Fatal("the old process still runs")
+	}
+	if b, _ := h.backendOf(engineOpencode); b == nil || b == old {
+		t.Fatalf("not started again: %+v", h.status[engineOpencode])
+	}
+}
+
+// On the user's own setup an agent but opencode reads none of galopin's skills,
+// so none is written for it or reported.
+func TestNoSkillOnTheUsersOwnSetupButOpencodes(t *testing.T) {
+	ctx := context.Background()
+	for engine, want := range map[string]bool{engineOpencode: true, engineVibe: false, engineGoose: false} {
+		allowed, known := true, true
+		h, _, _ := ownHost(t, engine, []string{engine}, &allowed, &known)
+		h.skill = func(string, runningBackend) bool { return true }
+		h.boot(ctx)
+		then, err := h.changeSetup(ctx, engine, setupOwn)
+		if err != nil || then == nil {
+			t.Fatal(engine, err)
+		}
+		then()
+		h.starting.Wait()
+		if got := h.list(engine)[0]; got.Setup != setupOwn || got.Skill != want {
+			t.Errorf("%s: %+v, want skill %v", engine, got, want)
+		}
 	}
 }

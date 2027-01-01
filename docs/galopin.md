@@ -182,6 +182,10 @@ when opencode is already on the computer. **Advanced**
 holds the billing group (when you have several), **Force Pystino models**,
 **Workspace folders** and **Hide files**.
 
+**Force Pystino models** can be turned off only where your administrator allows
+models outside Pystino. With it off, agents found on the computer can run on
+[your own settings](agent-engines.md#cereas-settings-or-your-own).
+
 Pairing a computer, and pairing it again, allows terminals (8 at once), slash
 commands that run shell snippets, agent tools and background subagents. Pairing
 again says what it turned on. Each project's own opencode setup is always loaded.

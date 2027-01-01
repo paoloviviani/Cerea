@@ -2,6 +2,7 @@
  * The computer's delegate profiles (PROTOCOL.md §6 "Delegate profiles"): a name and a model each,
  * shared by the code panel's route and `/api/v3/agents/profiles`.
  */
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
@@ -11,9 +12,10 @@ import {
 	type DelegateProfiles,
 } from "#lib/types/machineProtocol.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
 import { callOp } from "./errors.ts";
 import { refuse } from "./refusal.ts";
-import { engineOf } from "#lib/utils/computerAgents.ts";
+import { backendForEngine, engineOf } from "#lib/utils/computerAgents.ts";
 
 export async function listProfiles(link: MachineLink): Promise<DelegateProfiles> {
 	return parseDelegateProfiles(await callOp(() => link.profilesList()));
@@ -59,7 +61,7 @@ export async function saveProfiles(
 		event: RequestEvent;
 		link: MachineLink;
 		deviceId: string;
-		device: Pick<CodeDevice, "machine" | "backends">;
+		device: Pick<CodeDevice, "machine" | "backends" | "policy" | "name">;
 	},
 	set: DelegateProfiles
 ): Promise<DelegateProfiles> {
@@ -73,6 +75,17 @@ export async function saveProfiles(
 		...(set.default ? { name: set.default } : {}),
 		appSignInId: event.locals.appSignIn?.id,
 	};
+	// Only an older galopin on its own providers, with the administrator's switch off, can take a
+	// profile on a model Cerea must not offer.
+	if (device.policy?.allowFreeModels === true && !(await ownModelsAllowed())) {
+		for (const profile of set.profiles) {
+			const backend = backendForEngine(device, profile.engine)?.id;
+			const check = await modelDrivable(link, device, profile.model, undefined, backend);
+			if (!check.ok) {
+				refuse(403, "refused_by_computer", modelRefusalMessage(check.reason, device.name));
+			}
+		}
+	}
 	try {
 		// An older galopin refuses a field it does not know.
 		const sent = device.machine?.capabilities?.agents

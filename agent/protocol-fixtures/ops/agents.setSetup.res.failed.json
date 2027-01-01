@@ -1,0 +1,41 @@
+{
+	"_meta": {
+		"spec": "\u00a76",
+		"direction": "M\u2192C",
+		"op": "agents.setSetup",
+		"variant": "failed"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"agents": [
+				{
+					"engine": "opencode",
+					"name": "opencode",
+					"backend": "opencode",
+					"version": "2.6.0",
+					"default": true,
+					"state": "ready",
+					"skill": true,
+					"setup": "cerea",
+					"canChangeSetup": true,
+					"tools": "installed"
+				},
+				{
+					"engine": "vibe",
+					"name": "Mistral Vibe",
+					"version": "3.2.9",
+					"default": false,
+					"state": "failed",
+					"skill": false,
+					"setup": "own",
+					"canChangeSetup": true,
+					"tools": "missing",
+					"detail": "Mistral Vibe could not be started."
+				}
+			]
+		}
+	}
+}

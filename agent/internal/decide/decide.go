@@ -532,6 +532,12 @@ func Decide(p Policy, s State, r Request) Result {
 			res.Verdict, res.Step = Card, "git-internals"
 		}
 	}
+	// The command that serves Cerea's tools to a terminal would serve them to the
+	// session outside its word: it is asked for, and by a person (Cerea's static
+	// list keeps a command naming galopin from the approval model).
+	if res.Verdict == Once && s.Mode != permrules.Allow && namesToolsCommand(r) {
+		res.Verdict, res.Step = Card, "galopin-command"
+	}
 	res.Category, res.Class = cat, class
 	switch {
 	case res.Verdict != Reject && leak != nil:
@@ -546,6 +552,14 @@ func Decide(p Policy, s State, r Request) Result {
 		res.Verdict, res.Step = Card, "secrets"
 	}
 	return res
+}
+
+// namesToolsCommand reports a shell command naming galopin's tools-mcp.
+func namesToolsCommand(r Request) bool {
+	return r.Key == "bash" && slices.ContainsFunc(r.commandTexts(), func(text string) bool {
+		text = strings.ToLower(text)
+		return strings.Contains(text, "galopin") && strings.Contains(text, "tools-mcp")
+	})
 }
 
 func without(cs []Class, drop Class) []Class {

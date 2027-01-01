@@ -307,6 +307,7 @@ func (b *Backend) translateEvent(directory, typ string, props map[string]any) []
 			s = backend.StatusIdle
 			b.diffs.EndTurn(sessionID)
 		}
+		b.noteTurn(sessionID, s != backend.StatusIdle)
 		return []backend.BackendEvent{wrap(sessionID, backend.Event{Kind: backend.EventStatus, Status: s, Retry: retry})}
 
 	case queueFrame:
@@ -321,6 +322,7 @@ func (b *Backend) translateEvent(directory, typ string, props map[string]any) []
 
 	case "session.idle":
 		b.diffs.EndTurn(sessionID)
+		b.noteTurn(sessionID, false)
 		return []backend.BackendEvent{wrap(sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})}
 
 	case "session.error":

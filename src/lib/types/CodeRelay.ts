@@ -18,6 +18,9 @@ export type RelayOp = "send" | "read" | "spawn";
 export interface RelayCardFacts {
 	op: RelayOp;
 	hop: number;
+	/** The session that would run it is on the user's own settings and the caller's is not: it may
+	 * act without asking, and the card says so (ADR 0180). */
+	ownSetup?: boolean;
 	caller: { computer: string; workspace: string; session: string };
 	target: {
 		computer: string;

@@ -141,12 +141,8 @@ test.describe("Auto with a reviewer", () => {
 	/** The mock gateway's `/v1/me` id. The app files this user's rows under it, not under `users._id`. */
 	const GATEWAY_ID = "e2e-admin";
 
-	/** Pairs a machine, makes a session and puts it on Auto. Returns once the composer is on Auto. */
-	async function onAuto(
-		page: import("playwright/test").Page,
-		db: import("mongodb").Db,
-		sessionId: string
-	) {
+	/** A user of the gateway, signed in. */
+	async function signIn(db: import("mongodb").Db, sessionId: string) {
 		const sub = `e2e-${randomUUID()}`;
 		const userId = await seedUser(db, sessionId, sub);
 		// On a gateway the machine's token resolves through `/v1/me`, whose mock id is fixed.
@@ -163,6 +159,16 @@ test.describe("Auto with a reviewer", () => {
 				},
 			}
 		);
+		return { userId, sub };
+	}
+
+	/** Pairs a machine, makes a session and puts it on Auto. Returns once the composer is on Auto. */
+	async function onAuto(
+		page: import("playwright/test").Page,
+		db: import("mongodb").Db,
+		sessionId: string
+	) {
+		const { userId, sub } = await signIn(db, sessionId);
 		const now = new Date();
 		await db.collection("scheduleGrants").insertOne({
 			userId,
@@ -230,6 +236,47 @@ test.describe("Auto with a reviewer", () => {
 		await auto.click();
 		await expect(auto).toHaveAttribute("aria-checked", "true");
 	}
+
+	test("own models the administrator has not allowed: Computers says so and Pair locks the choice", async ({
+		page,
+		db,
+		session,
+	}) => {
+		const { userId } = await signIn(db, session.sessionId);
+		const now = new Date();
+		await db.collection("codeDevices").insertOne({
+			userId,
+			machineId: "own-box",
+			name: "own box",
+			status: "paired",
+			backends: [],
+			machine: { mode: "agent", capabilities: {} },
+			policy: { workspaceRoots: [], allowFreeModels: false, ownModelsPaired: true },
+			credentialState: "ok",
+			createdAt: now,
+			updatedAt: now,
+			pairedAt: now,
+			lastSeenAt: now,
+		});
+		const line = page.getByTestId("computer-own-models-off");
+		const force = page.getByRole("checkbox", { name: /Force Pystino models/ });
+		const advanced = async () => {
+			await page.getByTestId("agents-start").getByText("Pair a computer").click();
+			await page.getByTestId("enroll-advanced").locator("summary").click();
+		};
+		await page.goto(`${REVIEW_URL}/code`);
+		await expect(line).toBeVisible();
+		await advanced();
+		await expect(force).toBeDisabled();
+
+		await db
+			.collection("agentReviewConfig")
+			.updateOne({}, { $set: { ownModels: true } }, { upsert: true });
+		await page.reload();
+		await advanced();
+		await expect(force).toBeEnabled();
+		await expect(line).toHaveCount(0);
+	});
 
 	test("a high probability: the command runs, the log row exists, the card says Auto-allowed", async ({
 		page,

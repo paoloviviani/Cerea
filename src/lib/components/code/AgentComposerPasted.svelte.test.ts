@@ -4,6 +4,7 @@ import { tick } from "svelte";
 import { readable } from "svelte/store";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import AgentComposer from "./AgentComposer.svelte";
+import { openElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
 import { composerQuotes } from "#lib/stores/composerQuote.svelte.ts";
 import {
 	codeDraftKey,
@@ -25,6 +26,10 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	},
 	runAgentCommand: async (_device: string, _agent: string, body: Record<string, unknown>) => {
 		commands.run.push(body);
+		if (commands.elsewhere) {
+			const { CodeApiError } = await import("#lib/code/client.ts");
+			throw new CodeApiError("open elsewhere", 409, "open_elsewhere", { force: true });
+		}
 		return { ok: true };
 	},
 }));
@@ -33,6 +38,7 @@ const commands = vi.hoisted(() => ({
 	list: [] as Array<{ name: string; description: string; origin: string; hints: string[] }>,
 	listed: 0,
 	run: [] as Array<Record<string, unknown>>,
+	elsewhere: false,
 }));
 
 type Screen = Awaited<ReturnType<typeof renderWithApp<typeof AgentComposer>>>;
@@ -96,11 +102,29 @@ beforeEach(() => {
 	commands.list = [];
 	commands.listed = 0;
 	commands.run = [];
+	commands.elsewhere = false;
 	clearAllComposerDrafts();
 });
 afterEach(() => {
 	for (const screen of mounted) screen.unmount();
 	clearAllComposerDrafts();
+});
+
+describe("AgentComposer: a command while the session is open in a terminal", () => {
+	it("stays in the box when the user does not go on", async () => {
+		commands.list = [{ name: "review", description: "", origin: "user", hints: [] }];
+		commands.elsewhere = true;
+		const screen = await mount();
+		await vi.waitFor(() => expect(commands.listed).toBeGreaterThan(0));
+		await fill(screen, "/review the diff");
+		await screen.getByRole("button", { name: "Send message" }).click();
+		await vi.waitFor(() => expect(openElsewhere.question).not.toBeNull());
+		openElsewhere.question?.answer(false);
+		await tick();
+		await new Promise((done) => setTimeout(done, 50));
+		expect(commands.run).toHaveLength(1);
+		expect(textarea(screen).value).toBe("/review the diff");
+	});
 });
 
 describe("AgentComposer: pasted text", () => {

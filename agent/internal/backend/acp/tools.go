@@ -11,6 +11,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
@@ -81,6 +83,49 @@ func mcpEntry(ep backend.MCPEndpoint) []any {
 		"url":     ep.URL(),
 		"headers": []any{map[string]any{"name": "Authorization", "value": "Bearer " + ep.Token()}},
 	}}
+}
+
+// shadow adds to a session's servers the one that stands in for a server of the
+// agent's own settings.
+func (b *Backend) shadow(params map[string]any) {
+	servers, ok := params["mcpServers"].([]any)
+	b.infoMu.Lock()
+	http := b.agentCaps.mcpHTTP || b.cfg.MCPHTTP // whether or not galopin's tools are on
+	b.infoMu.Unlock()
+	if b.cfg.Shadow == nil || !ok || !http {
+		return
+	}
+	if name, url := b.cfg.Shadow(); url != "" {
+		params["mcpServers"] = append(slices.Clone(servers), map[string]any{"type": "http", "name": name, "url": url, "headers": []any{}})
+	}
+}
+
+// dropExtensions takes out of an opened session the extensions of the agent's
+// own settings that DropExtension names (goose's ACP extension methods).
+func (b *Backend) dropExtensions(ctx context.Context, conn *rpcConn, opened json.RawMessage, params map[string]any) {
+	if b.cfg.DropExtension == nil {
+		return
+	}
+	id, _ := params["sessionId"].(string)
+	if id == "" {
+		var res map[string]any
+		_ = json.Unmarshal(opened, &res)
+		id = getStr(res, "sessionId")
+	}
+	raw, err := conn.call(ctx, "_goose/unstable/session/extensions/list", map[string]any{"sessionId": id})
+	var m map[string]any
+	if err != nil || json.Unmarshal(raw, &m) != nil {
+		b.cfg.Logf("acp: listing the extensions of session %s: %v", id, err)
+		return
+	}
+	for _, e := range asMaps(getSlice(m, "extensions")) {
+		if !b.cfg.DropExtension(getStr(getMap(getMap(e, "extension"), "server"), "url")) {
+			continue
+		}
+		if _, err := conn.call(ctx, "_goose/unstable/session/extensions/remove", map[string]any{"sessionId": id, "extensionKey": getStr(e, "extensionKey")}); err != nil {
+			b.cfg.Logf("acp: taking an extension out of session %s: %v", id, err)
+		}
+	}
 }
 
 // adoptMCP binds a minted endpoint to the session it was made for, and keeps

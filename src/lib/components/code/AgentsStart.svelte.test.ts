@@ -85,6 +85,39 @@ afterEach(async () => {
 });
 
 describe("the Computers page", () => {
+	it("says when a computer's own providers are held back, with the way for an administrator", async () => {
+		const own = { ...device(true), policy: { workspaceRoots: [], allowFreeModels: false } };
+		codeDeviceList.devices = [{ ...own, policy: { ...own.policy, ownModelsPaired: true } }];
+		const show = (data: Record<string, unknown>) =>
+			renderWithApp(AgentsStart, { onopenpanel: () => {} }, { page: { data } });
+		const line = page.getByTestId("computer-own-models-off");
+		await show({ codeOwnModels: false });
+		await expect.element(line).toBeVisible();
+		expect(line.getByRole("link").query()).toBeNull();
+		await unmountRendered();
+		await show({ codeOwnModels: false, gatewayIsAdmin: true });
+		await expect
+			.element(line.getByRole("link"))
+			.toHaveAttribute("href", "/admin/agents#own-models");
+		await unmountRendered();
+		await show({ codeOwnModels: true });
+		await expect.element(page.getByText("Laptop").first()).toBeVisible();
+		expect(line.query()).toBeNull();
+		await unmountRendered();
+		// Used only for connectors: it runs no agents, so nothing is held back.
+		codeDeviceList.connectorsOnly = codeDeviceList.devices;
+		codeDeviceList.devices = [];
+		await show({ codeOwnModels: false });
+		await expect.element(page.getByText("Laptop").first()).toBeVisible();
+		expect(line.query()).toBeNull();
+		await unmountRendered();
+		codeDeviceList.connectorsOnly = [];
+		codeDeviceList.devices = [own as CodeDeviceView];
+		await show({ codeOwnModels: false });
+		await expect.element(page.getByText("Laptop").first()).toBeVisible();
+		expect(line.query()).toBeNull();
+	});
+
 	it("shows a computer that waits for the user's Confirm, which confirms it", async () => {
 		const waiting = { ...device(true), id: "d2", name: "New Mac", status: "pending" as const };
 		codeDeviceList.devices = [waiting];
@@ -217,6 +250,18 @@ describe("the Computers page", () => {
 		await expect
 			.element(screen.getByRole("link", { name: "All 5 sessions" }))
 			.toHaveAttribute("href", "/code?device=d1&ws=w1");
+	});
+
+	it("never leaves a working or waiting session behind All sessions", async () => {
+		api.agents.mockResolvedValue({
+			agents: [1, 2, 3, 4, 5].map((n) => ({
+				...agent(`a${n}`, `Session ${n}`, n === 5 ? "running" : "idle"),
+				updatedAt: new Date(Date.now() - n * 3_600_000).toISOString(),
+			})),
+		});
+		const screen = await mount();
+		await expect.element(screen.getByRole("link", { name: /Session 5/ })).toBeVisible();
+		expect(screen.getByTestId("computer-session").elements()).toHaveLength(4);
 	});
 
 	it("puts online computers first, those for connectors in one line, offline ones last and dimmed", async () => {

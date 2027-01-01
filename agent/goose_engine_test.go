@@ -347,7 +347,7 @@ func TestSetupWritesOnlyTheUsersProviderAndLeavesDefaultsAlone(t *testing.T) {
 
 func TestGooseYAMLMergesInlineExtensionsAndHandlesEmptyFiles(t *testing.T) {
 	sc := &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}
-	ext := newGooseExt("http://127.0.0.1:1/local-agents", "tok")
+	ext := newGooseExt("/x/galopin", []string{toolsMCPCommand})
 	out, err := applyGooseConfig("extensions: {developer: {enabled: true, type: builtin, name: developer}}\nGOOSE_MODE: approve\n", sc, false, "", "", &ext)
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +430,7 @@ func TestGooseBinaryIsTheVerifiedCopyNotPATH(t *testing.T) {
 }
 
 func TestGooseYAMLRestoresNonScalarOriginalsAndRefusesMultiDocs(t *testing.T) {
-	ext := newGooseExt("http://127.0.0.1:1/local-agents", "tok")
+	ext := newGooseExt("/x/galopin", []string{toolsMCPCommand})
 	for _, orig := range []string{
 		"GOOSE_PROVIDER:\nGOOSE_MODEL: {a: 1}\n",                // null and a map
 		"base: &p openai\nGOOSE_PROVIDER: *p\nGOOSE_MODEL: m\n", // an alias
@@ -500,5 +500,26 @@ func TestGooseSetupNoConnectorsWithdrawsAnEarlierOptIn(t *testing.T) {
 	}
 	if lc, ok := readLocalAgentsConfig(stateDir); !ok || lc.LocalConnectors {
 		t.Errorf("local connectors still offered: %+v", lc)
+	}
+}
+
+// An "always" once given to goose's delegate tool would skip the ask its
+// provider is checked on.
+func TestGooseKeepsNoAlwaysForDelegations(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "config", "permission.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "user:\n  always_allow:\n  - developer__shell\n  - delegate\n  ask_before: []\n  never_allow: []\n")
+	if err := askForDelegations(root); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "delegate") || !strings.Contains(string(body), "developer__shell") {
+		t.Errorf("permission.yaml = %s", body)
 	}
 }

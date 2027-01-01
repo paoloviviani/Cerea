@@ -50,6 +50,7 @@
 		"efforts": true,
 		"effort_default": "off",
 		"mcp_http": true,
+		"idle_close_seconds": 60,
 		"rewind": true,
 		"fork": true,
 		"delete_extension": true,

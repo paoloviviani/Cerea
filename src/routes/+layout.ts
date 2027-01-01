@@ -91,6 +91,8 @@ export const load = async ({ fetch, url, data }) => {
 		gatewayIsAdmin: data.gatewayIsAdmin,
 		webSearchAvailable: data.webSearchAvailable,
 		starterSuggestionsEnabled: data.starterSuggestionsEnabled,
+		slideDefaults: data.slideDefaults,
+		codeOwnModels: data.codeOwnModels,
 		codeFilesEnabled: data.codeFilesEnabled,
 		codeFileWriteEnabled: data.codeFileWriteEnabled,
 		codeRelayedCoordinationEnabled: data.codeRelayedCoordinationEnabled,

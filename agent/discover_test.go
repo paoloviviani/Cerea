@@ -79,25 +79,22 @@ func TestWaitFirstPicksUpALaterInstall(t *testing.T) {
 	}
 }
 
-// A discovered goose never gets the user's store; one linked by an earlier
-// pairing keeps it; one with a store of its own keeps that, paired or not.
+// A goose store is the user's own; one galopin kept apart stays until it is copied.
 func TestGooseSessionStores(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	t.Setenv("GOOSE_PATH_ROOT", "")
-	own := t.TempDir()
-	if err := keepOwnGooseSessions(own); err != nil {
+	apart := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(apart, "data", "sessions"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := linkGooseSessions(own); err != nil { // paired with it later
+	writeFile(t, filepath.Join(apart, "data", ownGooseSessionsMark), "")
+	if err := linkGooseSessions(apart); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Lstat(filepath.Join(own, "data", "sessions")); err != nil || !fi.IsDir() {
-		t.Errorf("own store: %v %v", fi, err)
-	}
-	if _, err := os.Stat(filepath.Join(home, "data", "goose")); err == nil {
-		t.Error("the user's store was made")
+	if fi, err := os.Lstat(filepath.Join(apart, "data", "sessions")); err != nil || !fi.IsDir() {
+		t.Errorf("a store not yet copied: %v %v", fi, err)
 	}
 	shared := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(shared, "data"), 0o700); err != nil {
@@ -106,23 +103,20 @@ func TestGooseSessionStores(t *testing.T) {
 	if err := linkGooseSessions(shared); err != nil {
 		t.Fatal(err)
 	}
-	if err := keepOwnGooseSessions(shared); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Readlink(filepath.Join(shared, "data", "sessions")); err != nil {
-		t.Errorf("an earlier pairing's link was not kept: %v", err)
+	if to, err := os.Readlink(filepath.Join(shared, "data", "sessions")); err != nil || to != filepath.Join(home, "data", "goose", "sessions") {
+		t.Errorf("link = %q %v", to, err)
 	}
 }
 
 func TestOpencodeDatabase(t *testing.T) {
 	state := t.TempDir()
-	if got := opencodeDB(state, false); got != "" {
-		t.Errorf("the pairing's opencode: %q, want the user's", got)
+	if got := opencodeDB(state); got != "" {
+		t.Errorf("with nothing kept apart: %q, want the user's", got)
 	}
-	path := opencodeDB(state, true)
+	path := filepath.Join(state, agentOpencodeDB)
 	writeFile(t, path, "")
-	if got := opencodeDB(state, false); got != path {
-		t.Errorf("after it has one: %q, want %q", got, path)
+	if got := opencodeDB(state); got != path {
+		t.Errorf("with a database not yet copied: %q, want %q", got, path)
 	}
 }
 

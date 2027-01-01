@@ -22,8 +22,6 @@ package opencode
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -315,17 +313,14 @@ func (b *Backend) checkFloor(ctx context.Context) {
 	if len(names) > 0 {
 		b.cfg.Logf("opencode: the built-in agents' config still allows %s (galopin's permission plugin asks all the same)", strings.Join(names, ", "))
 	}
-	// A saved approval is a project-wide standing allow that sits beneath galopin's selector and
-	// the machine's ceiling: report it and remove it. The session list teaches the directories.
-	_, _ = b.ListSessions(ctx, "")
-	names = append(names, b.dropSavedApprovals(ctx)...)
 	b.perm.floorMu.Lock()
 	b.perm.floorBreaches = names
 	b.perm.floorMu.Unlock()
 }
 
 // FloorBreaches is the start check's findings: "agent:key" for a built-in agent
-// whose config still allows something, "saved:…" for a removed saved approval.
+// whose config still allows something. The user's saved ("always") approvals are
+// theirs and stay: the permission plugin asks over them.
 func (b *Backend) FloorBreaches() []string {
 	b.perm.floorMu.Lock()
 	defer b.perm.floorMu.Unlock()
@@ -385,29 +380,4 @@ func hasFloorMarker(entries []map[string]any) bool {
 		}
 	}
 	return false
-}
-
-// dropSavedApprovals lists opencode's saved ("always") approvals in every known directory and
-// deletes them, returning one "saved:<action> <resource>" entry for each. galopin never asks
-// opencode to save one (it answers once), so any present came from elsewhere.
-func (b *Backend) dropSavedApprovals(ctx context.Context) []string {
-	var out []string
-	for _, dir := range append([]string{""}, b.asm.seenDirs()...) {
-		var saved []any
-		if err := b.doData(ctx, http.MethodGet, withLoc("/api/permission/saved", dir), nil, &saved); err != nil {
-			continue
-		}
-		for _, m := range asMaps(saved) {
-			out = append(out, "saved:"+v1Name(getStr(m, "action"))+" "+getStr(m, "resource"))
-			if id := getStr(m, "id"); id != "" {
-				if err := b.doJSON(ctx, http.MethodDelete, "/api/permission/saved/"+url.PathEscape(id), nil, nil); err != nil {
-					b.cfg.Logf("opencode: could not remove the saved approval %s: %v", id, err)
-				}
-			}
-		}
-	}
-	if len(out) > 0 {
-		b.cfg.Logf("opencode: removed saved approvals (they would bypass the selector and the ceiling): %s", strings.Join(out, ", "))
-	}
-	return out
 }

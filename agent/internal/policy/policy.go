@@ -55,6 +55,9 @@ type Policy struct {
 	// ProjectConfigOff turns a project's own setup off for this run. Never stored:
 	// it is derived (Load, and `run` for what Load cannot know).
 	ProjectConfigOff bool `json:"-"`
+	// Cerea is Cerea's say over models outside Pystino, shared by every copy of
+	// this policy in a run. Nil (enroll, tests) allows what the pairing allows.
+	Cerea *OwnModelsGate `json:"-"`
 	// UnpinnedProject lets a project's own setup load above a config with no provider
 	// allowlist, because the computer keeps opencode's own providers and was paired
 	// under the current rules. Never stored; `run` derives it.
@@ -468,7 +471,7 @@ func Load(path string) (Policy, error) {
 	}
 	// An older pairing that keeps the engine's own providers: nothing limits which
 	// server a project's setup names, so it stays ignored until paired again.
-	p.ProjectConfigOff = p.OwnProviders() && p.PairingRules < CurrentPairingRules
+	p.ProjectConfigOff = p.OwnPaired() && p.PairingRules < CurrentPairingRules
 	if p.BackgroundSubagents == "" {
 		p.BackgroundSubagents = TerminalDenied
 	}
@@ -577,15 +580,21 @@ func ResolvePath(path string) (string, error) {
 	return filepath.Clean(resolved), nil
 }
 
-// OwnProviders reports whether the engine's own providers are kept.
-func (p Policy) OwnProviders() bool {
+// OwnPaired reports whether the pairing kept the engine's own providers,
+// whatever Cerea allows now.
+func (p Policy) OwnPaired() bool {
 	return p.AllowEngineProviders != nil && *p.AllowEngineProviders
 }
 
+// OwnProviders reports whether the engine's own providers are in force: the
+// pairing kept them and Cerea allows models outside Pystino.
+func (p Policy) OwnProviders() bool { return p.OwnPaired() && !p.Cerea.Off() }
+
 // OutsideModelsAllowed reports whether models that do not go through the gateway are
-// listed and accepted: free models were allowed, or the engine's own providers kept.
+// listed and accepted: free models were allowed, or the engine's own providers kept,
+// and Cerea allows them.
 func (p Policy) OutsideModelsAllowed() bool {
-	return p.AllowFreeModels || p.OwnProviders()
+	return (p.AllowFreeModels || p.OwnPaired()) && !p.Cerea.Off()
 }
 
 // VibeSearchAllowed reports whether Vibe's own web search tool is on: it needs the

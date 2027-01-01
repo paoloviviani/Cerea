@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"galopin/internal/link"
@@ -37,6 +38,13 @@ const (
 	localAgentsFileName    = "local-agents.json"
 	defaultLocalAgentsPort = 41970
 	localAgentSourceLabel  = "local-agent"
+
+	// How long a listing waits for one of this computer's connectors, and for
+	// Cerea's: both under what an agent's listing is answered in (toolsListLimit).
+	connectorListLimit = 5 * time.Second
+	cereaListLimit     = 6 * time.Second
+	// What 'galopin launch' gives a connector the first time.
+	launchListLimit = 30 * time.Second
 )
 
 // localAgentsConfig is the endpoint's address and secret, written once (by
@@ -151,6 +159,17 @@ type localAgentSource struct {
 	hub   *mcpconn.Hub
 	calls func() machineCaller // nil result: no Cerea link
 
+	// localOn says, at each request, whether the user has opted this computer's
+	// own connectors in; nil: always.
+	localOn func() bool
+	// showUser adds the terminal's show_user (usertools.go).
+	showUser bool
+	// firstListLimit is how long the first listing waits for one of this
+	// computer's connectors, when not connectorListLimit: 'galopin launch' has
+	// time for one that is slow to start.
+	firstListLimit time.Duration
+	listed         atomic.Bool
+
 	mu    sync.Mutex
 	index map[string]localAgentTool // name offered -> where it goes
 }
@@ -197,37 +216,74 @@ func (s *localAgentSource) Tools(ctx context.Context) []localmcp.Tool {
 		index[t.Name] = to
 		out = append(out, t)
 	}
-	if s.hub != nil {
+	if s.showUser {
+		add(localmcp.Tool{Name: showUserTool, Description: "Show a file to the user. In a terminal there is no panel: tell them the file's path instead.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)}, localAgentTool{})
+	}
+	// Everything is listed at once, each under a limit of its own: one that does
+	// not answer is left out, and holds up no other.
+	var local []mcpconn.ServerView
+	var lists []<-chan []mcpconn.Tool
+	if s.hub != nil && (s.localOn == nil || s.localOn()) {
 		for _, v := range s.hub.List() {
 			if v.State != mcpconn.StateReady {
 				continue
 			}
-			tools, err := s.hub.LocalTools(ctx, v.Name)
-			if err != nil {
-				logf("local agents: %s: %v", v.Name, err)
-				continue
-			}
-			for _, t := range tools {
-				add(localmcp.Tool{Name: toolName(v.Name, t.Name), Description: "(" + v.Name + ", on this machine) " + t.Description, Schema: t.InputSchema},
-					localAgentTool{connector: v.Name, tool: t.Name})
-			}
+			got := make(chan []mcpconn.Tool, 1)
+			local, lists = append(local, v), append(lists, got)
+			// not ctx's end: one that is slow to start is there the next time
+			go func() {
+				tools, err := s.hub.LocalTools(context.WithoutCancel(ctx), v.Name)
+				if err != nil {
+					logf("local agents: %s: %v", v.Name, err)
+				}
+				got <- tools
+			}()
 		}
 	}
-	if mc := s.cereaCaller(); mc != nil {
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		raw, operr := mc.Call(cctx, link.Call{Op: connectorFamily + ".list", Args: map[string]any{"source": localAgentSourceLabel}, Timeout: 30 * time.Second})
-		cancel()
-		if operr == nil {
+	cerea := make(chan connectorList, 1)
+	if mc := s.cereaCaller(); mc == nil {
+		cerea <- connectorList{}
+	} else {
+		go func() {
 			var l connectorList
-			if json.Unmarshal(raw, &l) == nil {
-				for _, c := range l.Connectors {
-					for _, t := range c.Tools {
-						add(localmcp.Tool{Name: toolName(c.Name, t.Name), Description: "(" + c.Name + ", from Cerea) " + t.Description, Schema: t.InputSchema,
-							Meta: map[string]any{localmcp.SourceMetaKey: localmcp.SourceCerea}},
-							localAgentTool{cerea: true, connector: c.ID, tool: t.Name})
-					}
-				}
+			cctx, cancel := context.WithTimeout(ctx, cereaListLimit)
+			defer cancel()
+			raw, operr := mc.Call(cctx, link.Call{Op: connectorFamily + ".list", Args: map[string]any{"source": localAgentSourceLabel}, Timeout: cereaListLimit})
+			if operr != nil || json.Unmarshal(raw, &l) != nil {
+				l = connectorList{}
 			}
+			cerea <- l
+		}()
+	}
+	wait := connectorListLimit
+	if s.firstListLimit > 0 && !s.listed.Load() {
+		wait = s.firstListLimit
+	}
+	defer s.listed.Store(true)
+	limit, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for i, v := range local {
+		var tools []mcpconn.Tool
+		select {
+		case tools = <-lists[i]:
+		case <-limit.Done():
+			select { // one that had answered before the limit
+			case tools = <-lists[i]:
+			default:
+				logf("local agents: %s: it did not answer in time, its tools are left out", v.Name)
+			}
+		}
+		for _, t := range tools {
+			add(localmcp.Tool{Name: toolName(v.Name, t.Name), Description: "(" + v.Name + ", on this machine) " + t.Description, Schema: t.InputSchema},
+				localAgentTool{connector: v.Name, tool: t.Name})
+		}
+	}
+	for _, c := range (<-cerea).Connectors {
+		for _, t := range c.Tools {
+			add(localmcp.Tool{Name: toolName(c.Name, t.Name), Description: "(" + c.Name + ", from Cerea) " + t.Description, Schema: t.InputSchema,
+				Meta: map[string]any{localmcp.SourceMetaKey: localmcp.SourceCerea}},
+				localAgentTool{cerea: true, connector: c.ID, tool: t.Name})
 		}
 	}
 	s.mu.Lock()
@@ -248,6 +304,9 @@ func (s *localAgentSource) cereaCaller() machineCaller {
 }
 
 func (s *localAgentSource) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	if s.showUser && name == showUserTool {
+		return showUserTerminal, nil
+	}
 	s.mu.Lock()
 	to, ok := s.index[name]
 	s.mu.Unlock()
@@ -317,8 +376,10 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 		}
 		cfg = c
 	}
-	if !cfg.LocalConnectors {
-		src.hub = nil
+	src.showUser = true
+	src.localOn = func() bool {
+		c, ok := readLocalAgentsConfig(stateDir)
+		return ok && c.LocalConnectors
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Port))
 	if err != nil {
@@ -329,6 +390,7 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 	h := localmcp.Handler(cfg.Secret, src, agentVersion)
 	mux.Handle(localmcp.Path, h)
 	mux.Handle(localmcp.WhoamiPath, h) // the secret-free challenge a 'galopin launch' asks first
+	mux.Handle(localmcp.NonePath, h)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

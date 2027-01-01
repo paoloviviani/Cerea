@@ -254,6 +254,11 @@ export interface FakeAgent {
 	version?: string;
 	detail?: string;
 	skill?: boolean;
+	/** Whose rules and models it runs with (ADR 0180). Left out, as an older galopin does. */
+	setup?: "cerea" | "own";
+	canChangeSetup?: boolean;
+	/** Cerea's tools for this agent in a terminal. */
+	tools?: "installed" | "missing" | "conflict";
 }
 
 const AGENT_NAMES = { opencode: "opencode", vibe: "Mistral Vibe", goose: "goose" };
@@ -367,6 +372,9 @@ export class FakeMachine {
 					state,
 					...(a.detail ? { detail: a.detail } : {}),
 					skill: a.skill ?? state === "ready",
+					...(a.setup ? { setup: a.setup } : {}),
+					...(a.canChangeSetup !== undefined ? { canChangeSetup: a.canChangeSetup } : {}),
+					...(a.tools ? { tools: a.tools } : {}),
 				};
 			}),
 		};
@@ -1167,6 +1175,8 @@ export class FakeMachine {
 			// profiles"): name pattern, at most 32, each model one it offers, the
 			// default one of the profiles; a refusal changes nothing.
 			case "agents.list":
+			case "agents.setSetup":
+			case "agents.tools":
 			case "agents.setDefault": {
 				const agents = this.options.agents;
 				if (!agents) throw new OpError("unsupported", `unknown op "${op}"`);
@@ -1177,6 +1187,19 @@ export class FakeMachine {
 						throw new OpError("invalid", `${engine} is not ready`);
 					}
 					for (const agent of agents) agent.default = agent === chosen;
+				}
+				if (op === "agents.setSetup") {
+					const { engine, setup } = args as { engine: string; setup: "cerea" | "own" };
+					const chosen = agents.find((a) => a.engine === engine);
+					if (!chosen?.canChangeSetup) throw new OpError("unsupported", "It cannot be changed.");
+					chosen.setup = setup;
+				}
+				if (op === "agents.tools") {
+					const { engine, install } = args as { engine: string; install: boolean };
+					const chosen = agents.find((a) => a.engine === engine);
+					if (!chosen?.tools) throw new OpError("unsupported", "It takes no tools.");
+					if (chosen.tools === "conflict") throw new OpError("conflict", "Another entry is there.");
+					chosen.tools = install ? "installed" : "missing";
 				}
 				return this.listedAgents();
 			}

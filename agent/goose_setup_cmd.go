@@ -30,8 +30,8 @@ Usage:
            goose CLI and the goose editor extensions read it): Cerea's models and
            billing through galopin's local proxy, with the proxy's secret and
            this machine's model list. Also adds one goose extension, "Cerea
-           connectors": a local MCP endpoint of galopin's for your own agents,
-           serving this machine's connectors (mcp.json) and, while galopin is
+           connectors": a command of galopin's that goose starts, offering
+           this machine's connectors (mcp.json) and, while galopin is
            linked to Cerea, the Cerea connectors you switched on for local agents
            (Resources, Connectors for agents). Safe to run again: it updates what it wrote.
   --default  Also make "galopin" goose's default provider and first model.
@@ -41,7 +41,7 @@ Usage:
            restore the default provider if --default had changed it.
   --creds  Credential file (default <config-dir>/galopin/credentials.json).
   --state-dir  galopin's state directory (default: beside --creds), where setup
-           records what it changed and the endpoint's secret; the same as 'run' uses.
+           records what it changed and the local endpoint's secret; the same as 'run' uses.
 
 The proxy must be running for goose to reach it: keep 'galopin run' (or
 'galopin serve') going. 'galopin models refresh' updates the model list here.
@@ -127,11 +127,15 @@ func gooseSetup(ctx context.Context, creds *credentials, credsPath, stateDir, cf
 	}
 	var ext *gooseExtSpec
 	if connectors {
-		la, err := ensureLocalAgentsConfig(stateDir)
+		// The opt-in, and the endpoint's secret the command reads.
+		if _, err := ensureLocalAgentsConfig(stateDir); err != nil {
+			return err
+		}
+		program, args, err := toolsEntryCommand(stateDir)
 		if err != nil {
 			return err
 		}
-		e := newGooseExt(la.URL(), la.Secret)
+		e := newGooseExt(program, args)
 		ext = &e
 	}
 	if !connectors {
@@ -167,12 +171,12 @@ func gooseSetup(ctx context.Context, creds *credentials, credsPath, stateDir, cf
 			fmt.Fprintf(os.Stderr, "made %q (model %s) goose's default provider\n", gooseProviderID, gooseDefaultModel(models))
 		}
 		if ext != nil {
-			fmt.Fprintf(os.Stderr, "added the goose extension \"Cerea connectors\" (%s)\n", ext.URI)
+			fmt.Fprintf(os.Stderr, "added the goose extension \"Cerea connectors\" (%s %s)\n", ext.Cmd, ext.Args[0])
 		}
 	}
 	fmt.Fprintln(os.Stderr, "note: the proxy must be running for goose to reach it ('galopin run' or 'galopin serve').")
 	if connectors {
-		fmt.Fprintln(os.Stderr, "note: the \"Cerea connectors\" endpoint is served by 'galopin run'; without a Cerea link it offers only this machine's connectors.")
+		fmt.Fprintln(os.Stderr, "note: \"Cerea connectors\" has your Cerea connectors while 'galopin run' is running and linked; without it, only this machine's.")
 	}
 	fmt.Fprintln(os.Stderr, "note: one driver at a time. A turn driven from goose bypasses Cerea's Plan / Ask / Allow and its approval model log; goose's own approval applies.")
 	return nil
@@ -241,7 +245,9 @@ func gooseSetupRemove(cfgDir, stateDir string) error {
 	removeGooseSidecar(stateDir)
 	// The endpoint's secret is no longer in any goose config: retire it, so the
 	// next setup mints a new one and a restarted 'run' opens no endpoint.
-	_ = os.Remove(filepath.Join(stateDir, localAgentsFileName))
+	if userToolsState(engineOpencode) != toolsInstalled && userToolsState(engineVibe) != toolsInstalled {
+		_ = os.Remove(filepath.Join(stateDir, localAgentsFileName))
+	}
 	if !removed {
 		fmt.Fprintln(os.Stderr, "nothing to remove: 'galopin goose setup' had not been run here.")
 	}

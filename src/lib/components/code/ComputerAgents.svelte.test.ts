@@ -9,6 +9,8 @@ import type { CodeDeviceView } from "#lib/codeApi.ts";
 const api = vi.hoisted(() => ({
 	getInstalledAgents: vi.fn(),
 	setDefaultAgent: vi.fn(),
+	setAgentSetup: vi.fn(),
+	setAgentTools: vi.fn(),
 	getDelegateProfiles: vi.fn(),
 	setDelegateProfiles: vi.fn(),
 	listProviderModels: vi.fn(),
@@ -56,6 +58,8 @@ beforeEach(() => {
 			agent({ engine: "goose", name: "goose", state: "failed", detail: "goose did not start." }),
 		]);
 	api.setDefaultAgent.mockReset().mockResolvedValue([]);
+	api.setAgentSetup.mockReset().mockResolvedValue([]);
+	api.setAgentTools.mockReset().mockResolvedValue([]);
 	api.getDelegateProfiles.mockReset().mockResolvedValue({
 		default: "quick",
 		profiles: [
@@ -105,6 +109,70 @@ describe("ComputerAgents", () => {
 		await screen.getByRole("button", { name: "Actions for Mistral Vibe" }).click();
 		await browserPage.getByRole("menuitem", { name: "Make default" }).click();
 		expect(api.setDefaultAgent).toHaveBeenCalledWith("d1", "vibe");
+	});
+
+	it("changes whose settings an agent uses, after asking", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		api.getInstalledAgents.mockResolvedValue([
+			agent({
+				engine: "opencode",
+				name: "opencode",
+				default: true,
+				setup: "cerea",
+				canChangeSetup: true,
+			}),
+			agent({
+				engine: "goose",
+				name: "goose",
+				default: false,
+				setup: "own",
+				canChangeSetup: true,
+			}),
+		]);
+		const screen = await mount();
+		await expect.element(block()).toMatchTextContent("Uses your own settings, and asks only");
+		// The default agent has a menu too, for this.
+		await screen.getByRole("button", { name: "Actions for opencode" }).click();
+		await browserPage.getByRole("menuitem", { name: "Use my own settings" }).click();
+		await expect.element(browserPage.getByText(/Plan still prevents changes/)).toBeVisible();
+		expect(api.setAgentSetup).not.toHaveBeenCalled();
+		await browserPage.getByRole("button", { name: "Use my own settings" }).click();
+		await vi.waitFor(() => expect(api.setAgentSetup).toHaveBeenCalledWith("d1", "opencode", "own"));
+	});
+
+	it("does not promise Plan for an agent that cannot be held to it", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		api.getInstalledAgents.mockResolvedValue([
+			agent({ engine: "goose", name: "goose", setup: "cerea", canChangeSetup: true }),
+		]);
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Actions for goose" }).click();
+		await browserPage.getByRole("menuitem", { name: "Use my own settings" }).click();
+		await expect.element(browserPage.getByText(/Plan is not offered/)).toBeVisible();
+		expect(browserPage.getByText(/Plan still prevents/).elements()).toHaveLength(0);
+	});
+
+	it("adds and removes Cerea's tools, and says when it cannot", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		api.getInstalledAgents.mockResolvedValue([
+			agent({ engine: "opencode", name: "opencode", default: true, tools: "missing" }),
+			agent({ engine: "vibe", name: "Mistral Vibe", default: true, tools: "installed" }),
+			agent({ engine: "goose", name: "goose", default: true, tools: "conflict" }),
+		]);
+		// The stand-in answers with what was there, so that both controls stay.
+		api.setAgentTools.mockImplementation(() => api.getInstalledAgents("d1"));
+		const screen = await mount();
+		await expect.element(block()).toMatchTextContent("another entry");
+		await expect.element(block()).toMatchTextContent("your connectors");
+		await screen.getByRole("button", { name: "Actions for Mistral Vibe" }).click();
+		await browserPage.getByRole("menuitem", { name: "Remove Cerea's tools" }).click();
+		expect(api.setAgentTools).toHaveBeenLastCalledWith("d1", "vibe", false);
+		api.setAgentTools.mockClear();
+		await screen.getByRole("button", { name: "Add Cerea's tools" }).click();
+		expect(api.setAgentTools).toHaveBeenLastCalledWith("d1", "opencode", true);
 	});
 
 	it("changes the set as it is now, not as it was when the page read it", async () => {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -339,5 +340,35 @@ func TestSessionReadIsFreeForAnAllowCallerOnAnEqualOrMoreCautiousTarget(t *testi
 				t.Errorf("cards = %d, want %d", n, tc.wantCards)
 			}
 		})
+	}
+}
+
+// What a terminal added since the session was last read is read, by a session of
+// this computer and by one of another.
+func TestSessionReadSeesWhatATerminalAdded(t *testing.T) {
+	r := newCoordRig(t, withRule("session_read", "allow"))
+	r.say("peer", "user", "first", t0)
+	read := func() string {
+		t.Helper()
+		out, err := r.call("caller", "session_read", map[string]any{"target": "peer", "last": 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	read()
+	// no event tells of it
+	r.say("peer", "user", "said in a terminal", t0.Add(time.Minute))
+	r.cb.added.Store(true)
+	if out := read(); !strings.Contains(out, "said in a terminal") {
+		t.Errorf("session_read: %s", out)
+	}
+	r.say("peer", "user", "and this too", t0.Add(2*time.Minute))
+	a := sendArgs("")
+	a["from"] = fromFor("remote_s1")
+	delete(a, "text")
+	got, oe := coordHandle(r, "coord.read", a)
+	if body, _ := json.Marshal(got); oe != nil || !strings.Contains(string(body), "and this too") {
+		t.Errorf("coord.read: %s %v", body, oe)
 	}
 }

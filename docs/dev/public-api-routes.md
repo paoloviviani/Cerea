@@ -182,6 +182,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/review-log`                                              | GET                   | the approval model's decisions              | 3     |
 | `/api/v3/agents/profiles`                                                | GET PUT               | a computer's delegate profiles              | 3     |
 | `/api/v3/agents/installed`                                               | GET PUT               | a computer's agents; choose the default     | 3     |
+| `/api/v3/agents/installed/setup`                                         | PUT                   | whose settings an agent uses                | 3     |
+| `/api/v3/agents/installed/tools`                                         | PUT                   | add or remove Cerea's tools for an agent    | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
 | `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
 | `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |
@@ -542,6 +544,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | ---------------------------------- | --------- | -------------------------------- | -------------------------- |
 | `/api/v2/admin/agent-review`       | GET PUT   | approval model switch            | outside: administration    |
 | `/api/v2/admin/agent-review/log`   | GET       | approval model's log             | outside: administration    |
+| `/api/v2/admin/own-models`         | GET PUT   | models outside Pystino switch    | outside: administration    |
 | `/api/v2/admin/browser`            | GET PUT   | browser use settings             | outside: administration    |
 | `/api/v2/admin/chat-tool-approval` | GET PUT   | tool approval policy             | outside: administration    |
 | `/api/v2/admin/cloud-environments` | GET PUT   | cloud environments switch        | outside: administration    |

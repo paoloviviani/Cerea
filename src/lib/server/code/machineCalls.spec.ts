@@ -181,6 +181,7 @@ describe("the link", () => {
 	it("advertises schedule, connector and coord calls in the welcome", () => {
 		expect(machine.features).toEqual({
 			machineCalls: ["schedule", "connector", "coord"],
+			ownModels: true,
 		});
 	});
 
@@ -194,6 +195,7 @@ describe("the link", () => {
 		await m.hello();
 		expect(m.features).toEqual({
 			machineCalls: ["schedule", "connector", "coord", "tools"],
+			ownModels: true,
 		});
 	});
 

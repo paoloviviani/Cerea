@@ -1334,3 +1334,16 @@ describe("ToolApprovalCard, a helper's ask (ADR 0147)", () => {
 		await expect.element(screen.getByText("Research helper")).toBeVisible();
 	});
 });
+
+describe("ToolApprovalCard, an agent on the user's own settings", () => {
+	it("says so on the card", async () => {
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "a1",
+			request: request("session_spawn", { galopin: true, title: "Fix", ownSetup: true }),
+			onanswer: async () => ({ ok: true }),
+		});
+		await expect
+			.element(screen.getByTestId("own-setup-note"))
+			.toHaveTextContent("This agent uses your own settings and may act without asking.");
+	});
+});

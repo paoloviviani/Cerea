@@ -44,6 +44,8 @@ not hold up the others.
   its [agents](agent-engines.md) with their state, and its
   [delegate profiles](agent-delegation.md#delegate-profiles). Where it runs more than one agent, each session
   says which.
+- A workspace lists its most recent sessions, and any that is working or waiting for you. **All sessions**
+  shows the rest.
 - Each computer's **⋯** menu (**Computer settings**) holds **How it runs…**, **Profiles** (with an older
   galopin) and
   **Never use the approval model** ([Permissions](agent-permissions.md#auto)).
@@ -65,9 +67,34 @@ environment** (where your deployment offers it) and **New session**, then:
 - **Waiting for you**: the sessions that wait for an answer.
 - One block per computer, with its state and its **⋯** menu (the same as in the sidebar). Under it,
   each workspace with a new-session button (a terminal icon), its own **⋯** menu (also the same as in the sidebar)
-  and its three latest sessions; **All sessions** opens the workspace. Each session has its **⋯** menu
+  and its three latest sessions, plus any that is working or waiting; **All sessions** opens the workspace. Each session has its **⋯** menu
   here too, also under **Waiting for you**. A computer used only for [connectors](local-connectors.md) has one line.
 - Offline computers come last, dimmed.
+
+### Whose settings an agent uses
+
+Under **Agents and profiles**, each agent says whether it uses Cerea's settings or your own. Where your
+administrator allows models outside Pystino and the computer was paired for it, its **⋯** menu has
+**Use my own settings** and **Use Cerea's settings**. While models outside Pystino are not allowed, a
+computer paired to keep its own providers says so, and uses them again as soon as they are, without
+pairing again.
+
+- **Cerea's settings:** your gateway's models (and the providers the computer was paired to keep), and it
+  asks as you choose in each session.
+- **Your own settings:** the agent runs as it would in a terminal, with its own models, account and
+  rules. It may edit files and run commands without asking. **Plan** still prevents changes with opencode;
+  it is not offered for goose and Mistral Vibe.
+
+**Add Cerea's tools** puts one entry in the agent's own settings, so that it also has your connectors when
+you start it in a terminal. **Remove Cerea's tools** takes it out again.
+
+### Sessions from a terminal
+
+The sessions you start in a terminal, in a workspace's folder, show in Cerea too, and you can go on with
+them from either side. Before Cerea sends to a session that may be open in a terminal, it asks. **Continue
+here** sends anyway; Mistral Vibe has to be closed in the terminal first. A schedule, or a chat, never
+sends over it: it reports the reason. **Delete session** deletes it on the computer, also for the agent in
+a terminal.
 
 ![The Computers page: the sessions waiting for you, then each computer with its workspaces and latest sessions.](assets/screenshots/computers-page.webp){ loading=lazy }
 
@@ -79,7 +106,8 @@ offer your default model, the session uses the computer's own and says so. If th
 the session, the dialog stays open with the reason until you try again. A session that a chat starts takes its model
 [in another order](agent-delegation.md#starting-agents-from-the-chat): the computer's default profile comes first.
 
-**Plan** only reads, whichever agent the computer runs. Where the agent has no plan agent of its own
+**Plan** only reads, whichever agent the computer runs, and is not offered where that cannot be
+guaranteed (goose and Mistral Vibe on your own settings). Where the agent has no plan agent of its own
 (Mistral Vibe, goose), Plan is set as the permission step, and if the computer cannot set it the
 session gets no prompt and you are told why. A schedule, or a chat starting a session, follows the
 same rule.
@@ -117,8 +145,8 @@ fork or answer a card there.
 - **Model** and, where the agent has custom agents, **Mode**. They apply to the whole session, not
   only to the next message. Only opencode has custom agents. For another agent **Mode** appears only
   while the session is in a mode other than its usual one (such as goose's chat mode), so you can
-  leave it. Models from outside your gateway are hidden unless the computer was set
-  up to allow them.
+  leave it. Models from outside your gateway are hidden unless your administrator allows
+  them and the computer was set up for it.
 - **Plan · Ask · Auto · Allow**, the permission step, with a shield button for its details. See
   [Permissions](agent-permissions.md).
 - Images and files: attach, drop or paste them, up to 10 per message and 30 MB each, when the agent

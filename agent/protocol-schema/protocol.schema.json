@@ -94,6 +94,9 @@
 						"efforts": {
 							"type": "boolean"
 						},
+						"plan": {
+							"type": "boolean"
+						},
 						"toolImages": {
 							"type": "boolean"
 						},
@@ -1236,6 +1239,12 @@
 						"agents": {
 							"type": "boolean"
 						},
+						"agentSetup": {
+							"type": "boolean"
+						},
+						"openElsewhere": {
+							"type": "boolean"
+						},
 						"relayedCoordination": {
 							"type": "boolean"
 						},
@@ -2342,6 +2351,9 @@
 				"allowFreeModels": {
 					"type": "boolean"
 				},
+				"ownModelsPaired": {
+					"type": "boolean"
+				},
 				"files": {
 					"type": "string",
 					"enum": [
@@ -2575,6 +2587,8 @@
 						"profiles.set",
 						"agents.list",
 						"agents.setDefault",
+						"agents.setSetup",
+						"agents.tools",
 						"machine.upgrade",
 						"session.command",
 						"terminal.list",
@@ -2656,7 +2670,8 @@
 										"backend",
 										"unsupported",
 										"conflict",
-										"too_large"
+										"too_large",
+										"open_elsewhere"
 									]
 								},
 								"message": {
@@ -3462,11 +3477,11 @@
 						},
 						"browserPipe": {
 							"type": "number"
+						},
+						"ownModels": {
+							"type": "boolean"
 						}
-					},
-					"required": [
-						"machineCalls"
-					]
+					}
 				}
 			},
 			"required": [
@@ -3554,6 +3569,24 @@
 									},
 									"skill": {
 										"type": "boolean"
+									},
+									"setup": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"canChangeSetup": {
+										"type": [
+											"boolean",
+											"null"
+										]
+									},
+									"tools": {
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -3625,6 +3658,214 @@
 									},
 									"skill": {
 										"type": "boolean"
+									},
+									"setup": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"canChangeSetup": {
+										"type": [
+											"boolean",
+											"null"
+										]
+									},
+									"tools": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"engine",
+									"name",
+									"default",
+									"state",
+									"skill"
+								]
+							}
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
+		},
+		"op.agents.setSetup.req": {
+			"type": "object",
+			"properties": {
+				"engine": {
+					"type": "string"
+				},
+				"setup": {
+					"type": "string",
+					"enum": [
+						"cerea",
+						"own"
+					]
+				}
+			},
+			"required": [
+				"engine",
+				"setup"
+			]
+		},
+		"op.agents.setSetup.res": {
+			"type": "object",
+			"properties": {
+				"agents": {
+					"anyOf": [
+						{
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"engine": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"backend": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"version": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"default": {
+										"type": "boolean"
+									},
+									"state": {
+										"type": "string"
+									},
+									"detail": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"skill": {
+										"type": "boolean"
+									},
+									"setup": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"canChangeSetup": {
+										"type": [
+											"boolean",
+											"null"
+										]
+									},
+									"tools": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"engine",
+									"name",
+									"default",
+									"state",
+									"skill"
+								]
+							}
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
+		},
+		"op.agents.tools.req": {
+			"type": "object",
+			"properties": {
+				"engine": {
+					"type": "string"
+				},
+				"install": {
+					"type": "boolean"
+				}
+			},
+			"required": [
+				"engine",
+				"install"
+			]
+		},
+		"op.agents.tools.res": {
+			"type": "object",
+			"properties": {
+				"agents": {
+					"anyOf": [
+						{
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"engine": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"backend": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"version": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"default": {
+										"type": "boolean"
+									},
+									"state": {
+										"type": "string"
+									},
+									"detail": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"skill": {
+										"type": "boolean"
+									},
+									"setup": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"canChangeSetup": {
+										"type": [
+											"boolean",
+											"null"
+										]
+									},
+									"tools": {
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -5459,6 +5700,9 @@
 				},
 				"templateHash": {
 					"type": "string"
+				},
+				"force": {
+					"type": "boolean"
 				}
 			},
 			"required": [
@@ -5476,6 +5720,9 @@
 			"properties": {
 				"sessionId": {
 					"type": "string"
+				},
+				"force": {
+					"type": "boolean"
 				}
 			},
 			"required": [
@@ -5749,6 +5996,9 @@
 					"items": {
 						"$ref": "#/$defs/Attachment"
 					}
+				},
+				"force": {
+					"type": "boolean"
 				}
 			},
 			"required": [

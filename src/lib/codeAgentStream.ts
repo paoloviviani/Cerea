@@ -205,6 +205,11 @@ export async function* codeAgentStream(
 			const problem = await refused.json().catch(() => null);
 			const error = codeError(new ApiV3Error(refused.status, problem, refused.statusText)) as Error;
 			if (codeReauth.required) break;
+			// Asking again by itself would not help: the user closes it in the terminal first.
+			if (problem?.code === "open_elsewhere") {
+				queue.push({ type: "openElsewhere", message: error.message });
+				break;
+			}
 			if (refused.status === 429) {
 				// Told how long to wait: coming back to the tab does not shorten it.
 				noticed = true;

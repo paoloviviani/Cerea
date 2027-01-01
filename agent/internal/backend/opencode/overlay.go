@@ -44,6 +44,10 @@ func (b *Backend) setOverlay(sessionID string, o sessionOverlay) error {
 	b.overlayMu.Lock()
 	b.overlay[sessionID] = o
 	b.overlayMu.Unlock()
+	// before it is said to be on Plan: the plugin reads it at the next call
+	if err := b.writePlanFile(); err != nil {
+		return err
+	}
 	return b.saveOverlay()
 }
 

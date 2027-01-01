@@ -174,6 +174,7 @@ const build = () => ({
 	// Read only: there is nothing to save.
 	webSearch: at<WebSearchSetting, never>("web-search"),
 	agentReview: at<AgentReviewSwitch, { enabled: boolean }>("agent-review"),
+	ownModels: at<{ enabled: boolean; applies: boolean }, { enabled: boolean }>("own-models"),
 	knowledge: at<KnowledgeSetting, Partial<KnowledgeChange>>("knowledge"),
 	reader: at<ReaderSetting, { extractor_model: string }>("document-reader"),
 	storage: new RemoteSetting<

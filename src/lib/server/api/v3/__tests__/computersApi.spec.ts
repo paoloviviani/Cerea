@@ -360,6 +360,7 @@ describe("GET /computers?include=agents", () => {
 						unrevert: false,
 						fork: false,
 						efforts: false,
+						plan: true,
 						steer: false,
 						queue: false,
 						showUser: false,
@@ -402,6 +403,21 @@ describe("GET /computers?include=agents", () => {
 		expect(computer.agents.detail?.web?.workspaceRoots).toEqual(["/srv/secret-root"]);
 		const [app] = await withAgents();
 		expect(app.agents.detail).not.toHaveProperty("web");
+	});
+
+	it("tells the web that a computer was paired to keep its own models, from any galopin", async () => {
+		const policy = { ...full.policy, allowFreeModels: false };
+		await machine("forced", { ...full, policy });
+		await machine("held back", { ...full, policy: { ...policy, ownModelsPaired: true } });
+		await machine("older", { ...full, policy: { ...policy, allowFreeModels: true } });
+		await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });
+		const res = await call(computers.GET, owner, { query: "include=agents" });
+		expect(
+			(res.body.items as ComputerItem[])
+				.filter((c) => c.agents.detail?.web?.ownModelsPaired)
+				.map((c) => c.name)
+				.sort()
+		).toEqual(["held back", "older"]);
 	});
 
 	it("does not ask a computer for its connectors, which a session screen does not wait for", async () => {

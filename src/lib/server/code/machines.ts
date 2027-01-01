@@ -105,6 +105,9 @@ import {
 } from "#lib/server/code/machineCalls.ts";
 import { codeAgentsEnabled, localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { ringComputers } from "#lib/server/bus/channels.ts";
+import { getBus } from "#lib/server/bus/index.ts";
+import { OWN_MODELS_CHANNEL, ownModelsAllowed } from "#lib/server/code/ownModels.ts";
+import { isGatewayModel } from "#lib/server/code/modelPolicy.ts";
 import { ringReverted } from "#lib/server/code/reverted.ts";
 import { every } from "#lib/server/jobs/index.ts";
 import { stopAgentWork, type StopOp } from "#lib/server/code/stopAgentWork.ts";
@@ -176,6 +179,8 @@ interface ConnectionState {
 	workspaceNoticeListeners: Map<string, Set<(notice: Notice) => void>>;
 	/** `hello.machine.mode` (§10.2): a connectors machine runs no coding agent. */
 	mode: MachineMode;
+	/** The `welcome.features.ownModels` this computer was told (ADR 0180); undefined: none. */
+	ownModels?: boolean;
 	/** The computer's own hello says it runs coding agents, whatever `mode` it is held to. */
 	runsAgents: boolean;
 	/** A pass stopping the work of agents that were switched off is running on this connection. */
@@ -444,6 +449,7 @@ async function revokeAndClose(state: ConnectionState, reason: string): Promise<v
  * interval.
  */
 export async function revalidateLiveMachineConnections(): Promise<void> {
+	await followOwnModelsSwitch();
 	for (const state of [...registry.values()]) {
 		let resolution;
 		try {
@@ -569,13 +575,33 @@ async function tokenVerdict(token: string): Promise<"valid" | "invalid" | "unkno
 	}
 }
 
+/**
+ * "Allow models outside Pystino" moved (ADR 0180): a computer told otherwise comes back and is told
+ * the truth. 1012 is an ordinary close to galopin: it dials again and nothing is revoked. Rung by
+ * the switch on every server process, and run on each tick in case the doorbell was lost.
+ */
+export async function followOwnModelsSwitch(): Promise<void> {
+	const allowed = await ownModelsAllowed();
+	for (const state of [...registry.values()]) {
+		if (state.ownModels !== undefined && state.ownModels !== allowed) {
+			closeConnection(state, 1012, "own models changed; reconnect");
+		}
+	}
+}
+
 let stopRevalidation: (() => void) | null = null;
+let stopFollowingSwitch: (() => void) | null = null;
 
 /** Start the periodic tick above, until exit. Idempotent (a second call is a
  * no-op) and called once from `initServer()`, like the other background loops
  * there — not at module load, so it never starts before config/DB are ready
  * and never runs in a test that merely imports this module. */
 export function startMachineRevalidationLoop(): void {
+	stopFollowingSwitch ??= getBus().subscribe(OWN_MODELS_CHANNEL, () => {
+		void followOwnModelsSwitch().catch((err) =>
+			logger.warn({ err }, "machine link: following the own-models switch failed")
+		);
+	});
 	stopRevalidation ??= every(
 		GATEWAY_REVALIDATION_INTERVAL_MS,
 		() => Promise.all([revalidateLiveMachineConnections(), retrySignInEnds()]),
@@ -718,6 +744,23 @@ function startStopPass(state: ConnectionState): void {
 		});
 }
 
+const PYSTINO_ONLY_REFUSAL =
+	"Your administrator allows only Pystino's models. Choose one of them for this session.";
+
+/** The session is open in a terminal (ADR 0180 item 18): said in Cerea's words, which a chat or a
+ * schedule reports as they are. Neither of them ever forces. */
+function openElsewhere(error: { details?: unknown }): OpError {
+	const given = (error.details ?? {}) as { force?: unknown; agent?: unknown };
+	const force = given.force === true;
+	return new OpError(
+		"open_elsewhere",
+		force
+			? "This session may be open in a terminal."
+			: "This session is open in a terminal. Close it there, then try again.",
+		{ force, agent: typeof given.agent === "string" ? given.agent : "" }
+	);
+}
+
 /** A request that was never sent, so nothing was done (`linkLost` marks one that was). */
 const notConnected = (message: string) =>
 	new OpError("unavailable", message, { notConnected: true });
@@ -807,7 +850,9 @@ export class MachineLink {
 		from: CoordFrom;
 		relayId: string;
 	}): Promise<Record<string, never>> {
-		return this.autoMapFirst(args.sessionId).then(() => this.call("coord.send", args));
+		return this.autoMapFirst(args.sessionId)
+			.then(() => this.requirePystinoModel(args.sessionId))
+			.then(() => this.call("coord.send", args));
 	}
 	coordSpawn(args: {
 		workspaceId: string;
@@ -818,7 +863,11 @@ export class MachineLink {
 		from: CoordFrom;
 		relayId: string;
 	}): Promise<{ sessionId: string; title: string; workspace: string }> {
-		return this.call("coord.spawn", args);
+		// The new session would run the computer's default model, which Cerea does not choose.
+		return this.runsOwnModels().then((own) => {
+			if (own) throw new OpError("forbidden", PYSTINO_ONLY_REFUSAL);
+			return this.call("coord.spawn", args);
+		});
 	}
 	workspaceSuggest(args: { prefix: string }): Promise<{ directories: Directory[] }> {
 		return this.call("workspace.suggest", args);
@@ -842,6 +891,31 @@ export class MachineLink {
 	}): Promise<Record<string, never>> {
 		return this.call("workspace.archive", args);
 	}
+	/**
+	 * The last check before a turn starts: a computer that still says it keeps other providers while
+	 * the administrator does not allow them (an older galopin, which does not read the switch) is
+	 * sent a turn only for a session on one of Pystino's models. A newer one says `allowFreeModels`
+	 * false itself, and is asked nothing.
+	 */
+	private async requirePystinoModel(sessionId: string): Promise<void> {
+		if (!(await this.runsOwnModels())) return;
+		const { session } = await this.sessionGet({ sessionId });
+		const { modelId, backend, workspaceId } = session;
+		if (modelId) {
+			if (isGatewayModel({ id: modelId })) return;
+			const { models } = await this.backendModels({ backend, workspaceId });
+			if (models.some((model) => model.id === modelId && isGatewayModel(model))) return;
+		}
+		throw new OpError("forbidden", PYSTINO_ONLY_REFUSAL);
+	}
+
+	/** The computer offers other providers' models and the administrator does not allow them. */
+	async runsOwnModels(): Promise<boolean> {
+		return (
+			registry.get(this.deviceId)?.policy.allowFreeModels === true && !(await ownModelsAllowed())
+		);
+	}
+
 	sessionList(args: { workspaceId?: string; includeArchived?: boolean } = {}): Promise<{
 		sessions: Session[];
 		complete?: boolean;
@@ -873,8 +947,11 @@ export class MachineLink {
 		text: string;
 		clientMessageId?: string;
 		attachments?: Array<{ type: "file"; mime: string; filename: string; url: string }>;
+		force?: boolean;
 	}): Promise<Record<string, never>> {
-		return this.autoMapFirst(args.sessionId).then(() => this.call("session.prompt", args));
+		return this.autoMapFirst(args.sessionId)
+			.then(() => this.requirePystinoModel(args.sessionId))
+			.then(() => this.call("session.prompt", args));
 	}
 	sessionCancel(args: { sessionId: string; background?: boolean }): Promise<Record<string, never>> {
 		return this.call("session.cancel", args);
@@ -1310,8 +1387,8 @@ export class MachineLink {
 	sessionUnrevert(args: { sessionId: string }): Promise<Record<string, never>> {
 		return this.rewrite("session.unrevert", args);
 	}
-	sessionCompact(args: { sessionId: string }): Promise<Record<string, never>> {
-		return this.call("session.compact", args);
+	sessionCompact(args: { sessionId: string; force?: boolean }): Promise<Record<string, never>> {
+		return this.requirePystinoModel(args.sessionId).then(() => this.call("session.compact", args));
 	}
 	/** One image a tool part listed (§6 session.attachment): base64 `data`,
 	 * the machine's claimed `mime` (never trusted — the route checks the bytes). */
@@ -1336,6 +1413,12 @@ export class MachineLink {
 	/** Which agent sessions use when none is named; galopin says so again in a new hello. */
 	agentsSetDefault(args: { engine: string }): Promise<unknown> {
 		return this.call("agents.setDefault", args);
+	}
+	agentsSetSetup(args: { engine: string; setup: "cerea" | "own" }): Promise<unknown> {
+		return this.call("agents.setSetup", args);
+	}
+	agentsTools(args: { engine: string; install: boolean }): Promise<unknown> {
+		return this.call("agents.tools", args);
 	}
 	/** This machine's delegate profiles (PROTOCOL.md §6 "Delegate profiles",
 	 * capability `delegateProfiles`): `unsupported` from a galopin that predates it. */
@@ -1430,8 +1513,11 @@ export class MachineLink {
 		clientMessageId?: string;
 		attachments?: Array<{ type: "file"; mime: string; filename: string; url: string }>;
 		templateHash?: string;
+		force?: boolean;
 	}): Promise<Record<string, never>> {
-		return this.autoMapFirst(args.sessionId).then(() => this.call("session.command", args));
+		return this.autoMapFirst(args.sessionId)
+			.then(() => this.requirePystinoModel(args.sessionId))
+			.then(() => this.call("session.command", args));
 	}
 }
 
@@ -1767,6 +1853,7 @@ export function acceptMachineConnection(
 				clearTimeout(pending.timer);
 				state.pending.delete(frame.id);
 				if (frame.ok) pending.resolve(frame.result);
+				else if (frame.error.code === "open_elsewhere") pending.reject(openElsewhere(frame.error));
 				else
 					pending.reject(new OpError(frame.error.code, frame.error.message, frame.error.details));
 				return;
@@ -2304,6 +2391,8 @@ async function onHello(
 	const rootListeners = previous?.rootListeners ?? new Map();
 	if (previous) closeConnection(previous, 4409, "a newer connection replaced this one");
 
+	// A browser extension is not galopin and reads no such feature.
+	const ownModels = isBrowser ? undefined : await ownModelsAllowed();
 	const state: ConnectionState = {
 		deviceId,
 		status,
@@ -2320,6 +2409,7 @@ async function onHello(
 		terminalNoticeListeners: new Map(),
 		workspaceNoticeListeners: new Map(),
 		mode,
+		ownModels,
 		runsAgents: helloMode === "agent",
 		stopping: false,
 		machineCapabilities: hello.machine?.capabilities ?? {},
@@ -2346,12 +2436,14 @@ async function onHello(
 				...(isBrowserConnection(state)
 					? { features: { machineCalls: [], browserPipe: BROWSER_PIPE_VERSION } }
 					: state.mode === "connectors"
-						? {}
+						? // Told to a computer whose agents are off too, so that it does not read an older Cerea.
+							{ features: { ownModels } }
 						: {
 								features: {
 									machineCalls: state.machineCapabilities.runTools
 										? [...MACHINE_CALL_FEATURES, RUN_TOOLS_CALL_FEATURE]
 										: MACHINE_CALL_FEATURES,
+									ownModels,
 								},
 							}),
 			})

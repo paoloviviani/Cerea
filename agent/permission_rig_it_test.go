@@ -86,7 +86,10 @@ type permRigOpts struct {
 	// env is extra environment for opencode (a feature flag under test).
 	env []string
 	// config is merged over the static opencode.json (a config switch under test).
-	config     map[string]any
+	config map[string]any
+	// userSetup runs opencode on the user's own settings: the static config is
+	// the user's, and galopin holds only a session on Plan.
+	userSetup  bool
 	saveConfig *backendopencode.Config // receives what the backend was built from
 }
 
@@ -151,6 +154,16 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 		ConfigPath: configPath, Env: env, StateDir: r.stateDir, Port: r.port, Password: r.password,
 		OverlayPath: filepath.Join(r.stateDir, "opencode-overlay.json"), TmpDir: filepath.Join(itTmpDir(t), "oc-tmp"),
 		Permissions: permLayers(o, r.live), BackgroundSubagents: !o.noBackground, ProjectConfig: o.projectConfig, StartupTimeout: 90 * time.Second, Logf: t.Logf,
+	}
+	if o.userSetup {
+		users := filepath.Join(dirs["config"], "opencode")
+		if err := os.MkdirAll(users, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(users, "opencode.json"), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfgOC.UserSetup, cfgOC.ConfigPath = true, ""
 	}
 	if o.tools {
 		cfgOC.ToolsDir = filepath.Join(r.stateDir, "opencode-tools")

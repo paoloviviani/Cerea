@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "C→M",
+		"op": "agents.tools"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "agents.tools",
+		"args": {
+			"engine": "opencode",
+			"install": true
+		}
+	}
+}

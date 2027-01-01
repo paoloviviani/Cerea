@@ -76,11 +76,20 @@ func newVibeRigWith(t *testing.T, pol policy.Policy, mistral bool) *vibeRig {
 	return newVibeRigEfforts(t, pol, mistral, nil)
 }
 
+// vibeTempDir is a t.TempDir() for a home Vibe runs in: it leaves read-only folders there (the
+// plugin packages it unpacks), which only root can remove as they are.
+func vibeTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+rwX", dir).Run() })
+	return dir
+}
+
 // newVibeRigEfforts is newVibeRigWith whose gateway model declares these thinking levels.
 func newVibeRigEfforts(t *testing.T, pol policy.Policy, mistral bool, declared []string) *vibeRig {
 	t.Helper()
 	vibeITBin(t)
-	home := t.TempDir()
+	home := vibeTempDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("VIBE_HOME", "")
 	t.Setenv("TMPDIR", t.TempDir())
@@ -96,9 +105,7 @@ func newVibeRigEfforts(t *testing.T, pol policy.Policy, mistral bool, declared [
 		t.Fatal(err)
 	}
 	shimPort := ln.Addr().(*net.TCPAddr).Port
-	stateDir := t.TempDir()
-	// Vibe leaves read-only files in its home (the plugin packages it unpacks).
-	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+rwX", stateDir).Run() })
+	stateDir := vibeTempDir(t)
 	credsPath := filepath.Join(stateDir, "credentials.json")
 	creds := &credentials{Gateway: mock.URL + "/v1", AccessToken: "tok", RefreshToken: "r", ExpiresIn: 3600,
 		ObtainedAt: time.Now().Unix(), ShimPort: shimPort, ShimSecret: "it-secret"}

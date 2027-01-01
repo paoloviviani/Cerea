@@ -36,6 +36,7 @@
 	Sending twice against a slow machine would print twice.
 -->
 <script lang="ts">
+	import { isOpenElsewhere, unlessOpenElsewhere } from "#lib/stores/openElsewhere.svelte.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { tick, untrack } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
@@ -170,6 +171,8 @@
 		/** Whether this agent's backend takes a per-session thinking effort
 		 * (`hello` capability `efforts`); the effort pill needs it too. */
 		effortsSupported?: boolean;
+		/** false where the agent cannot be held to Plan. */
+		planSupported?: boolean;
 		/** Signals the parent to re-read the agent snapshot. The pill labels
 		 * are the snapshot's, so a switch is only claimed once the daemon has
 		 * confirmed it in a fresh read — the same discipline as the tree's
@@ -260,6 +263,7 @@
 		onnew,
 
 		effortsSupported = false,
+		planSupported = true,
 		compact = false,
 	}: Props = $props();
 
@@ -554,22 +558,30 @@
 			confirming = { command: full, args, pasted };
 			return false;
 		}
-		await executeBackendCommand(full, args, pasted);
-		return true;
+		return executeBackendCommand(full, args, pasted);
 	}
 
-	async function executeBackendCommand(full: CodeCommand, args: string, wasPasted?: boolean) {
+	/** False when the session is open in a terminal and the user did not go on: the draft stays. */
+	async function executeBackendCommand(
+		full: CodeCommand,
+		args: string,
+		wasPasted?: boolean
+	): Promise<boolean> {
 		try {
-			await runAgentCommand(deviceId, agentId, {
-				name: full.name,
-				arguments: args,
-				...(wasPasted === undefined ? {} : { pasted: wasPasted }),
-				...(full.templateHash ? { templateHash: full.templateHash } : {}),
-			});
+			await unlessOpenElsewhere((force) =>
+				runAgentCommand(deviceId, agentId, {
+					name: full.name,
+					arguments: args,
+					...(wasPasted === undefined ? {} : { pasted: wasPasted }),
+					...(full.templateHash ? { templateHash: full.templateHash } : {}),
+					...(force ? { force } : {}),
+				})
+			);
 			// The template a refused run described may have changed since the
 			// menu was filled; re-read so the next open is current.
 			void refreshBackendCommands();
 		} catch (err) {
+			if (isOpenElsewhere(err)) return false;
 			if (err instanceof CodeApiError && err.status === 409) {
 				errorToast.set(m["code.composer.command_changed"]());
 			} else if (err instanceof Error) {
@@ -578,6 +590,7 @@
 				errorToast.set(m["code.composer.command_refused"]());
 			}
 		}
+		return true;
 	}
 
 	async function confirmBackendCommand() {
@@ -609,9 +622,10 @@
 		switch (command.name) {
 			case "compact": {
 				try {
-					await compactAgent(deviceId, agentId);
+					await unlessOpenElsewhere((force) => compactAgent(deviceId, agentId, force));
 					onchanged();
 				} catch (err) {
+					if (isOpenElsewhere(err)) return false;
 					if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 						errorToast.set(m["code.composer.cannot_compact"]());
 					} else {
@@ -893,6 +907,12 @@
 			title: m["code.composer.allow_title"],
 		},
 	];
+	/** A session already on Plan keeps showing it. */
+	let permissionSteps = $derived(
+		PERMISSION_SEGMENTS.filter(
+			(x) => x.mode !== "deny" || planSupported || permissionMode === "deny"
+		)
+	);
 	const permissionStepLabel = $derived(
 		PERMISSION_SEGMENTS.find((x) => x.mode === permissionMode)?.label() ?? ""
 	);
@@ -1235,7 +1255,7 @@
 														value as (typeof PERMISSION_SEGMENTS)[number]["mode"]
 													)}
 											>
-												{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+												{#each permissionSteps as segment (segment.mode)}
 													<DropdownMenu.RadioItem
 														value={segment.mode}
 														class={menuItemClass}
@@ -1266,7 +1286,7 @@
 										: m["code.composer.permission_title"]()}
 									class="flex h-7 flex-none items-center rounded-lg bg-hover p-0.5 max-sm:h-8"
 								>
-									{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+									{#each permissionSteps as segment (segment.mode)}
 										<button
 											type="button"
 											role="radio"

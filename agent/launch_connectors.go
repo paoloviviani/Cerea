@@ -54,6 +54,10 @@ const connectorsServerName = "cerea-connectors"
 // otherwise cost a round trip over the machine link.
 var upstreamCacheTTL = 5 * time.Second
 
+// wholeForwardLimit is what tools-mcp gives the running galopin to list: over
+// what that one gives Cerea, under toolsListLimit.
+const wholeForwardLimit = cereaListLimit + 500*time.Millisecond
+
 // launchConnectors is the endpoint a launch serves for the tool's lifetime.
 type launchConnectors struct {
 	URL    string
@@ -176,6 +180,9 @@ type launchSnapshot struct {
 type launchSource struct {
 	local    *localAgentSource
 	upstream *upstreamEndpoint // nil: no running galopin to forward to
+	// whole takes this computer's connectors from the running galopin too, which
+	// has the service's environment; local runs them only while none answers.
+	whole bool
 
 	mu      sync.Mutex
 	snap    *launchSnapshot
@@ -215,22 +222,48 @@ func (s *launchSource) current(ctx context.Context, force bool) *launchSnapshot 
 }
 
 func (s *launchSource) build(ctx context.Context) *launchSnapshot {
-	snap := &launchSnapshot{routes: map[string]string{}, at: time.Now()}
+	snap := &launchSnapshot{routes: map[string]string{}}
+	// how old a listing is counts from when it ended: one may take long
+	defer func() { snap.at = time.Now() }()
+	if s.whole && s.upstream != nil {
+		snap.tools = (&localAgentSource{showUser: s.local.showUser}).Tools(ctx)
+		snap.localN = len(snap.tools)
+		// leaving time to list this computer's own if it does not answer
+		fctx, cancel := context.WithTimeout(ctx, wholeForwardLimit)
+		defer cancel()
+		if s.forward(fctx, snap) {
+			return snap
+		}
+		// not asked a second time
+		snap = &launchSnapshot{routes: map[string]string{}, upErr: snap.upErr}
+		snap.tools = s.local.Tools(ctx)
+		snap.localN = len(snap.tools)
+		return snap
+	}
 	snap.tools = s.local.Tools(ctx)
 	snap.localN = len(snap.tools)
+	if s.upstream != nil {
+		s.forward(ctx, snap)
+	}
+	return snap
+}
+
+// forward adds the running galopin's tools to snap: Cerea's, and with whole this
+// computer's too. False when it did not answer.
+func (s *launchSource) forward(ctx context.Context, snap *launchSnapshot) bool {
 	taken := map[string]bool{}
 	for _, t := range snap.tools {
 		taken[t.Name] = true
 	}
 	if s.upstream == nil {
-		return snap
+		return false
 	}
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	sess, err := s.upstream.connect(lctx)
 	if err != nil {
 		snap.upErr = err
-		return snap
+		return false
 	}
 	defer sess.Close()
 	for t, lerr := range sess.Tools(lctx, nil) {
@@ -238,7 +271,7 @@ func (s *launchSource) build(ctx context.Context) *launchSnapshot {
 			snap.upErr = lerr
 			break
 		}
-		if t.Meta[localmcp.SourceMetaKey] != localmcp.SourceCerea {
+		if t.Meta[localmcp.SourceMetaKey] != localmcp.SourceCerea && (!s.whole || t.Name == showUserTool) {
 			continue
 		}
 		name := t.Name
@@ -251,7 +284,7 @@ func (s *launchSource) build(ctx context.Context) *launchSnapshot {
 		snap.tools = append(snap.tools, localmcp.Tool{Name: name, Description: t.Description, Schema: schema, Meta: map[string]any(t.Meta)})
 		snap.cerea++
 	}
-	return snap
+	return snap.upErr == nil
 }
 
 func (s *launchSource) Tools(ctx context.Context) []localmcp.Tool {
@@ -272,6 +305,12 @@ func (s *launchSource) Call(ctx context.Context, name string, args json.RawMessa
 		return s.local.Call(ctx, name, args)
 	}
 	sess, err := s.upstream.connect(ctx)
+	if err != nil && s.whole {
+		// It stopped since the listing: this computer's own run here now.
+		if _, still := s.current(ctx, true).routes[name]; !still {
+			return s.local.Call(ctx, name, args)
+		}
+	}
 	if err != nil {
 		return "", errors.New("the Cerea connectors are unavailable: galopin run (or the service) is not answering")
 	}
@@ -338,20 +377,14 @@ func (ls *launchSession) startLaunchConnectors(ctx context.Context) *launchConne
 		ls.logf("connectors: not available (%v)", err)
 		return nil
 	}
-	src := &launchSource{local: &localAgentSource{}}
+	src := &launchSource{local: &localAgentSource{firstListLimit: launchListLimit}}
 	cfg, haveCfg := readLocalAgentsConfig(ls.stateDir)
 	var hub *mcpconn.Hub
-	if cfg.LocalConnectorsOff {
-		// 'goose setup --no-connectors' withdrew this computer's own connectors.
-	} else if path, _, perr := resolveMcpConfig("", os.Getenv, ls.stateDir); perr != nil {
-		ls.logf("warning: %v: this computer's connectors are not offered", perr)
-	} else if _, serr := os.Stat(path); serr == nil {
-		hub = mcpconn.New(mcpconn.Config{
-			Path: path, StateDir: ls.stateDir, Lookup: os.LookupEnv,
-			Logf:         func(f string, a ...any) { ls.logf(f, a...) },
-			LocalExclude: map[string]bool{playwrightConnectorName: true, legacyBrowserConnectorName: true},
-		})
-		src.local.hub = hub
+	// 'goose setup --no-connectors' withdraws this computer's own connectors.
+	if !cfg.LocalConnectorsOff {
+		if hub = ownConnectorsHub(ls.stateDir, ls.logf); hub != nil {
+			src.local.hub = hub
+		}
 	}
 	if haveCfg {
 		src.upstream = &upstreamEndpoint{url: cfg.URL(), secret: cfg.Secret}
@@ -392,6 +425,24 @@ func (ls *launchSession) startLaunchConnectors(ctx context.Context) *launchConne
 		}
 	}()
 	return c
+}
+
+// ownConnectorsHub runs this computer's own connectors (mcp.json); nil when it
+// has none.
+func ownConnectorsHub(stateDir string, logf func(string, ...any)) *mcpconn.Hub {
+	path, _, err := resolveMcpConfig("", os.Getenv, stateDir)
+	if err != nil {
+		logf("warning: %v: this computer's connectors are not offered", err)
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	return mcpconn.New(mcpconn.Config{
+		Path: path, StateDir: stateDir, Lookup: os.LookupEnv,
+		Logf:         func(f string, a ...any) { logf(f, a...) },
+		LocalExclude: map[string]bool{playwrightConnectorName: true, legacyBrowserConnectorName: true},
+	})
 }
 
 // --- per-tool temporary config ------------------------------------------------
@@ -437,7 +488,7 @@ func addOpencodeMcp(env []string, c *launchConnectors) ([]string, error) {
 // gooseLaunchExtensionYAML is the extensions block appended to the temporary
 // config.yaml.
 func gooseLaunchExtensionYAML(c *launchConnectors) (string, error) {
-	ext := newGooseExt(c.URL, c.Secret)
+	ext := newGooseHTTPExt(c.URL, c.Secret)
 	body, err := yaml.Marshal(map[string]any{gooseKeyExtensions: map[string]any{gooseExtKey: ext}})
 	return string(body), err
 }

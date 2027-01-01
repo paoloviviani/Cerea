@@ -442,6 +442,38 @@ describe("a call that needs no card", () => {
 	});
 });
 
+describe("a target on the user's own settings", () => {
+	/** A third computer whose default agent runs on the user's own settings. */
+	async function ownTarget() {
+		const m = await world.connect(world.owner, "own-box", { agentSetup: true });
+		const theirs = seedSession(m, { id: "ses_own", title: "Theirs" });
+		m.machine.onOp("agents.list", () => ({
+			agents: [
+				{
+					engine: "opencode",
+					name: "opencode",
+					backend: theirs.backend,
+					default: true,
+					state: "ready",
+					skill: true,
+					setup: "own",
+				},
+			],
+		}));
+		return m;
+	}
+
+	it("is a card on Auto, saying so, and runs on Allow as a local spawn does", async () => {
+		const m = await ownTarget();
+		await caller("auto", "auto");
+		const id = await carded({ computerId: m.deviceId, sessionId: "ses_own" });
+		expect((await ticketOf(id))?.facts.ownSetup).toBe(true);
+
+		await caller("allow", "allow", "ses_free");
+		await settled({ computerId: m.deviceId, sessionId: "ses_own" }, "ses_free");
+	});
+});
+
 describe("what outlives a change or a stop", () => {
 	const step = (id = "ses_caller") => callerStep(world.owner.user._id, world.a.deviceId, id);
 	const later = (ms: number) => new Date(Date.now() + ms);

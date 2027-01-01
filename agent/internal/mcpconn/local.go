@@ -152,19 +152,35 @@ func (s *localSession) initialize(ctx context.Context) error {
 // none. One per server, shared by every agent session on the machine: the
 // channel's own idle timeout closes it, and the next use reopens it.
 func (h *Hub) session(ctx context.Context, name string) (*localSession, error) {
+	// One open at a time for each server: one that is slow to answer holds up no other.
 	h.localMu.Lock()
-	defer h.localMu.Unlock()
-	if s := h.localSessions[name]; s != nil {
+	opening := h.localOpening[name]
+	if opening == nil {
+		if h.localOpening == nil {
+			h.localOpening = map[string]*sync.Mutex{}
+		}
+		opening = &sync.Mutex{}
+		h.localOpening[name] = opening
+	}
+	h.localMu.Unlock()
+	opening.Lock()
+	defer opening.Unlock()
+	h.localMu.Lock()
+	s := h.localSessions[name]
+	h.localMu.Unlock()
+	if s != nil {
 		s.mu.Lock()
 		ok := !s.dead && s.ready
 		s.mu.Unlock()
 		if ok && !s.ch.isClosed() {
 			return s, nil
 		}
+		h.localMu.Lock()
 		delete(h.localSessions, name)
+		h.localMu.Unlock()
 		s.ch.shutdown("closed", nil, false)
 	}
-	s := &localSession{pending: map[string]chan localReply{}}
+	s = &localSession{pending: map[string]chan localReply{}}
 	ch, oerr := h.open(ctx, name, func(c *channel) {
 		s.ch = c
 		c.local = s.onMessage
@@ -179,6 +195,8 @@ func (h *Hub) session(ctx context.Context, name string) (*localSession, error) {
 		ch.shutdown("closed", nil, false)
 		return nil, localFailure(err, 0)
 	}
+	h.localMu.Lock()
+	defer h.localMu.Unlock()
 	if h.localSessions == nil {
 		h.localSessions = map[string]*localSession{}
 	}

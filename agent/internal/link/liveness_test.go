@@ -85,6 +85,19 @@ func TestClockJumpPingsAtOnce(t *testing.T) {
 	waitFor(t, func() bool { return conns.Load() >= 2 }, "redial after the clock jump")
 }
 
+// A reconnect galopin asks for itself is no failure: it doesn't wait.
+func TestReconnectDialsAtOnce(t *testing.T) {
+	var conns atomic.Int32
+	l := livenessLink(silentServer(t, &conns), func(c *Config) { c.PingInterval = time.Hour })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go l.Run(ctx)
+	for n := int32(1); n <= 5; n++ {
+		waitFor(t, func() bool { return conns.Load() == n && l.Connected() }, "connect")
+		l.Reconnect()
+	}
+}
+
 // A healthy peer that answers pings is left alone.
 func TestHealthyPeerIsNotRedialled(t *testing.T) {
 	var conns atomic.Int32

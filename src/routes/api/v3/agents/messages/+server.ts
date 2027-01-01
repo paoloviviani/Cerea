@@ -51,6 +51,7 @@ export const POST = agentRoute(
 			messageId,
 			appSignInId: locals.appSignIn?.id,
 			pasted: body.pasted,
+			force: body.force,
 			attachments: files.attachments,
 		};
 		try {

@@ -29,6 +29,9 @@
 		docker?: boolean;
 		/** Empty while loading, when there is nothing to choose and when they could not be read. */
 		groups?: BillingGroup[];
+		/** The administrator allows models outside Pystino: "Force Pystino models" can be
+		 * unticked. */
+		ownModels?: boolean;
 	}
 
 	let {
@@ -36,6 +39,7 @@
 		installOpencode = $bindable(),
 		docker = false,
 		groups = [],
+		ownModels = true,
 	}: Props = $props();
 
 	/** The "Install and configure" entry: the engine, or "opencode is already here". */
@@ -167,7 +171,8 @@
 						type="checkbox"
 						class="mt-0.5"
 						data-testid="enroll-force-pystino"
-						checked={!choices.allowOpencodeProvider}
+						checked={!ownModels || !choices.allowOpencodeProvider}
+						disabled={!ownModels}
 						onchange={(event) => (choices.allowOpencodeProvider = !event.currentTarget.checked)}
 					/>
 					<span>
@@ -176,6 +181,11 @@
 							<Rich parts={m["code.enroll.force_text_vibe"].parts()} tags={{ code: plainCode }} />
 						{:else}
 							{m["code.enroll.force_text"]()}
+						{/if}
+						{#if !ownModels}
+							<span class="mt-0.5 block" data-testid="enroll-force-locked">
+								{m["code.enroll.force_locked"]()}
+							</span>
 						{/if}
 					</span>
 				</label>

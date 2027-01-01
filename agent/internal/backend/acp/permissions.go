@@ -202,6 +202,9 @@ func (b *Backend) PermissionMode(sessionID string) permrules.Action {
 	return b.sels.get(sessionID).Effective()
 }
 func (b *Backend) SetPermissionMode(_ context.Context, _, sessionID string, mode permrules.Action) error {
+	if b.cfg.NoPlan && mode == permrules.Deny {
+		return backend.ErrNoPlan
+	}
 	return b.sels.update(sessionID, func(s permrules.Selector) permrules.Selector {
 		s.Mode = mode
 		s.Auto, s.AutoClasses = false, nil

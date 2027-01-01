@@ -5,6 +5,10 @@ import (
 	"errors"
 )
 
+// ErrNoPlan refuses Plan where it cannot be guaranteed (Capabilities.NoPlan).
+var ErrNoPlan = errors.New("This agent's own settings can let it change things without asking, so Plan cannot be guaranteed here. " +
+	"Use Ask, or use Cerea's settings for this agent.")
+
 // ErrSessionBusy is returned by a backend whose Prompt cannot run while the
 // session is mid-turn (the ACP adapter: a second session/prompt would
 // overwrite the turn ids the first one is still streaming under). Backends
@@ -81,4 +85,34 @@ func (NotSentError) Is(target error) bool { return target == ErrNotSent }
 // prompt, whether that prompt would be refused with ErrNotSent.
 type SendChecker interface {
 	CheckSend(ctx context.Context, workspaceDir string) error
+}
+
+// OpenElsewhereError says a session is open in a terminal, so no turn started
+// (ADR 0180). Force says one can be sent all the same.
+type OpenElsewhereError struct {
+	Force bool
+	Agent string
+}
+
+func (e *OpenElsewhereError) Error() string {
+	if e.Force {
+		return "This session may be open in a terminal."
+	}
+	return "This session is open in a terminal. Close it there, then try again."
+}
+
+// Is: nothing was sent.
+func (e *OpenElsewhereError) Is(target error) bool { return target == ErrNotSent }
+
+// ElsewhereChecker is implemented by a backend that can tell, but not for sure,
+// that another program is using a session.
+type ElsewhereChecker interface {
+	OpenElsewhere(ctx context.Context, workspaceDir, sessionID string) bool
+}
+
+// ChangeChecker is implemented by a backend whose sessions another program can
+// add to: whether the history handed out before is no longer all of a session.
+// held says the caller has the message of that id, finished if completed is.
+type ChangeChecker interface {
+	Changed(ctx context.Context, workspaceDir, sessionID string, held func(messageID string, completed bool) bool) bool
 }

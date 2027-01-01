@@ -146,6 +146,8 @@ type agentFound struct {
 	engine string
 	cmd    []string
 	own    bool
+	// userSetup runs it on the user's own setup (ADR 0180), not Cerea's.
+	userSetup bool
 }
 
 // findAgent looks for an engine: its override variable, then galopin's pinned
@@ -161,6 +163,15 @@ func findAgent(engine string) (agentFound, bool) {
 		if engineRefusal(engine) != nil {
 			return agentFound{}, false
 		}
+	}
+	return ownAgent(engine)
+}
+
+// ownAgent is the user's own install of an engine, ready to run.
+func ownAgent(engine string) (agentFound, bool) {
+	m := manifestEngine(engine)
+	if m != nil && engineRefusal(engine) != nil {
+		return agentFound{}, false
 	}
 	p := userInstall(engine)
 	if p == "" {
@@ -244,6 +255,15 @@ func judgeVersion(engine, have, tested string) (ok bool, detail string) {
 		return true, fmt.Sprintf("%s %s is newer than the version galopin is tested with (%s).", name, strings.TrimPrefix(have, "v"), tested)
 	}
 	return true, ""
+}
+
+// usedTooOld is the detail for a paired agent older than judgeVersion accepts,
+// which is used all the same: worded so that it does not read as unusable.
+func usedTooOld(engine, have, tested string) string {
+	if have == "" {
+		return agentName(engine) + " did not say which version it is. It is used, but update it."
+	}
+	return fmt.Sprintf("%s %s is older than galopin was tested with (%s). It is used, but update it.", agentName(engine), have, tested)
 }
 
 // ownVersion asks a user's own install for its version, in the environment

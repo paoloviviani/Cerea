@@ -18,7 +18,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +28,10 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"galopin/internal/backend"
+	"galopin/internal/fsutil"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -237,29 +242,13 @@ func gooseUserConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "goose"), nil
 }
 
-// ownGooseSessionsMark says goose's store under galopin's root is galopin's own,
-// and stays so.
+// ownGooseSessionsMark says the store under galopin's root is galopin's own, as
+// it once was for a goose only discovered; carry.go moves it to the user's.
 const ownGooseSessionsMark = "own-sessions"
-
-// keepOwnGooseSessions gives a goose that is only discovered a session store of
-// its own, not the user's. One linked to the user's store by an earlier pairing
-// keeps that link: its sessions are there.
-func keepOwnGooseSessions(root string) error {
-	sessions := filepath.Join(root, "data", "sessions")
-	if fi, err := os.Lstat(sessions); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return nil
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.MkdirAll(sessions, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(root, "data", ownGooseSessionsMark), nil, 0o600)
-}
 
 // linkGooseSessions makes <root>/data/sessions a symlink to the user's own
 // session store, so galopin's sessions and the user's are one list; unless this
-// root has had a store of its own.
+// root still has a store of its own.
 func linkGooseSessions(root string) error {
 	if _, err := os.Stat(filepath.Join(root, "data", ownGooseSessionsMark)); err == nil {
 		return nil
@@ -364,4 +353,32 @@ func gooseVersionOf(bin string) string {
 // startGooseBackend starts the ACP backend over `goose acp` (see startEngineBackend).
 func startGooseBackend(ctx context.Context, opts *runOptions, credsPath, stateDir string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (runningBackend, error) {
 	return startEngineBackend(ctx, gooseManifest, nil, credsPath, pol, protect, logf)
+}
+
+// askForDelegations takes back an "always" for goose's delegate tool in
+// galopin's goose: it would run unasked, and what a delegation names is only
+// checked on its ask (acp/pin.go).
+func askForDelegations(root string) error {
+	path := filepath.Join(root, "config", "permission.yaml")
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var doc map[string]map[string][]string
+	if err := yaml.Unmarshal(body, &doc); err != nil {
+		return err
+	}
+	allowed := doc["user"]["always_allow"]
+	kept := slices.DeleteFunc(slices.Clone(allowed), func(t string) bool { return t == "delegate" })
+	if len(kept) == len(allowed) {
+		return nil
+	}
+	doc["user"]["always_allow"] = kept
+	if body, err = yaml.Marshal(doc); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(path, body, 0o600)
 }

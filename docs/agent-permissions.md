@@ -9,6 +9,16 @@ Every session has one permission step, chosen in the message box: **Plan**, **As
 **Allow**. It covers the whole session, its subagents included, until you change it, and the next
 tool call follows it, even in the middle of a turn. The selector shows what the computer reports.
 
+An agent on [your own settings](agent-engines.md#cereas-settings-or-your-own) is different: your
+settings decide when it asks, and only what it does ask follows the step. galopin still refuses a
+local deny and its own files among those calls. **Plan** holds for opencode and is not offered for
+goose and Mistral Vibe.
+
+So when an agent that is not on your own settings asks one that is to do something (start a
+session, send it a message, schedule a run), on this computer or another, you get a card saying
+that it may act without asking, also on **Auto**; your approval model does not answer it. On
+**Allow** it runs, as everything does there.
+
 | Step      | In short                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------ |
 | **Plan**  | The agent reads and plans. Anything that would change something is refused                                   |
@@ -19,6 +29,8 @@ tool call follows it, even in the middle of a turn. The selector shows what the 
 **Plan** works on every engine. opencode also switches to its plan agent. goose and Mistral
 Vibe have no plan agent: there galopin itself refuses every change, the session keeps its
 engine's own mode, and it stays on Plan after galopin restarts (other steps go back to Ask).
+With opencode on your own settings, a session on opencode's plan agent is on Plan whatever
+step is chosen beside it: your own rules could otherwise let it change things.
 
 New sessions start on **Ask**. To start on another step, set **Begin in** under
 **Resources → New coding sessions**.
@@ -80,6 +92,9 @@ you a file and starting a subagent need no approval: the subagent's own actions 
   folder (`~/.vibe/skills`, or `skills` in your `VIBE_HOME`), like any other file outside the
   project. Files only: listing or searching those folders, changing them, running a command that
   names them and sending them off the computer stay refused.
+- **galopin's tools command.** A shell command naming `galopin tools-mcp` (the command an agent's own
+  settings start for Cerea's tools) is asked for on Ask and Auto, and comes to you rather than to the
+  approval model.
 - **A local deny.** The computer's owner can refuse a kind of action on that computer whatever the step:
   `galopin policy set --deny command` (or `edit`, `web`, `outside`, `secrets`, `agents`, `tools`),
   lifted with `--no-deny`. It can also be set with `enroll --deny`. It is never settable from Cerea.
