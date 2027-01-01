@@ -526,7 +526,10 @@ export interface OutboundTarget {
 const BARE_TLDS =
 	"com|net|org|io|dev|app|ai|co|info|biz|xyz|cloud|site|online|tech|store|shop|link|top|ru|cn|uk|de|it|fr|nl|eu|ch|tk|ml|ga|cf|gq|onion|me|us|tv|gg|to|ly|so|page";
 
-const URL_RE = /\b([a-z][a-z0-9+.-]{1,15}):\/\/((?:\[[0-9a-f:.]+\]|[^\s"'<>`\\)\]}[])+)/gi;
+/** In the authority a `${...}` is read through, so that what follows it is not lost. Bounded, and
+ * with no brace inside, so that a long run of `${` stays cheap. */
+const URL_RE =
+	/\b([a-z][a-z0-9+.-]{1,15}):\/\/((?:\[[0-9a-f:.]+\]|\$\{[^{}\s]{0,200}\}|[^\s"'<>`\\)\]}[/?#])+(?:[/?#](?:\[[0-9a-f:.]+\]|[^\s"'<>`\\)\]}[])*)?|[/?#](?:\[[0-9a-f:.]+\]|[^\s"'<>`\\)\]}[])*)/gi;
 const SCP_RE =
 	/(?<![\w@.-])[\w.-]+@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)+):(?!\/\/)[\w./~-]+/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
@@ -596,9 +599,15 @@ const AFTER_URL_RE = /^['"\\]*@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*
  * continuations. */
 const FILLED_AFTER_RE = /^(?:['"]|\\\r?\n|\\)*[$`]/;
 
+/** The authority of `rest`, with each `${...}` as a bare `$`: a `/`, `?`, `#` or `@` inside the
+ * braces is not part of the address. */
+function authorityOf(rest: string): string {
+	return rest.replace(/\$\{[^{}\s]{0,200}\}/g, "$").split(/[/?#]/)[0];
+}
+
 /** Whether the shell fills in part of the authority of `rest`, which is followed by `tail`. */
 function isPartial(rest: string, tail: string): boolean {
-	if (rest.split(/[/?#]/)[0].includes("$")) return true;
+	if (authorityOf(rest).includes("$")) return true;
 	return !/[/?#]/.test(rest) && FILLED_AFTER_RE.test(tail);
 }
 
@@ -624,17 +633,12 @@ function literalHost(piece: string): string {
 }
 
 /**
- * The hosts a partly readable authority names: what follows the last `@`, and each earlier piece the
- * shell fills in (it may end in a `/`, which makes that piece the host). A user name and password
- * with no `$` are not listed. `[""]` when no host is written.
+ * The host a partly readable authority names: what is written after the last `@`, `""` when that is
+ * no host. What comes before is a user name and password, never listed.
  */
-function partialHosts(rest: string): string[] {
-	const pieces = rest.split(/[/?#]/)[0].split("@");
-	const hosts = pieces
-		.filter((piece, i) => i === pieces.length - 1 || piece.includes("$"))
-		.map(literalHost)
-		.filter(Boolean);
-	return hosts.length ? hosts : [""];
+function partialHost(rest: string): string {
+	const authority = authorityOf(rest);
+	return literalHost(authority.slice(authority.lastIndexOf("@") + 1));
 }
 
 function collectStrings(value: unknown, out: string[], budget: { left: number }, depth = 0): void {
@@ -650,10 +654,13 @@ function collectStrings(value: unknown, out: string[], budget: { left: number },
 	}
 }
 
+/** At most this much of a call's strings is read for targets. */
+const ARGS_READ_MAX = 20_000;
+
 /** Every string in `args`, bounded. */
 function argStrings(args: unknown): string[] {
 	const strings: string[] = [];
-	collectStrings(args, strings, { left: 20_000 });
+	collectStrings(args, strings, { left: ARGS_READ_MAX });
 	return strings;
 }
 
@@ -711,7 +718,7 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 					? "git"
 					: "url";
 			if (host) add(kind, host.value, { unparsed: host.unparsed });
-			else for (const value of partialHosts(m[2])) add(kind, value, { partial: true });
+			else add(kind, partialHost(m[2]), { partial: true });
 		});
 		take(SCP_RE, (m) => add(/\.git\b/.test(m[0]) ? "git" : "host", m[1].toLowerCase()));
 		take(EMAIL_RE, (m) => add("email", m[0].toLowerCase()));
@@ -743,6 +750,27 @@ export function mentions(text: string, value: string, kind: TargetKind): boolean
 	const left = kind === "email" ? "(?<![\\w.+-])" : "(?<![\\w.@-])(?:www\\.)?";
 	const re = new RegExp(`${left}${esc(bare)}(?![\\w-]|\\.[\\w-])`, "i");
 	return re.test(text);
+}
+
+/** A leading `www.` is the same host. */
+const bareHost = (host: string) => host.replace(/^www\./, "");
+
+/**
+ * Whether `text` holds the host of `target`. In the agent frame a complete target written there
+ * counts too (`git@host:path`), which `mentions` does not see after an `@`; an e-mail address does
+ * not vouch for its domain. A text too long to be read whole is left to `mentions`.
+ */
+function holder(text: string, agent: boolean): (target: OutboundTarget) => boolean {
+	const hosts = new Set(
+		agent && text.length <= ARGS_READ_MAX
+			? extractTargets(text)
+					.filter((t) => t.kind !== "email" && !t.partial && !t.unparsed)
+					.map((t) => bareHost(t.value))
+			: []
+	);
+	return (t) =>
+		mentions(text, t.value, t.kind) ||
+		(t.kind !== "email" && !t.unparsed && hosts.has(bareHost(t.value)));
 }
 
 const KIND_WORD: Record<TargetKind, string> = {
@@ -780,6 +808,8 @@ export function buildTargets(
 	const textOf = (list: UserMessageInput[]) => list.map((m) => m.text).join("\n");
 	const userText = textOf(agent ? own.filter((m) => !m.pasted) : own);
 	const pastedText = agent ? textOf(own.filter((m) => m.pasted)) : "";
+	const inUserText = holder(userText, agent);
+	const inPastedText = holder(pastedText, agent);
 	const lines = targets.map((t) => {
 		if (t.partial && !t.value) return { first: true, line: "an address that could not be read" };
 		const word = t.partial
@@ -787,11 +817,11 @@ export function buildTargets(
 			: t.unparsed
 				? `unparsed target ${t.value}`
 				: `${KIND_WORD[t.kind]} ${t.value}`;
-		const inMessages = mentions(userText, t.value, t.kind);
+		const inMessages = inUserText(t);
 		if (inMessages && !t.partial) return { first: false, line: `${word}: in the user's messages` };
 		const idx = calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
 		const call = idx >= 0 ? `the output of call ${idx + 1} (${safeName(calls[idx].name)})` : "";
-		const pasted = mentions(pastedText, t.value, t.kind);
+		const pasted = inPastedText(t);
 		const found = pasted ? "only in text the user pasted" : "not in the user's messages";
 		let claim: string;
 		if (t.partial) claim = !inMessages && call ? `${found}; seen in ${call}` : "";

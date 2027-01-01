@@ -31,21 +31,24 @@ An address is **partly readable** when its authority (before the first `/`, `?` 
 the URL ends with none of those and a `$` or a backtick follows it (past quotes and backslashes): the shell
 fills that part in, and it may be anything, `@other.host/` included. Only the host written before the `$` is
 listed, without its port, as `target HOST (the rest of this address could not be read)`, or `an address that
-could not be read` when none is written. The authority is split at `@`: the last piece is listed, and each
-earlier one that holds a `$`; nothing after a `:` is printed. A loopback host written this way is listed too.
+could not be read` when none is written. Only what follows the last `@` is a host: what comes before is a user
+name and password, never listed. A `${...}` inside the authority is read through, so
+`https://u:${TOKEN}@host/x` names `host`. A loopback host written this way is listed too.
 A host found both whole and partly, in either reading, is partial, and a partial one is never said to be in
 the user's messages.
 
 The lines are read by the approval model, so they claim only what was checked. A whole target reads "in the
-user's messages" when it is there. In the chat frame the others read "not in the user's messages; first seen
+user's messages" when it is there; in the agent frame also when the user's typed text holds that host as a
+whole target of its own (`git@host:path`; not an e-mail address, and not in a text over 20,000 characters).
+In the chat frame the others read "not in the user's messages; first seen
 in the output of call N" or "... not seen in the output of any earlier call". In the agent frame only the
 newest calls are read: an output that holds the target gives "not in the user's messages; seen in the output
 of call N" ("only in text the user pasted" when it is there), and with none the line is just `target HOST`.
 A partial target gets the "seen in" words only when an output holds its host and the user's messages do not.
 Paths and command words are not checked, on purpose (they come from tool output in
 ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
-`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@`, so an scp-style remote
-the user typed (`git@host:path`) does not count as theirs. It can be avoided: a script the agent wrote
+`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@` (so in the chat frame an
+scp-style remote the user typed does not count as theirs). It can be avoided: a script the agent wrote
 first, a host the shell computes with no `scheme://` before it, an encoding, or a target the user did name; a
 host written without a scheme after `TCP:` or `@` may not be listed at all; and it checks the target, not the
 payload.

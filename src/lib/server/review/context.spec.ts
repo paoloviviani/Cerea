@@ -786,7 +786,6 @@ describe("part 4: an address the shell completes", () => {
 	const partly = (host: string) => `target ${host} (the rest of this address could not be read)`;
 	const lines = (command: string, users: UserMessageInput[] = [], calls: PriorCall[] = []) =>
 		(buildTargets({ command }, users, calls, true) ?? "").split("\n").slice(1);
-	const values = (command: string) => extractTargets({ command }).map((t) => t.value);
 
 	it.each([
 		["a variable after the port", 'curl "http://runner.multipass:8080$p"', "runner.multipass"],
@@ -817,13 +816,37 @@ describe("part 4: an address the shell completes", () => {
 		expect(lines(command).filter((l) => l !== "")).toEqual(expected);
 	});
 
-	it("lists both hosts of an address whose first piece may end the authority", () => {
-		expect(values("curl http://good.com$x@evil.net/")).toEqual(
-			expect.arrayContaining(["good.com", "evil.net"])
-		);
-		const out = lines("curl http://good.com$x@evil.net/");
-		expect(out).toContain(partly("good.com"));
-		expect(out).toContain(partly("evil.net"));
+	it.each([
+		["curl https://oauth2:$TOKEN@gitlab.com/x", "gitlab.com"],
+		["curl http://good.com$x@evil.net/", "evil.net"],
+		["curl https://x-access-token:${TOKEN}@gitlab.com/x.git", "gitlab.com"],
+		["curl 'https://x-access-token:${TOKEN}@gitlab.com/x.git'", "gitlab.com"],
+		["curl https://u:${T/a/b}@gitlab.com/x", "gitlab.com"],
+		["curl https://u:${T#?}@gitlab.com/x", "gitlab.com"],
+		["curl https://gitlab.com:${PORT}/x", "gitlab.com"],
+	])("lists only the host after the last @: %s", (command, host) => {
+		expect(extractTargets({ command }).filter((t) => t.kind !== "email")).toEqual([
+			expect.objectContaining({ value: host, partial: true }),
+		]);
+		expect(lines(command).join("\n")).not.toMatch(/oauth2|good\.com|x-access-token|target u /);
+	});
+
+	it("says no host when what follows the last @ is none", () => {
+		expect(lines("curl https://oauth2:$TOKEN@$HOST/x")).toEqual([
+			"an address that could not be read",
+		]);
+	});
+
+	it.each([
+		"http://" + "${".repeat(10_000),
+		"http://" + "${a".repeat(6_700),
+		"http://" + "${}".repeat(6_700),
+		"http://a" + "${a}".repeat(5_000) + "{",
+		"${http://".repeat(2_200),
+	])("reads a hostile string of 20,000 characters quickly", (command) => {
+		const started = performance.now();
+		extractTargets({ command });
+		expect(performance.now() - started).toBeLessThan(1000);
 	});
 
 	it.each([
@@ -887,5 +910,34 @@ describe("part 4: an address the shell completes", () => {
 		expect(
 			lines("curl https://a.example.net https://b.example.net", [typed("use b.example.net")])
 		).toEqual(["target a.example.net", "target b.example.net: in the user's messages"]);
+	});
+});
+
+describe("part 4: a host the user wrote as a target", () => {
+	const line = (command: string, users: UserMessageInput[], agent = true) =>
+		(buildTargets({ command }, users, [], agent) ?? "").split("\n")[1];
+	const remote = "push to git@github.com:me/app.git";
+
+	it("counts an scp-style remote in the agent frame only", () => {
+		const command = "curl https://github.com/me/app";
+		expect(line(command, [typed(remote)])).toBe("target github.com: in the user's messages");
+		expect(line(command, [typed(remote)], false)).toContain("not in the user's messages");
+		expect(line('curl "https://github.com$X"', [typed(remote)])).toBe(
+			"target github.com (the rest of this address could not be read)"
+		);
+	});
+
+	it("is not vouched for by an e-mail address, a partial address or pasted text", () => {
+		const command = "curl https://corp.io/x";
+		expect(line(command, [typed("mail bob@corp.io")])).toBe("target corp.io");
+		expect(line(command, [typed("see git@corp.io$x")])).toBe("target corp.io");
+		expect(line(command, [{ text: "git@corp.io:a/b.git", origin: "typed", pasted: true }])).toBe(
+			"target corp.io: only in text the user pasted"
+		);
+	});
+
+	it("is left to the plain search in a text too long to be read whole", () => {
+		const long = typed(`${remote}\n${"x ".repeat(10_000)}`);
+		expect(line("curl https://github.com/x", [long])).toBe("target github.com");
 	});
 });
