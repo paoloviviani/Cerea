@@ -97,8 +97,9 @@ none of them is on the computer (`--with-opencode` installs it regardless), and 
 `run` starts every agent it finds (opencode, Mistral Vibe, goose) under its own config and
 approval rules, and the panel offers them all; PROTOCOL.md "Several agents" has the rules.
 In short: a program of yours is used only if it is that agent and recent enough, and is
-never updated; one that is only found keeps its sessions and saved approvals apart from
-yours (your opencode sign-ins there do not apply: it uses the gateway); one that keeps
+never updated; each runs on Cerea's settings (your opencode sign-ins do not apply there: it
+uses the gateway) or, where models outside Pystino are allowed, on your own, and keeps its
+sessions in your own store either way; one that keeps
 stopping or cannot list its sessions is reported rather than silently left out. With no
 agent at all, galopin keeps looking while it serves the connectors. `run --backend`,
 `--acp-command`, `--opencode-bin` or `--no-shim`, and running in a container, mean one

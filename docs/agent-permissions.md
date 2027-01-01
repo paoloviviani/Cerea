@@ -9,6 +9,11 @@ Every session has one permission step, chosen in the message box: **Plan**, **As
 **Allow**. It covers the whole session, its subagents included, until you change it, and the next
 tool call follows it, even in the middle of a turn. The selector shows what the computer reports.
 
+An agent on [your own settings](agent-engines.md#cereas-settings-or-your-own) is different: your
+settings decide when it asks, and only what it does ask follows the step. galopin still refuses a
+local deny and its own files among those calls. **Plan** holds for opencode and is not offered for
+goose and Mistral Vibe.
+
 | Step      | In short                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------ |
 | **Plan**  | The agent reads and plans. Anything that would change something is refused                                   |

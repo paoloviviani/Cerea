@@ -7,8 +7,8 @@
 
 A computer can run several agents. galopin finds opencode, Mistral Vibe and goose,
 starts each one it finds, and offers them all: you pick one when you start a
-session. One of them is the **default**. All of them use your gateway and follow
-the same permission rules. You can also use Claude Code with your own
+session. One of them is the **default**. They use your gateway and follow the
+same permission rules, unless an agent is on [your own settings](#cereas-settings-or-your-own). You can also use Claude Code with your own
 subscription.
 
 |                    | opencode        | goose            | Mistral Vibe                          | Claude Code (your subscription) |
@@ -50,12 +50,53 @@ and [schedules](schedules.md) can each name another one.
 A computer in a container and a cloud environment run opencode only. This needs
 an up-to-date galopin: an older one runs the single agent it was paired with.
 
+## Cerea's settings or your own
+
+Each agent runs on one of two:
+
+- **Cerea's settings**: your gateway's models, and galopin makes the agent ask as
+  the session's permission step says.
+- **Your own settings**: the agent as you run it in a terminal, with its models,
+  accounts, rules, connectors and skills. It asks only when your settings say so,
+  so it may edit files and run commands without asking. galopin writes nothing
+  into your settings. **Plan** still holds for opencode; it is not offered for
+  goose and Mistral Vibe, whose own "always allow" would get past it.
+
+Your own settings need a computer paired with **Force Pystino models** off, and
+an administrator who allows models outside Pystino. There, an agent found for the
+first time starts on your own settings; the others keep Cerea's. Change it from
+the agent's **⋯** menu on the **Computers** page. If the administrator turns
+outside models off, every agent goes back to Cerea's settings at once, and a
+running turn is stopped.
+
+## Sessions and your terminal
+
+An agent keeps its sessions in its own usual place, so a session started in a
+terminal is listed in Cerea when its folder is one of the computer's workspaces,
+and the other way round. Sessions an older galopin kept apart are copied there
+once; the old copy is kept, renamed with `.carried`.
+
+**Work in one place at a time.** If a session seems to be in use in a terminal,
+Cerea says so before it sends. For opencode and goose you can continue anyway;
+goose can then lose one of the two answers. Vibe locks an open session: close it
+in the terminal first. Cerea lets go of a Vibe session a minute after its last
+use.
+
+## Cerea's tools in a terminal
+
+**Add Cerea's tools**, in an agent's **⋯** menu, adds one entry, `cerea`, to the
+agent's own settings. Started in a terminal, the agent then has the computer's
+connectors and your Cerea connectors, while `galopin run` or the service runs.
+The agent calls them under its own rules, not Plan, Ask or Allow. A file it wants
+to show you, it names by its path. **Remove Cerea's tools** takes the entry out.
+An entry of that name that galopin did not write is left alone.
+
 ## opencode
 
 **Needs:** opencode 2 (tested with 2.6.0; see
 [installing](galopin.md#installing)).
 
-galopin writes its own `opencode.json` for the gateway, so your
+On Cerea's settings, galopin writes its own `opencode.json` for the gateway, so your
 `~/.config/opencode` is left alone, though your global config still applies. Only
 your gateway's models are offered. `--allow-opencode-provider` keeps opencode's own
 providers and offers their models too, including opencode's free models.
@@ -99,8 +140,8 @@ sessions, move it out of those folders.
 
 **Needs:** the pinned release (the installer's `-s -- --engine goose`).
 
-goose runs with galopin's own configuration, never your `~/.config/goose`, using
-your gateway's models. Keyring and telemetry are off, and your shell's provider
+On Cerea's settings, goose runs with galopin's own configuration, never your
+`~/.config/goose`, using your gateway's models. Keyring and telemetry are off, and your shell's provider
 keys are not passed to it.
 
 **What works:** approvals, changes, history, model choice, connectors, the task
@@ -111,9 +152,9 @@ goes when the turn ends). The context meter updates after a `/compact` at the
 next turn.
 
 Sessions go into your normal goose store, so goose Desktop and the editor
-extension show them. **Drive a session from one place at a time:** a turn you run
-in goose Desktop skips Cerea's rules and approval model log. Sessions cannot read your own
-goose settings.
+extension show them. A turn you run in goose Desktop skips Cerea's rules and
+approval model log. On Cerea's settings, sessions cannot read your own goose
+settings.
 
 ## Your own goose
 
@@ -133,6 +174,8 @@ Unless you pass `--no-connectors`, it also adds a **Cerea connectors** extension
 the computer's own connectors, and those in **Resources → Connectors for agents** while **Apps on my computers may use these connectors too** is
 on. goose approves these calls itself; Plan, Ask and Allow do not apply. Each is
 recorded in the approval model log.
+**Add Cerea's tools** on goose ([above](#cereas-tools-in-a-terminal)) adds the same
+extension without the provider.
 
 For a goose in a terminal that needs nothing running, use
 [`galopin launch goose`](galopin.md#galopin-launch).
@@ -143,7 +186,8 @@ For a goose in a terminal that needs nothing running, use
 installer's `-s -- --engine vibe`). Every package is checked against a hash.
 Mistral Vibe can't be installed on Intel Macs: a package it needs has no ready-made build for them.
 
-Vibe runs with its own home, never your `~/.vibe`, on your gateway's chat models.
+On Cerea's settings, Vibe runs with its own home, never your `~/.vibe`, on your
+gateway's chat models.
 Choose a model with a context window of at least 40,000 tokens: Vibe can't work with less, and a
 long session on a smaller model can end with an error from the provider.
 Telemetry, update checks and Vibe's own connectors are off.
@@ -159,7 +203,7 @@ retry, which list the files to be restored first), **Fork from here**, and subag
 - A message you send mid-turn waits; **Stop** drops what waits.
 - Rollback is final: there is no `/redo`.
 - A subagent shows its task and, if Vibe reports it, its answer, but no timeline.
-- Sessions live apart from your own Vibe's.
+- Sessions are the ones your own Vibe lists.
 
 Vibe sessions see the skills in your `~/.agents/skills/`, `~/.claude/skills/` and `~/.vibe/skills/`
 (or `skills/` in your `VIBE_HOME`). For a name used twice, `~/.agents/skills/` wins. A repository's
