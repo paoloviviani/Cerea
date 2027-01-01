@@ -108,7 +108,7 @@ describe("reads answered by an index alone", () => {
 
 describe("with no sub-chats", () => {
 	const without = <T extends object>(filter: T) => {
-		const rest: Record<string, unknown> = { ...filter };
+		const rest = { ...filter } as Record<string, unknown>;
 		delete rest.parentConversationId;
 		return rest as T;
 	};
