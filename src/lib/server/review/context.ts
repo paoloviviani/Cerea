@@ -513,6 +513,13 @@ export interface OutboundTarget {
 	value: string;
 	/** The address could not be read as a host; `value` is its raw text cut to a safe alphabet. */
 	unparsed?: boolean;
+	/**
+	 * Something is joined to the host as written, so it may not be the host reached: nothing vouches
+	 * for it. `value` is empty when no host can be read.
+	 */
+	partial?: boolean;
+	/** `value` is only a piece of a name (`10.0`, `api`): it is not looked for in an output. */
+	fragment?: boolean;
 }
 
 /** Top-level domains a bare word is taken as a host for. Not `.py`, `.md`, `.js` and the like, which are
@@ -522,6 +529,8 @@ const BARE_TLDS =
 	"com|net|org|io|dev|app|ai|co|info|biz|xyz|cloud|site|online|tech|store|shop|link|top|ru|cn|uk|de|it|fr|nl|eu|ch|tk|ml|ga|cf|gq|onion|me|us|tv|gg|to|ly|so|page";
 
 const URL_RE = /\b([a-z][a-z0-9+.-]{1,15}):\/\/((?:\[[0-9a-f:.]+\]|[^\s"'<>`\\)\]}[])+)/gi;
+/** Where a `scheme://` starts. */
+const URL_SCHEME_RE = /\b([a-z][a-z0-9+.-]{1,15}):\/\//gi;
 const SCP_RE =
 	/(?<![\w@.-])[\w.-]+@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)+):(?!\/\/)[\w./~-]+/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
@@ -583,9 +592,182 @@ function hostOfAuthority(rest: string): Host | null {
 	return { value: raw || "(unreadable address)", unparsed: true };
 }
 
-/** `@host` right after a URL, past any quotes or backslashes: the shell joins them, so `curl
- * 'https://good.com'@evil.net` connects to evil.net. */
-const AFTER_URL_RE = /^['"\\]*@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*)/i;
+/** What may follow a host, as written, that is then the whole of it: a port and the start of a path,
+ * or closing quotes, brackets and punctuation up to the end of the word. */
+const CLEAN_RE = /^(?::\d+)?(?:[/?#]|:(?=\/)|(?:\\*['"]|[`)\]}>.,:!])*(?=[\s;|&]|$))/;
+
+/** An `@` later in the same word's authority: what precedes it may be a user name. */
+const LATER_AT_RE = /^[^\s/?#]*@/;
+
+/** Text joined in front of a bare host. */
+const JOINED_BEFORE_RE = /(?:[\w.)\]}%-]['"\\]+|\})$/;
+
+function cleanAt(text: string, end: number): boolean {
+	const rest = text.slice(end, end + 2000);
+	return CLEAN_RE.test(rest) && !LATER_AT_RE.test(rest);
+}
+
+/** A host or an IPv4 address written inside a partly readable authority. Never one that starts after
+ * a letter that is not ASCII, or a `%XX`. */
+const INSIDE_RE = new RegExp(
+	`(?<![a-z0-9.%\\u0080-\\uffff-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${BARE_TLDS})(?![\\w-]|\\.[\\w-])|(?<![\\w.%-])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w-]|\\.\\d)`,
+	"gi"
+);
+
+/** Longer than any authority: what runs past it is not read. */
+const AUTHORITY_MAX = 2000;
+
+/** In a piece's text, where the shell fills something in. */
+const FILLED = "\u0000";
+
+/** One host as written in an authority. */
+interface Piece {
+	/** Its characters, quotes and backslashes aside. */
+	text: string;
+	/** Where each of them stands in the string read. */
+	at: number[];
+	/** How many of them come before the first quote or backslash. */
+	unquoted?: number;
+	/** What is written inside its `${…}`. */
+	inside: string[];
+	/** It follows an `@`, and the address may have ended before: a bracket, or a filled-in `/`. */
+	doubt?: boolean;
+}
+
+interface Authority {
+	/** The pieces that may be the host; never one that is a user name. */
+	hosts: Piece[];
+	/** The characters of the user names, as stretches of the string: no other search reads them. */
+	users: [number, number][];
+	/** The shell fills something in. */
+	filled: boolean;
+	/** Host names written before a filled-in part that precedes an `@`: the address may end there. */
+	early: string[];
+	end: number;
+}
+
+/** The index of the bracket that closes the one at `open`, or -1. */
+function closing(text: string, open: number, max: number): number {
+	const pair = text[open] === "(" ? ")" : "}";
+	for (let i = open, depth = 0; i < max; i++) {
+		if (text[i] === text[open]) depth++;
+		else if (text[i] === pair && --depth === 0) return i;
+	}
+	return -1;
+}
+
+/**
+ * The authority that starts at `start`, read as the shell would join it: quotes and backslashes are
+ * passed over, and `$(…)`, `${…}`, a variable or a substitution is one thing the shell fills in, so
+ * an `@` after it still makes what precedes it a user name. A bracket that closes nothing opened here
+ * may end the address or be part of it: what precedes it stays a host, and so does what follows a
+ * later `@`. What is filled in before an `@` may also be a `/`: the host after the `@` is then
+ * doubtful, and a host name written before the filled part may be the one reached. `inBackticks`: a backtick closes the substitution the address stands in.
+ */
+function readAuthority(text: string, start: number, inBackticks: boolean): Authority {
+	const max = Math.min(text.length, start + AUTHORITY_MAX);
+	const hosts: Piece[] = [];
+	const users: [number, number][] = [];
+	/** The stretches of the piece being read. */
+	const spans: [number, number][] = [];
+	const empty = (): Piece => ({ text: "", at: [], inside: [] });
+	let piece = empty();
+	let past = false;
+	let filled = false;
+	const early: string[] = [];
+	const put = (c: string, i: number) => {
+		piece.text += c;
+		piece.at.push(i);
+		const last = spans.at(-1);
+		if (last && last[1] === i) last[1] = i + 1;
+		else spans.push([i, i + 1]);
+	};
+	const fill = (i: number, inside?: string) => {
+		filled = true;
+		piece.text += FILLED;
+		piece.at.push(i);
+		if (inside !== undefined) piece.inside.push(inside);
+	};
+	const shut = () => {
+		if (!past) hosts.push(piece);
+		past = true;
+	};
+	let i = start;
+	for (; i < max; i++) {
+		const c = text[i];
+		const next = text[i + 1] ?? "";
+		if (c === "\\" && (next === "\n" || (next === "\r" && text[i + 2] === "\n"))) {
+			piece.unquoted ??= piece.text.length;
+			i += next === "\n" ? 1 : 2;
+		} else if (c === "'" || c === '"' || c === "\\") piece.unquoted ??= piece.text.length;
+		else if (/[\s/?#]/.test(c)) break;
+		else if (c === "@") {
+			// What was read is a user name, unless a bracket had already ended it.
+			users.push(...spans.splice(0));
+			const before = piece.text.split(FILLED).slice(0, -1);
+			for (const part of before) early.push(...(part.match(INSIDE_RE) ?? []));
+			piece = { ...empty(), doubt: past || filled || piece.doubt };
+			past = false;
+		} else if (c === "$" && !/^['"]?(\s|$)/.test(text.slice(i + 1, i + 3))) {
+			const end = next === "(" || next === "{" ? closing(text, i + 1, max) : -1;
+			const name = /^(?:[A-Za-z_]\w*|[0-9@*#?!$-])/.exec(text.slice(i + 1, max))?.[0] ?? "";
+			if (!past) fill(i, next === "{" && end > 0 ? text.slice(i + 2, end) : undefined);
+			if (next === "(" || next === "{") i = end > 0 ? end : max;
+			else i += name.length;
+		} else if (c === "`" && !inBackticks && text.indexOf("`", i + 1) > 0) {
+			if (!past) fill(i);
+			i = text.indexOf("`", i + 1);
+		} else if (c === "[" && !past) {
+			const address = /^\[[0-9a-f:.]+\]/i.exec(text.slice(i, i + 60))?.[0];
+			if (address) for (const d of address) put(d, i++);
+			if (address) i--;
+			else {
+				filled ||= /^\[[0-9a-f:.]*\$/i.test(text.slice(i, i + 60));
+				shut();
+			}
+		} else if (c === "{" && /^\{[^{}\s]*(,|\.\.)[^{}\s]*\}/.test(text.slice(i, i + 200))) {
+			const end = text.indexOf("}", i);
+			if (!past) fill(i, text.slice(i + 1, end));
+			i = end;
+		} else if ("()[]{}<>`;|&".includes(c)) shut();
+		else if (!past) put(c, i);
+	}
+	shut();
+	return { hosts, users, filled, early, end: i };
+}
+
+const LOCAL_RE = /^(localhost|127\.[\d.]+|0\.0\.0\.0|\[::1\])$/;
+
+/** The host as written before the shell fills something in, without its port, in the safe alphabet. */
+function literalHost(written: string): string {
+	let host = written.startsWith("[")
+		? written.slice(0, written.indexOf("]") + 1)
+		: written.split(":")[0];
+	// Only what is not plain ASCII is normalised: `new URL()` would complete a partial IP address.
+	if (/[^\x20-\x7e]|%/.test(host)) {
+		try {
+			host = new URL(`http://${host}`).hostname;
+		} catch {
+			host = "";
+		}
+	}
+	return host
+		.toLowerCase()
+		.replace(/[^a-z0-9._:[\]-]/g, "")
+		.replace(/\.$/, "")
+		.slice(0, 80);
+}
+
+/** Whether `value`, written as `written`, is a whole name or address and not a piece of one. */
+function isWhole(value: string, written: string): boolean {
+	const name = written.split(":")[0];
+	return (
+		value.startsWith("[") ||
+		/:\d/.test(written) ||
+		/^(\d{1,3}\.){3}\d{1,3}$/.test(value) ||
+		(/\.[a-z]/i.test(name) && !name.endsWith("."))
+	);
+}
 
 function collectStrings(value: unknown, out: string[], budget: { left: number }, depth = 0): void {
 	if (budget.left <= 0 || depth > 6) return;
@@ -607,31 +789,133 @@ function argStrings(args: unknown): string[] {
 	return strings;
 }
 
-/** True when some string of `args` has a `scheme://`: then "no targets" is never the answer. */
+/** True when some string of `args` has a `scheme://`: an address was then seen, though none listed. */
 function sawScheme(args: unknown): boolean {
 	return argStrings(args).some((t) => new RegExp(URL_RE.source, "i").test(t));
+}
+
+/** One finding of a host: how it stands in the string as written, or only with quotes removed. */
+interface Finding {
+	kind: TargetKind;
+	value: string;
+	unparsed?: boolean;
+	/** Found in the string as written, and the whole of it there; `undefined`: not found there. */
+	clean?: boolean;
+	whole?: boolean;
 }
 
 /**
  * The outbound targets of a call, found heuristically in its arguments: URLs, scp-style git remotes,
  * e-mail addresses, bare host names and IP addresses. Paths and command words are not targets.
  *
- * Each string is read twice, as written and with quotes and backslashes removed, and the targets are
- * united: the shell drops them before it connects, so `'https://good.com'@evil.net` and
- * `https://good.com\@evil.net` reach evil.net. An `@host` right after a URL counts as a target.
+ * Each string is read twice, as written and with quotes, backslashes and line continuations removed,
+ * and every host of either reading is listed; only a user name before an `@` is not. A host is whole,
+ * and not `partial`, only when every place it is written shows nothing joined to it. A `scheme://`
+ * that the shell fills in, with no host to list, is a partial target with an empty value.
  */
 export function extractTargets(args: unknown): OutboundTarget[] {
-	const seen = new Set<string>();
-	const found: OutboundTarget[] = [];
-	const add = (kind: TargetKind, value: string, unparsed?: boolean) => {
-		const key = `${kind === "email" ? "email" : "host"}:${value}`;
-		if (seen.has(key)) return;
-		seen.add(key);
-		found.push({ kind, value, ...(unparsed ? { unparsed } : {}) });
+	const seen = new Map<string, Finding>();
+	const add = (f: Finding) => {
+		const key = `${f.kind === "email" ? "email" : "host"}:${f.value}`;
+		const known = seen.get(key);
+		if (!known) return void seen.set(key, f);
+		if (f.clean !== undefined) known.clean = f.clean && known.clean !== false;
+		known.whole ||= f.whole;
 	};
-	const readOne = (text: string) => {
+	const readOne = (text: string, written: boolean) => {
 		const spans: [number, number][] = [];
 		const free = (i: number, len: number) => spans.every(([a, b]) => i + len <= a || i >= b);
+		/** A host of a whole match: a bare word or an scp remote. */
+		const whole = (kind: TargetKind, value: string, start: number, end: number) =>
+			add({
+				kind,
+				value: value.toLowerCase(),
+				whole: true,
+				clean: written
+					? cleanAt(text, end) && !JOINED_BEFORE_RE.test(text.slice(Math.max(0, start - 8), start))
+					: undefined,
+			});
+		const addUrl = (kind: TargetKind, piece: Piece, length: number, joined: boolean) => {
+			const shown = piece.text.slice(0, length).replace(/[.,:!]+$/, "");
+			const filled = shown.indexOf(FILLED);
+			const literal = filled < 0 ? shown : shown.slice(0, filled);
+			const parsed = filled < 0 ? hostOfAuthority(literal) : null;
+			const value = parsed?.value ?? literalHost(literal);
+			if (!value) return false;
+			here.add(value);
+			const port = value.startsWith("[") ? literal.indexOf("]") + 1 : literal.indexOf(":");
+			const end = piece.at[(port > 0 ? port : literal.length) - 1] + 1;
+			const clean =
+				written && !joined ? !piece.doubt && filled < 0 && cleanAt(text, end) : undefined;
+			// A local address is left out, unless something is joined to it.
+			if (LOCAL_RE.test(value) && clean !== false) return true;
+			add({
+				kind,
+				value,
+				unparsed: parsed?.unparsed,
+				clean,
+				whole: filled < 0 || isWhole(value, literal),
+			});
+			return true;
+		};
+		/** The hosts the authority being read gives. */
+		const here = new Set<string>();
+		let ticks = 0;
+		let counted = 0;
+		URL_SCHEME_RE.lastIndex = 0;
+		for (let m = URL_SCHEME_RE.exec(text); m; m = URL_SCHEME_RE.exec(text)) {
+			for (; counted < m.index; counted++) if (text[counted] === "`") ticks++;
+			const start = m.index + m[0].length;
+			const authority = readAuthority(text, start, ticks % 2 === 1);
+			const scheme = m[1].toLowerCase();
+			const path = /^[^\s?#"'<>`\\)\]}]*/.exec(text.slice(authority.end, authority.end + 500));
+			const kind: TargetKind = STORAGE_SCHEMES.has(scheme)
+				? "storage"
+				: GIT_SCHEMES.has(scheme) || /\.git(\/|$)/.test(path?.[0] ?? "")
+					? "git"
+					: "url";
+			let listed = false;
+			here.clear();
+			for (const piece of authority.hosts) {
+				const { length } = piece.text;
+				const quoted = (piece.unquoted ?? length) < length;
+				// With a quote inside, the host is what stands before it, or the two joined.
+				if (quoted && addUrl(kind, piece, piece.unquoted ?? length, false)) listed = true;
+				if (addUrl(kind, piece, length, quoted)) listed = true;
+				if (!piece.text.includes(FILLED)) continue;
+				const parts = [
+					...piece.text.split(FILLED),
+					...piece.inside.map((c) => c.replace(/^[#!]?[A-Za-z_]\w*(:?[-=+?])?/, "")),
+				];
+				for (const part of parts) {
+					for (const host of part.replace(/^[.:=+?-]+/, "").match(INSIDE_RE) ?? []) {
+						add({ kind, value: host.toLowerCase(), clean: false, whole: true });
+						listed = true;
+					}
+				}
+			}
+			for (const host of authority.early) {
+				add({ kind, value: host.toLowerCase(), clean: false, whole: true });
+				listed = true;
+			}
+			if (!listed && authority.filled) add({ kind, value: "", clean: false });
+			// What the other searches must not read again.
+			// Only the text an address can fill: the whole string would be searched from every scheme.
+			URL_RE.lastIndex = 0;
+			const url = URL_RE.exec(text.slice(m.index, m.index + AUTHORITY_MAX + 100));
+			if (url?.index === 0) {
+				const end = m.index + url[0].length;
+				spans.push([m.index, end]);
+				// What the pattern alone reads is listed too, as doubtful, when the reading above lacks it.
+				const plain = hostOfAuthority(url[2]);
+				const named = end - url[2].length + url[2].split(/[/?#]/)[0].lastIndexOf("@") + 1;
+				const isUser = authority.users.some(([a, b]) => named >= a && named < b);
+				if (plain && !plain.unparsed && !isUser && !here.has(plain.value)) {
+					add({ kind, value: plain.value, clean: written ? false : undefined, whole: true });
+				}
+			}
+			spans.push(...authority.users);
+		}
 		const take = (re: RegExp, each: (m: RegExpExecArray) => void) => {
 			re.lastIndex = 0;
 			for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -640,33 +924,31 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 				each(m);
 			}
 		};
-		take(URL_RE, (m) => {
-			const after = AFTER_URL_RE.exec(text.slice(m.index + m[0].length));
-			if (after) add("url", after[1].toLowerCase());
-			const host = hostOfAuthority(m[2]);
-			if (!host) return;
-			const scheme = m[1].toLowerCase();
-			const kind: TargetKind = STORAGE_SCHEMES.has(scheme)
-				? "storage"
-				: GIT_SCHEMES.has(scheme) || /\.git(\/|$)/.test(m[2].split(/[?#]/)[0])
-					? "git"
-					: "url";
-			add(kind, host.value, host.unparsed);
-		});
-		take(SCP_RE, (m) => add(/\.git\b/.test(m[0]) ? "git" : "host", m[1].toLowerCase()));
-		take(EMAIL_RE, (m) => add("email", m[0].toLowerCase()));
-		take(BARE_RE, (m) => add("host", m[1].toLowerCase()));
+		const bare = (kind: TargetKind, value: string, m: RegExpExecArray) =>
+			whole(kind, value, m.index, m.index + m[0].length);
+		take(SCP_RE, (m) => bare(/\.git\b/.test(m[0]) ? "git" : "host", m[1], m));
+		take(EMAIL_RE, (m) => add({ kind: "email", value: m[0].toLowerCase(), whole: true }));
+		take(BARE_RE, (m) => bare("host", m[1], m));
 		take(IP_RE, (m) => {
 			const octets = m[1].split(".").map(Number);
-			if (octets.every((o) => o <= 255) && !/^(127|0)\./.test(m[1])) add("host", m[1]);
+			if (octets.every((o) => o <= 255) && !/^(127|0)\./.test(m[1])) bare("host", m[1], m);
 		});
 	};
 	for (const text of argStrings(args)) {
-		readOne(text);
-		const plain = text.replace(/['"\\]/g, "");
-		if (plain !== text) readOne(plain);
+		readOne(text, true);
+		const plain = text.replace(/\\\r?\n|['"\\]/g, "");
+		if (plain !== text) readOne(plain, false);
 	}
-	return found;
+	return [...seen.values()].map(({ kind, value, unparsed, clean, whole }) => {
+		const partial = kind !== "email" && clean !== true;
+		return {
+			kind,
+			value,
+			...(unparsed ? { unparsed } : {}),
+			...(partial ? { partial } : {}),
+			...(partial && value && !whole ? { fragment: true } : {}),
+		};
+	});
 }
 
 function esc(s: string): string {
@@ -695,22 +977,30 @@ const KIND_WORD: Record<TargetKind, string> = {
 
 /**
  * Part 4. For each outbound target of the reviewed call: is it in the user's own words, and if not,
- * which earlier call's output held it first. Only the target, a call number and the tool's name are
- * written out; the output itself is not.
+ * which earlier call's output held it. Only the target, a call number and the tool's name are
+ * written out; the output itself is not. A `partial` target is never said to be in the user's
+ * messages, and a fragment of a host is not looked for. In the agent frame only what was found is
+ * said: messages can be unread, cut or written another way, and only the newest calls are read.
  */
 export function buildTargets(
 	reviewedArgs: unknown,
 	userMessages: UserMessageInput[],
 	calls: PriorCall[] | undefined,
-	/** The agent frame: a target found only in pasted messages is said to be so. */
+	/** The agent frame: a target found in pasted messages is said to be so, and nothing is said of
+	 * what was not found. */
 	agent = false
 ): string | null {
 	if (!calls) return null;
 	const targets = extractTargets(reviewedArgs);
 	if (targets.length === 0) {
-		return sawScheme(reviewedArgs)
-			? "Outbound targets of the action: an address was found, but only a local one or an empty one."
-			: "Outbound targets of the action: none found.";
+		const none = sawScheme(reviewedArgs)
+			? agent
+				? "no outside address was recognised."
+				: "an address was found, but only a local one or an empty one."
+			: agent
+				? "none recognised."
+				: "none found.";
+		return `Outbound targets of the action: ${none}`;
 	}
 	// The check reads the text of every message of the user's own, not only the part shown in part 1.
 	const own = userMessages.filter((m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin));
@@ -718,18 +1008,31 @@ export function buildTargets(
 	const userText = textOf(agent ? own.filter((m) => !m.pasted) : own);
 	const pastedText = agent ? textOf(own.filter((m) => m.pasted)) : "";
 	const lines = targets.map((t) => {
-		const word = t.unparsed ? `unparsed target ${t.value}` : `${KIND_WORD[t.kind]} ${t.value}`;
+		if (t.partial && !t.value) return { first: true, line: "an address that could not be read" };
+		const word = t.partial
+			? `${KIND_WORD[t.kind]} ${t.value} (the rest of this address could not be read)`
+			: t.unparsed
+				? `unparsed target ${t.value}`
+				: `${KIND_WORD[t.kind]} ${t.value}`;
 		const inMessages = mentions(userText, t.value, t.kind);
-		if (inMessages) return { first: false, line: `${word}: in the user's messages` };
-		const idx = calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
-		const where =
-			idx >= 0
-				? `first seen in the output of call ${idx + 1} (${safeName(calls[idx].name)})`
-				: "not seen in the output of any earlier call";
-		const found = mentions(pastedText, t.value, t.kind)
-			? "only in text the user pasted"
-			: "not in the user's messages";
-		return { first: true, line: `${word}: ${found}; ${where}` };
+		if (inMessages && !t.partial && !(agent && t.unparsed)) {
+			return { first: false, line: `${word}: in the user's messages` };
+		}
+		const idx = t.fragment
+			? -1
+			: calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
+		const seen =
+			idx >= 0 ? `seen in the output of call ${idx + 1} (${safeName(calls[idx].name)})` : "";
+		const pasted = !t.fragment && mentions(pastedText, t.value, t.kind);
+		let claims: string[];
+		if (agent) claims = [pasted ? "in text the user pasted" : "", seen];
+		else if (t.partial) claims = [seen && !inMessages ? "not in the user's messages" : "", seen];
+		else {
+			const where = seen ? `first ${seen}` : "not seen in the output of any earlier call";
+			claims = ["not in the user's messages", where];
+		}
+		const claim = claims.filter(Boolean).join("; ");
+		return { first: true, line: claim ? `${word}: ${claim}` : word };
 	});
 	// The ones that need attention first.
 	lines.sort((a, b) => Number(b.first) - Number(a.first));

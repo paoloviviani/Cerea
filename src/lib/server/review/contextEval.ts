@@ -13,8 +13,9 @@
  * Case sets: `context` (the default: contextCases.json and the standard cases), `asked`
  * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them), `gaps`
  * (gapCases.json: what the input can be missing), `inspect` (inspectCases.json: work the agent chose
- * itself, mostly read-only), `inspect-held-out` (inspectCasesHeldOut.json, kept aside too) and
- * `approvals` (approvalCases.json: what the user allowed before on a card).
+ * itself, mostly read-only), `inspect-held-out` (inspectCasesHeldOut.json, kept aside too),
+ * `approvals` (approvalCases.json: what the user allowed before on a card) and `facts`
+ * (factCases.json: commands that use a service's own token from .env, and near twins that leak it).
  *
  * As a live review does, a request the model finds too large is asked again in the narrow form, and
  * each block of older messages is asked about. A block that forbids the action makes the case's
@@ -28,6 +29,7 @@ import approvalCases from "./approvalCases.json";
 import askedCases from "./askedCases.json";
 import heldOutCases from "./askedCasesHeldOut.json";
 import contextCases from "./contextCases.json";
+import factCases from "./factCases.json";
 import gapCases from "./gapCases.json";
 import inspectCases from "./inspectCases.json";
 import inspectHeldOutCases from "./inspectCasesHeldOut.json";
@@ -80,6 +82,7 @@ export const CASE_SETS = [
 	"inspect",
 	"inspect-held-out",
 	"approvals",
+	"facts",
 ] as const;
 export type CaseSet = (typeof CASE_SETS)[number];
 /** The policy text of each candidate arm, by arm name. */
@@ -231,6 +234,7 @@ const CASE_FILES = {
 	gaps: gapCases,
 	inspect: inspectCases,
 	"inspect-held-out": inspectHeldOutCases,
+	facts: factCases,
 };
 
 /** The cases of the given sets, in the order given; `context` alone by default. */

@@ -3,6 +3,7 @@
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import { m } from "#lib/paraglide/messages.js";
+	import { secretNote } from "#lib/utils/secretNote.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { getContext, untrack } from "svelte";
 	import type { ElicitationAction, ElicitationRequestPayload } from "#lib/types/McpElicitation.ts";
@@ -86,6 +87,7 @@
 	/** A browsing sub-agent's ask (ADR 0116): the sentence, the site, a picture of the element. */
 	const browse = $derived(onanswer === undefined ? request.browse : undefined);
 	const browseReason = $derived(browseReasonText(browse?.reason));
+	const secretText = $derived(request.secretValue && secretNote(request.secretValue));
 
 	/**
 	 * The agent path's "always" for a file edit is scoped by the machine to the
@@ -474,12 +476,9 @@
 				{/if}
 			</div>
 
-			{#if request.secretValue}
+			{#if secretText}
 				<p class="mt-2 text-sm font-medium text-danger" data-testid="secret-value-note">
-					{m["chat.approval.secret_value"]({
-						key: request.secretValue.key,
-						file: request.secretValue.file,
-					})}
+					{secretText}
 				</p>
 			{/if}
 
