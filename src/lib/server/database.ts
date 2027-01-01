@@ -698,9 +698,9 @@ export class Database {
 			)
 			.catch((e) => logger.error(e, "Error creating index for conversations by archivedAt"));
 		// The event stream of `/api/v3` reads the ids, titles, projects and archived dates of all of
-		// a user's conversations: this covers it, so no document, messages and all, is fetched. It
+		// a user's conversations: this covers it, so no document, messages and all, is fetched.
 		// `parentConversationId` is there so that the sub-chats can be left out in code: a filter on
-		// `null` would fetch the documents. It replaces the ones without `projectId` and without
+		// `null` would fetch the documents. This index replaces the ones without `projectId` and without
 		// `parentConversationId`, dropped only once this one is built.
 		conversations
 			.createIndex(
