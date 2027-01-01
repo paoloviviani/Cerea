@@ -260,6 +260,17 @@ describe("the list", () => {
 		expect(item.actions[1].help).toContain("Always allow this?");
 	});
 
+	it("notes that a file is named, not that the action contains its value", async () => {
+		const c = await computers.machine(owner);
+		waiting(c, [
+			permission(c.sessionId, "per1", { secretKey: "the file itself", secretFile: ".env" }),
+		]);
+		const [item] = await list(c);
+		expect(item.notes).toEqual([
+			"This mentions .env, which looks like the name of a file with secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where.",
+		]);
+	});
+
 	it("shows a Vibe command as text, with where it runs", async () => {
 		const c = await computers.machine(owner);
 		const acp = { kind: "execute", command: "rm -rf build", workdir: "/w" };

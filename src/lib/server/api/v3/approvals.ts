@@ -13,6 +13,7 @@ import { submitElicitationAnswer } from "#lib/server/mcp/elicitation.ts";
 import { queueApprovalResume } from "#lib/server/generation/roundJoin.ts";
 import { askedByLabel, browseReasonText, scheduleFactsOf } from "#lib/utils/approvalText.ts";
 import { CONFIRM_ALWAYS_TAGS, RISK_LABELS, summarizeApproval } from "#lib/utils/approvalSummary.ts";
+import { secretNote } from "#lib/utils/secretNote.ts";
 import { urlWarningsFor } from "#lib/utils/elicitationUrl.ts";
 import { isCatchAllLabel } from "#lib/utils/questionOptions.ts";
 import type {
@@ -165,14 +166,8 @@ export function approvalView({ row, title: conversationTitle }: OpenAsk) {
 		risks: [] as { id: string; label: string }[],
 		fields: [] as ReturnType<typeof fieldView>[],
 	};
-	if (request.secretValue) {
-		base.notes.push(
-			m["chat.approval.secret_value"]({
-				key: request.secretValue.key,
-				file: request.secretValue.file,
-			})
-		);
-	}
+	const secret = request.secretValue && secretNote(request.secretValue);
+	if (secret) base.notes.push(secret);
 	if (request.reviewNote) base.notes.push(request.reviewNote);
 
 	const browse = request.browse;

@@ -260,10 +260,7 @@
 									{/if}
 								</p>
 								<p class="mt-0.5 text-xs text-ink-faint">
-									{[
-										agent.version,
-										agent.state === "ready" ? m["code.agents.set_up_by_cerea"]() : undefined,
-									]
+									{[agent.version, agent.state === "ready" ? m["code.agents.rules"]() : undefined]
 										.filter(Boolean)
 										.join(" · ")}
 								</p>

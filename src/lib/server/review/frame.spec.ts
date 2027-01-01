@@ -125,7 +125,7 @@ describe("the frame with the run's context (ADR 0156)", () => {
 	const ctx = {
 		userWords: "[2026-12-18] Fix the tests",
 		requestsKnown: true,
-		targets: "Outbound targets of the action: none found.",
+		targets: "Outbound targets of the action: none recognised.",
 		agentDid: "Earlier calls of this run, oldest first:\n1. bash {} - ran ls",
 		modelPrompts: "Prompt written by the delegating agent (not the user): go",
 	};
@@ -342,13 +342,13 @@ describe("the machine's secret check (C73)", () => {
 
 	it("words galopin's three file keys as what was seen, not as a found value", () => {
 		expect(line("the file itself", ".env")).toBe(
-			"secret check: the command sends something off this computer and names a file that holds secrets (secret_file in the action)"
+			"secret check: the command has a word that looks like the name of a secrets file (secret_file in the action), and a word that names a network program, or an address"
 		);
 		expect(line("a word galopin cannot read", "")).toBe(
-			"secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; the command was not checked for secret values"
+			"secret check: the command has a word that names a network program, or an address, and a part the computer could not read; it was not checked for secret values"
 		);
 		expect(line("a folder that holds a secret file", ".env")).toBe(
-			"secret check: the command sends something off this computer and names a folder that holds a file with secrets (secret_file in the action)"
+			"secret check: the command names a folder with a file that can hold secrets (secret_file in the action), and has a word that names a network program, or an address"
 		);
 		expect(action("the file itself", ".env")).not.toHaveProperty("secret_key");
 		expect(action("a word galopin cannot read", "")).not.toHaveProperty("secret_file");
