@@ -14,7 +14,9 @@ func TestWhoseTurnWasCutShort(t *testing.T) {
 	l.started("ours", t.Logf)
 	l.started("done", t.Logf)
 	l.ended("done", t.Logf)
-	var again turnLog // after a restart
+	l.close()
+	l.ended("ours", t.Logf) // ends while its agent is stopped
+	var again turnLog       // after a restart
 	again.load(path, t.Logf)
 	for name, c := range map[string]struct {
 		id          string

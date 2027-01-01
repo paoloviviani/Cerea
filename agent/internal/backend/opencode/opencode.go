@@ -828,6 +828,7 @@ func (b *Backend) Stop() error {
 	if doneCh != nil {
 		<-doneCh
 	}
+	b.turns.Close()
 	b.stopTools()
 	return b.saveOverlay()
 }

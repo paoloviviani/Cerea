@@ -620,5 +620,7 @@ func (b *Backend) Stop() error {
 	if doneCh != nil {
 		<-doneCh
 	}
+	b.writes.Close()
+	b.turns.close()
 	return nil
 }

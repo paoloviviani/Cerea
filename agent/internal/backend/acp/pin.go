@@ -501,6 +501,13 @@ func (l *turnLog) ended(id string, logf func(string, ...any)) {
 	l.save(logf)
 }
 
+// close ends the keeping, as backend.Writes.Close.
+func (l *turnLog) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.path = ""
+}
+
 func (l *turnLog) save(logf func(string, ...any)) {
 	if l.path == "" {
 		return

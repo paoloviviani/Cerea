@@ -84,6 +84,14 @@ func (w *Writes) note(id string, running *bool) {
 	}
 }
 
+// Close ends the keeping: a turn that ends while its agent is stopped must not
+// write over the record the next one has read.
+func (w *Writes) Close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.path = ""
+}
+
 // At is when the session was last written, zero when nothing is held.
 func (w *Writes) At(id string) time.Time {
 	w.mu.Lock()
