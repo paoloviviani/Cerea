@@ -152,9 +152,6 @@ type Config struct {
 	// PinProvider is the agent's provider id every session is kept on ("": any);
 	// ModelProvider and Models then say which models are the gateway's.
 	PinProvider string
-	// SourceRefusal says why a delegation may not run the recipe or agent file a
-	// name stands for in a folder ("": it may). nil: none may.
-	SourceRefusal func(workspaceDir, name string) string
 	// Models, when set, is the engine's own model list, answered by Models while no
 	// session in the workspace (or any other) has reported one: the composer asks
 	// before a session exists. Only what this engine itself configured belongs here.

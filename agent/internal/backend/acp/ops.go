@@ -1143,6 +1143,12 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	if err != nil {
 		return cfg, false, err
 	}
+	if err := b.prepareLoad(context.WithoutCancel(ctx), workspaceDir, st, conn); err != nil {
+		return cfg, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return cfg, false, err
+	}
 	caller, timeout := ctx, rpcCallTimeout
 	if method == "session/load" {
 		ctx, timeout = context.WithoutCancel(ctx), loadTimeout
@@ -1212,9 +1218,6 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	var m map[string]any
 	if json.Unmarshal(raw, &m) == nil {
 		cfg = parseSessionConfig(m, b.cfg.ModelProvider)
-		st.mu.Lock()
-		st.subRecipes = subRecipeNames(m)
-		st.mu.Unlock()
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
 		caps := workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models}
 		if b.cfg.PinProvider != "" && cfg.providerID != b.cfg.PinProvider {

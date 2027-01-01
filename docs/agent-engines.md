@@ -165,15 +165,28 @@ extension show them. A turn you run in goose Desktop skips Cerea's rules and
 approval model log. On Cerea's settings, sessions cannot read your own goose
 settings.
 
-On Cerea's settings, a session started elsewhere uses the gateway's provider
-and one of Pystino's models when it runs from Cerea. goose may still ask the
-session's former provider for its list of models while it opens the session.
+Opening a session, also only to read it, starts the extensions saved in it,
+the programs of its connectors included.
+
+On Cerea's settings, a session started elsewhere, and the subagents in it, are
+put on the gateway's provider, one of Pystino's models and the asking mode
+before they are loaded. A session that cannot be is not opened, and says so.
+goose may still ask the session's former provider for its list of models while
+it opens the session. A command you had approved in the terminal, whose result
+was never saved, may run again as the session opens.
+
+A recipe can make goose run things without asking, so on Cerea's settings:
+
+- A session whose recipe, or a subagent's, checks its own work (`retry`) can be
+  read and not continued: continue it in the terminal. With a turn still waiting
+  there for an approval, it is not opened.
+- A session whose recipe brings extensions of its own that are programs is not
+  opened.
+
 goose's own delegation works for plain tasks. On Cerea's settings:
 
-- A delegation may name a recipe or an agent file when exactly one file on the
-  computer has that name. A recipe may set `temperature`, `max_turns` and the
-  model, and may not set a provider, extensions, retries or subrecipes, or be a
-  template (`{{ }}`, `{% %}`).
+- goose can hand work to a subagent with instructions, not with a recipe or an
+  agent file. On your own settings it can.
 - A delegation that names another provider is not run.
 - A subagent can be continued only in the session here that started it, until
   galopin restarts. One a terminal left unfinished continues on your gateway's

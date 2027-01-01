@@ -219,6 +219,9 @@ func (b *Backend) learnEntryIDs(ctx context.Context, workspaceDir string, st *se
 	if err != nil {
 		return err
 	}
+	if err := b.prepareLoad(context.WithoutCancel(ctx), workspaceDir, st, conn); err != nil {
+		return err
+	}
 	// No MCP endpoint: the agent ignores the servers of a session it holds. Not cancelled with
 	// the caller: a replay still arriving after this returns would be taken for new messages.
 	params := map[string]any{"sessionId": st.id, "cwd": workspaceDir, "mcpServers": []any{}}

@@ -231,13 +231,6 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		cfg.ModelProvider = gooseModelProvider(home)
 		cfg.Models = func() []backend.Model { return gooseConfiguredModels(home) }
 		cfg.PinProvider = m.Wiring.ProviderID
-		cfg.SourceRefusal = func(workspaceDir, name string) string {
-			userHome, err := os.UserHomeDir()
-			if err != nil {
-				return "this computer's home folder is not known."
-			}
-			return gooseSourceRefusal(filepath.Join(home, "config"), userHome, workspaceDir, name)
-		}
 	case "vibe-config-toml":
 		// Only a model whose config.toml entry names galopin's proxy as its provider is
 		// a gateway model (engine list and session-reported models alike).

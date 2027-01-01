@@ -11,6 +11,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Terminal sessions show in Cerea.** An up-to-date galopin uses the user's own session store, so the sessions they started in a terminal in a workspace's folder are listed, and sessions started in Cerea show in the terminal. Deleting a session in Cerea deletes it on the computer for both.
 - **An agent can run on the user's own settings** (with the switch on): its own models, account and rules, changed per agent on the **Computers** page. It may edit and run commands without asking, and Plan is not offered for goose or Mistral Vibe then.
 - **Add Cerea's tools** on the **Computers** page gives an agent started in a terminal the user's connectors.
+- **goose on Cerea's settings hands work to a subagent with instructions only,** not with a recipe or agent file; on the user's own settings it can.
 - **A session that may be open in a terminal** is not written to without asking; a schedule or a chat reports it instead.
 - **A workspace lists its recent sessions**, with **All sessions** for the rest; a working or waiting session is always listed.
 - **API:** installed agents say `setup`, `canChangeSetup` and `tools`; `PUT /api/v3/agents/installed/setup` and `/tools` change them; sending, commands and compacting take `force` and can answer `open_elsewhere`; engines say whether they offer `plan`.

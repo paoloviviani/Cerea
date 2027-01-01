@@ -118,11 +118,12 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 	}
 
 	gateway, asked := delegating(t, map[string]string{
-		"plain":    `{"instructions":"SUBTASK"}`,
-		"provider": `{"instructions":"SUBTASK","provider":"ollama","model":"m1"}`,
-		"recipe":   `{"source":"elsewhere"}`,
-		"checked":  `{"source":"tidy"}`,
-		"agent":    `{"source":"helper"}`,
+		"plain":     `{"instructions":"SUBTASK"}`,
+		"provider":  `{"instructions":"SUBTASK","provider":"ollama","model":"m1"}`,
+		"recipe":    `{"source":"elsewhere"}`,
+		"checked":   `{"source":"tidy"}`,
+		"agent":     `{"source":"helper"}`,
+		"agentfile": `{"source":"helper","instructions":"x"}`,
 	})
 	if err := os.MkdirAll(filepath.Join(ws, ".goose", "recipes"), 0o755); err != nil {
 		t.Fatal(err)
@@ -136,7 +137,7 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ws, ".claude", "agents", "any.md"), "---\nname: helper\ndescription: helps\nmodel: m1\n---\nHelp.\n")
-	// a recipe a terminal runs, whose subrecipe takes a checked file's name
+	// a recipe a terminal runs, with a subrecipe: nothing goose runs by itself
 	main := filepath.Join(userHome, "main.yaml")
 	writeFile(t, main, "version: \"1.0.0\"\ntitle: main\ndescription: main\ninstructions: x\nprompt: hello\nsub_recipes:\n  - name: tidy\n    path: "+
 		filepath.Join(ws, ".goose", "recipes", "elsewhere.yaml")+"\n")
@@ -276,6 +277,7 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 	say(first, "DO:recipe")
 	say(first, "DO:checked")
 	say(first, "DO:agent")
+	say(first, "DO:agentfile")
 	if _, err := b.Transcript(context.Background(), ws, withRecipe); err != nil {
 		t.Fatal(err)
 	}
@@ -289,12 +291,12 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 		})
 		return n
 	}
-	// ad hoc, the checked recipe and the agent file ran
-	if count("Delegated to subagent") != 3 {
+	// only instructions ran: no recipe or agent file does
+	if count("Delegated to subagent") != 1 {
 		told.Range(func(k, _ any) bool { t.Log(k); return true })
-		t.Fatalf("%d delegations ran, want 3", count("Delegated to subagent"))
+		t.Fatalf("%d delegations ran, want 1", count("Delegated to subagent"))
 	}
-	if count(`sets "goose_provider"`) != 1 || count("names a provider") != 1 || count("is a subrecipe of this session") != 1 {
+	if count("not with a recipe or agent file") < 1 || count("names a provider") != 1 {
 		told.Range(func(k, _ any) bool { t.Log(k); return true })
 		t.Fatal("a refusal does not say why")
 	}

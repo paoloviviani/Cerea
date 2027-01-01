@@ -65,8 +65,10 @@ type sessionState struct {
 	// Delegations under Cerea's settings (pin.go): the subagents the history names,
 	// those started here, the delegate calls let through and why others were
 	// refused, and the subrecipes the session carries.
-	subagents, ownSubagents, letThrough, subRecipes map[string]bool
-	refused                                         map[string]string
+	ownSubagents, letThrough map[string]bool
+	// turnRefusal is why no turn of this session runs here (pin.go), "" for none.
+	turnRefusal string
+	refused     map[string]string
 	// usedShell: a shell, or a subagent that may have, ran in it.
 	usedShell bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
