@@ -655,6 +655,8 @@ export class App {
 			await this.auth.pollDeviceFlow();
 			await this.#setStopped(false);
 			await this.#updateForbidden();
+			// A wake-up may have started the earlier link with the new sign-in.
+			this.link?.stop();
 			this.linkState = { state: "off" };
 			this.link = null;
 			await this.tick();
@@ -668,9 +670,11 @@ export class App {
 	}
 
 	async signOut() {
-		this.link?.stop();
+		const link = this.link;
+		link?.stop();
 		await this.#endSession();
-		await this.auth.signOut();
+		// A wake-up that still found the sign-in may have started the link again.
+		await this.auth.signOut(() => link?.stop());
 		this.notice = null;
 		this.linkState = { state: "off" };
 		await this.#updateForbidden();
