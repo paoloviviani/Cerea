@@ -145,6 +145,39 @@ describe("scripts/handoff-eval.ts", () => {
 		expect(last.at(-1)?.content).toContain("Norvane pricing and plans");
 		expect(last.at(-2)?.reasoning_content).toBe("thinking");
 		expect(records()[0]).toMatchObject({ end: "limit", promptTokens: 800 });
+		expect(published()).toContain("Hand-off cases, handed off: no runs");
+		expect(published()).toContain(
+			"8-round limit, not in the hit rates: 1 (hand-off cases 1, stay cases 0)"
+		);
+	});
+
+	it("scores no reply cut off by the token limit, recorded now or as an answer before", async () => {
+		reply = (_, res) =>
+			send(res, 200, { choices: [{ message: { content: "Well" }, finish_reason: "length" }] });
+		const ids = "vendors-sso,febbraio-2028";
+		const first = await run({ CASE: ids });
+		expect(first.code, first.output).toBe(0);
+		expect(records().map((r) => r.end)).toEqual(["truncated", "truncated"]);
+		const expected = [
+			"0 runs judged",
+			"Hand-off cases, handed off: no runs",
+			"Stay cases, kept in the chat: no runs",
+			"token limit, not in the hit rates: 2 (hand-off cases 1, stay cases 1)",
+		];
+		for (const text of expected) expect(published()).toContain(text);
+
+		// As an older script wrote it.
+		const old = records().map((r) => JSON.stringify({ ...r, end: "answer" }));
+		writeFileSync(join(dir, "today-fake_model.jsonl"), old.join("\n") + "\n");
+		await run({}, ["--summary"]);
+		for (const text of expected) expect(published()).toContain(text);
+	});
+
+	it("summarises everything recorded, whatever this start selected", async () => {
+		await run({ CASE: "febbraio-2028,python-none", REPEAT: "2" });
+		await run({ CASE: "febbraio-2028" });
+		expect(published()).toContain("4 runs judged");
+		expect(published()).toContain("| python-none |");
 	});
 
 	it("ends a run at a question to the user", async () => {

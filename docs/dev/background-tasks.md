@@ -129,8 +129,10 @@ OPENAI_BASE_URL=https://example.com/v1 OPENAI_API_KEY_FILE=/path/to/key MODEL=<m
 set `NODE_USE_ENV_PROXY=1`. Each finished run is appended to `<OUT>/<variant>-<model>.jsonl` and
 skipped on the next start, so a stopped evaluation is resumed by starting it again; an errored run is
 tried again and counts neither way. A run ends at the first round that hands off (recorded whole), at
-a question, at a final answer, or after 8 rounds. `<variant>-<model>.md` holds the hit rates of the
-two kinds, to be read side by side. Neither file holds the key or the endpoint.
+a question, at a final answer, at a reply cut off by the token limit before any tool call, or after 8
+rounds. The last two are counted apart and are in no hit rate. `<variant>-<model>.md` holds the hit
+rates of the two kinds, to be read side by side, over everything recorded in the `.jsonl`, also when
+`CASE` or `REPEAT` narrowed the latest start. Neither file holds the key or the endpoint.
 
 The model sees the committed snapshot `handoffEval/prompts/<variant>.json` (system prompt and tool
 definitions of an ordinary chat with delegate, research, background tasks and helpers), and simulated

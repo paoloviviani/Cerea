@@ -21,6 +21,7 @@ import {
 	VARIANTS,
 	judge,
 	tally,
+	unscored,
 	type HandoffCase,
 	type Variant,
 	type Verdict,
@@ -59,7 +60,7 @@ interface RunRecord {
 	completionTokens: number;
 	seconds: number;
 	/** How the run ended. */
-	end: "hand-off" | "asked" | "answer" | "limit" | "error";
+	end: "hand-off" | "asked" | "answer" | "truncated" | "limit" | "error";
 	finish: string;
 	answer?: string;
 	error?: string;
@@ -258,7 +259,10 @@ async function runCase(
 				promptTokens: json.usage?.prompt_tokens ?? 0,
 				completionTokens: json.usage?.completion_tokens ?? 0,
 			});
-			if (calls.length === 0) return done("answer", { answer: clean(reply.content ?? "") });
+			if (calls.length === 0) {
+				const end = choice?.finish_reason === "length" ? "truncated" : "answer";
+				return done(end, { answer: clean(reply.content ?? "") });
+			}
 			if (calls.some((x) => variant.handoffTools.includes(x.name))) return done("hand-off");
 			if (calls.some((x) => variant.askTools.includes(x.name))) return done("asked");
 
@@ -359,24 +363,32 @@ function summary(
 			else judged.push({ c, r, v: judge(c, r.rounds, variant) });
 		}
 	}
-	const rates = tally(judged.map((j) => j.v));
+	// Cut off and out of rounds say nothing of the choice: no hit rate counts them.
+	const scored = judged.filter((j) => !unscored(j.r));
+	const leftOut = (why: "truncated" | "limit") => {
+		const own = judged.filter((j) => unscored(j.r) === why);
+		const stay = own.filter((j) => j.c.expect === "stay").length;
+		return `${own.length} (hand-off cases ${own.length - stay}, stay cases ${stay})`;
+	};
+	const rates = tally(scored.map((j) => j.v));
 	const kinds = [...new Set(cases.map((c) => c.kind))];
 	const lines = [
 		`# Hand-off eval: ${head.model}, variant ${head.variant}`,
 		"",
-		`Prompt snapshot from commit ${head.commit.slice(0, 12)}. ${judged.length} runs judged, ${errors.length} errored (not counted).`,
+		`Prompt snapshot from commit ${head.commit.slice(0, 12)}. ${scored.length} runs judged, ${errors.length} errored (not counted).`,
 		"",
 		`- Hand-off cases, handed off: ${percent(rates["hand-off"].hits, rates["hand-off"].runs)}`,
 		`- Stay cases, kept in the chat: ${percent(rates.stay.hits, rates.stay.runs)}`,
 		`- Runs that asked the user: ${judged.filter((j) => j.v.asked).length}`,
-		`- Runs that reached the ${MAX_ROUNDS}-round limit: ${judged.filter((j) => j.r.end === "limit").length}`,
+		`- Runs cut off by the token limit, not in the hit rates: ${leftOut("truncated")}`,
+		`- Runs that reached the ${MAX_ROUNDS}-round limit, not in the hit rates: ${leftOut("limit")}`,
 		"",
 		"## By kind",
 		"",
 		"| kind | expected | hits |",
 		"| --- | --- | --- |",
 		...kinds.map((kind) => {
-			const own = judged.filter((j) => j.c.kind === kind);
+			const own = scored.filter((j) => j.c.kind === kind);
 			const expect = cases.find((c) => c.kind === kind)?.expect ?? "";
 			return `| ${kind} | ${expect} | ${percent(own.filter((j) => j.v.hit).length, own.length)} |`;
 		}),
@@ -387,11 +399,12 @@ function summary(
 		"| --- | --- | --- | --- | --- | --- | --- |",
 		...cases.map((c) => {
 			const own = judged.filter((j) => j.c.id === c.id);
+			const counted = scored.filter((j) => j.c.id === c.id);
 			const rounds = own.flatMap((j) => (j.v.atRound ? [j.v.atRound] : []));
 			const tools = countNames(
 				own.flatMap((j) => j.r.rounds.flatMap((x) => x.calls.map((k) => k.name)))
 			);
-			return `| ${c.id} | ${c.expect} | ${own.filter((j) => j.v.hit).length}/${own.length} | ${rounds.length ? median(rounds) : "-"} | ${median(own.map((j) => j.r.promptTokens))}/${median(own.map((j) => j.r.completionTokens))} | ${median(own.map((j) => j.r.seconds))} | ${cell(tools)} |`;
+			return `| ${c.id} | ${c.expect} | ${counted.filter((j) => j.v.hit).length}/${counted.length} | ${rounds.length ? median(rounds) : "-"} | ${median(own.map((j) => j.r.promptTokens))}/${median(own.map((j) => j.r.completionTokens))} | ${median(own.map((j) => j.r.seconds))} | ${cell(tools)} |`;
 		}),
 		"",
 		"## Tools",
@@ -531,18 +544,26 @@ async function main() {
 	}
 
 	const report = () => {
-		const records = [...recorded().values()].filter((r) => r.repeat <= repeat);
+		// The whole file, not only what this start selected: a narrower one must not shrink it.
+		const records = [...recorded().values()];
 		mkdirSync(out, { recursive: true });
 		writeFileSync(
 			`${stem}.md`,
-			summary(records, cases, variant, {
-				variant: variantName,
-				model: redact(model),
-				commit: snapshot.commit,
-			})
+			summary(
+				records,
+				CASES.filter((c) => records.some((r) => r.case === c.id)),
+				variant,
+				{
+					variant: variantName,
+					model: redact(model),
+					commit: snapshot.commit,
+				}
+			)
 		);
 		console.log(`summary: ${stem}.md`);
-		return records.filter((r) => r.end === "error" && cases.some((c) => c.id === r.case)).length;
+		return records.filter(
+			(r) => r.end === "error" && r.repeat <= repeat && cases.some((c) => c.id === r.case)
+		).length;
 	};
 	if (summaryOnly) {
 		report();
@@ -581,7 +602,7 @@ async function main() {
 			const outcome =
 				record.end === "error"
 					? `ERR  ${record.error}`
-					: `${judge(job.c, record.rounds, variant).hit ? "ok  " : "MISS"} ${record.end}`;
+					: `${unscored(record) ? "--  " : judge(job.c, record.rounds, variant).hit ? "ok  " : "MISS"} ${record.end}`;
 			console.log(`${job.c.id.padEnd(22)} #${job.repeat} ${outcome} (${record.seconds} s)`);
 			// A key or an address that is wrong fails every run the same way.
 			if (status === 401 || status === 403 || status === 404) refused = true;

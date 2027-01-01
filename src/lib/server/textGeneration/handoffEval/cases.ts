@@ -953,6 +953,19 @@ export function judge(
 	};
 }
 
+/**
+ * Why a run says nothing of the model's choice, so that no hit rate counts it: its reply was cut
+ * off by the token limit before any tool call, or it used up its rounds. Read from the stored
+ * `finish` too, as older records call a cut-off reply an answer.
+ */
+export function unscored(run: { end: string; finish: string }): "truncated" | "limit" | null {
+	if (run.end === "limit") return "limit";
+	if (run.end === "truncated" || (run.end === "answer" && run.finish === "length")) {
+		return "truncated";
+	}
+	return null;
+}
+
 export interface Rate {
 	hits: number;
 	runs: number;
