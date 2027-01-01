@@ -1,0 +1,1177 @@
+#!/usr/bin/env python3
+# Copyright 2026 Paolo Viviani
+# SPDX-License-Identifier: Apache-2.0
+"""cerea-tui: interactive terminal UI for the Cerea deploy kit.
+
+    ./cerea-tui                open the interactive TUI (uses curses when available)
+    ./cerea-tui --plain        use the plain numbered text menu
+    ./cerea-tui --dir PATH     point at a different kit directory (default: next to this script)
+
+Covers all components in kit/:
+  - ./configure            (setup wizard, all options, --check, --set, --unset, --break-glass)
+  - get-kit.sh             (install, upgrade, migrate)
+  - sandbox/configure      (sandbox/cloud host setup and checks)
+  - docker compose         (up, pull, ps, logs, restart, stop, down, config)
+  - tools/diagnose         (redacted diagnostic bundle)
+  - tools/mongo-upgrade    (MongoDB 4.4 -> 8 step-by-step upgrade)
+  - tools/pin              (image pin helper)
+  - tools/gen-pystino-deploy (generate/check Pystino gateway-only deployment)
+
+Python 3.9+, standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shlex
+import subprocess
+import sys
+import textwrap
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Optional
+
+try:
+    import curses
+except ImportError:
+    curses = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class OptionSpec:
+    """A single option managed through `./configure` or `sandbox/configure`."""
+
+    key: str
+    label: str
+    description: str
+    kind: str  # "bool_flag", "choice_flag", "text_flag", "int_flag"
+    flag: str = ""
+    no_flag: str = ""
+    env_key: str = ""
+    choices: tuple[str, ...] = ()
+    target: str = "configure"  # "configure" | "sandbox"
+
+
+CORE_OPTIONS: tuple[OptionSpec, ...] = (
+    OptionSpec(
+        "preset",
+        "Preset",
+        "Choose which services run: homelab (personal), team (ledger, quotas, redaction), enterprise (NER + fetch), satellite (chat against central Pystino), or generic (standalone OpenAI-compatible endpoint).",
+        "choice_flag",
+        flag="--preset",
+        env_key="PYSTINO_PRESET",
+        choices=("homelab", "team", "enterprise", "satellite", "generic"),
+    ),
+    OptionSpec(
+        "origin",
+        "Public origin",
+        "External URL where users open Cerea (for example https://chat.example.org).",
+        "text_flag",
+        flag="--origin",
+        env_key="ORIGIN",
+    ),
+    OptionSpec(
+        "admin_email",
+        "Admin email",
+        "Email address of the first administrator account.",
+        "text_flag",
+        flag="--admin-email",
+        env_key="ADMIN_EMAIL",
+    ),
+    OptionSpec(
+        "tls",
+        "TLS mode",
+        "How HTTPS certificates are handled: acme (automatic Let's Encrypt), internal (self-signed CA), or upstream (another reverse proxy terminates TLS).",
+        "choice_flag",
+        flag="--tls",
+        env_key="TLS_MODE",
+        choices=("acme", "internal", "upstream"),
+    ),
+    OptionSpec(
+        "idp",
+        "Identity provider",
+        "Sign-in provider: authelia (bundled inside the kit) or external (your own OIDC provider).",
+        "choice_flag",
+        flag="--idp",
+        choices=("authelia", "external"),
+    ),
+    OptionSpec(
+        "project",
+        "Compose project name",
+        "Docker Compose project name used to group containers, networks, and volumes (default: cerea).",
+        "text_flag",
+        flag="--project",
+        env_key="COMPOSE_PROJECT_NAME",
+    ),
+    OptionSpec(
+        "http_port",
+        "HTTP port",
+        "Host port for HTTP traffic (in upstream mode, this is the port your reverse proxy forwards to).",
+        "int_flag",
+        flag="--http-port",
+        env_key="HTTP_PORT",
+    ),
+    OptionSpec(
+        "https_port",
+        "HTTPS port",
+        "Host port for HTTPS traffic (default: 443).",
+        "int_flag",
+        flag="--https-port",
+        env_key="HTTPS_PORT",
+    ),
+    OptionSpec(
+        "public_bind",
+        "Public bind address",
+        "Host IP address the reverse proxy binds to (default: 0.0.0.0).",
+        "text_flag",
+        flag="--public-bind",
+        env_key="PUBLIC_BIND",
+    ),
+    OptionSpec(
+        "acme_email",
+        "ACME email",
+        "Email registered with Let's Encrypt for certificate expiry notices.",
+        "text_flag",
+        flag="--acme-email",
+        env_key="ACME_EMAIL",
+    ),
+)
+
+FEATURE_OPTIONS: tuple[OptionSpec, ...] = (
+    OptionSpec(
+        "agents",
+        "Coding agents",
+        "Enable /code for coding agents (galopin) on users' computers. Access is controlled per group in the Pystino console.",
+        "bool_flag",
+        flag="--agents",
+        no_flag="--no-agents",
+        env_key="CODE_AGENTS_ENABLED",
+    ),
+    OptionSpec(
+        "terminal",
+        "Agent terminal",
+        "Allow the interactive terminal inside the /code panel.",
+        "bool_flag",
+        flag="--terminal",
+        no_flag="--no-terminal",
+    ),
+    OptionSpec(
+        "fetch",
+        "Headless browser fetch",
+        "Enable the headless browser profile for fetching web pages.",
+        "bool_flag",
+        flag="--fetch",
+        no_flag="--no-fetch",
+    ),
+    OptionSpec(
+        "browser",
+        "Browser automation",
+        "Enable browser automation support in the chat deployment.",
+        "bool_flag",
+        flag="--browser",
+        no_flag="--no-browser",
+    ),
+    OptionSpec(
+        "sharing",
+        "Artifact sharing",
+        "Allow users to create public share links to artifacts and files.",
+        "bool_flag",
+        flag="--sharing",
+        no_flag="--no-sharing",
+    ),
+    OptionSpec(
+        "share_mode",
+        "Share link mode",
+        "Serve public share links on a separate subdomain (safer, isolates from app cookies) or under a path on the main origin.",
+        "choice_flag",
+        flag="--share-mode",
+        env_key="SHARE_MODE",
+        choices=("subdomain", "path"),
+    ),
+    OptionSpec(
+        "share_host",
+        "Share subdomain",
+        "Hostname used for public share links when share mode is subdomain.",
+        "text_flag",
+        flag="--share-host",
+        env_key="SHARE_SITE_ADDRESS",
+    ),
+    OptionSpec(
+        "share_path",
+        "Share path",
+        "URL path prefix for share links when share mode is path (default: /s).",
+        "text_flag",
+        flag="--share-path",
+        env_key="ARTIFACT_SHARE_PATH",
+    ),
+    OptionSpec(
+        "code_execution",
+        "Code execution",
+        "Where user code runs: browser (client-side), server (sandbox manager), or off.",
+        "choice_flag",
+        flag="--code-execution",
+        choices=("browser", "server", "off"),
+    ),
+    OptionSpec(
+        "office_preview",
+        "Office previews",
+        "Convert Word, Excel, and PowerPoint files to PDF for preview using Gotenberg.",
+        "bool_flag",
+        flag="--office-preview",
+        no_flag="--no-office-preview",
+    ),
+    OptionSpec(
+        "office_editor",
+        "Office editor",
+        "In-pane Office editor: off, bundled (Euro-Office container), or existing (connect to an external server).",
+        "choice_flag",
+        flag="--office-editor",
+        choices=("off", "bundled", "existing"),
+    ),
+    OptionSpec(
+        "object_store",
+        "Bundled object store",
+        "Run the bundled S3-compatible object store (RustFS) for uploaded files.",
+        "bool_flag",
+        flag="--object-store",
+        no_flag="--no-object-store",
+    ),
+    OptionSpec(
+        "extractor",
+        "Document extractor",
+        "Choose the document reader service used to extract text from uploaded files.",
+        "text_flag",
+        flag="--extractor",
+    ),
+)
+
+SANDBOX_OPTIONS: tuple[OptionSpec, ...] = (
+    OptionSpec(
+        "sandbox",
+        "Sandbox mode",
+        "Where server-side code execution sandboxes run (local, remote, or off).",
+        "text_flag",
+        flag="--sandbox",
+    ),
+    OptionSpec(
+        "sandbox_url",
+        "Sandbox manager URL",
+        "http(s):// address of the remote sandbox manager when using --sandbox remote.",
+        "text_flag",
+        flag="--sandbox-url",
+    ),
+    OptionSpec(
+        "cloud_environments",
+        "Cloud environments",
+        "Hosted agent environments: on, off, local, or remote.",
+        "choice_flag",
+        flag="--cloud-environments",
+        choices=("on", "off", "local", "remote"),
+    ),
+    OptionSpec(
+        "cloud_url",
+        "Cloud manager URL",
+        "Address of the remote cloud-environment manager.",
+        "text_flag",
+        flag="--cloud-url",
+    ),
+    OptionSpec(
+        "cloud_egress_allow",
+        "Cloud egress allow-list",
+        "Comma-separated hosts that cloud agent environments may connect to.",
+        "text_flag",
+        flag="--cloud-egress-allow",
+    ),
+    OptionSpec(
+        "cloud_per_user",
+        "Cloud limit per user",
+        "Maximum number of hosted cloud environments each user can create.",
+        "int_flag",
+        flag="--cloud-per-user",
+    ),
+    OptionSpec(
+        "sandbox_host_exec",
+        "Sandbox host: exec",
+        "Enable or disable code execution on the standalone sandbox host (sandbox/configure).",
+        "choice_flag",
+        flag="--exec",
+        choices=("on", "off"),
+        target="sandbox",
+    ),
+    OptionSpec(
+        "sandbox_host_bind",
+        "Sandbox host: bind address",
+        "Address the sandbox manager listens on (default: 127.0.0.1).",
+        "text_flag",
+        flag="--bind",
+        target="sandbox",
+    ),
+    OptionSpec(
+        "sandbox_host_port",
+        "Sandbox host: port",
+        "Port the sandbox manager listens on (default: 8080).",
+        "int_flag",
+        flag="--port",
+        target="sandbox",
+    ),
+)
+
+IDP_OPTIONS: tuple[OptionSpec, ...] = (
+    OptionSpec(
+        "oidc_issuer",
+        "OIDC issuer URL",
+        "External identity provider issuer URL.",
+        "text_flag",
+        flag="--oidc-issuer",
+    ),
+    OptionSpec(
+        "oidc_internal_base_url",
+        "OIDC internal URL",
+        "Internal network URL for the external IdP when it differs from the public issuer.",
+        "text_flag",
+        flag="--oidc-internal-base-url",
+    ),
+    OptionSpec(
+        "oidc_groups_claim",
+        "Groups claim",
+        "Token claim that carries group memberships (for example groups).",
+        "text_flag",
+        flag="--oidc-groups-claim",
+    ),
+    OptionSpec(
+        "oidc_scopes",
+        "OIDC scopes",
+        "Space- or comma-separated scopes requested from the external IdP.",
+        "text_flag",
+        flag="--oidc-scopes",
+    ),
+    OptionSpec(
+        "admin_claim",
+        "Admin claim path",
+        "Dotted claim path on the external IdP token that grants administrator access.",
+        "text_flag",
+        flag="--admin-claim",
+    ),
+    OptionSpec(
+        "admin_claim_value",
+        "Admin claim values",
+        "Comma-separated claim values that grant administrator access.",
+        "text_flag",
+        flag="--admin-claim-value",
+    ),
+    OptionSpec(
+        "link_by_email",
+        "Link accounts by email",
+        "Match returning users by email address when using an external IdP.",
+        "bool_flag",
+        flag="--link-by-email",
+        no_flag="--no-link-by-email",
+    ),
+    OptionSpec(
+        "group_sync",
+        "Group sync timing",
+        "When to sync IdP groups: every_login, first_login, or never.",
+        "choice_flag",
+        flag="--group-sync",
+        choices=("every_login", "first_login", "never"),
+    ),
+    OptionSpec(
+        "group_import",
+        "Group import mode",
+        "Whether new IdP groups are imported manual or auto.",
+        "choice_flag",
+        flag="--group-import",
+        choices=("manual", "auto"),
+    ),
+    OptionSpec(
+        "join_mode",
+        "User join mode",
+        "Who may sign up: open, approval, invite, or group.",
+        "choice_flag",
+        flag="--join-mode",
+        choices=("open", "approval", "invite", "group"),
+    ),
+    OptionSpec(
+        "required_groups",
+        "Required groups",
+        "Comma-separated local group names required when join mode is group.",
+        "text_flag",
+        flag="--required-groups",
+    ),
+    OptionSpec(
+        "group_fallback",
+        "Group fallback",
+        "When join mode is group and a user is not in a group: refuse or approval.",
+        "choice_flag",
+        flag="--group-fallback",
+        choices=("refuse", "approval"),
+    ),
+)
+
+SMTP_UPSTREAM_OPTIONS: tuple[OptionSpec, ...] = (
+    OptionSpec(
+        "smtp_host",
+        "SMTP host",
+        "Mail server hostname for sending notifications and invites.",
+        "text_flag",
+        flag="--smtp-host",
+    ),
+    OptionSpec(
+        "smtp_port",
+        "SMTP port",
+        "Mail server port (for example 587 for STARTTLS or 465 for TLS).",
+        "int_flag",
+        flag="--smtp-port",
+    ),
+    OptionSpec(
+        "smtp_username",
+        "SMTP username",
+        "Username used to authenticate with the mail server.",
+        "text_flag",
+        flag="--smtp-username",
+    ),
+    OptionSpec(
+        "smtp_from",
+        "SMTP from address",
+        "Sender email address used for outgoing mail.",
+        "text_flag",
+        flag="--smtp-from",
+    ),
+    OptionSpec(
+        "smtp_security",
+        "SMTP security",
+        "Transport encryption for outgoing mail: starttls, tls, or none.",
+        "choice_flag",
+        flag="--smtp-security",
+        choices=("starttls", "tls", "none"),
+    ),
+    OptionSpec(
+        "central_url",
+        "Central Pystino URL",
+        "For the satellite preset: origin URL of the central Pystino gateway.",
+        "text_flag",
+        flag="--central-url",
+    ),
+    OptionSpec(
+        "upstream_base_url",
+        "Upstream API URL",
+        "Gateway's first provider endpoint (or the chat endpoint for the generic preset).",
+        "text_flag",
+        flag="--upstream-base-url",
+    ),
+)
+
+OPTION_GROUPS: tuple[tuple[str, str, tuple[OptionSpec, ...]], ...] = (
+    ("Core & identity", "Preset, public origin, admin email, TLS, IdP, ports and project name.", CORE_OPTIONS),
+    ("Features & services", "Agents, terminal, fetch, sharing, office previews/editor and object store.", FEATURE_OPTIONS),
+    ("Sandboxes & cloud", "Code execution sandboxes, cloud environments and sandbox/configure.", SANDBOX_OPTIONS),
+    ("External IdP & access", "OIDC claims, scopes, group sync and user join rules.", IDP_OPTIONS),
+    ("SMTP & upstream", "Outgoing mail server, central gateway and upstream API URL.", SMTP_UPSTREAM_OPTIONS),
+)
+
+
+@dataclass(frozen=True)
+class MenuItem:
+    label: str
+    description: str
+    action: Callable[[], None]
+    value: str = ""
+    command_hint: str = ""
+
+
+def read_env_map(kit_dir: Path) -> dict[str, str]:
+    """Read KEY=VALUE pairs from .env for display only (never writes)."""
+    env_file = kit_dir / ".env"
+    values: dict[str, str] = {}
+    if not env_file.is_file():
+        return values
+    try:
+        for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, val = stripped.split("=", 1)
+            values[key.strip()] = val.strip().strip('"').strip("'")
+    except OSError:
+        return values
+    return values
+
+
+def filter_items(items: list[MenuItem], query: str) -> list[MenuItem]:
+    """Filter menu items by case-insensitive substring match."""
+    q = query.strip().lower()
+    if not q:
+        return items
+    return [
+        it
+        for it in items
+        if q in it.label.lower() or q in it.description.lower() or q in it.value.lower()
+    ]
+
+
+class KitTUI:
+    """Interactive split-pane TUI covering every script in kit/."""
+
+    def __init__(self, kit_dir: Path, force_plain: bool = False) -> None:
+        self.kit_dir = kit_dir.resolve()
+        self.force_plain = force_plain
+        self._in_curses = False
+        self._stdscr: object = None
+        self._has_colors = False
+
+    # --- command runner ------------------------------------------------------
+
+    def _run_cmd(self, argv: list[str], cwd: Optional[Path] = None, pause: bool = True) -> int:
+        target = cwd or self.kit_dir
+        was_curses = self._in_curses
+        if was_curses and curses is not None:
+            curses.def_prog_mode()
+            curses.endwin()
+            self._in_curses = False
+
+        cmd_str = shlex.join(argv)
+        print()
+        print(f"$ {cmd_str}")
+        print("-" * min(76, max(40, len(cmd_str) + 2)))
+        try:
+            proc = subprocess.run(argv, cwd=str(target), check=False)
+            rc = proc.returncode
+        except FileNotFoundError as exc:
+            print(f"Error: command not found: {exc}", file=sys.stderr)
+            rc = 127
+        except KeyboardInterrupt:
+            print("\nInterrupted.", file=sys.stderr)
+            rc = 130
+
+        print("-" * 40)
+        print(f"Exit code: {rc}")
+        if pause:
+            try:
+                input("Press Enter to return to the menu...")
+            except (EOFError, KeyboardInterrupt):
+                pass
+
+        if was_curses and curses is not None and self._stdscr is not None:
+            curses.reset_prog_mode()
+            self._stdscr.refresh()  # type: ignore[attr-defined]
+            self._in_curses = True
+        return rc
+
+    def _configure_cmd(self, *args: str) -> list[str]:
+        return [sys.executable, str(self.kit_dir / "configure"), *args]
+
+    def _sandbox_cmd(self, *args: str) -> list[str]:
+        return [sys.executable, str(self.kit_dir / "sandbox" / "configure"), *args]
+
+    def _prompt_line(self, prompt: str, default: str = "") -> Optional[str]:
+        was_curses = self._in_curses
+        if was_curses and curses is not None:
+            curses.def_prog_mode()
+            curses.endwin()
+            self._in_curses = False
+        try:
+            suffix = f" [{default}]" if default else ""
+            raw = input(f"{prompt}{suffix}: ").strip()
+            return raw if raw else default
+        except (EOFError, KeyboardInterrupt):
+            return None
+        finally:
+            if was_curses and curses is not None and self._stdscr is not None:
+                curses.reset_prog_mode()
+                self._stdscr.refresh()  # type: ignore[attr-defined]
+                self._in_curses = True
+
+    def _confirm(self, prompt: str) -> bool:
+        ans = self._prompt_line(f"{prompt} (y/N)", "n")
+        return bool(ans and ans.lower() in ("y", "yes"))
+
+    # --- UI loop (curses with plain fallback) --------------------------------
+
+    def _use_curses(self) -> bool:
+        if self.force_plain or curses is None:
+            return False
+        return sys.stdin.isatty() and sys.stdout.isatty()
+
+    def _status_summary(self) -> str:
+        env = read_env_map(self.kit_dir)
+        if not (self.kit_dir / ".env").is_file():
+            return "no .env yet"
+        parts = [f"preset={env.get('PYSTINO_PRESET', '?')}", f"tls={env.get('TLS_MODE', '?')}"]
+        proj = env.get("COMPOSE_PROJECT_NAME")
+        if proj:
+            parts.append(f"project={proj}")
+        return "  ".join(parts)
+
+    def run_menu(self, title: str, subtitle: str, items: list[MenuItem], is_root: bool = False) -> None:
+        if self._in_curses:
+            self._run_menu_curses(title, subtitle, items, is_root=is_root)
+        else:
+            self._run_menu_plain(title, subtitle, items, is_root=is_root)
+
+    def _run_menu_plain(self, title: str, subtitle: str, items: list[MenuItem], is_root: bool = False) -> None:
+        while True:
+            print()
+            print(f"=== {title} ===")
+            if subtitle:
+                print(subtitle)
+            print()
+            for idx, item in enumerate(items, start=1):
+                val = f" [{item.value}]" if item.value else ""
+                print(f"  {idx:>2}. {item.label}{val}")
+                print(f"      {item.description}")
+            back_label = "Quit" if is_root else "Back"
+            print(f"   0. {back_label}")
+            print()
+            try:
+                choice = input("Select an option: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
+            if choice in ("0", "q", "Q", "quit", "exit", "back"):
+                return
+            if choice.isdigit():
+                num = int(choice)
+                if 1 <= num <= len(items):
+                    items[num - 1].action()
+                    continue
+            print("Invalid choice. Enter a number from the list.")
+
+    def _init_colors(self) -> None:
+        if curses is None or not curses.has_colors():
+            return
+        try:
+            curses.start_color()
+            curses.use_default_colors()
+            curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_BLUE)   # header / footer
+            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)   # selected row
+            curses.init_pair(3, curses.COLOR_CYAN, -1)                   # section heading / value
+            curses.init_pair(4, curses.COLOR_YELLOW, -1)                 # command hint
+            self._has_colors = True
+        except curses.error:
+            self._has_colors = False
+
+    def _pair(self, num: int, fallback: int = 0) -> int:
+        if self._has_colors and curses is not None:
+            return curses.color_pair(num)
+        return fallback
+
+    def _run_menu_curses(self, title: str, subtitle: str, items: list[MenuItem], is_root: bool = False) -> None:
+        assert curses is not None
+        stdscr = self._stdscr
+        selected = 0
+        scroll = 0
+        query = ""
+        back_label = "q/Esc quit" if is_root else "q/Esc back"
+
+        while True:
+            visible = filter_items(items, query)
+            if visible:
+                selected = max(0, min(selected, len(visible) - 1))
+            else:
+                selected = 0
+                scroll = 0
+
+            stdscr.erase()  # type: ignore[attr-defined]
+            height, width = stdscr.getmaxyx()  # type: ignore[attr-defined]
+            if height < 8 or width < 24:
+                stdscr.addnstr(0, 0, "Terminal too small", max(1, width - 1))  # type: ignore[attr-defined]
+                stdscr.refresh()  # type: ignore[attr-defined]
+                if stdscr.getch() in (ord("q"), 27):  # type: ignore[attr-defined]
+                    return
+                continue
+
+            # Header bar
+            header_attr = self._pair(1, curses.A_REVERSE) | curses.A_BOLD
+            header_text = f" {title}  |  {self._status_summary()} "
+            stdscr.addnstr(0, 0, header_text.ljust(width - 1), width - 1, header_attr)  # type: ignore[attr-defined]
+
+            # Subtitle / filter bar
+            sub = f"Filter: /{query}" if query else subtitle
+            if sub:
+                stdscr.addnstr(1, 1, sub, width - 2, curses.A_DIM)  # type: ignore[attr-defined]
+
+            content_top = 3
+            content_bottom = height - 2
+            content_h = max(1, content_bottom - content_top)
+
+            split = width >= 80
+            if split:
+                left_w = max(32, min(46, width // 2 - 2))
+                right_x = left_w + 3
+                right_w = max(20, width - right_x - 1)
+                # Vertical divider
+                for r in range(content_top, content_bottom):
+                    stdscr.addch(r, left_w + 1, curses.ACS_VLINE)  # type: ignore[attr-defined]
+            else:
+                left_w = width - 2
+                right_x = 1
+                right_w = width - 2
+
+            if selected < scroll:
+                scroll = selected
+            elif selected >= scroll + content_h:
+                scroll = selected - content_h + 1
+
+            # Left pane: menu items
+            if not visible:
+                stdscr.addnstr(content_top, 1, "(no matching items)", left_w, curses.A_DIM)  # type: ignore[attr-defined]
+            else:
+                for i in range(content_h):
+                    idx = scroll + i
+                    if idx >= len(visible):
+                        break
+                    it = visible[idx]
+                    marker = "> " if idx == selected else "  "
+                    val_str = f" [{it.value}]" if it.value else ""
+                    if split:
+                        line = f"{marker}{it.label}{val_str}"
+                    else:
+                        line = f"{marker}{it.label}{val_str} — {it.description}"
+                    attr = self._pair(2, curses.A_REVERSE) if idx == selected else curses.A_NORMAL
+                    if idx == selected:
+                        line = line.ljust(left_w)
+                    stdscr.addnstr(content_top + i, 1, line, left_w, attr)  # type: ignore[attr-defined]
+
+            # Right pane: details & description for selected item
+            if split and visible:
+                sel = visible[selected]
+                ry = content_top
+                stdscr.addnstr(ry, right_x, sel.label, right_w, self._pair(3, curses.A_BOLD) | curses.A_BOLD)  # type: ignore[attr-defined]
+                ry += 2
+                for wrapped in textwrap.wrap(sel.description, width=right_w):
+                    if ry >= content_bottom - 2:
+                        break
+                    stdscr.addnstr(ry, right_x, wrapped, right_w)  # type: ignore[attr-defined]
+                    ry += 1
+                if sel.value and ry < content_bottom - 2:
+                    ry += 1
+                    stdscr.addnstr(ry, right_x, f"Current value: {sel.value}", right_w, self._pair(3))  # type: ignore[attr-defined]
+                    ry += 1
+                if sel.command_hint and ry < content_bottom - 1:
+                    ry += 1
+                    stdscr.addnstr(ry, right_x, f"Runs: {sel.command_hint}", right_w, self._pair(4, curses.A_DIM))  # type: ignore[attr-defined]
+
+            # Footer bar
+            footer_attr = self._pair(1, curses.A_REVERSE)
+            hint = f" Up/Down/j/k: move | Enter: select | /: filter | c: clear filter | {back_label} "
+            stdscr.addnstr(height - 1, 0, hint.ljust(width - 1), width - 1, footer_attr)  # type: ignore[attr-defined]
+            stdscr.refresh()  # type: ignore[attr-defined]
+
+            key = stdscr.getch()  # type: ignore[attr-defined]
+            if key in (curses.KEY_UP, ord("k")):
+                if visible:
+                    selected = (selected - 1) % len(visible)
+            elif key in (curses.KEY_DOWN, ord("j")):
+                if visible:
+                    selected = (selected + 1) % len(visible)
+            elif key == ord("/"):
+                q = self._prompt_line("Filter items (empty to clear)", default=query)
+                if q is not None:
+                    query = q
+                    selected = 0
+                    scroll = 0
+            elif key == ord("c"):
+                query = ""
+                selected = 0
+                scroll = 0
+            elif key in (ord("q"), 27):
+                return
+            elif key in (curses.KEY_ENTER, 10, 13):
+                if visible:
+                    visible[selected].action()
+                    stdscr.clear()  # type: ignore[attr-defined]
+
+    # --- entry & menus -------------------------------------------------------
+
+    def start(self) -> int:
+        if not (self.kit_dir / "configure").is_file():
+            print(f"Error: {self.kit_dir / 'configure'} not found.", file=sys.stderr)
+            return 1
+
+        if self._use_curses():
+            assert curses is not None
+            try:
+                curses.wrapper(self._curses_entry)
+                return 0
+            except curses.error:
+                self._in_curses = False
+                self._stdscr = None
+                print("Curses unavailable in this terminal; falling back to plain menu.\n")
+
+        self.main_menu()
+        return 0
+
+    def _curses_entry(self, stdscr: object) -> None:
+        assert curses is not None
+        self._stdscr = stdscr
+        self._in_curses = True
+        self._init_colors()
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+        stdscr.keypad(True)  # type: ignore[attr-defined]
+        self.main_menu()
+
+    def main_menu(self) -> None:
+        subtitle = f"Kit directory: {self.kit_dir}"
+        items = [
+            MenuItem(
+                "Setup wizard",
+                "Run ./configure interactively to create or update .env, generate secrets, and pick a preset.",
+                lambda: self._run_cmd(self._configure_cmd()),
+                command_hint="./configure",
+            ),
+            MenuItem(
+                "Configure options",
+                "Browse and change individual Cerea and sandbox options grouped by category with descriptions.",
+                self.options_categories_menu,
+            ),
+            MenuItem(
+                "Check configuration",
+                "Run ./configure --check (full or offline) or sandbox/configure --check.",
+                self.check_menu,
+            ),
+            MenuItem(
+                "Deploy & manage stack",
+                "Start, pull, inspect, view logs, restart, stop, or remove containers with docker compose.",
+                self.deploy_menu,
+            ),
+            MenuItem(
+                "Update / upgrade kit",
+                "Upgrade or migrate the deploy kit checkout using get-kit.sh, then pull and restart.",
+                self.upgrade_menu,
+            ),
+            MenuItem(
+                "Sandbox host",
+                "Configure or check the standalone sandbox/cloud host using sandbox/configure.",
+                self.sandbox_host_menu,
+            ),
+            MenuItem(
+                "Diagnostics & tools",
+                "Run tools/diagnose, tools/mongo-upgrade, tools/pin, and tools/gen-pystino-deploy.",
+                self.tools_menu,
+            ),
+            MenuItem(
+                "Edit .env keys",
+                "Set or unset any raw KEY=VALUE in .env via ./configure --set / --unset.",
+                self.raw_env_menu,
+            ),
+        ]
+        self.run_menu("Cerea Deploy Kit", subtitle, items, is_root=True)
+
+    def options_categories_menu(self) -> None:
+        items = [
+            MenuItem(
+                label,
+                desc,
+                lambda lbl=label, opts=opts: self.option_group_menu(lbl, opts),
+            )
+            for label, desc, opts in OPTION_GROUPS
+        ]
+        self.run_menu("Configure options", "Choose a category", items)
+
+    def option_group_menu(self, title: str, options: tuple[OptionSpec, ...]) -> None:
+        env_map = read_env_map(self.kit_dir)
+        items: list[MenuItem] = []
+        for opt in options:
+            cur = env_map.get(opt.env_key, "") if opt.env_key else ""
+            hint = f"{'sandbox/configure' if opt.target == 'sandbox' else './configure'} {opt.flag}"
+            items.append(
+                MenuItem(
+                    opt.label,
+                    opt.description,
+                    lambda o=opt, c=cur: self._apply_option(o, c),
+                    value=cur,
+                    command_hint=hint,
+                )
+            )
+        self.run_menu(title, "Pick an option to update it", items)
+
+    def _apply_option(self, opt: OptionSpec, current: str) -> None:
+        runner = self._sandbox_cmd if opt.target == "sandbox" else self._configure_cmd
+        if opt.kind == "bool_flag":
+            items = [
+                MenuItem("Enable", f"{opt.description}", lambda: self._run_cmd(runner(opt.flag)), command_hint=opt.flag),
+                MenuItem("Disable", f"Turn off {opt.label}.", lambda: self._run_cmd(runner(opt.no_flag)), command_hint=opt.no_flag),
+            ]
+            self.run_menu(opt.label, opt.description, items)
+            return
+
+        if opt.kind == "choice_flag":
+            items = [
+                MenuItem(
+                    ch,
+                    f"Set {opt.label} to {ch}.",
+                    lambda v=ch: self._run_cmd(runner(opt.flag, v)),
+                    command_hint=f"{opt.flag} {ch}",
+                )
+                for ch in opt.choices
+            ]
+            self.run_menu(opt.label, opt.description, items)
+            return
+
+        val = self._prompt_line(f"{opt.label} ({opt.description})", default=current)
+        if val is None or not val:
+            return
+        if opt.kind == "int_flag" and not val.isdigit():
+            print(f"Expected a number, got: {val}")
+            return
+        self._run_cmd(runner(opt.flag, val))
+
+    def check_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Full check",
+                "Check .env, DNS, ports, and IdP issuer without changing anything.",
+                lambda: self._run_cmd(self._configure_cmd("--check")),
+                command_hint="./configure --check",
+            ),
+            MenuItem(
+                "Offline check",
+                "Check .env and local files without network probes.",
+                lambda: self._run_cmd(self._configure_cmd("--check", "--offline")),
+                command_hint="./configure --check --offline",
+            ),
+            MenuItem(
+                "Sandbox host check",
+                "Check the standalone sandbox/cloud host configuration.",
+                lambda: self._run_cmd(self._sandbox_cmd("--check")),
+                command_hint="sandbox/configure --check",
+            ),
+            MenuItem(
+                "Validate compose.yaml",
+                "Render the resolved Docker Compose configuration with current .env.",
+                lambda: self._run_cmd(["docker", "compose", "config", "--quiet"]),
+                command_hint="docker compose config --quiet",
+            ),
+        ]
+        self.run_menu("Check configuration", "Inspect .env and host readiness (changes nothing)", items)
+
+    def deploy_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Start / apply (up -d)",
+                "Start containers or apply configuration changes in the background.",
+                lambda: self._run_cmd(["docker", "compose", "up", "-d"]),
+                command_hint="docker compose up -d",
+            ),
+            MenuItem(
+                "Pull images",
+                "Download the pinned container images for this kit release.",
+                lambda: self._run_cmd(["docker", "compose", "pull"]),
+                command_hint="docker compose pull",
+            ),
+            MenuItem(
+                "Status (ps)",
+                "Show running containers and their health status.",
+                lambda: self._run_cmd(["docker", "compose", "ps"]),
+                command_hint="docker compose ps",
+            ),
+            MenuItem(
+                "Recent logs (all)",
+                "Show the last 100 log lines across all services.",
+                lambda: self._run_cmd(["docker", "compose", "logs", "--tail", "100"]),
+                command_hint="docker compose logs --tail 100",
+            ),
+            MenuItem(
+                "Service logs",
+                "Show the last 100 log lines for a single service you name (for example chat or gateway).",
+                self._service_logs,
+                command_hint="docker compose logs --tail 100 <service>",
+            ),
+            MenuItem(
+                "Restart services",
+                "Restart running containers without removing them.",
+                lambda: self._run_cmd(["docker", "compose", "restart"]),
+                command_hint="docker compose restart",
+            ),
+            MenuItem(
+                "Stop services",
+                "Stop running containers without removing them.",
+                lambda: self._run_cmd(["docker", "compose", "stop"]),
+                command_hint="docker compose stop",
+            ),
+            MenuItem(
+                "Down (remove containers)",
+                "Stop and remove containers and networks; data volumes remain intact.",
+                self._compose_down,
+                command_hint="docker compose down",
+            ),
+        ]
+        self.run_menu("Deploy & manage stack", "Manage containers with docker compose", items)
+
+    def _service_logs(self) -> None:
+        svc = self._prompt_line("Service name (for example chat, gateway, caddy, authelia)")
+        if not svc:
+            return
+        self._run_cmd(["docker", "compose", "logs", "--tail", "100", svc])
+
+    def _compose_down(self) -> None:
+        if self._confirm("Run 'docker compose down'? Data volumes are kept"):
+            self._run_cmd(["docker", "compose", "down"])
+
+    def upgrade_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Upgrade to latest stable",
+                "Fetch the latest stable kit release without touching untracked files (.env, overrides, backups).",
+                lambda: self._run_cmd(["sh", str(self.kit_dir / "get-kit.sh"), "--upgrade"]),
+                command_hint="sh get-kit.sh --upgrade",
+            ),
+            MenuItem(
+                "Upgrade to specific version",
+                "Move the kit checkout to a specific release tag or branch.",
+                self._upgrade_version,
+                command_hint="sh get-kit.sh --upgrade --version REF",
+            ),
+            MenuItem(
+                "Pull & restart after upgrade",
+                "Run docker compose pull and then docker compose up -d.",
+                self._pull_and_up,
+                command_hint="docker compose pull && docker compose up -d",
+            ),
+        ]
+        self.run_menu("Update / upgrade kit", "Back up before major upgrades and read CHANGELOG.md", items)
+
+    def _upgrade_version(self) -> None:
+        ver = self._prompt_line("Release tag or branch (for example v0.108.0 or stable)")
+        if not ver:
+            return
+        self._run_cmd(["sh", str(self.kit_dir / "get-kit.sh"), "--upgrade", "--version", ver])
+
+    def _pull_and_up(self) -> None:
+        rc = self._run_cmd(["docker", "compose", "pull"], pause=False)
+        if rc == 0:
+            self._run_cmd(["docker", "compose", "up", "-d"])
+        else:
+            try:
+                input("Pull failed. Press Enter to return to the menu...")
+            except (EOFError, KeyboardInterrupt):
+                pass
+
+    def sandbox_host_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Run sandbox/configure",
+                "Run the interactive sandbox/cloud host setup wizard.",
+                lambda: self._run_cmd(self._sandbox_cmd()),
+                command_hint="sandbox/configure",
+            ),
+            MenuItem(
+                "Check sandbox host",
+                "Verify sandbox/cloud host settings without changing anything.",
+                lambda: self._run_cmd(self._sandbox_cmd("--check")),
+                command_hint="sandbox/configure --check",
+            ),
+            MenuItem(
+                "Offline sandbox check",
+                "Check sandbox/cloud host settings without network probes.",
+                lambda: self._run_cmd(self._sandbox_cmd("--check", "--offline")),
+                command_hint="sandbox/configure --check --offline",
+            ),
+            MenuItem(
+                "Recreate machines network",
+                "Recreate the isolated machines network for cloud environments.",
+                lambda: self._run_cmd(self._sandbox_cmd("--recreate-machines-network")),
+                command_hint="sandbox/configure --recreate-machines-network",
+            ),
+        ]
+        self.run_menu("Sandbox host", "Wraps sandbox/configure", items)
+
+    def tools_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Collect diagnostics",
+                "Write a redacted diagnostic report file containing versions, container health, logs, and allowed .env flags.",
+                lambda: self._run_cmd([sys.executable, str(self.kit_dir / "tools" / "diagnose")]),
+                command_hint="tools/diagnose",
+            ),
+            MenuItem(
+                "MongoDB upgrade plan",
+                "Preview the MongoDB 4.4 -> 8 upgrade steps without changing anything.",
+                lambda: self._run_cmd([sys.executable, str(self.kit_dir / "tools" / "mongo-upgrade"), "--plan"]),
+                command_hint="tools/mongo-upgrade --plan",
+            ),
+            MenuItem(
+                "Run MongoDB upgrade",
+                "Step MongoDB forward with backups and FCV checks after each step.",
+                self._run_mongo_upgrade,
+                command_hint="tools/mongo-upgrade",
+            ),
+            MenuItem(
+                "Break-glass admin recovery",
+                "Create or recover an administrator account via ./configure --break-glass.",
+                lambda: self._run_cmd(self._configure_cmd("--break-glass")),
+                command_hint="./configure --break-glass",
+            ),
+            MenuItem(
+                "Inspect tools/pin help",
+                "Show usage for the image pinning helper script.",
+                lambda: self._run_cmd([sys.executable, str(self.kit_dir / "tools" / "pin"), "--help"]),
+                command_hint="tools/pin --help",
+            ),
+            MenuItem(
+                "Inspect gen-pystino-deploy help",
+                "Show usage for generating Pystino's gateway-only deployment from this kit.",
+                lambda: self._run_cmd([sys.executable, str(self.kit_dir / "tools" / "gen-pystino-deploy"), "--help"]),
+                command_hint="tools/gen-pystino-deploy --help",
+            ),
+        ]
+        self.run_menu("Diagnostics & tools", "All helper scripts in kit/tools/", items)
+
+    def _run_mongo_upgrade(self) -> None:
+        if self._confirm("Start tools/mongo-upgrade? It will ask once before changing anything"):
+            self._run_cmd([sys.executable, str(self.kit_dir / "tools" / "mongo-upgrade")])
+
+    def raw_env_menu(self) -> None:
+        items = [
+            MenuItem(
+                "Set KEY=VALUE",
+                "Change or add any setting using ./configure --set KEY=VALUE.",
+                self._set_raw_key,
+                command_hint="./configure --set KEY=VALUE",
+            ),
+            MenuItem(
+                "Unset KEY",
+                "Remove a setting from .env using ./configure --unset KEY.",
+                self._unset_raw_key,
+                command_hint="./configure --unset KEY",
+            ),
+        ]
+        self.run_menu("Edit .env keys", "Delegates validation and backups to ./configure", items)
+
+    def _set_raw_key(self) -> None:
+        pair = self._prompt_line("Enter KEY=VALUE")
+        if not pair or "=" not in pair:
+            return
+        self._run_cmd(self._configure_cmd("--set", pair))
+
+    def _unset_raw_key(self) -> None:
+        key = self._prompt_line("Enter KEY to remove")
+        if not key:
+            return
+        self._run_cmd(self._configure_cmd("--unset", key))
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Interactive terminal UI for the Cerea deploy kit."
+    )
+    parser.add_argument(
+        "--plain",
+        action="store_true",
+        help="use the plain numbered text menu instead of curses",
+    )
+    parser.add_argument(
+        "--dir",
+        type=Path,
+        default=Path(__file__).resolve().parent,
+        help="path to the kit directory (default: directory containing this script)",
+    )
+    args = parser.parse_args(argv)
+    return KitTUI(kit_dir=args.dir, force_plain=args.plain).start()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
