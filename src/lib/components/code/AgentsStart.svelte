@@ -17,7 +17,7 @@
 	import { agentDisplayTitle } from "#lib/utils/codeAgentTitle.ts";
 	import { workspaceLabel } from "#lib/utils/codeSubagents.ts";
 	import { pendingSessions, waitingSessions, type StartMachine } from "#lib/utils/agentsStart.ts";
-	import { topLevelSessions } from "#lib/utils/sessionMark.ts";
+	import { topLevelSessions, liveSessionIds, recentFirst } from "#lib/utils/sessionMark.ts";
 	import { formatCompactAge } from "#lib/utils/relativeTime.ts";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import { longPress } from "#lib/utils/longPress.ts";
@@ -152,6 +152,11 @@
 				const sessions = topLevelSessions(visibleSessions(device.id, tree?.agents ?? [])).sort(
 					(a, b) => time(b) - time(a)
 				);
+				const live = liveSessionIds(
+					device.id,
+					tree?.agents ?? [],
+					pendingSessions(codeNeedsYou.pending)
+				);
 				return {
 					device,
 					connectorsOnly,
@@ -161,10 +166,16 @@
 					reachable,
 					rank: !reachable ? 2 : connectorsOnly ? 1 : 0,
 					tree,
-					workspaces: (tree?.workspaces ?? []).map((workspace) => ({
-						workspace,
-						sessions: sessions.filter((x) => x.workspaceId === workspace.id),
-					})),
+					workspaces: (tree?.workspaces ?? []).map((workspace) => {
+						const all = sessions.filter((x) => x.workspaceId === workspace.id);
+						const shown = recentFirst(
+							all,
+							(x) => x.updatedAt,
+							SHOWN,
+							(x) => live.has(x.id)
+						);
+						return { workspace, sessions: all, shown };
+					}),
 				};
 			})
 			.sort((a, b) => a.rank - b.rank)
@@ -392,7 +403,7 @@
 						class="mt-1.5 divide-y divide-line rounded-lg border border-line bg-surface {dimmed}"
 						data-testid="computer-workspaces"
 					>
-						{#each computer.workspaces as { workspace, sessions } (workspace.id)}
+						{#each computer.workspaces as { workspace, sessions, shown } (workspace.id)}
 							{@const label = workspaceLabel(workspace)}
 							{@const wsMenu = `${device.id}:${workspace.id}`}
 							<div class="px-2.5 py-2" data-testid="computer-workspace">
@@ -435,7 +446,7 @@
 										</RowMenu>
 									{/if}
 								</div>
-								{#each sessions.slice(0, SHOWN) as session (session.id)}
+								{#each shown as session (session.id)}
 									{@const mark = markOfSession(device.id, session.id)}
 									{@const age = formatCompactAge(session.updatedAt, now)}
 									{@const menuId = sessionMenuId("workspace", device.id, session.id)}
@@ -464,7 +475,7 @@
 										{@render sessionMenu(menuId, device, session)}
 									</div>
 								{/each}
-								{#if sessions.length > SHOWN}
+								{#if sessions.length > shown.length}
 									<a
 										href={workspaceHref(device.id, workspace.id)}
 										class="flex min-h-7 items-center pl-8 text-xs text-ink-faint no-underline hover:text-ink hover:underline max-sm:min-h-11"

@@ -219,6 +219,18 @@ describe("the Computers page", () => {
 			.toHaveAttribute("href", "/code?device=d1&ws=w1");
 	});
 
+	it("never leaves a working or waiting session behind All sessions", async () => {
+		api.agents.mockResolvedValue({
+			agents: [1, 2, 3, 4, 5].map((n) => ({
+				...agent(`a${n}`, `Session ${n}`, n === 5 ? "running" : "idle"),
+				updatedAt: new Date(Date.now() - n * 3_600_000).toISOString(),
+			})),
+		});
+		const screen = await mount();
+		await expect.element(screen.getByRole("link", { name: /Session 5/ })).toBeVisible();
+		expect(screen.getByTestId("computer-session").elements()).toHaveLength(4);
+	});
+
 	it("puts online computers first, those for connectors in one line, offline ones last and dimmed", async () => {
 		const laptop = {
 			...device(false),

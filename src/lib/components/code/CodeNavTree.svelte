@@ -82,7 +82,7 @@
 	import SessionMenuItems from "./SessionMenuItems.svelte";
 	import SessionDialogs, { type SessionRequest } from "./SessionDialogs.svelte";
 	import SessionMark from "../nav/SessionMark.svelte";
-	import { sessionMark } from "#lib/utils/sessionMark.ts";
+	import { sessionMark, liveSessionIds, recentFirst } from "#lib/utils/sessionMark.ts";
 	import { isWorking } from "#lib/utils/sessionWork.ts";
 	import { pendingSessions } from "#lib/utils/agentsStart.ts";
 	import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
@@ -285,6 +285,41 @@
 	const sortedDevices = $derived(
 		[...codeDeviceList.devices].sort((a, b) => Number(isDimmed(a)) - Number(isDimmed(b)))
 	);
+
+	/** A workspace lists its most recent sessions; the rest are on its own screen. A session at
+	 * work, waiting or open stays listed. */
+	const SESSIONS_SHOWN = 5;
+	const liveByDevice = $derived(
+		Object.fromEntries(
+			codeDeviceList.devices.map((d) => [
+				d.id,
+				liveSessionIds(d.id, trees[d.id]?.agents ?? [], pending),
+			])
+		)
+	);
+	function listedOf(deviceId: string, tree: DeviceSubtree | undefined, workspaceId: string) {
+		const agents = agentsOf(deviceId, tree, workspaceId);
+		const live = liveByDevice[deviceId] ?? new Set<string>();
+		const nodes = nestSessions(agents);
+		const shown = recentFirst(
+			nodes,
+			(node) =>
+				node.children.reduce(
+					(latest, child) => (child.agent.updatedAt > latest ? child.agent.updatedAt : latest),
+					node.agent.updatedAt
+				),
+			SESSIONS_SHOWN,
+			(node) =>
+				[node, ...node.children].some(
+					({ agent }) => live.has(agent.id) || agent.id === selectedAgentId
+				)
+		);
+		return {
+			nodes: shown,
+			more: shown.length < nodes.length,
+			total: agents.filter((agent) => !agent.parentId).length,
+		};
+	}
 
 	/** At most this many nested rows show under a session until it is opened. */
 	const CHILDREN_SHOWN = 2;
@@ -853,6 +888,7 @@
 										</RowMenu>
 									</div>
 									{#if wsExpanded}
+										{@const listed = listedOf(device.id, tree, ws.id)}
 										<!-- One rail under the workspace, tight: a session's title
 										     starts right of the workspace's folder icon. Delegates and
 										     subtasks hang off their parent by a thin connector of
@@ -982,7 +1018,7 @@
 											</div>
 										{/snippet}
 										<div class="ml-3 border-l border-line pl-2" data-testid="workspace-rail">
-											{#each nestSessions(agentsOf(device.id, tree, ws.id)) as node (node.agent.id)}
+											{#each listed.nodes as node (node.agent.id)}
 												{@const agent = node.agent}
 												{@const sub = subagentRow(
 													agent,
@@ -1000,7 +1036,8 @@
 													(child, index) =>
 														childrenOpen ||
 														index < CHILDREN_SHOWN ||
-														child.agent.id === selectedAgentId
+														child.agent.id === selectedAgentId ||
+														liveByDevice[device.id]?.has(child.agent.id)
 												)}
 												{@const hiddenChildren = node.children.length - shownChildren.length}
 												<div>
@@ -1094,6 +1131,14 @@
 													{/if}
 												</div>
 											{/each}
+											{#if listed.more}
+												<a
+													href="{base}/code?device={device.id}&ws={ws.id}"
+													class="flex h-6 items-center rounded-md px-2 text-xs text-ink-faint hover:bg-hover hover:text-ink"
+													data-testid="sessions-more"
+													>{m["code.start.all_sessions"]({ count: listed.total })}</a
+												>
+											{/if}
 											{#if !visibleSessions(device.id, tree?.agents ?? [], selectedAgentId).some((a) => a.workspaceId === ws.id)}
 												<!-- An empty workspace offers its first session where that
 												     session's row will be. -->
