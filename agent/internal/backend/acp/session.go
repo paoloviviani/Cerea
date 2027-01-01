@@ -62,6 +62,11 @@ type sessionState struct {
 	// pinnedOn the process they were put on the gateway's under (pin.go).
 	agentProvider, agentModel string
 	pinnedOn                  *rpcConn
+	// Delegations under Cerea's settings (pin.go): the subagents the history names,
+	// those started here, the delegate calls let through and why others were
+	// refused, and the subrecipes the session carries.
+	subagents, ownSubagents, letThrough, subRecipes map[string]bool
+	refused                                         map[string]string
 	// usedShell: a shell, or a subagent that may have, ran in it.
 	usedShell bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);

@@ -957,7 +957,6 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 	if !ok {
 		return fmt.Errorf("acp: no pending permission %q", requestID)
 	}
-
 	var optionID string
 	switch decision {
 	case backend.DecisionOnce:
@@ -1213,6 +1212,9 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 	var m map[string]any
 	if json.Unmarshal(raw, &m) == nil {
 		cfg = parseSessionConfig(m, b.cfg.ModelProvider)
+		st.mu.Lock()
+		st.subRecipes = subRecipeNames(m)
+		st.mu.Unlock()
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
 		caps := workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models}
 		if b.cfg.PinProvider != "" && cfg.providerID != b.cfg.PinProvider {

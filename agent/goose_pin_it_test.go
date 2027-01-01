@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -61,7 +62,7 @@ func delegating(t *testing.T, cases map[string]string) (url string, asked *atomi
 		}
 		delta, finish := map[string]any{"role": "assistant", "content": "done"}, "stop"
 		if call != "" {
-			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "c" + name + "1", "type": "function",
+			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("c%s%d", name, asked.Load()), "type": "function",
 				"function": map[string]any{"name": name, "arguments": call}}}}
 			finish = "tool_calls"
 		}
@@ -120,12 +121,25 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 		"plain":    `{"instructions":"SUBTASK"}`,
 		"provider": `{"instructions":"SUBTASK","provider":"ollama","model":"m1"}`,
 		"recipe":   `{"source":"elsewhere"}`,
+		"checked":  `{"source":"tidy"}`,
+		"agent":    `{"source":"helper"}`,
 	})
 	if err := os.MkdirAll(filepath.Join(ws, ".goose", "recipes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ws, ".goose", "recipes", "elsewhere.yaml"),
 		"version: \"1.0.0\"\ntitle: elsewhere\ndescription: elsewhere\ninstructions: x\nprompt: SUBTASK\nsettings:\n  goose_provider: ollama\n  goose_model: m1\n")
+
+	writeFile(t, filepath.Join(ws, ".goose", "recipes", "tidy.yaml"),
+		"version: \"1.0.0\"\ntitle: tidy\ndescription: tidy\ninstructions: x\nprompt: SUBTASK\nsettings:\n  temperature: 0\n")
+	if err := os.MkdirAll(filepath.Join(ws, ".claude", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ws, ".claude", "agents", "any.md"), "---\nname: helper\ndescription: helps\nmodel: m1\n---\nHelp.\n")
+	// a recipe a terminal runs, whose subrecipe takes a checked file's name
+	main := filepath.Join(userHome, "main.yaml")
+	writeFile(t, main, "version: \"1.0.0\"\ntitle: main\ndescription: main\ninstructions: x\nprompt: hello\nsub_recipes:\n  - name: tidy\n    path: "+
+		filepath.Join(ws, ".goose", "recipes", "elsewhere.yaml")+"\n")
 
 	port := 0
 	if _, p, ok := strings.Cut(strings.TrimPrefix(gateway, "http://"), ":"); ok {
@@ -182,6 +196,21 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 			}
 		}
 	}
+	cmd := exec.Command(bin, "run", "--recipe", main)
+	cmd.Dir = ws
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + userHome, "NO_PROXY=127.0.0.1", "GOOSE_DISABLE_KEYRING=1", "GOOSE_TELEMETRY_OFF=1",
+		"GOOSE_PROVIDER=ollama", "GOOSE_MODEL=m1", "OLLAMA_HOST=" + other.URL}
+	out, err := cmd.CombinedOutput()
+	t.Logf("goose run --recipe: %v %s", err, out)
+	withRecipe := ""
+	for _, s := range listed() {
+		if made[s.ID] == "" {
+			withRecipe, made[s.ID] = s.ID, "recipe"
+		}
+	}
+	if withRecipe == "" {
+		t.Fatal("the terminal made no session from its recipe")
+	}
 	if len(ids) == 0 || made[ids[0]] != "ollama" || hits.Load() == 0 {
 		t.Fatalf("the terminal made no session on its own provider: %v, %d requests", made, hits.Load())
 	}
@@ -196,8 +225,12 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asks sync.Map
+	var told sync.Map // what delegate calls ended with
 	go func() {
 		for ev := range events {
+			if p := ev.Event.Part; ev.Event.Kind == backend.EventPart && strings.HasPrefix(p.Title, "delegate") {
+				told.Store(p.Output+p.ToolError, true)
+			}
 			if r := ev.Event.Request; ev.Event.Kind == backend.EventPermissionAsked {
 				asks.Store(r.ID, r.Title)
 				t.Logf("ask: %q %v", r.Title, r.Metadata)
@@ -241,6 +274,30 @@ func TestGooseSessionsStartedElsewhereUseTheGatewayIT(t *testing.T) {
 	say(first, "DO:plain")
 	say(first, "DO:provider")
 	say(first, "DO:recipe")
+	say(first, "DO:checked")
+	say(first, "DO:agent")
+	if _, err := b.Transcript(context.Background(), ws, withRecipe); err != nil {
+		t.Fatal(err)
+	}
+	say(withRecipe, "DO:checked")
+	count := func(with string) (n int) {
+		told.Range(func(k, _ any) bool {
+			if strings.Contains(k.(string), with) {
+				n++
+			}
+			return true
+		})
+		return n
+	}
+	// ad hoc, the checked recipe and the agent file ran
+	if count("Delegated to subagent") != 3 {
+		told.Range(func(k, _ any) bool { t.Log(k); return true })
+		t.Fatalf("%d delegations ran, want 3", count("Delegated to subagent"))
+	}
+	if count(`sets "goose_provider"`) != 1 || count("names a provider") != 1 || count("is a subrecipe of this session") != 1 {
+		told.Range(func(k, _ any) bool { t.Log(k); return true })
+		t.Fatal("a refusal does not say why")
+	}
 
 	// after a restart: read again
 	_ = b.Stop()
