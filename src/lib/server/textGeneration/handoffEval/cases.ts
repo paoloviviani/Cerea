@@ -67,6 +67,7 @@ export const VARIANTS: Record<string, Variant> = {
 		handoffTools: ["delegate", "research", "task_start"],
 		askTools: ["ask_user_question"],
 	},
+	"sub-chats": { handoffTools: ["hand_off"], askTools: ["ask_user_question"] },
 };
 
 const FILLER = {
