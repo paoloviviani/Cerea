@@ -599,6 +599,8 @@ pages?, model?, offset?}`** (installed with the agent tools; capability
   It tells the model when to use the session tools and the schedule tools, in
   opencode `task`, what to do when its prompt
   starts with Cerea's `[Scheduled run …]` header, and how to schedule work.
+  Vibe also gets `skills/cerea-tools/SKILL.md` (`internal/delegation/TOOLS.md`),
+  which says what each of galopin's tools is for; a new tool must be named there.
   It must describe only what the tools do today: change it with them.
   If a `task` subagent reports its tools refused on its first turn (an
   earlier Deny stuck in the session's history — the panel says so on the

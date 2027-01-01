@@ -6076,7 +6076,7 @@
 		"/api/v3/agents/messages": {
 			"post": {
 				"operationId": "sendAgentMessage",
-				"summary": "Sends a message, or runs a slash command. Give `text` or `command`. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only. A session that is not there is `not_found` before any file is read.",
+				"summary": "Sends a message, or runs a slash command. Give `text` or `command`; `text` may be left out when `uploads` has files. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only. A session that is not there is `not_found` before any file is read.",
 				"tags": [
 					"agents"
 				],

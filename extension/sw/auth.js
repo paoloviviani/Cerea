@@ -424,7 +424,7 @@ export class Auth {
 		throw new AuthError("unreachable", "Could not reach the sign-in service.");
 	}
 
-	/** Forgets the tokens and asks the provider to revoke them. */
+	/** Forgets the tokens and asks the provider to revoke them, without waiting for its answer. */
 	async signOut() {
 		this.generation++;
 		await this.cancelDeviceFlow();
@@ -434,7 +434,7 @@ export class Auth {
 			return held;
 		});
 		if (credential?.revocationEndpoint) {
-			await this.#form(credential.revocationEndpoint, {
+			void this.#form(credential.revocationEndpoint, {
 				token: credential.refreshToken,
 				token_type_hint: "refresh_token",
 				client_id: credential.clientId,

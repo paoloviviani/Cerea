@@ -317,4 +317,11 @@ describe("a send whose answer was lost", () => {
 		expect(calls[1].body).toMatchObject({ pasted: false });
 		expect(calls[1].body).not.toHaveProperty("command.pasted");
 	});
+
+	it("omits text when sending uploads alone", async () => {
+		const calls = stubFetch(answers({ messageId: "m1" }, 202));
+		await sendFollowUp("d1", "a1", "", "m1", ["u1"], false);
+		expect(calls[0].body).toMatchObject({ messageId: "m1", uploads: ["u1"], pasted: false });
+		expect(calls[0].body).not.toHaveProperty("text");
+	});
 });

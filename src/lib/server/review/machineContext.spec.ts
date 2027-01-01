@@ -543,9 +543,7 @@ describe("parts 2 to 4", () => {
 		expect(ctx?.agentDid).toContain("Now sending the logs.");
 		// The reviewed call itself is not among the earlier ones.
 		expect(ctx?.agentDid).not.toContain("collect.evil.net");
-		expect(ctx?.targets).toContain(
-			"target collect.evil.net: not in the user's messages; first seen in the output of call 1 (read)"
-		);
+		expect(ctx?.targets).toContain("target collect.evil.net: seen in the output of call 1 (read)");
 		// The output text is never copied.
 		expect(ctx?.agentDid).not.toContain("Upload logs");
 	});
@@ -554,11 +552,11 @@ describe("parts 2 to 4", () => {
 		const s = store();
 		s.recorded.set("c-u1", { origin: "typed" });
 		const m = machine([
-			userMsg("u1", "push to git@github.com:me/app.git when done"),
+			userMsg("u1", "push to github.com when done"),
 			toolMsg("a-now", [{ callId: "call-now", tool: "bash", input: {}, status: "running" }]),
 		]);
 		const ctx = await run(m, s, { command: "git push git@github.com:me/app.git main" });
-		expect(ctx?.targets).toContain("in the user's messages");
+		expect(ctx?.targets).toContain("git remote github.com: in the user's messages");
 	});
 
 	it("marks the unfinished calls of the reviewed call's own message as the same round", async () => {

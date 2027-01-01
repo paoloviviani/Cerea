@@ -2523,3 +2523,73 @@ describe("a failed turn's reason", () => {
 		expect(lastAssistantErrorOf(transcript)).toBeUndefined();
 	});
 });
+
+describe("attachments-only user messages", () => {
+	const userMsg = (id: string, clientMessageId?: string) => ({
+		id,
+		role: "user" as const,
+		createdAt: "2026-01-01T00:00:00Z",
+		...(clientMessageId ? { clientMessageId } : {}),
+	});
+	const filePart = (id: string, messageId: string): Part => ({
+		id,
+		messageId,
+		role: "user",
+		type: "file",
+		mime: "text/plain",
+		filename: "Pasted Content",
+	});
+
+	it("emits one empty user frame in a snapshot for file-only or empty-text user prompts", () => {
+		const transcript: Transcript = {
+			status: "idle",
+			permissions: [],
+			todos: [],
+			usage: null,
+			messages: [
+				{
+					message: userMsg("u1", "c1"),
+					parts: [filePart("f1", "u1"), filePart("f2", "u1")],
+				},
+				{
+					message: userMsg("u2", "c2"),
+					parts: [{ id: "t2", messageId: "u2", role: "user", type: "text", text: "" }],
+				},
+				{
+					message: userMsg("u3", "c3"),
+					parts: [
+						{ id: "t3", messageId: "u3", role: "user", type: "text", text: "with file" },
+						filePart("f3", "u3"),
+					],
+				},
+				{
+					message: userMsg("u4"),
+					parts: [{ id: "t4", messageId: "u4", role: "user", type: "text", text: "" }],
+				},
+			],
+		};
+		const users = snapshotToUpdates(transcript).filter((u) => u.type === "user");
+		expect(users).toEqual([
+			{ type: "user", text: "", messageId: "c1" },
+			{ type: "user", text: "", messageId: "c2" },
+			{ type: "user", text: "with file", messageId: "c3" },
+		]);
+	});
+
+	it("emits one empty user frame live across multiple file parts", () => {
+		const envelopes: Envelope[] = [
+			{
+				sessionId: "s",
+				epoch: "e",
+				seq: 1,
+				event: { kind: "message", message: userMsg("u1", "c1") },
+			},
+			{ sessionId: "s", epoch: "e", seq: 2, event: { kind: "part", part: filePart("f1", "u1") } },
+			{ sessionId: "s", epoch: "e", seq: 3, event: { kind: "part", part: filePart("f2", "u1") } },
+		];
+		const { updates } = foldEnvelopeEvents(envelopes);
+		expect(updates.filter((u) => u.type === "user")).toEqual([
+			{ type: "user", text: "", messageId: "c1" },
+		]);
+	});
+});

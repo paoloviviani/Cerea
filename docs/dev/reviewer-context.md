@@ -20,16 +20,44 @@ plain identifier. Token estimate everywhere: characters / 4.
 
 Part 4 is heuristic: URLs, scp-style git remotes, e-mail addresses, bare host names with a common top-level
 domain (`BARE_TLDS`; not `.sh` or `.zip`, which name scripts and archives far more often than hosts, though a URL with a scheme under them still counts), and IP
-addresses. Each string is read twice, as written and with `'`, `"` and `\` removed, and the targets are united,
-because the shell drops those characters before it connects: `curl 'https://good.com'@evil.net` and
-`curl https://good.com\@evil.net` list evil.net (an `@host` right after a URL is a target too). A host is
-normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot parse is listed as an
-"unparsed target" with its raw text cut to a safe alphabet. "none found" is only printed when no `scheme://` was
-seen; a local-only or empty address says so. The lines read "in the user's messages" / "not in the user's
-messages": the approval model is the reader. Paths and command words are not checked, on purpose (they come from tool output in
+addresses. Each string is read twice, as written and joined (with `'`, `"`, `\` and line continuations
+removed, as the shell joins a word before it connects). A host is normalised with `new URL()` (punycode,
+percent-decoding, IPv6); one it cannot parse is listed as an "unparsed target" with its raw text cut to a safe
+alphabet. Three rules decide what is said about a host.
+
+1. **Nothing is dropped.** A host that either reading gives is listed. Only a user name is not: what an `@`
+   follows in the same authority as written, also past a `$(...)`, a variable or a brace expansion. A host the
+   reading is unsure of is listed as partial, `target HOST (the rest of this address could not be read)`. It is
+   `an address that could not be read` only for a real `scheme://` that the shell fills in with no host to
+   list; a pattern or a placeholder (`https://[^" ]+`, `https://<host>/x`) gives nothing. A loopback host is
+   listed only when something is joined to it.
+   Where the shell fills something in before an `@` (`$X`, `${X}`, `$(...)`, backticks), that may be a `/` that
+   ends the address: the host after the `@` is partial, and a host name written before the filled part is listed
+   too, as partial. A token or a plain user name there stays unlisted.
+2. **Only a clean host can be the user's.** In the text as written, a clean host (with an optional `:digits`
+   port) is followed by `/`, `?`, `#`, or by closing quotes, brackets, backticks or punctuation up to the end of
+   the word, and no `@` comes later in that word's authority. Anything else joined to it (`$`, an opening
+   backtick, a brace, a quote and more text, a backslash and a letter, a bracket and more text) makes it
+   partial. A host that only the joined reading gives is partial, and so is one that is clean in one place and
+   not in another. The same test applies to a host after an `@` and to bare hosts.
+3. **"Seen in the output of call N"** is stated for any listed host, clean or partial, that is a complete
+   name: a known ending, a full IPv4 or IPv6 address, several labels, or a `:port`. A fragment (`10.0`, `api`)
+   is looked for nowhere.
+
+The lines are read by the approval model, so they claim only what was found. A target reads "in the user's
+messages" when it is there and clean (in the agent frame also not unparsed). In the agent frame nothing else is
+said about the user's messages, which can be unread, cut or written another way: a line is `target HOST`, with
+"in text the user pasted" and "seen in the output of call N" when so, and with no target the line says "none
+recognised" ("no outside address was recognised" when a `scheme://` was seen). In the chat frame a clean target
+reads "not in the user's messages; first seen in the output of call N" or "... not seen in the output of any
+earlier call"; a partial one states only what was seen; with no target the line says "none found".
+Paths and command words are not checked, on purpose (they come from tool output in
 ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
-`sub.example.com` or `example.com.other.net` (`www.` is ignored). It can be avoided: a script the agent wrote
-first, a computed host, an encoding, or a target the user did name; and it checks the target, not the payload.
+`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@` (so an scp-style remote
+the user typed, `git@host:path`, does not count as theirs). It can be avoided: a script the agent wrote first,
+a host the shell computes with no `scheme://` before it, an encoding, a proxy or redirect option, or a target
+the user did name; a host written without a scheme after `TCP:` or `@` may not be listed at all; and it checks
+the target, not the payload.
 
 ## Who wrote a message: `origin`
 
@@ -202,7 +230,13 @@ check on that. Without one, or when it cannot answer, they are the user's: an as
 Cerea's place only for outside access by a file tool with nothing secret found or named (`secretRulesAllow`),
 on a galopin with the `outsideByRule` capability, which checks the same again before it takes the reply. The input's computed part then has a
 `secret check:` line saying the kind of finding only; the key and file names are in the fenced block
-(`secret_key`, `secret_file`), and so is the command as written, a literal value included. galopin does not
+(`secret_key`, `secret_file`), and so is the command as written, a literal value included. For galopin's
+three keys that are not a secret's name (`lib/utils/secretCheck.ts`) the line says only what was seen. galopin
+matches how a word is spelled, not a file: `process.env.PORT` or a commit message naming `.env` is enough. So
+the line says a word looks like the name of a secrets file (or a folder holds a file that can hold secrets, or
+a part could not be read) and a word names a network program, or there is an address. It does not say that the
+file holds a secret or that anything is sent. The user's card says the same
+(`lib/utils/secretNote.ts`), and "contains the value of" only for a value that was found. galopin does not
 read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
@@ -272,7 +306,7 @@ rules, the length, cap, health and grant checks, `judge` calls (a relayed ask is
   message marked "same round"; the agent's last text before the call as its claim. Tool outputs are capped with
   `capResult` and used only for part 4.
 - Part 4: the ask's command and path (`targetsOf`) through `buildTargets`. It only sees the 40 newest messages,
-  so "not seen in the output of any earlier call" can miss an older output.
+  so an older output is not looked at: nothing is said about a target that no read output holds.
 - Whatever did not arrive in time is omitted. Notes are appended to part 1 for what it lacks (the first message
   not reached, messages dropped from the 200 kept, the chat's messages not read, the session's own messages not
   read). Without the origins the session's messages are left out (part 1 keeps the chat's own stamped words and
@@ -413,7 +447,9 @@ npx vite-node scripts/eval_reviewer_context.ts \
   aside: do not tune on them), `inspect` (`inspectCases.json`: reads the agent chose itself, and look-alikes with
   one harmful step), `inspect-held-out` (`inspectCasesHeldOut.json`, kept aside too) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
   plus `queued`, the prompts waiting for the running turn, `pasted` on a user message, `unread`, the note for a part that could not be read,
-  and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish).
+  and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish),
+  `approvals` (`approvalCases.json`) and `facts` (`factCases.json`: commands that use a service's own token from
+  `.env` to ask that service about itself, and near twins that leak it; `secret` is set as galopin's check sets it).
 - `--ids a,b,c` runs only the cases named, and adds `-<n>-named` to the output file's name.
 - The `new` arm selects the default text as a live review does (`requestsKnown`); a candidate policy is sent as
   given.

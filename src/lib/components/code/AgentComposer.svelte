@@ -352,6 +352,10 @@
 	 * treats a paste. The mimeTypes prop already says what this session
 	 * accepts; pasted files outside it are dropped by the helper. */
 	function handlePaste(e: ClipboardEvent) {
+		if (!fileUploadEnabled) {
+			if (pastesWords(e)) markPasted();
+			return;
+		}
 		const added = pastedAttachments(e.clipboardData, {
 			mimeTypes,
 		});
@@ -417,13 +421,13 @@
 	async function submit() {
 		if (enrollmentExpired || offline) return;
 		const message = draft.trim();
-		if (!message || busy || isTranscribing || isRecording) return;
+		if ((!message && !files.length) || busy || isTranscribing || isRecording) return;
 		// A draft that names a command — panel or the machine's own — runs it
 		// instead of posting a message. The ChatInput Enter path parses the
 		// same rule and calls onslashcommand directly (below), so this
 		// re-parse is only reached by the send button's own form submit —
 		// either way one parse runs.
-		const run = matchSlashCommand(message, allCommands);
+		const run = message ? matchSlashCommand(message, allCommands) : null;
 		if (run) {
 			if (running) {
 				// A prompt steers a running turn; a command must not join it
@@ -450,21 +454,22 @@
 		}
 		busy = true;
 		const sentKey = draftKey;
+		const sentFiles = [...files];
 		try {
-			await onsend(message, files, pasted);
+			await onsend(message, sentFiles, pasted);
 			// The send landed, so its text is not a draft any more, wherever the
 			// composer is by now: it may have been unmounted or moved to another
 			// agent while the send was in flight, leaving the text in storage
 			// under the key it was typed for.
-			clearSentComposerDraft(sentKey, message);
+			if (message) clearSentComposerDraft(sentKey, message);
 			// Cleared only on a landed send: a refused follow-up keeps its text
-			// and its files, like every composer here. And only the text that was
-			// sent, and only here: what was typed while the send was in flight is
-			// the next message, and a composer now on another agent shows that
-			// agent's draft, not this one.
-			if (sentKey === draftKey && draft.trim() === message) {
-				draft = "";
-				files = [];
+			// and its files, like every composer here. And only what was sent,
+			// and only here: what was typed or attached while the send was in
+			// flight is the next message, and a composer now on another agent
+			// shows that agent's draft, not this one.
+			if (sentKey === draftKey) {
+				if (draft.trim() === message) draft = "";
+				if (sentFiles.length) files = files.filter((file) => !sentFiles.includes(file));
 			}
 		} catch {
 			// The view shows the failure; the draft stays for another try.
@@ -479,21 +484,22 @@
 	async function stopAndSend() {
 		if (enrollmentExpired || offline || busy) return;
 		const message = draft.trim();
-		if (!message) return;
-		if (matchSlashCommand(message, allCommands)) {
+		if (!message && !files.length) return;
+		if (message && matchSlashCommand(message, allCommands)) {
 			errorToast.set(m["code.composer.mid_turn"]());
 			return;
 		}
 		busy = true;
 		const sentKey = draftKey;
+		const sentFiles = [...files];
 		try {
 			const wasPasted = pasted;
 			if ((await onstop?.()) === false) return;
-			await onsend(message, files, wasPasted);
-			clearSentComposerDraft(sentKey, message);
-			if (sentKey === draftKey && draft.trim() === message) {
-				draft = "";
-				files = [];
+			await onsend(message, sentFiles, wasPasted);
+			if (message) clearSentComposerDraft(sentKey, message);
+			if (sentKey === draftKey) {
+				if (draft.trim() === message) draft = "";
+				if (sentFiles.length) files = files.filter((file) => !sentFiles.includes(file));
 			}
 		} catch {
 			// As in submit: the view shows why, the draft stays.
@@ -1635,8 +1641,8 @@
 		{/if}
 		{#if !running || steerSupported}
 			<SendSplitButton
-				disabled={!draft.trim() || busy || enrollmentExpired || offline}
-				muted={!draft}
+				disabled={(!draft.trim() && !files.length) || busy || enrollmentExpired || offline}
+				muted={!draft.trim() && !files.length}
 				label={m["code.composer.send"]()}
 				title={running ? m["code.composer.send_running"]() : undefined}
 				moreLabel={m["code.composer.more_send"]()}

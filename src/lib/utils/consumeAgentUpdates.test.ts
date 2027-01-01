@@ -734,4 +734,21 @@ describe("consumeAgentUpdates", () => {
 			expect(markers[0]).toMatchObject({ taskId: "ses_orphan", state: "completed" });
 		});
 	});
+
+	it("keeps an attachments-only user frame and drops a completely empty one", async () => {
+		const files: NonNullable<Message["files"]> = [
+			{
+				type: "hash",
+				name: "Pasted Content",
+				value: "h1",
+				mime: "application/vnd.chatui.clipboard",
+			},
+		];
+		const messages = await run([
+			{ type: "user", text: "", messageId: "m-empty" },
+			{ type: "user", text: "", messageId: "m-paste", files },
+		]);
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toMatchObject({ from: "user", content: "", files });
+	});
 });

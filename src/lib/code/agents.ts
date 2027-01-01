@@ -810,7 +810,7 @@ export async function sendFollowUp(
 		agentId,
 		messageId,
 		{
-			text,
+			...(text ? { text } : {}),
 			...(uploads.length ? { uploads } : {}),
 			...(pasted === undefined ? {} : { pasted }),
 			...(force ? { force } : {}),

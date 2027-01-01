@@ -5,6 +5,7 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import AgentComposer from "./AgentComposer.svelte";
 import { get } from "svelte/store";
 import { error as errorToast } from "#lib/stores/errors.ts";
+import { CLIPBOARD_MIME, LONG_PASTE_CHARS } from "#lib/utils/composerFiles.ts";
 
 // The composer's MCP stores read `$env/dynamic/public` at module scope and
 // fetch on import; no SvelteKit env or API exists in the browser project.
@@ -18,7 +19,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 }));
 
 const calls: string[] = [];
-const onsend = vi.fn(async (text: string) => {
+const onsend = vi.fn(async (text: string, _files: File[]) => {
 	calls.push(`send:${text}`);
 });
 const onstop = vi.fn<() => Promise<boolean>>(async () => {
@@ -225,6 +226,77 @@ describe("AgentComposer image attachments", () => {
 		const thumb = document.body.querySelector('[data-testid="composer-image-thumb"] img');
 		expect(thumb?.className).toContain("size-14");
 		expect(document.body.querySelector('img[alt="paper.pdf"]')).toBeNull();
+	});
+
+	it("lets a long pasted text be sent as the query without extra text", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount(false, true, { modelIsMultimodal: false });
+
+		const send = screen.getByRole("button", { name: "Send message" });
+		await expect.element(send).toBeDisabled();
+
+		const longText = "a".repeat(LONG_PASTE_CHARS);
+		const target = screen.getByPlaceholder("Follow up with the agent…").element() as HTMLElement;
+		const dt = new DataTransfer();
+		dt.setData("text/plain", longText);
+		const event = new ClipboardEvent("paste", {
+			bubbles: true,
+			cancelable: true,
+			clipboardData: dt,
+		});
+		target.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(true);
+		await expect.element(screen.getByText("Pasted Content")).toBeVisible();
+		await expect.element(send).toBeEnabled();
+
+		await send.click();
+		await vi.waitFor(() => expect(onsend).toHaveBeenCalledTimes(1));
+		expect(onsend.mock.calls[0][0]).toBe("");
+		const sentFiles = onsend.mock.calls[0][1];
+		expect(sentFiles).toHaveLength(1);
+		expect(sentFiles[0]).toMatchObject({ name: "Pasted Content", type: CLIPBOARD_MIME });
+		await expect.element(send).toBeDisabled();
+		expect(screen.getByText("Pasted Content").elements()).toHaveLength(0);
+	});
+
+	it("allows Stop and send with only a long pasted text", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount(true, true, { modelIsMultimodal: false });
+
+		const target = screen.getByPlaceholder("Follow up with the agent…").element() as HTMLElement;
+		const dt = new DataTransfer();
+		dt.setData("text/plain", "b".repeat(LONG_PASTE_CHARS));
+		target.dispatchEvent(
+			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt })
+		);
+		await expect.element(screen.getByText("Pasted Content")).toBeVisible();
+
+		await screen.getByRole("button", { name: "More ways to send" }).click();
+		await screen.getByRole("menuitem", { name: "Stop and send" }).click();
+
+		await vi.waitFor(() => expect(calls).toEqual(["stop", "send:"]));
+		const sentFiles = onsend.mock.calls[0][1];
+		expect(sentFiles).toHaveLength(1);
+		expect(sentFiles[0]).toMatchObject({ name: "Pasted Content", type: CLIPBOARD_MIME });
+	});
+
+	it("keeps a long paste as text when the session accepts no file attachments", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount(false, true);
+
+		const target = screen.getByPlaceholder("Follow up with the agent…").element() as HTMLElement;
+		const dt = new DataTransfer();
+		dt.setData("text/plain", "c".repeat(LONG_PASTE_CHARS));
+		const event = new ClipboardEvent("paste", {
+			bubbles: true,
+			cancelable: true,
+			clipboardData: dt,
+		});
+		target.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(false);
+		expect(screen.getByText("Pasted Content").elements()).toHaveLength(0);
 	});
 });
 

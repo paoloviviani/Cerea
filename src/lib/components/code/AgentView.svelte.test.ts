@@ -5,6 +5,7 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { render } from "vitest-browser-svelte";
 import MobileNav from "#lib/components/MobileNav.svelte";
 import AgentView from "./AgentView.svelte";
+import { uploadAttachments } from "#lib/utils/apiSend.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
@@ -85,6 +86,11 @@ const fake = vi.hoisted(() => ({
 // fetch on import; no SvelteKit env or API exists in the browser project.
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
+}));
+
+vi.mock("#lib/utils/apiSend.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/utils/apiSend.ts")>()),
+	uploadAttachments: vi.fn(async () => []),
 }));
 
 vi.mock("#lib/codeAgentStream.ts", () => ({
@@ -1035,6 +1041,101 @@ describe("AgentView transcript cache", () => {
 		// stored under the address while the history is in question.
 		await expect.element(screen.getByTestId("transcript-loading")).toBeVisible();
 		expect(getTranscript("d1:a1")).toBeUndefined();
+	});
+});
+
+describe("AgentView retry of a prompt with files", () => {
+	const PASTE = {
+		type: "hash",
+		value: "sha-paste",
+		name: "Pasted Content",
+		mime: "application/vnd.chatui.clipboard",
+	};
+	const NOTES = { type: "hash", value: "sha-notes", name: "notes.txt", mime: "text/plain" };
+
+	/** What happened, in order, with what each send took. */
+	let events: string[] = [];
+	let sent: File[] = [];
+	let readable = true;
+
+	beforeEach(() => {
+		events = [];
+		sent = [];
+		readable = true;
+		const real = window.fetch.bind(window);
+		vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+			const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+			if (!url.pathname.endsWith("/agents/attachments/content")) return real(input, init);
+			const id = url.searchParams.get("fileId");
+			events.push(`read ${id}, ${fake.reverts.length} reverts`);
+			if (!readable) return new Response("gone", { status: 404 });
+			return new Response(`bytes of ${id}`);
+		});
+		vi.mocked(uploadAttachments).mockImplementation(async (files) => {
+			events.push(`upload, ${fake.reverts.length} reverts`);
+			sent = files;
+			return files.map((file) => `up-${file.name}`);
+		});
+		return () => vi.restoreAllMocks();
+	});
+
+	async function retry(text: string, files: unknown[]) {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount("a1", [{ id: "opencode", capabilities: { revert: true } }]);
+		await arrive([
+			{ type: "messageBoundary", role: "user", messageId: "u1" },
+			{ type: "user", text, files },
+			{ type: "messageBoundary", role: "assistant", messageId: "m1" },
+			{ type: MessageUpdateType.Stream, token: "my answer", partId: "p-m1" },
+			{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+			{ type: "historyDone" },
+		]);
+		await expect.element(screen.getByText("my answer")).toBeVisible();
+		await vi.waitFor(() =>
+			expect(screen.baseElement.querySelector('[title="Retry"]')).not.toBeNull()
+		);
+		(screen.baseElement.querySelector('[title="Retry"]') as HTMLElement).click();
+		await screen.getByRole("button", { name: "Roll back and send" }).click();
+		return screen;
+	}
+
+	const described = () =>
+		Promise.all(sent.map(async (file) => [file.name, file.type, await file.text()]));
+
+	it("reads a files-only prompt's file, then rolls back, then sends it again", async () => {
+		await retry("", [PASTE]);
+		await vi.waitFor(() => expect(fake.sends).toEqual([""]));
+		expect(events).toEqual(["read sha-paste, 0 reverts", "upload, 1 reverts"]);
+		expect(fake.reverts).toEqual(["u1"]);
+		expect(await described()).toEqual([
+			["Pasted Content", "application/vnd.chatui.clipboard", "bytes of sha-paste"],
+		]);
+	});
+
+	it("sends both the text and the file", async () => {
+		await retry("look at this", [NOTES]);
+		await vi.waitFor(() => expect(fake.sends).toEqual(["look at this"]));
+		expect(await described()).toEqual([["notes.txt", "text/plain", "bytes of sha-notes"]]);
+	});
+
+	it("names the files where a prompt has no text", async () => {
+		readable = false;
+		const screen = await retry("", [PASTE]);
+		await expect.element(screen.getByText("Attached files: 1")).toBeVisible();
+	});
+
+	it("rolls back and sends nothing when a file cannot be read, and says so", async () => {
+		readable = false;
+		const screen = await retry("look at this", [NOTES]);
+		await expect
+			.element(
+				screen.getByText("The attached files could not be read, so nothing was rolled back.")
+			)
+			.toBeVisible();
+		await expect.element(screen.getByRole("dialog")).toBeVisible();
+		expect(fake.reverts).toEqual([]);
+		expect(fake.sends).toEqual([]);
+		expect(events).toEqual(["read sha-notes, 0 reverts"]);
 	});
 });
 
