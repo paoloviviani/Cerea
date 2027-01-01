@@ -481,3 +481,24 @@ func TestChangingTheSetupOfAnUnstableAgentStopsIt(t *testing.T) {
 		t.Fatalf("not started again: %+v", h.status[engineOpencode])
 	}
 }
+
+// On the user's own setup an agent but opencode reads none of galopin's skills,
+// so none is written for it or reported.
+func TestNoSkillOnTheUsersOwnSetupButOpencodes(t *testing.T) {
+	ctx := context.Background()
+	for engine, want := range map[string]bool{engineOpencode: true, engineVibe: false, engineGoose: false} {
+		allowed, known := true, true
+		h, _, _ := ownHost(t, engine, []string{engine}, &allowed, &known)
+		h.skill = func(string, runningBackend) bool { return true }
+		h.boot(ctx)
+		then, err := h.changeSetup(ctx, engine, setupOwn)
+		if err != nil || then == nil {
+			t.Fatal(engine, err)
+		}
+		then()
+		h.starting.Wait()
+		if got := h.list(engine)[0]; got.Setup != setupOwn || got.Skill != want {
+			t.Errorf("%s: %+v, want skill %v", engine, got, want)
+		}
+	}
+}

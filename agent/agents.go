@@ -372,7 +372,8 @@ func (h *agentHost) run(ctx context.Context, f agentFound) runningBackend {
 	} else {
 		back, version, detail, err = h.start(ctx, f)
 	}
-	skill := err == nil && h.hasSkill(f.engine, back)
+	// on their own setup only opencode is given galopin's skills
+	skill := err == nil && (!f.userSetup || f.engine == engineOpencode) && h.hasSkill(f.engine, back)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.status[f.engine]
