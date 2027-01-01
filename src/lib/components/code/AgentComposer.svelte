@@ -202,6 +202,8 @@
 		/** Models the machine listed but its enrollment policy keeps off the
 		 * panel. */
 		modelsHidden?: number;
+		/** The model menu was opened: its list may be old. */
+		onmodelsopen?: () => void;
 		/** Whether the backend advertised the `usage` capability in `hello` —
 		 * the meter renders nothing at all when it did not. */
 		usageSupported?: boolean;
@@ -255,6 +257,7 @@
 		models = null,
 		modelsFailure = null,
 		modelsHidden = 0,
+		onmodelsopen,
 		compactSupported = false,
 		revertSupported = false,
 		unrevertSupported = true,
@@ -1021,6 +1024,9 @@
 	/** The picker's popover, bindable from the component — `/model` (and
 	 * `/effort`) with no argument opens it instead of guessing a choice. */
 	let modelPickerOpen = $state(false);
+	$effect(() => {
+		if (modelPickerOpen) untrack(() => onmodelsopen?.());
+	});
 	/** The mode pill's menu, same reason: `/mode` with no argument opens it. */
 	let modeMenuOpen = $state(false);
 	/** The session's Permissions dialog, opened from the details button

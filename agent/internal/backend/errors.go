@@ -110,6 +110,13 @@ type ElsewhereChecker interface {
 	OpenElsewhere(ctx context.Context, workspaceDir, sessionID string) bool
 }
 
+// ModelRefresher is implemented by a backend that can read its models again
+// itself, after galopin's config of the agent was brought up to date. asked says
+// the user asked for it: only then may it take a moment.
+type ModelRefresher interface {
+	RefreshModels(ctx context.Context, workspaceDir string, asked bool) error
+}
+
 // ChangeChecker is implemented by a backend whose sessions another program can
 // add to: whether the history handed out before is no longer all of a session.
 // held says the caller has the message of that id, finished if completed is.

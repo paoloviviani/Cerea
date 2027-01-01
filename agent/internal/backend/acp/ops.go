@@ -1024,6 +1024,29 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 	return models, nil
 }
 
+// RefreshModels implements backend.ModelRefresher. Without a list galopin wrote,
+// only a session says which models the agent has: one is opened for it, when the
+// user asked, and deleted at once.
+func (b *Backend) RefreshModels(ctx context.Context, workspaceDir string, asked bool) error {
+	if b.cfg.Models != nil || !asked {
+		return nil
+	}
+	if workspaceDir == "" {
+		workspaceDir = b.cfg.Dir
+	}
+	s, err := b.CreateSession(ctx, workspaceDir, backend.CreateSessionOptions{})
+	if err != nil {
+		return err
+	}
+	if err := b.DeleteSession(ctx, workspaceDir, s.ID); err != nil {
+		b.cfg.Logf("acp: the session opened to read the models was not deleted: %v", err)
+	}
+	b.reg.shareModels(workspaceDir)
+	return nil
+}
+
+var _ backend.ModelRefresher = (*Backend)(nil)
+
 // Transcript returns the session's accumulated state if this process has
 // it (live prompts, created here, or an earlier replay), otherwise opens the
 // session with its history: session/load where the agent advertised

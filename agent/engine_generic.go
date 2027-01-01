@@ -243,6 +243,8 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		cfg.ModelProvider = gooseModelProvider(home)
 		cfg.Models = func() []backend.Model { return gooseConfiguredModels(home) }
 		cfg.PinProvider = m.Wiring.ProviderID
+		// rewritten while goose runs, which reads it again when a model is set
+		cfg.ModelsCurrent = true
 	case "vibe-config-toml":
 		// Only a model whose config.toml entry names galopin's proxy as its provider is
 		// a gateway model (engine list and session-reported models alike).

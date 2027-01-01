@@ -1402,7 +1402,7 @@ export class MachineLink {
 		return this.call("backend.modes", args);
 	}
 	backendModels(
-		args: { backend?: string; workspaceId?: string } = {}
+		args: { backend?: string; workspaceId?: string; refresh?: boolean } = {}
 	): Promise<{ models: Model[]; hidden?: number }> {
 		return this.call("backend.models", args);
 	}

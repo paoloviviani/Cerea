@@ -47,6 +47,13 @@ agents, with their versions and any problem. An agent's **⋯** menu has **Make
 default**. New sessions, [delegate profiles](agent-delegation.md#delegate-profiles)
 and [schedules](schedules.md) can each name another one.
 
+**Refresh models**, in the same menu, reads an agent's models again, for example
+after your administrator added one. Nothing restarts, and running sessions go on.
+Opening a session's model menu does it too when the list is over a minute old,
+except for goose and Vibe on your own settings: use the menu, or start a new
+session. If you start opencode with your own `OPENCODE_CONFIG`, new gateway models
+appear in it once galopin restarts.
+
 A computer in a container and a cloud environment run opencode only. This needs
 an up-to-date galopin: an older one runs the single agent it was paired with.
 
@@ -305,7 +312,8 @@ as a server, keeps it in files that only your user can open:
    model picker. Your gateway's model stays the default.
 
 galopin asks Mistral for the list when it starts and every 30 minutes, so a new model or
-another plan shows up by itself. To see it now, run `galopin models refresh`: it also names
+another plan shows up by itself. To see it now, use **Refresh models** on the **Computers**
+page, or run `galopin models refresh`, which also names
 the models that need a higher plan. If the list cannot be read, the last one is used; if
 there is none, galopin says so and lists four usual models, which your plan may not include.
 
@@ -323,7 +331,7 @@ that provider, not by your gateway. No Mistral sign-in is needed for them.
 - Keep the provider's key in `~/.vibe/.env`, under the name in `api_key_env_var`, or let the
   provider's `credential_command` print it. A key that is only exported in your shell is not used.
 - A provider whose key is not found is left out: `galopin models refresh` says which and why.
-- Changes show up within 30 minutes, or after `galopin models refresh`.
+- Changes show up within 30 minutes, or after **Refresh models** or `galopin models refresh`.
 - Nothing else in your Vibe config is used. Changes you made to the built-in `mistral` provider
   are not either.
 

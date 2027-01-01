@@ -434,6 +434,17 @@ func (r *registry) setCaps(workspaceDir string, c workspaceCaps) {
 	r.capsMu.Unlock()
 }
 
+// shareModels gives every workspace the models last reported for one of them.
+func (r *registry) shareModels(from string) {
+	r.capsMu.Lock()
+	defer r.capsMu.Unlock()
+	models := r.caps[from].models
+	for dir, c := range r.caps {
+		c.models = models
+		r.caps[dir] = c
+	}
+}
+
 // getCaps is the caps for workspaceDir, or, when none were filled for it yet, the
 // caps of the workspace filled last (see lastCaps). Both are this backend's own: a
 // registry belongs to one engine process.

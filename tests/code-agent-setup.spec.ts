@@ -39,7 +39,9 @@ async function connectFakeMachine(sub: string, name: string) {
 					tools: "missing",
 				},
 			],
-			machine: { capabilities: { agents: true, agentSetup: true, openElsewhere: true } },
+			machine: {
+				capabilities: { agents: true, agentSetup: true, modelRefresh: true, openElsewhere: true },
+			},
 			policy: { workspaceRoots: [], allowFreeModels: false },
 		}
 	);
@@ -90,6 +92,17 @@ test.describe("an agent's settings and a session open in a terminal", () => {
 		await expect(page.getByRole("dialog")).toContainText("without asking you");
 		await page.getByRole("dialog").getByRole("button", { name: "Use my own settings" }).click();
 		await expect(agent).toContainText("Uses your own settings");
+
+		// The model list is read again from the agent's menu, and when a session's opens.
+		const reads = (refresh: boolean) =>
+			machine.opLog.filter(
+				(e) => e.op === "backend.models" && !!(e.args as { refresh?: boolean }).refresh === refresh
+			).length;
+		machine.model.models = [...machine.model.models, { id: "gw/new", label: "Brand New" }];
+		await agent.getByRole("button", { name: "Actions for opencode" }).click();
+		await page.getByRole("menuitem", { name: "Refresh models" }).click();
+		await expect(agent).toContainText(`Up to date: ${machine.model.models.length} model`);
+		expect(reads(true)).toBe(1);
 
 		await page.getByRole("button", { name: "New session in repo" }).click();
 		await page.getByRole("button", { name: "Start session" }).click();

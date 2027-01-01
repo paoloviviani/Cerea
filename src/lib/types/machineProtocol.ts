@@ -761,6 +761,8 @@ const machineCapabilitiesSchema = z.object({
 	agents: z.boolean().optional(),
 	/** `agents.setSetup` and `agents.tools` work (§6). */
 	agentSetup: z.boolean().optional(),
+	/** `backend.models` takes `refresh`, and reads an old list again by itself (§6). */
+	modelRefresh: z.boolean().optional(),
 	/** A turn on a session open in a terminal is refused `open_elsewhere` (§6). */
 	openElsewhere: z.boolean().optional(),
 	/** This galopin sends `coord.*` machine calls and answers the `coord.*` requests

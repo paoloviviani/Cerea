@@ -944,6 +944,14 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 	var list []any
 	var def map[string]any
 	configured := configuredModelRefs(b.cfg.ConfigPath)
+	gateway := configured
+	if b.cfg.UserSetup {
+		gateway = configuredModelRefs(b.cfg.OfferConfig)
+		configured = configuredModelRefs(offerFile(b.cfg))
+	}
+	gateway = slices.DeleteFunc(slices.Clone(gateway), func(id string) bool {
+		return !strings.HasPrefix(id, gatewayProviderID+"/")
+	})
 	started := time.Now()
 	gaveUp := b.modelsGaveUp(workspaceDir)
 	for {
@@ -989,6 +997,11 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 		}
 		providerID, modelID := getStr(mm, "providerID"), getStr(mm, "modelID", "id")
 		id := providerID + "/" + modelID
+		// The config opencode was started with still holds a model the gateway
+		// has dropped since.
+		if providerID == gatewayProviderID && len(gateway) > 0 && !slices.Contains(gateway, id) {
+			continue
+		}
 		model := backend.Model{ID: id, Label: getStr(mm, "name"), ProviderID: providerID}
 		if model.Label == "" {
 			model.Label = modelID

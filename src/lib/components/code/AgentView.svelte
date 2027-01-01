@@ -857,6 +857,22 @@
 		retryModel();
 	}
 
+	/** The model menu opened: the list is asked for again, as the computer may have a newer one.
+	 * Quietly: what is shown stays when that fails. */
+	async function refreshModelList() {
+		const epoch = snapshotEpoch;
+		const provider = agent?.provider;
+		if (!provider || !models) return;
+		const answer = await listProviderModels(
+			deviceId,
+			provider,
+			agent?.workspaceId ?? workspaceId
+		).catch(() => null);
+		if (!answer || epoch !== snapshotEpoch) return;
+		models = answer.models;
+		modelsHidden = answer.hidden ?? 0;
+	}
+
 	// Other sessions this transcript names (a "From agent" bubble, a
 	// `session_send` target, a spawn's child): one read of the machine's own
 	// list per new id, so a link can carry the workspace and a title can be
@@ -2300,6 +2316,7 @@
 					{models}
 					{modelsFailure}
 					{modelsHidden}
+					onmodelsopen={() => void refreshModelList()}
 					running={loading}
 					{enrollmentExpired}
 					offline={deviceOffline}

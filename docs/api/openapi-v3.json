@@ -4292,6 +4292,19 @@
 							"maxLength": 200,
 							"pattern": "^[A-Za-z0-9_.:~-]+$"
 						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "`true` reads the list again at its source first, without restarting the engine. Only where the computer's `capabilities.modelRefresh` is true. Without it a list older than a minute is read again too, but for a few seconds at most.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						}
 					}
 				],
 				"responses": {
@@ -46067,6 +46080,10 @@
 					"delegateProfiles": {
 						"type": "boolean"
 					},
+					"modelRefresh": {
+						"type": "boolean",
+						"description": "`GET /agents/engines/models` takes `refresh`."
+					},
 					"agents": {
 						"type": "boolean",
 						"description": "It lists the agents it found (`GET /agents/installed`), and a profile can name one."
@@ -46085,6 +46102,7 @@
 					"terminal",
 					"sessionChanges",
 					"delegateProfiles",
+					"modelRefresh",
 					"agents"
 				]
 			},

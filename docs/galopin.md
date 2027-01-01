@@ -296,7 +296,9 @@ unless the command names them (the dialog's command always does), but the comput
 gets a new identity, except when you add coding agents to a connectors-only one.
 Either way, the command from **Pair a computer** needs no confirmation; without it,
 confirm the computer again in the panel. Stop the running galopin
-first. For new models, do not enroll again: run `galopin models refresh`.
+first. For new models, do not enroll again: use
+[**Refresh models**](agent-engines.md) on the **Computers** page, or run
+`galopin models refresh`. Neither needs a restart.
 
 ## Keeping it running
 

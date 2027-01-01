@@ -36,6 +36,8 @@ import (
 // thing to the workspace registry, the session materializer or the
 // backend, and return a result link can marshal into a res frame.
 type machine struct {
+	// modelReads are the readings of the agents' models (models_refresh.go).
+	modelReads modelReads
 	// activity is touched by acting ops and live events (activity.go); nil is a no-op.
 	activity *activityTouch
 	// uploadMeta remembers what each chunked upload is for (workspace, folder,
@@ -1970,6 +1972,8 @@ func (mc *machine) opBackendModels(ctx context.Context, args json.RawMessage) (a
 	var a struct {
 		WorkspaceID string `json:"workspaceId,omitempty"`
 		Backend     string `json:"backend,omitempty"`
+		// Refresh reads the list again at its source, however recent it is.
+		Refresh bool `json:"refresh,omitempty"`
 	}
 	if len(args) > 0 {
 		if err := json.Unmarshal(args, &a); err != nil {
@@ -1985,6 +1989,9 @@ func (mc *machine) opBackendModels(ctx context.Context, args json.RawMessage) (a
 	back, operr := mc.backendArg(a.Backend)
 	if operr != nil {
 		return nil, operr
+	}
+	if err := mc.refreshModels(ctx, back, dir, a.Refresh); err != nil {
+		return nil, opErrf("backend", "%s's models could not be read again: %v", agentName(mc.engineOf(back)), err)
 	}
 	models, hidden, err := mc.offeredModels(ctx, back, dir)
 	if err != nil {

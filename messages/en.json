@@ -5402,6 +5402,18 @@
 	"code.agents.remove": "Remove",
 	"code.agents.remove_message": "Sessions already started with it are not changed.",
 	"code.agents.remove_title": "Remove this profile",
+	"code.agents.refresh_models": "Refresh models",
+	"code.agents.refreshing_models": "Reading the models…",
+	"code.agents.models_refreshed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Up to date: {count} model.",
+				"countPlural=other": "Up to date: {count} models."
+			}
+		}
+	],
 	"code.agents.rules": "Uses Cerea's settings, asks as you choose in each session",
 	"code.agents.own_models_off": "This computer's own providers and accounts are not used: models outside Pystino are off for everyone. Its choice is kept for when an administrator allows them.",
 	"code.agents.own_models_allow": "Allow them in Administration",

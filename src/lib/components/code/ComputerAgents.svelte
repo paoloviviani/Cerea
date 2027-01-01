@@ -186,6 +186,23 @@
 			found = await setAgentTools(device.id, engine, install);
 		});
 
+	const canRefresh = $derived(device.machine?.capabilities?.modelRefresh === true);
+	/** What "Refresh models" found for an agent; null while it is read. */
+	let refreshed = $state<Record<string, number | null>>({});
+	async function refreshModels(engine: string, engineId: string) {
+		const id = device.id;
+		refreshed[engine] = null;
+		failure = null;
+		try {
+			const { models } = await listProviderModels(id, engineId, undefined, true);
+			listed[engine] = models;
+			refreshed[engine] = models.length;
+		} catch (err) {
+			delete refreshed[engine];
+			failure = err instanceof Error ? err.message : String(err);
+		}
+	}
+
 	/** goose and Vibe cannot be held to Plan on the user's own settings. */
 	const ownMessage = (agent: InstalledAgent) =>
 		agent.engine === "opencode"
@@ -193,7 +210,7 @@
 			: m["code.agents.own_message_no_plan"]({ name: agent.name });
 
 	const hasMenu = (agent: InstalledAgent) =>
-		(!agent.default && agent.state === "ready") ||
+		(agent.state === "ready" && (!agent.default || (canRefresh && !!agent.engineId))) ||
 		agent.canChangeSetup === true ||
 		agent.tools === "installed";
 
@@ -303,6 +320,13 @@
 										.filter(Boolean)
 										.join(" · ")}
 								</p>
+								<p class="text-xs text-ink-faint" role="status">
+									{#if refreshed[agent.engine] === null}
+										{m["code.agents.refreshing_models"]()}
+									{:else if refreshed[agent.engine] !== undefined}
+										{m["code.agents.models_refreshed"]({ count: refreshed[agent.engine] ?? 0 })}
+									{/if}
+								</p>
 								{#if agent.detail}
 									<p class="mt-0.5 text-xs text-warn">{agent.detail}</p>
 								{/if}
@@ -345,6 +369,16 @@
 										onSelect={() => void makeDefaultAgent(agent.engine)}
 									>
 										{m["code.agents.make_default"]()}
+									</DropdownMenu.Item>
+								{/if}
+								{#if canRefresh && agent.state === "ready" && agent.engineId}
+									{@const { engine, engineId } = agent}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										disabled={refreshed[engine] === null}
+										onSelect={() => void refreshModels(engine, engineId)}
+									>
+										{m["code.agents.refresh_models"]()}
 									</DropdownMenu.Item>
 								{/if}
 								{#if agent.canChangeSetup}

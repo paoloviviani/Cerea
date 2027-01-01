@@ -65,17 +65,22 @@ func TestUserSetupOnlyAdds(t *testing.T) {
 	if content["theme"] != "mine" {
 		t.Error("the user's own inline config was dropped")
 	}
-	if _, ok := content["provider"].(map[string]any)["pystino"]; !ok {
-		t.Error("the gateway's provider is not offered")
+	file, _ := envValue(env, "OPENCODE_CONFIG")
+	var offered map[string]map[string]any
+	if body, err := os.ReadFile(file); err != nil || json.Unmarshal(body, &offered) != nil || len(offered) != 1 || offered["provider"]["pystino"] == nil {
+		t.Errorf("the config file added holds %v (%v), want the gateway's provider alone", offered, err)
 	}
 	if v, _ := envValue(env, "ANTHROPIC_API_KEY"); v != "k" {
 		t.Error("their key was stripped")
 	}
-	if _, ok := envValue(env, "OPENCODE_CONFIG"); ok {
-		t.Error("OPENCODE_CONFIG is set")
-	}
 	if _, ok := envValue(env, "OPENCODE_DISABLE_PROJECT_CONFIG"); ok {
 		t.Error("project config is off")
+	}
+	// A config file the user names stays theirs.
+	cfg.Env = []string{"OPENCODE_CONFIG=/theirs.json"}
+	content, env = contentOf(t, cfg)
+	if v, _ := envValue(env, "OPENCODE_CONFIG"); v != "/theirs.json" || content["provider"].(map[string]any)["pystino"] == nil {
+		t.Errorf("OPENCODE_CONFIG = %q, provider %v", v, content["provider"])
 	}
 	cfg.BackgroundSubagents = false
 	content, _ = contentOf(t, cfg)

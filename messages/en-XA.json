@@ -5768,6 +5768,23 @@
 	"code.agents.remove": "[Ŕéḿóǚé]",
 	"code.agents.remove_message": "[Śéśśíóńś áľŕéáďý śťáŕťéď ŵíťȟ íť áŕé ńóť ćȟáńǧéď.]",
 	"code.agents.remove_title": "[Ŕéḿóǚé ťȟíś þŕóƒíľé]",
+	"code.agents.refresh_models": "[Ŕéƒŕéśȟ ḿóďéľś]",
+	"code.agents.refreshing_models": "[Ŕéáďíńǧ ťȟé ḿóďéľś…]",
+	"code.agents.models_refreshed": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "[Úþ ťó ďáťé: {count} ḿóďéľ.]",
+				"countPlural=other": "[Úþ ťó ďáťé: {count} ḿóďéľś.]"
+			}
+		}
+	],
 	"code.agents.rules": "[Úśéś Ćéŕéá'ś śéťťíńǧś, áśķś áś ýóú ćȟóóśé íń éáćȟ śéśśíóń]",
 	"code.agents.own_models_off": "[Ťȟíś ćóḿþúťéŕ'ś óŵń þŕóǚíďéŕś áńď áććóúńťś áŕé ńóť úśéď: ḿóďéľś óúťśíďé Þýśťíńó áŕé óƒƒ ƒóŕ éǚéŕýóńé. Íťś ćȟóíćé íś ķéþť ƒóŕ ŵȟéń áń áďḿíńíśťŕáťóŕ áľľóŵś ťȟéḿ.]",
 	"code.agents.own_models_allow": "[Áľľóŵ ťȟéḿ íń Áďḿíńíśťŕáťíóń]",

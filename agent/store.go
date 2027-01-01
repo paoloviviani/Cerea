@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -458,7 +459,12 @@ func writeOpencodeConfig(path string, cfg *opencodeConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(path, append(body, '\n'), 0o600); err != nil {
+	body = append(body, '\n')
+	// opencode loads its config again when the file is written
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, body) {
+		return nil
+	}
+	if err := writeFileAtomic(path, body, 0o600); err != nil {
 		return fmt.Errorf("writing opencode.json: %w", err)
 	}
 	return nil

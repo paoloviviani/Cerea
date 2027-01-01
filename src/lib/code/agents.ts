@@ -384,9 +384,15 @@ export async function listProviderModes(
 export async function listProviderModels(
 	deviceId: string,
 	provider: string,
-	workspaceId?: string
+	workspaceId?: string,
+	/** Read again at its source, however recent the computer's list is. */
+	refresh = false
 ): Promise<{ models: CodeProviderModel[]; hidden?: number }> {
-	const query = where(deviceId, { engineId: provider, workspaceId: workspaceId || undefined });
+	const query = where(deviceId, {
+		engineId: provider,
+		workspaceId: workspaceId || undefined,
+		refresh: refresh ? "true" : undefined,
+	});
 	const { items, hidden } = await agentV3<{ items: AgentModelItem[]; hidden: number }>(
 		`/agents/engines/models?${query}`
 	);
