@@ -119,6 +119,7 @@ type Hub struct {
 
 	localMu       sync.Mutex
 	localSessions map[string]*localSession // in-process clients (local.go), by server
+	localOpening  map[string]*sync.Mutex   // held while one is opened
 }
 
 // New loads mcp.json and returns the hub.

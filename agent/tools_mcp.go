@@ -12,6 +12,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -54,12 +57,40 @@ type noTools struct{ localAgentSource }
 
 func (*noTools) Tools(context.Context) []localmcp.Tool { return nil }
 
+// boundedSource answers at the deadline whatever the call is doing.
 type boundedSource struct{ localmcp.Source }
 
 func (b boundedSource) Tools(ctx context.Context) []localmcp.Tool {
 	ctx, cancel := context.WithTimeout(ctx, toolsListLimit)
 	defer cancel()
-	return b.Source.Tools(ctx)
+	got := make(chan []localmcp.Tool, 1)
+	go func() { got <- b.Source.Tools(ctx) }()
+	select {
+	case tools := <-got:
+		return tools
+	case <-ctx.Done():
+		return (&localAgentSource{showUser: true}).Tools(ctx)
+	}
+}
+
+func (b boundedSource) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectorCallLimit)
+	defer cancel()
+	type result struct {
+		text string
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		text, err := b.Source.Call(ctx, name, args)
+		got <- result{text, err}
+	}()
+	select {
+	case r := <-got:
+		return r.text, r.err
+	case <-ctx.Done():
+		return "", errors.New("the tool did not answer in time")
+	}
 }
 
 func runToolsMCP(args []string) error {
@@ -78,7 +109,7 @@ func runToolsMCP(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if inGalopinSession() {
-		return localmcp.ServeStdio(ctx, &noTools{}, agentVersion)
+		return localmcp.ServeStdio(ctx, &noTools{}, agentVersion, os.Stdin)
 	}
 	src := &launchSource{local: &localAgentSource{showUser: true}, whole: true}
 	if cfg, ok := readLocalAgentsConfig(*stateDir); ok {
@@ -90,7 +121,29 @@ func runToolsMCP(args []string) error {
 			}
 		}
 	}
-	return localmcp.ServeStdio(ctx, boundedSource{src}, agentVersion)
+	// It ends when its input does, whatever is still waiting on a connector: the
+	// server would otherwise wait for its calls to return.
+	in, closed := io.Pipe()
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(closed, os.Stdin)
+		_ = closed.Close()
+		close(ended)
+	}()
+	served := make(chan error, 1)
+	go func() { served <- localmcp.ServeStdio(ctx, boundedSource{src}, agentVersion, in) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	case <-ended:
+	}
+	select {
+	case err := <-served:
+		return err
+	case <-time.After(time.Second):
+		return nil
+	}
 }
 
 // inGalopinSession says an agent galopin started is what started this process:

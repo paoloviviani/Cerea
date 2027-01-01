@@ -17,8 +17,10 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -74,10 +76,11 @@ type Source interface {
 	Call(ctx context.Context, name string, args json.RawMessage) (string, error)
 }
 
-// ServeStdio serves src on stdin and stdout until the client closes them. The
+// ServeStdio serves src on stdin (the client's messages) and stdout until the
+// client closes them. The
 // tools are listed when the client asks, so that it is not kept from starting by
 // a slow connector.
-func ServeStdio(ctx context.Context, src Source, version string) error {
+func ServeStdio(ctx context.Context, src Source, version string, stdin io.ReadCloser) error {
 	s := mcp.NewServer(&mcp.Implementation{Name: "Cerea connectors", Version: version},
 		&mcp.ServerOptions{Instructions: instructions, Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
 	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -90,7 +93,7 @@ func ServeStdio(ctx context.Context, src Source, version string) error {
 			return next(ctx, method, req)
 		}
 	})
-	return s.Run(ctx, &mcp.StdioTransport{})
+	return s.Run(ctx, &mcp.IOTransport{Reader: stdin, Writer: nopCloser{os.Stdout}})
 }
 
 const instructions = "Connectors your Cerea account offers local agents, and this machine's own. Calls here are not governed by Cerea's Plan / Ask / Allow: your agent's own approval applies."
@@ -122,6 +125,10 @@ func addTools(ctx context.Context, s *mcp.Server, src Source) {
 			})
 	}
 }
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
 
 // Handler serves Path with the given bearer secret.
 func Handler(secret string, src Source, version string) http.Handler {
