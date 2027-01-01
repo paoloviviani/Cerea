@@ -70,7 +70,10 @@ export interface AgentReviewSettings {
 }
 
 /** One user's settings (collection `agentReviewUserSettings`, one per user). */
-export type UserAgentReviewSettings = Omit<AgentReviewSettings, "testedFingerprint" | "ownModels"> & {
+export type UserAgentReviewSettings = Omit<
+	AgentReviewSettings,
+	"testedFingerprint" | "ownModels"
+> & {
 	_id?: import("mongodb").ObjectId;
 	userId: OwnerKey;
 };
