@@ -74,6 +74,17 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	// and no title): complete it before it is classified.
 	p.ToolCall = b.enrichAsk(st, p.ToolCall)
 
+	if b.internalAsk(p.ToolCall) {
+		if conn, err := b.currentConn(); err == nil {
+			_ = conn.respond(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": findOptionByKind(p.Options, "allow_once")}}, nil)
+		}
+		return
+	}
+	st.mu.Lock()
+	dir := st.workspaceDir
+	st.mu.Unlock()
+	p.ToolCall = locateSearch(dir, p.ToolCall)
+
 	if why := b.delegationRefusal(st, p.ToolCall); why != "" {
 		b.cfg.Logf("acp: session %s: %s", p.SessionID, why)
 		st.refuse(getStr(p.ToolCall, "toolCallId"), why)

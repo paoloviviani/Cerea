@@ -156,8 +156,8 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	defer cancel()
 	servers, ep := b.mcpServers()
 	newParams := map[string]any{"cwd": workspaceDir, "mcpServers": servers}
-	if len(b.cfg.SessionMeta) > 0 {
-		newParams["_meta"] = b.cfg.SessionMeta
+	if meta := b.sessionMeta(); len(meta) > 0 {
+		newParams["_meta"] = meta
 	}
 	raw, err := b.callOpen(callCtx, conn, "session/new", workspaceDir, newParams)
 	if err != nil {
@@ -450,6 +450,12 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		if err := b.restoreChoices(ctx, workspaceDir, st); err != nil {
 			b.cfg.Logf("acp: session %s: %v", sessionID, err)
 			return backend.NotSentError("This session could not be put back on the mode and model it had, so nothing was sent.")
+		}
+		if b.cfg.ListedOnly {
+			if err := b.pinModel(ctx, workspaceDir, st); err != nil {
+				b.cfg.Logf("acp: session %s: %v", sessionID, err)
+				return backend.NotSentError("This session could not be put on one of this computer's models, so nothing was sent.")
+			}
 		}
 	}
 
@@ -791,6 +797,9 @@ func isMethodNotFound(err error) bool {
 // that has neither answers a plain JSON-RPC "method not found", which this
 // wraps into a message that says so rather than a bare rpc error.
 func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID string) (backend.Session, error) {
+	if b.cfg.ListedOnly && !b.listedModel(modelID) {
+		return backend.Session{}, errNoModel
+	}
 	conn, err := b.currentConn()
 	if err != nil {
 		return backend.Session{}, err
@@ -811,6 +820,17 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 	if configID != "" {
 		set := map[string]any{"sessionId": sessionID, "configId": configID, "value": modelID}
 		raw, err := conn.call(callCtx, "session/set_config_option", set)
+		if err != nil && b.cfg.ListedOnly {
+			if err = b.reopen(ctx, workspaceDir, st); err == nil {
+				raw, err = conn.call(callCtx, "session/set_config_option", set)
+			}
+			if err != nil {
+				// a refused value can move the agent to another model
+				st.mu.Lock()
+				st.agentModel = ""
+				st.mu.Unlock()
+			}
+		}
 		if err != nil && !isMethodNotFound(err) {
 			if release := b.reloadForModel(callCtx, workspaceDir, st, modelID); release != nil {
 				raw, err = conn.call(callCtx, "session/set_config_option", set)
@@ -978,6 +998,9 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 		}
 	case backend.DecisionReject:
 		optionID = findOptionByKind(pending.options, "reject_once", "reject_always")
+	}
+	if b.cfg.OnceOnly && decision == backend.DecisionAlways {
+		optionID = findOptionByKind(pending.options, "allow_once")
 	}
 	if optionID == "" {
 		return fmt.Errorf("acp: no permission option matches decision %q (options: %+v)", decision, pending.options)
@@ -1234,8 +1257,8 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		servers, ep = b.mcpServers()
 	}
 	params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir, "mcpServers": servers}
-	if len(b.cfg.SessionMeta) > 0 {
-		params["_meta"] = b.cfg.SessionMeta
+	if meta := b.sessionMeta(); len(meta) > 0 {
+		params["_meta"] = meta
 	}
 	raw, err = b.callOpen(callCtx, conn, method, workspaceDir, params)
 	cancel()

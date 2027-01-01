@@ -77,6 +77,9 @@ func listedChange(sm map[string]any) (at time.Time, exact bool) {
 // OpenElsewhere implements backend.ElsewhereChecker for an agent that takes no
 // lock: the session changed lately, and not by a turn of ours.
 func (b *Backend) OpenElsewhere(ctx context.Context, workspaceDir, sessionID string) bool {
+	if b.cfg.Elsewhere != nil {
+		return b.cfg.Elsewhere(sessionID)
+	}
 	if b.cfg.ElsewhereWindow <= 0 {
 		return false
 	}

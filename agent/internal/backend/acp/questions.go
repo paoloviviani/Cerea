@@ -160,10 +160,11 @@ var (
 // ownAskUserNames are the exact names the engines give galopin's ask_user MCP tool in an ask
 // (goose: "galopin: ask user"; Vibe: "mcp_galopin.ask_user"; others join with underscores).
 var ownAskUserNames = map[string]bool{
-	"galopin: ask user":    true,
-	"galopin__ask_user":    true,
-	"galopin_ask_user":     true,
-	"mcp_galopin.ask_user": true,
+	"galopin: ask user":      true,
+	"galopin__ask_user":      true,
+	"galopin_ask_user":       true,
+	"mcp_galopin.ask_user":   true,
+	"mcp__galopin__ask_user": true,
 }
 
 // isOwnAskUser reports whether a tool call's ask is for galopin's own ask_user tool of this

@@ -60,6 +60,19 @@ type Config struct {
 	// _meta.client (a string) and files the session as a user session, which
 	// goose Desktop and the editor extensions list (ADR 0110).
 	SessionMeta map[string]any
+	// Meta, when set, is SessionMeta as it is now.
+	Meta func() map[string]any
+	// ListedOnly keeps every session on a model ModelProvider names.
+	ListedOnly bool
+	// OnceOnly answers "always" as once: the agent would keep it for itself.
+	OnceOnly bool
+	// AllowTools are the agent's tools whose asks are allowed with no card.
+	AllowTools map[string]bool
+	// HoldPlan: the agent's plan mode lets the person approve changes, so galopin
+	// holds Plan itself too (modewords.go).
+	HoldPlan bool
+	// Elsewhere, when set, says whether another program holds a session.
+	Elsewhere func(sessionID string) bool
 	// HiddenModes are agent modes galopin never lets a session sit in, because
 	// they skip the ask (goose's auto and smart_approve): they are left out of
 	// Modes, SetMode refuses them, and ForceMode is set again whenever a

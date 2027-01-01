@@ -15,6 +15,13 @@ import (
 // planSessionsFile is where an ACP engine's sessions on Plan are kept.
 const planSessionsFile = "galopin-plan-sessions.json"
 
+// holdsPlan says the session's engine has a plan mode that does not hold by
+// itself, so Plan goes with it (Claude Code lets the person approve changes).
+func (mc *machine) holdsPlan(sessionID string) bool {
+	h, ok := mc.backFor(sessionID).(interface{ HoldsPlan() bool })
+	return ok && h.HoldsPlan()
+}
+
 // selectorWord says mode is "plan" or "build" and the session's engine lacks it.
 func (mc *machine) selectorWord(ctx context.Context, dir, sessionID, mode string) (bool, error) {
 	own, ok := mc.backFor(sessionID).(backend.OwnModes)
@@ -56,7 +63,7 @@ func (mc *machine) createSession(ctx context.Context, back backend.Backend, dir 
 	// An engine with a plan mode that did not take it is in another mode: hold it too.
 	// opencode (no OwnModes) reports the mode as asked.
 	_, own := back.(backend.OwnModes)
-	if err == nil && (lacks || own && s.ModeID != "plan") {
+	if err == nil && (lacks || own && s.ModeID != "plan" || mc.holdsPlan(s.ID)) {
 		if err = mc.holdOnPlan(ctx, dir, s.ID); err == nil {
 			s.PermissionMode = string(permrules.Deny)
 		}
@@ -76,6 +83,9 @@ func (mc *machine) setSessionMode(ctx context.Context, dir, sessionID, mode stri
 	lacks, err := mc.selectorWord(ctx, dir, sessionID, mode)
 	if err != nil {
 		return backend.Session{}, err
+	}
+	if !lacks && mc.holdsPlan(sessionID) {
+		return mc.setHeldMode(ctx, dir, sessionID, mode)
 	}
 	if !lacks {
 		s, err := mc.backFor(sessionID).SetMode(ctx, dir, sessionID, mode)
@@ -106,6 +116,33 @@ func (mc *machine) setSessionMode(ctx context.Context, dir, sessionID, mode stri
 			return backend.Session{}, err
 		}
 		mc.audit.permissionMode(sessionID, string(permrules.Ask))
+	}
+	return s, nil
+}
+
+// setHeldMode is SetMode where Plan is held by galopin too: Plan before the
+// engine's mode, and lifted to Ask only once the engine has left it.
+func (mc *machine) setHeldMode(ctx context.Context, dir, sessionID, mode string) (backend.Session, error) {
+	back := mc.backFor(sessionID)
+	before, err := back.GetSession(ctx, dir, sessionID)
+	if err != nil {
+		return before, err
+	}
+	if mode == "plan" {
+		if err := mc.holdOnPlan(ctx, dir, sessionID); err != nil {
+			return backend.Session{}, err
+		}
+	}
+	s, err := back.SetMode(ctx, dir, sessionID, mode)
+	if err != nil || mode == "plan" || before.ModeID != "plan" {
+		return s, err
+	}
+	if rh, ok := mc.ruleHost(sessionID); ok && mc.mat.RootOf(sessionID) == sessionID && rh.PermissionMode(sessionID) == permrules.Deny {
+		if err := rh.SetPermissionMode(ctx, dir, sessionID, permrules.Ask); err != nil {
+			return backend.Session{}, err
+		}
+		mc.audit.permissionMode(sessionID, string(permrules.Ask))
+		s.PermissionMode = string(permrules.Ask)
 	}
 	return s, nil
 }
