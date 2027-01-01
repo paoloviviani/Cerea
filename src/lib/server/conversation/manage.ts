@@ -8,6 +8,8 @@ import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { deletingChats, type DeletingChats } from "#lib/server/code/sessionRemovals.ts";
+import { isListedChat } from "#lib/server/subChats/listed.ts";
+import { deleteSubChatRows, removeLateSubChats, subChatIds } from "#lib/server/subChats/remove.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
@@ -71,7 +73,7 @@ export async function projectOfChat(
 	}
 }
 
-/** False when there is no such conversation of the caller's. */
+/** Its sub-chats go with it. False when there is no such conversation of the caller's. */
 export async function deleteConversation(
 	locals: App.Locals,
 	id: ObjectId,
@@ -79,20 +81,28 @@ export async function deleteConversation(
 ): Promise<boolean> {
 	const where = { _id: id, ...ownerCondition(locals) };
 	// Checked first: another's chat must queue nothing.
-	if (!(await collections.conversations.countDocuments(where, { limit: 1 }))) return false;
-	const res = await deletingChats(locals, [id], sessions, () =>
-		collections.conversations.deleteOne(where)
-	);
+	const chat = await collections.conversations.findOne(where, {
+		projection: { userId: 1, sessionId: 1 },
+	});
+	if (!chat) return false;
+	const subChats = await subChatIds([chat]);
+	let gone: ObjectId[] = [];
+	const res = await deletingChats(locals, [id, ...subChats], sessions, async () => {
+		// Sub-chats first: a failure between the two leaves no chat without its parent.
+		gone = await deleteSubChatRows([chat], subChats);
+		return collections.conversations.deleteOne(where);
+	});
 	if (res.deletedCount === 0) return false;
-	await deleteConversationStorage(id);
+	await deleteConversationStorage([id, ...gone]);
+	await removeLateSubChats(locals, [chat], sessions);
 	ringChats(locals);
 	return true;
 }
 
 /**
- * Every conversation of the caller's, project chats included: "delete all" that left some behind,
+ * Every conversation of the caller's, project chats and sub-chats included: "delete all" that left some behind,
  * attachments and indexed transcripts with them, would not mean what it says. The web's dialog
- * says so (`DeleteAllConversationsModal`). Returns how many went.
+ * says so (`DeleteAllConversationsModal`). Returns how many chats went, sub-chats not counted.
  */
 export async function deleteAllConversations(
 	locals: App.Locals,
@@ -101,7 +111,10 @@ export async function deleteAllConversations(
 	const filter = { ...ownerCondition(locals) };
 	const ids = await collections.conversations
 		.find(filter)
-		.project<{ _id: Conversation["_id"] }>({ _id: 1 })
+		.project<Pick<Conversation, "_id" | "parentConversationId">>({
+			_id: 1,
+			parentConversationId: 1,
+		})
 		.toArray();
 	const chatIds = ids.map((c) => new ObjectId(c._id));
 	const res = await deletingChats(locals, chatIds, sessions, () =>
@@ -109,7 +122,7 @@ export async function deleteAllConversations(
 	);
 	await deleteConversationStorage(ids.map((c) => c._id));
 	ringChats(locals);
-	return res.deletedCount;
+	return res.deletedCount - ids.filter((row) => !isListedChat(row)).length;
 }
 
 /** Write the title again. A title the user typed is never replaced. */
