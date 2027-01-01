@@ -340,6 +340,8 @@ type Link struct {
 	// when the current connection's welcome arrived (zero before it).
 	held       string
 	welcomedAt time.Time
+	// again says Reconnect dropped the connection: not a failure to wait after.
+	again bool
 
 	callSeq uint64
 	pending map[string]chan callResult // call id -> its waiter, for the current connection
@@ -455,6 +457,10 @@ func (l *Link) Run(ctx context.Context) error {
 			backoff = l.cfg.MinBackoff
 			quick = 0
 		}
+		if l.takeAgain() {
+			l.cfg.Logf("link: reconnecting with a fresh hello")
+			continue
+		}
 		var dead *deadLinkError
 		if errors.As(err, &dead) {
 			backoff = l.cfg.MinBackoff
@@ -489,6 +495,15 @@ func (l *Link) Run(ctx context.Context) error {
 			backoff = l.cfg.MaxBackoff
 		}
 	}
+}
+
+// takeAgain says the connection ended through Reconnect, and forgets it.
+func (l *Link) takeAgain() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	again := l.again
+	l.again = false
+	return again
 }
 
 // takeUptime is how long the connection that just ended was up (zero when it
@@ -994,10 +1009,11 @@ func opTimeout(cfg Config, op string) time.Duration {
 }
 
 // Reconnect drops the current connection so Run dials again and sends a fresh hello (a policy
-// that tightened while running, so Cerea learns of it). A no-op while not connected.
+// that tightened while running, so Cerea learns of it), at once. A no-op while not connected.
 func (l *Link) Reconnect() {
 	l.mu.Lock()
 	conn := l.conn
+	l.again = l.again || conn != nil
 	l.mu.Unlock()
 	if conn != nil {
 		_ = conn.CloseNow()
