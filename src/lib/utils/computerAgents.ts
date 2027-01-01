@@ -40,3 +40,15 @@ export function backendForEngine<T extends AgentBackend>(
 ): T | undefined {
 	return engine ? device?.backends?.find((b) => engineOf(b) === engine) : device?.backends?.[0];
 }
+
+/** Whether a session of the agent can be held to Plan. galopin says when it cannot. */
+export function planOffered(
+	device:
+		{ backends?: Array<{ id: string; capabilities?: { plan?: boolean } }> } | null | undefined,
+	backendId: string | null | undefined
+): boolean {
+	const backend = backendId
+		? device?.backends?.find((b) => b.id === backendId)
+		: device?.backends?.[0];
+	return backend?.capabilities?.plan !== false;
+}

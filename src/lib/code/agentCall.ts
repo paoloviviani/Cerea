@@ -19,7 +19,7 @@ export function panelRefusal(err: unknown): unknown {
 			: err.message === "No such computer."
 				? "No such paired device."
 				: err.message;
-	return new CodeApiError(message, PANEL_STATUS[err.code] ?? err.status, err.code);
+	return new CodeApiError(message, PANEL_STATUS[err.code] ?? err.status, err.code, err.details);
 }
 
 export async function agentV3<T = void>(path: string, options?: CodeV3Options): Promise<T> {

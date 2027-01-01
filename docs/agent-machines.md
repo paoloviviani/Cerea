@@ -53,6 +53,9 @@ setup:
 - Where your administrator has enabled terminals, anyone who controls your Cerea
   session can run commands on the computer.
 
+**Force Pystino models** stays ticked unless your administrator
+[allows models outside Pystino](chat-admin.md#models-outside-pystino).
+
 To turn one off, run `galopin policy set` on the computer. All the options are in
 [Installing and running galopin](galopin.md#pairing-options-and-the-computer-policy).
 To keep galopin running after you close the terminal, run the command under

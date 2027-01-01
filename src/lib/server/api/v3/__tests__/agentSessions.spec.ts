@@ -728,6 +728,41 @@ describe("messages and turns", () => {
 		expect(unknown.body.code).toBe("not_found");
 	});
 
+	it("asks before it sends to a session open in a terminal, and sends when told to", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		m.model.commands = [{ name: "init", source: "command", hints: [] }];
+		let force = true;
+		for (const op of ["session.prompt", "session.command", "session.compact"]) {
+			m.onOp<{ force?: boolean }>(op, (args) => {
+				if (args.force) return {};
+				throw new OpError("open_elsewhere", "open elsewhere", { force, agent: "goose" });
+			});
+		}
+		const input = { computerId: deviceId, agentId: sessionId };
+		const command = { command: { name: "init", arguments: "" } };
+		for (const [handler, body] of [
+			[messages.POST, { ...input, text: "hi" }],
+			[messages.POST, { ...input, ...command }],
+			[compact.POST, input],
+		] as const) {
+			const asked = await api(handler, body);
+			expect([asked.status, asked.body.code]).toEqual([409, "open_elsewhere"]);
+			expect(asked.body.details).toEqual({ force: true, agent: "goose" });
+			expect(asked.body.detail).toBe("This session may be open in a terminal.");
+			expect((await api(handler, { ...body, force: true })).status).toBeLessThan(300);
+		}
+		expect(ops(m, "session.prompt").at(-1)).toMatchObject({ force: true });
+		expect(ops(m, "session.command").at(-1)).toMatchObject({ force: true });
+		expect(ops(m, "session.compact").at(-1)).toEqual({ sessionId, force: true });
+
+		force = false;
+		const closed = await api(messages.POST, { ...input, text: "hi" });
+		expect(closed.body.detail).toBe(
+			"This session is open in a terminal. Close it there, then try again."
+		);
+		expect(closed.body.details).toEqual({ force: false, agent: "goose" });
+	});
+
 	it("withdraws, stops, compacts and reverts", async () => {
 		const { m, deviceId, sessionId } = await machine();
 		for (const op of ["session.dequeue", "session.compact", "session.revert", "session.unrevert"]) {

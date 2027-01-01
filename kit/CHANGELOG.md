@@ -7,6 +7,13 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Check this before updating: a computer's own providers stop until you turn a switch on.** **Administration → Agents → Allow models outside Pystino** is new and off. While it is off, every computer uses your gateway's models only, also one paired with **Force Pystino models** off. If your users rely on their own providers or accounts, turn it on; their usage there has no Pystino quotas, privacy rules or costs. Without a gateway nothing changes.
+- **Terminal sessions show in Cerea.** An up-to-date galopin uses the user's own session store, so the sessions they started in a terminal in a workspace's folder are listed, and sessions started in Cerea show in the terminal. Deleting a session in Cerea deletes it on the computer for both.
+- **An agent can run on the user's own settings** (with the switch on): its own models, account and rules, changed per agent on the **Computers** page. It may edit and run commands without asking, and Plan is not offered for goose or Mistral Vibe then.
+- **Add Cerea's tools** on the **Computers** page gives an agent started in a terminal the user's connectors.
+- **A session that may be open in a terminal** is not written to without asking; a schedule or a chat reports it instead.
+- **A workspace lists its recent sessions**, with **All sessions** for the rest; a working or waiting session is always listed.
+- **API:** installed agents say `setup`, `canChangeSetup` and `tools`; `PUT /api/v3/agents/installed/setup` and `/tools` change them; sending, commands and compacting take `force` and can answer `open_elsewhere`; engines say whether they offer `plan`.
 - **A computer can run several coding agents.** An up-to-date galopin finds opencode, Mistral Vibe and goose on it and offers them all, through your gateway and under the same permission rules. The **Computers** page lists them under **Agents and profiles**, where a user can make one the default; a new session, a delegate profile, a schedule and the chat can each name one. A computer with an older galopin keeps its one agent. Containers and cloud environments keep opencode only.
 - **Schedules and delegate profiles keep their agent.** Each stores the agent it was saved for, the computer's default being preselected, so changing the default moves none. Schedules made before keep the agent that was the default until then. A due run waits about a minute for an agent that is still starting; if its agent is not running, the run fails and says so, and three failures in a row switch the schedule off.
 - **An up-to-date galopin uses a user's own goose or Mistral Vibe** when it has no pinned copy. It never updates or changes that install.

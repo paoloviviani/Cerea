@@ -379,6 +379,28 @@ describe("Force Pystino models", () => {
 	});
 });
 
+describe("the administrator's switch for models outside Pystino", () => {
+	it("off: Force Pystino models is ticked, cannot be unticked and says why", async () => {
+		const screen = await mount({ codeOwnModels: false });
+		await openAdvanced(screen);
+		const box = screen.getByTestId("enroll-force-pystino");
+		await expect.element(box).toBeChecked();
+		await expect.element(box).toBeDisabled();
+		await expect
+			.element(screen.getByTestId("enroll-force-locked"))
+			.toHaveTextContent("Your administrator allows only Pystino's models.");
+		expect(command(screen)).not.toContain("--allow-opencode-provider");
+	});
+
+	it("on: it can be unticked, and no sentence is shown", async () => {
+		const screen = await mount({ codeOwnModels: true });
+		await openAdvanced(screen);
+		await screen.getByTestId("enroll-force-pystino").click();
+		await expect.element(screen.getByTestId("enroll-force-locked")).not.toBeInTheDocument();
+		expect(command(screen)).toContain("--allow-opencode-provider");
+	});
+});
+
 describe("folders and hidden files", () => {
 	it("workspace folders: one flag per entry, quoted, blank rows ignored", async () => {
 		const screen = await mount();

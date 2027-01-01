@@ -1,5 +1,6 @@
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import { filterModels } from "#lib/server/code/modelPolicy.ts";
+import { ownModelsAllowed } from "#lib/server/code/ownModels.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { withWorkspaceFallback } from "./errors.ts";
 import { refuse } from "./refusal.ts";
@@ -33,7 +34,11 @@ export async function engineModels(
 	const listed = await withWorkspaceFallback(workspace, (workspaceArgs) =>
 		link.backendModels({ backend: engine, ...workspaceArgs })
 	);
-	const { models, hidden: hiddenHere } = filterModels(device, listed.models);
+	const { models, hidden: hiddenHere } = filterModels(
+		device,
+		listed.models,
+		await ownModelsAllowed()
+	);
 	// The agent filters by its own policy first and reports what it removed; whatever Cerea removes
 	// on top is the defence-in-depth remainder.
 	return { models, hidden: (listed.hidden ?? 0) + hiddenHere };

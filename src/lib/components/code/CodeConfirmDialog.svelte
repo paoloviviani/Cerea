@@ -33,6 +33,8 @@
 		children?: Snippet;
 		/** The answer cannot be given yet: the question is still being put together. */
 		confirmDisabled?: boolean;
+		/** false for a question that removes nothing. */
+		danger?: boolean;
 		onconfirm: (checked: boolean) => Promise<void>;
 		onclose: () => void;
 	}
@@ -47,6 +49,7 @@
 		checkboxLabel,
 		children,
 		confirmDisabled = false,
+		danger = true,
 		onconfirm,
 		onclose,
 	}: Props = $props();
@@ -98,8 +101,13 @@
 		<div class="mb-6 flex items-center gap-3">
 			<!-- The tile shape is the strip tile's; the wash is the danger tone,
 				because the question is not an accent-coloured one. -->
-			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-danger/15">
-				<Icon class="size-5 text-danger" />
+			<div
+				class={[
+					"flex size-10 shrink-0 items-center justify-center rounded-xl",
+					danger ? "bg-danger/15" : "bg-sunken",
+				]}
+			>
+				<Icon class={["size-5", danger ? "text-danger" : "text-ink-muted"]} />
 			</div>
 			<div>
 				<h2 id="code-confirm-title" class={s.TITLE}>{title}</h2>
@@ -137,7 +145,9 @@
 			<button
 				bind:this={confirmButtonEl}
 				type="button"
-				class="btn flex items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-3 py-1.5 text-sm font-medium text-danger hover:border-danger/50 disabled:opacity-50"
+				class={danger
+					? "btn flex items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-3 py-1.5 text-sm font-medium text-danger hover:border-danger/50 disabled:opacity-50"
+					: s.PRIMARY}
 				disabled={busy || confirmDisabled}
 				onclick={() => void confirm()}
 			>

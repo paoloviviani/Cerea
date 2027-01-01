@@ -97,3 +97,41 @@ export function strongestMark(marks: (SessionMark | null)[]): SessionMark | null
 	if (marks.includes("needs-you")) return "needs-you";
 	return marks.includes("working") ? "working" : null;
 }
+
+/**
+ * The sessions of a computer that a short list may not leave out: at work or waiting for the
+ * user, and those such a one came from. One pass, for a computer with hundreds of sessions.
+ */
+export function liveSessionIds(
+	deviceId: string,
+	agents: CodeAgentSession[],
+	pending: Set<string>
+): Set<string> {
+	const byId = new Map(agents.map((agent) => [agent.id, agent]));
+	const live = new Set<string>();
+	for (const agent of agents) {
+		const busy =
+			agent.state === "waiting-permission" ||
+			isWorking(agent) ||
+			pending.has(`${deviceId}:${agent.id}`);
+		let at: CodeAgentSession | undefined = busy ? agent : undefined;
+		while (at && !live.has(at.id)) {
+			live.add(at.id);
+			const from: string | undefined = at.parentId ?? at.spawnedBy?.sessionId;
+			at = from ? byId.get(from) : undefined;
+		}
+	}
+	return live;
+}
+
+/** The `limit` most recent of a list, newest first, and whatever `keep` says of the rest. */
+export function recentFirst<T>(
+	items: T[],
+	updatedAt: (item: T) => string,
+	limit: number,
+	keep: (item: T) => boolean
+): T[] {
+	return [...items]
+		.sort((a, b) => updatedAt(b).localeCompare(updatedAt(a)))
+		.filter((item, index) => index < limit || keep(item));
+}

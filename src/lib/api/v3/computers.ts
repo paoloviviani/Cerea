@@ -51,6 +51,7 @@ const engineCapabilities = z
 		unrevert: z.boolean().describe("It can be undone."),
 		fork: z.boolean().describe("A handoff can copy the session up to a turn."),
 		efforts: z.boolean().describe("A thinking effort can be set."),
+		plan: z.boolean().describe("A session can be held to Plan."),
 		steer: z.boolean().describe("A message sent during a turn joins it."),
 		queue: z.boolean().describe("A message sent during a turn waits for it to end."),
 		showUser: z.boolean().describe("The agent can show the user a file."),

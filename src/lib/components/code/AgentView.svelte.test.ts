@@ -876,6 +876,25 @@ describe("AgentView fork action", () => {
 });
 
 describe("AgentView transcript loading", () => {
+	it("says a locked session is open in a terminal, in the transcript's place, and retries", async () => {
+		const sentence = "This session is open in a terminal. Close it there, then try again.";
+		fake.frames = [{ type: "openElsewhere", message: sentence }];
+		fake.endStream = true;
+		await browserPage.viewport(1200, 800);
+		await mount();
+		await vi.waitFor(() => expect(fake.release).toBeTruthy());
+		fake.release?.();
+		await expect.element(browserPage.getByTestId("session-locked")).toHaveTextContent(sentence);
+		await expect.element(browserPage.getByTestId("session-locked")).toBeVisible();
+		fake.frames = [];
+		fake.release = null;
+		// The view has no height of its own here, so a pointer click would miss; the
+		// browser test clicks it in the app.
+		(browserPage.getByRole("button", { name: "Retry" }).element() as HTMLElement).click();
+		await vi.waitFor(() => expect(fake.release).toBeTruthy());
+		await expect.element(browserPage.getByTestId("session-locked")).not.toBeInTheDocument();
+	});
+
 	it("shows a loading state until the history lands, then the whole transcript", async () => {
 		await browserPage.viewport(1200, 800);
 		const screen = await mount();

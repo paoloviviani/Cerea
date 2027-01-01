@@ -133,6 +133,22 @@ describe("CodeNavTree collapse", () => {
 		await expect.element(screen.getByText("Agent a1")).not.toBeInTheDocument();
 	});
 
+	it("lists a workspace's most recent sessions, keeps a working one, and links the rest", async () => {
+		const many = Array.from({ length: 300 }, (_, n) => ({
+			...agent(`s${n}`, "w1"),
+			updatedAt: new Date(Date.UTC(2026, 8, 1) - n * 60_000).toISOString(),
+			...(n === 200 ? { state: "running" } : {}),
+		}));
+		apiMock.listAgents.mockImplementation(async () => ({ agents: many }));
+		const screen = await mount([device("d1")]);
+		await expect.element(screen.getByText("Agent s0", { exact: true })).toBeVisible();
+		await expect.element(screen.getByText("Agent s200", { exact: true })).toBeVisible();
+		expect(screen.getByTestId("session-row").elements()).toHaveLength(6);
+		await expect
+			.element(screen.getByRole("link", { name: "All 300 sessions" }))
+			.toHaveAttribute("href", "/code?device=d1&ws=w1");
+	});
+
 	it("keeps a fold across a remount, the selection notwithstanding", async () => {
 		go("?device=d1&ws=w1&agent=a1");
 		const first = await mount();

@@ -176,6 +176,14 @@ describe("codeAgentStream", () => {
 		expect(connections).toHaveLength(1);
 	});
 
+	it("ends at a session locked by a terminal, and says so once", async () => {
+		refusals = [refusal(409, "open_elsewhere")];
+		const s = follow();
+		await s.done;
+		expect(s.frames).toEqual([{ type: "openElsewhere", message: expect.any(String) }]);
+		expect(connections).toHaveLength(1);
+	});
+
 	it("asks /me about a refusal; a signed-out answer hides the panel", async () => {
 		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
 		refusals = [refusal(401, "unauthenticated")];

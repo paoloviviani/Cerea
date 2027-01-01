@@ -311,7 +311,8 @@ box on a desktop, never on a phone. Environment default: `STARTER_SUGGESTIONS`.
 
 ## Agents
 
-**Let users use an approval model for Auto** is the one setting. Each user chooses their own model, or none,
+There are two switches: **Let users use an approval model for Auto** and **Allow models outside Pystino**.
+For the first, each user chooses their own model, or none,
 in **Resources**, under **For your agents** ([Permissions](agent-permissions.md)). What Auto does with it is
 fixed: there is no threshold, policy text or per-action choice to set.
 
@@ -331,6 +332,18 @@ for everyone and under **Settings → Approval model log** for each user.
 `CHAT_AUTO_PERMISSIONS=false` turns the whole feature off. `AUTO_REVIEW_TIMEOUT_SECONDS` (default 20)
 bounds one call to the approval model, and `AUTO_REVIEW_WATCHDOG_SECONDS` (default 60) is how long a held notification
 waits.
+
+### Models outside Pystino { #models-outside-pystino }
+
+**Allow models outside Pystino** (off by default) lets users pair a computer with **Force Pystino models** off,
+and have its agents use their own settings, providers and accounts. What an agent sends to those
+accounts does not pass through Pystino: no quotas, privacy rules or costs there. It needs a
+gateway; without one there is nothing to force and the switch is not shown.
+
+While it is off, computers use your gateway's models only, also one paired with the option off and one
+with an older galopin: Cerea neither offers nor accepts another model. Changing it reaches connected computers
+at once: their connection closes and comes back with the new value. Turning it off stops the turns
+that run on a user's own settings.
 
 ## Storage
 

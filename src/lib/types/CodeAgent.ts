@@ -241,8 +241,16 @@ export interface AgentStreamNoticeUpdate {
 	message?: string;
 }
 
+/** The computer will not open the session: it is open in a terminal (ADR 0180 item 18). The
+ * stream ends with it. */
+export interface AgentOpenElsewhereUpdate {
+	type: "openElsewhere";
+	message: string;
+}
+
 export type AgentStreamUpdate =
 	| AgentTranscriptUpdate
+	| AgentOpenElsewhereUpdate
 	| AgentStreamNoticeUpdate
 	| AgentUserMessageUpdate
 	| AgentResetUpdate

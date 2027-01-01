@@ -12,6 +12,8 @@
 		getDelegateProfiles,
 		getInstalledAgents,
 		listProviderModels,
+		setAgentSetup,
+		setAgentTools,
 		setDefaultAgent,
 		setDelegateProfiles,
 		type CodeDeviceView,
@@ -62,6 +64,8 @@
 	let failure = $state<string | null>(null);
 	let menu = $state<string | null>(null);
 	let removing = $state<DelegateProfile | null>(null);
+	/** The agent whose settings the user is about to change, and to which. */
+	let switching = $state<{ agent: InstalledAgent; setup: "cerea" | "own" } | null>(null);
 
 	// Before the lists arrive, `hello` already says which agents run.
 	const agents = $derived<InstalledAgent[]>(
@@ -165,6 +169,34 @@
 			setTimeout(() => void refreshCodeDevices(), 1500);
 		});
 
+	/** The agent restarts: its state is read until it is ready again. */
+	async function changeSetup(engine: string, setup: "cerea" | "own") {
+		if (changing) return;
+		changing = true;
+		try {
+			found = await setAgentSetup(device.id, engine, setup);
+			setTimeout(() => void refreshCodeDevices(), 1500);
+		} finally {
+			changing = false;
+		}
+	}
+
+	const changeTools = (engine: string, install: boolean) =>
+		act(async () => {
+			found = await setAgentTools(device.id, engine, install);
+		});
+
+	/** goose and Vibe cannot be held to Plan on the user's own settings. */
+	const ownMessage = (agent: InstalledAgent) =>
+		agent.engine === "opencode"
+			? m["code.agents.own_message"]({ name: agent.name })
+			: m["code.agents.own_message_no_plan"]({ name: agent.name });
+
+	const hasMenu = (agent: InstalledAgent) =>
+		(!agent.default && agent.state === "ready") ||
+		agent.canChangeSetup === true ||
+		agent.tools === "installed";
+
 	/** The set is replaced whole, so it is read just before: a change made elsewhere stays. */
 	async function changeProfiles(edit: (current: DelegateProfiles) => DelegateProfiles) {
 		const current = await getDelegateProfiles(device.id);
@@ -262,13 +294,20 @@
 								<p class="mt-0.5 text-xs text-ink-faint">
 									{[
 										agent.version,
-										agent.state === "ready" ? m["code.agents.set_up_by_cerea"]() : undefined,
+										agent.state !== "ready"
+											? undefined
+											: agent.setup === "own"
+												? m["code.agents.rules_own"]()
+												: m["code.agents.rules"](),
 									]
 										.filter(Boolean)
 										.join(" · ")}
 								</p>
 								{#if agent.detail}
 									<p class="mt-0.5 text-xs text-warn">{agent.detail}</p>
+								{/if}
+								{#if agent.tools === "conflict"}
+									<p class="mt-0.5 text-xs text-warn">{m["code.agents.tools_conflict"]()}</p>
 								{/if}
 							</div>
 							{#if agent.skill}
@@ -277,8 +316,27 @@
 									{m["code.agents.skill"]()}
 								</p>
 							{/if}
+							{#if agent.tools === "installed"}
+								<p
+									class="mt-1 flex shrink-0 items-center gap-1 text-xs text-ink-faint sm:mt-0"
+									title={m["code.agents.tools_hint"]()}
+								>
+									<LucideCheck class="size-3.5" aria-hidden="true" />
+									{m["code.agents.tools_added"]()}
+								</p>
+							{:else if agent.tools === "missing"}
+								<button
+									type="button"
+									class="mt-1 flex min-h-7 shrink-0 items-center rounded-md border border-line px-2 text-xs font-medium text-ink hover:bg-hover disabled:opacity-50 max-sm:min-h-11 sm:mt-0"
+									title={m["code.agents.tools_hint"]()}
+									disabled={changing}
+									onclick={() => void changeTools(agent.engine, true)}
+								>
+									{m["code.agents.add_tools"]()}
+								</button>
+							{/if}
 						</div>
-						{#if !agent.default && agent.state === "ready"}
+						{#if hasMenu(agent)}
 							<RowMenu
 								open={menu === `agent:${agent.engine}`}
 								onOpenChange={(o) => (menu = o ? `agent:${agent.engine}` : null)}
@@ -287,12 +345,31 @@
 								iconClass="size-4"
 								disabled={changing}
 							>
-								<DropdownMenu.Item
-									class={MENU_ITEM}
-									onSelect={() => void makeDefaultAgent(agent.engine)}
-								>
-									{m["code.agents.make_default"]()}
-								</DropdownMenu.Item>
+								{#if !agent.default && agent.state === "ready"}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										onSelect={() => void makeDefaultAgent(agent.engine)}
+									>
+										{m["code.agents.make_default"]()}
+									</DropdownMenu.Item>
+								{/if}
+								{#if agent.canChangeSetup}
+									{@const setup = agent.setup === "own" ? "cerea" : "own"}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										onSelect={() => (switching = { agent, setup })}
+									>
+										{setup === "own" ? m["code.agents.use_own"]() : m["code.agents.use_cerea"]()}
+									</DropdownMenu.Item>
+								{/if}
+								{#if agent.tools === "installed"}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										onSelect={() => void changeTools(agent.engine, false)}
+									>
+										{m["code.agents.remove_tools"]()}
+									</DropdownMenu.Item>
+								{/if}
 							</RowMenu>
 						{:else}
 							<span class="w-7 shrink-0 max-sm:w-11"></span>
@@ -300,6 +377,9 @@
 					</li>
 				{/each}
 			</ul>
+			{#if agents.some((a) => a.tools === "missing" || a.tools === "installed")}
+				<p class="px-4 py-1 text-xs text-ink-faint">{m["code.agents.tools_hint"]()}</p>
+			{/if}
 		</div>
 		{#if profilesShown}
 			<div class="border-t border-line pb-1">
@@ -379,5 +459,21 @@
 		confirmLabel={m["code.agents.remove"]()}
 		onconfirm={() => remove(name)}
 		onclose={() => (removing = null)}
+	/>
+{/if}
+
+{#if switching}
+	{@const { agent, setup } = switching}
+	<CodeConfirmDialog
+		title={setup === "own" ? m["code.agents.own_title"]() : m["code.agents.cerea_title"]()}
+		target={agent.name}
+		message={setup === "own"
+			? ownMessage(agent)
+			: m["code.agents.cerea_message"]({ name: agent.name })}
+		confirmLabel={setup === "own" ? m["code.agents.use_own"]() : m["code.agents.use_cerea"]()}
+		icon={LucideUsers}
+		danger={false}
+		onconfirm={() => changeSetup(agent.engine, setup)}
+		onclose={() => (switching = null)}
 	/>
 {/if}

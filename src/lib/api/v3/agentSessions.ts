@@ -441,6 +441,9 @@ export const listStartedAgentsEndpoint = defineEndpoint({
 const PASTED =
 	"`true` when any of the text was pasted or quoted: the approval model of Auto mode then does not count requests in it. `false` only when your app watched the input and nothing was. Leave it out when you do not track it: a message of more than one line is then taken as possibly pasted.";
 
+const FORCE =
+	"`true` sends although the session may be open in a terminal: only after the user chose to, on an `open_elsewhere` whose `details.force` is true.";
+
 export const sendAgentMessageEndpoint = defineEndpoint({
 	...common,
 	name: "sendAgentMessage",
@@ -469,9 +472,11 @@ export const sendAgentMessageEndpoint = defineEndpoint({
 			.meta({ maxItems: MAX_OPEN_UPLOADS })
 			.optional()
 			.describe("Ids from `/uploads`."),
+		force: z.boolean().optional().describe(FORCE),
 	}),
 	errors: [
 		...COMPUTER_CALL_ERRORS,
+		"open_elsewhere",
 		"file_too_large",
 		"unsupported_file_type",
 		"file_withheld",
@@ -513,8 +518,8 @@ export const compactAgentEndpoint = defineEndpoint({
 	path: "/api/v3/agents/compact",
 	summary: `Shortens the session's context. \`not_supported_by_computer\` when the engine cannot. ${offlineCheck}`,
 	status: 204,
-	body: z.object(ofAgent),
-	errors: COMPUTER_CALL_ERRORS,
+	body: z.object({ ...ofAgent, force: z.boolean().optional().describe(FORCE) }),
+	errors: [...COMPUTER_CALL_ERRORS, "open_elsewhere"],
 	response: z.undefined(),
 });
 

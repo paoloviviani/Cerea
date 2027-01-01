@@ -51,7 +51,7 @@
 	import { onMount } from "svelte";
 	import Modal from "#lib/components/Modal.svelte";
 	import { engineLabel } from "#lib/utils/engineLabel.ts";
-	import { backendForEngine } from "#lib/utils/computerAgents.ts";
+	import { backendForEngine, planOffered } from "#lib/utils/computerAgents.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 	import type { DelegateProfile } from "#lib/types/machineProtocol.ts";
 	import LucideCodeXml from "~icons/lucide/code-xml";
@@ -107,7 +107,18 @@
 		auto: "auto",
 		allow: "allow",
 	};
-	const POSTURES = ["plan", "ask", "auto", "allow"] as const;
+	const planSupported = $derived(
+		planOffered(
+			codeDeviceList.devices.find((d) => d.id === deviceId),
+			provider
+		)
+	);
+	const POSTURES = $derived(
+		(["plan", "ask", "auto", "allow"] as const).filter((p) => planSupported || p !== "plan")
+	);
+	$effect(() => {
+		if (!planSupported && posture === "plan") posture = "ask";
+	});
 	const LABELS = {
 		plan: () => m["code.agent_dialog.plan"](),
 		ask: () => m["code.agent_dialog.build"](),

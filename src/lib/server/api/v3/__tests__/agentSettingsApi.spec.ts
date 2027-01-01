@@ -64,6 +64,8 @@ const trial = await import("../../../../../routes/api/v3/agents/auto-approval/te
 const log = await import("../../../../../routes/api/v3/agents/review-log/+server.ts");
 const profiles = await import("../../../../../routes/api/v3/agents/profiles/+server.ts");
 const installed = await import("../../../../../routes/api/v3/agents/installed/+server.ts");
+const setup = await import("../../../../../routes/api/v3/agents/installed/setup/+server.ts");
+const tools = await import("../../../../../routes/api/v3/agents/installed/tools/+server.ts");
 
 type Users = Awaited<ReturnType<typeof twoUsers>>;
 type User = Users["owner"];
@@ -115,6 +117,8 @@ const OPERATIONS = [
 	["review log", log.GET, {}, false],
 	["installed agents", installed.GET, {}, true],
 	["set default agent", installed.PUT, { engine: "vibe" }, true],
+	["set an agent's setup", setup.PUT, { engine: "vibe", setup: "own" }, true],
+	["add or remove an agent's tools", tools.PUT, { engine: "vibe", install: true }, true],
 	["profiles", profiles.GET, {}, true],
 	["set profiles", profiles.PUT, { defaultProfile: null, profiles: [] }, true],
 ] as const;
@@ -467,6 +471,52 @@ describe("installed agents and profiles that name one", () => {
 		expect(rows.map((r) => [r.name, r.outcome])).toEqual([
 			["vibe", "sent"],
 			["goose", "refused"],
+		]);
+	});
+
+	it("changes an agent's setup and Cerea's tools, audited", async () => {
+		const c = await computers.machine(owner, {
+			agents: [
+				{
+					engine: "opencode",
+					default: true,
+					setup: "cerea",
+					canChangeSetup: true,
+					tools: "missing",
+				},
+				{ engine: "vibe", tools: "conflict" },
+			],
+		});
+		const input = { computerId: c.deviceId };
+		const list = await api(installed.GET, input, token);
+		expect(list.body.items[0]).toMatchObject({
+			setup: "cerea",
+			canChangeSetup: true,
+			tools: "missing",
+		});
+		expect(list.body.items[1]).not.toHaveProperty("setup");
+
+		const own = await api(setup.PUT, { ...input, engine: "opencode", setup: "own" }, token);
+		expect(c.m.opLog.at(-1)).toEqual({
+			op: "agents.setSetup",
+			args: { engine: "opencode", setup: "own" },
+		});
+		expect(own.body.items[0].setup).toBe("own");
+		const added = await api(tools.PUT, { ...input, engine: "opencode", install: true }, token);
+		expect(c.m.opLog.at(-1)).toEqual({
+			op: "agents.tools",
+			args: { engine: "opencode", install: true },
+		});
+		expect(added.body.items[0].tools).toBe("installed");
+		const taken = await api(tools.PUT, { ...input, engine: "vibe", install: true }, token);
+		expect(code(taken)).toEqual([409, "conflict"]);
+		const rows = await db()
+			.codeAudit.find({ action: /^agents\./ })
+			.toArray();
+		expect(rows.map((r) => [r.action, r.outcome]).sort()).toEqual([
+			["agents.setSetup.own", "sent"],
+			["agents.tools.add", "refused"],
+			["agents.tools.add", "sent"],
 		]);
 	});
 

@@ -1,5 +1,6 @@
 {
 	"_meta": {
+		"null": true,
 		"spec": "\u00a76",
 		"direction": "M\u2192C",
 		"op": "agents.list"

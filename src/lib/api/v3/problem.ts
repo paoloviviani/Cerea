@@ -17,6 +17,7 @@ export const ERROR_CODES = {
 	message_not_found: { status: 404, title: "No such message" },
 	method_not_allowed: { status: 405, title: "Method not allowed" },
 	conflict: { status: 409, title: "Conflict" },
+	open_elsewhere: { status: 409, title: "The session is open in a terminal" },
 	too_many_uploads: { status: 409, title: "Too many uploads" },
 	computer_offline: { status: 409, title: "The computer is offline" },
 	not_supported_by_computer: { status: 409, title: "The computer's galopin cannot do this" },
@@ -84,7 +85,7 @@ export const problemSchema = z.object({
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `worktree_has_changes`: `output`, what git said. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`."
+			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `worktree_has_changes`: `output`, what git said. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `open_elsewhere`: `agent`, and `force`, true when the same request with `force: true` goes through. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`."
 		),
 });
 
