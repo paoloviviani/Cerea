@@ -99,6 +99,7 @@ started from Cerea the entry gives no tools, so none appears twice.
 The agent calls them under its own rules, not Plan, Ask or Allow. A file it wants
 to show you, it names by its path. **Remove Cerea's tools** takes the entry out.
 An entry of that name that galopin did not write is left alone.
+goose keeps the tools a session started with, so they come with its new sessions.
 
 ## opencode
 
