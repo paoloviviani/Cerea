@@ -109,6 +109,8 @@ agent only.
 all three are listed, each takes a turn, and each spawns onto another through a profile.
 Locally: `GALOPIN_AGENTS_IT=1 go test -run ThreeAgents .` with `opencode`, `goose` and
 `vibe-acp` on `PATH` (or `GALOPIN_GOOSE_BIN` and `GALOPIN_VIBE_BIN`). No CI workflow runs it.
+`upgrade_it_test.go` pairs a computer with an earlier galopin and upgrades it: set
+`GALOPIN_PREV_BIN` to that program, and both `*_BIN`, as well. No CI workflow runs it either.
 
 ## goose releases
 

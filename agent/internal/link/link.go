@@ -458,7 +458,7 @@ func (l *Link) Run(ctx context.Context) error {
 			quick = 0
 		}
 		if l.takeAgain() {
-			l.cfg.Logf("link: reconnecting with a fresh hello")
+			l.cfg.Logf("link: reconnecting with a fresh hello (%v)", err)
 			continue
 		}
 		var dead *deadLinkError

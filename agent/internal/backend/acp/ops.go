@@ -504,6 +504,9 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	st.reasoningSeen = false
 	st.busy = true
 	b.writes.Turn(st.id, true)
+	if b.cfg.PinProvider != "" {
+		b.turns.started(st.id, b.cfg.Logf)
+	}
 	st.status = backend.StatusBusy
 	userMsg := backend.Message{ID: userMsgID, Role: "user", CreatedAt: time.Now(), ClientMessageID: prompt.ClientMessageID}
 	// A command run marks its own message (PROTOCOL.md §6 session.command):

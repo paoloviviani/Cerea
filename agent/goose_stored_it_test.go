@@ -23,6 +23,7 @@ import (
 )
 
 type storedRig struct {
+	provider                   string // the terminal's
 	t                          *testing.T
 	bin, home, ws, credsPath   string
 	other, gateway             string
@@ -43,7 +44,7 @@ func newStoredRig(t *testing.T) *storedRig {
 	if bin == "" {
 		t.Skip("set GALOPIN_GOOSE_BIN to run")
 	}
-	r := &storedRig{t: t, bin: bin, home: t.TempDir(), ws: t.TempDir(), seen: map[string]bool{}, hang: make(chan struct{}, 8),
+	r := &storedRig{t: t, provider: "ollama", bin: bin, home: t.TempDir(), ws: t.TempDir(), seen: map[string]bool{}, hang: make(chan struct{}, 8),
 		command: map[string]string{}, task: map[string]string{}, gatewayCase: map[string]string{}}
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "GOOSE_PATH_ROOT"} {
 		t.Setenv(v, "")
@@ -136,9 +137,17 @@ func newStoredRig(t *testing.T) *storedRig {
 	return r
 }
 
+// terminalOn puts the terminal's goose on a provider of that name.
+func (r *storedRig) terminalOn(provider string) {
+	r.provider = provider
+	writeFileIn(r.t, filepath.Join(r.home, ".config", "goose", "custom_providers", provider+".json"),
+		`{"name":"`+provider+`","engine":"openai","display_name":"x","description":"x","base_url":"`+r.other+
+			`/v1/chat/completions","models":[{"name":"m1","context_limit":100000}],"supports_streaming":true,"requires_auth":false}`)
+}
+
 func (r *storedRig) env(mode string) []string {
 	return []string{"PATH=/usr/bin:/bin", "HOME=" + r.home, "NO_PROXY=127.0.0.1", "GOOSE_DISABLE_KEYRING=1", "GOOSE_TELEMETRY_OFF=1",
-		"GOOSE_PROVIDER=ollama", "GOOSE_MODEL=m1", "OLLAMA_HOST=" + r.other, "GOOSE_MODE=" + mode, "TERM=xterm"}
+		"GOOSE_PROVIDER=" + r.provider, "GOOSE_MODEL=m1", "OLLAMA_HOST=" + r.other, "GOOSE_MODE=" + mode, "TERM=xterm"}
 }
 
 func (r *storedRig) run(mode string, args ...string) {
@@ -252,7 +261,10 @@ func TestGooseTurnsLeftByATerminalAreNotResumedIT(t *testing.T) {
 	for name, c := range map[string]struct {
 		say, until string
 		allow      int
+		provider   string
 	}{
+		// `galopin launch goose` is on the gateway's provider and asks, as galopin's own.
+		"on galopin's provider, a command running": {say: "SHELL:slow", allow: 1, until: "slow", provider: gooseProviderID},
 		"at an approval":                             {say: "SHELL:wait", allow: 0},
 		"while an approved command runs":             {say: "SHELL:slow", allow: 1, until: "slow"},
 		"a subagent at an approval":                  {say: "TASK:wait", allow: 1},
@@ -271,6 +283,9 @@ func TestGooseTurnsLeftByATerminalAreNotResumedIT(t *testing.T) {
 			until := ""
 			if c.until != "" {
 				until = filepath.Join(r.ws, c.until)
+			}
+			if c.provider != "" {
+				r.terminalOn(c.provider)
 			}
 			r.terminalKilled(c.say, c.allow, until)
 			id := r.open()
@@ -339,8 +354,6 @@ func TestGooseSessionCutDuringItsOwnTurnOpensIT(t *testing.T) {
 		}
 	}
 	_ = b.Stop()
-	// A session cut before galopin knew of this rule has nothing but its own
-	// provider and mode to say so.
 	again := start()
 	if _, err := again.ListSessions(ctx, r.ws); err != nil {
 		t.Fatal(err)

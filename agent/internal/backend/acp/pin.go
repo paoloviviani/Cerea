@@ -11,11 +11,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"galopin/internal/backend"
+	"galopin/internal/fsutil"
 )
 
 // errNotFound is ACP's code for a session that does not exist.
@@ -201,6 +205,7 @@ type storedSession struct {
 	} `json:"recipe"`
 	Conversation []struct {
 		Role     string `json:"role"`
+		Created  int64  `json:"created"`
 		Metadata struct {
 			UserVisible bool `json:"userVisible"`
 			Operations  struct {
@@ -242,9 +247,9 @@ func (s storedSession) subagents() (ids []string) {
 	return ids
 }
 
-// turn is where the last turn begins: at the last message of the
+// turn is where the last turn begins, and when: at the last message of the
 // user's that is shown and answers no tool call.
-func (s storedSession) turn() int {
+func (s storedSession) turn() (start int, at int64) {
 	for i := len(s.Conversation) - 1; i >= 0; i-- {
 		m := s.Conversation[i]
 		answer := false
@@ -252,16 +257,16 @@ func (s storedSession) turn() int {
 			answer = answer || c.Type == "toolResponse"
 		}
 		if m.Role == "user" && m.Metadata.UserVisible && !answer {
-			return i
+			return i, m.Created
 		}
 	}
-	return 0
+	return 0, 0
 }
 
 // midTurn says the last turn stopped with a tool call that waits: for its
 // approval, or for its result.
 func (s storedSession) midTurn() bool {
-	start := s.turn()
+	start, _ := s.turn()
 	open := map[string]bool{}
 	for _, m := range s.Conversation[start:] {
 		for _, c := range m.Content {
@@ -350,7 +355,7 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 	}
 	var (
 		ids          []string // the session first
-		retry        bool
+		retry, ours  bool
 		seen         = map[string]bool{}
 		pending      map[string]bool
 		asGalopinSet = func(s storedSession) bool {
@@ -375,11 +380,16 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 		}
 		retry = retry || s.Recipe != nil && s.Recipe.Retry != nil
 		if id == st.id {
-			pending = s.pending()
+			_, at := s.turn()
+			last := at
+			if n := len(s.Conversation); n > 0 {
+				last = max(last, s.Conversation[n-1].Created)
+			}
+			ours, pending = b.turns.ran(id, at, last, b.cfg.ElsewhereWindow), s.pending()
 		}
-		// goose goes on with a turn that stopped at a tool call: only on the
-		// gateway and asking, as galopin's own sessions are
-		if (id == st.id || pending[id]) && s.midTurn() && !asGalopinSet(s) {
+		// goose goes on with a turn that stopped at a tool call: only with one
+		// galopin ran itself, on the gateway and asking
+		if (id == st.id || pending[id]) && s.midTurn() && !(ours && asGalopinSet(s)) {
 			b.cfg.Logf("acp: session %s: not loaded: %s stopped in the middle of a turn elsewhere", st.id, id)
 			return errMidTurn
 		}
@@ -442,4 +452,61 @@ func (b *Backend) prepare(ctx context.Context, conn *rpcConn, id string, subagen
 		}
 	}
 	return nil
+}
+
+// turnLog is when galopin last started a turn in each session, kept across
+// restarts: the proof that a turn cut short was galopin's own. The provider and
+// the mode alone are none: a terminal can be on both (`galopin launch goose`).
+type turnLog struct {
+	mu   sync.Mutex
+	path string // "": in memory
+	// at is by session id; at[since] is when the log began. Of a turn from
+	// before, by a galopin that kept none, it cannot say whose it was.
+	at map[string]int64
+}
+
+const since = ""
+
+func (l *turnLog) load(path string, logf func(string, ...any)) {
+	l.path, l.at = path, map[string]int64{}
+	if path != "" {
+		if body, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(body, &l.at) // unreadable: it begins again
+		}
+	}
+	if l.at[since] == 0 {
+		l.started(since, logf)
+	}
+}
+
+func (l *turnLog) started(id string, logf func(string, ...any)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.at == nil {
+		l.at = map[string]int64{}
+	}
+	l.at[id] = time.Now().Unix()
+	if l.path == "" {
+		return
+	}
+	body, err := json.Marshal(l.at)
+	if err == nil {
+		err = fsutil.WriteFileAtomic(l.path, body, 0o600)
+	}
+	if err != nil {
+		logf("acp: keeping the record of turns: %v", err)
+	}
+}
+
+// ran says the turn that began at began, and was last written to at last, is
+// one galopin started. One from before the log counts once it is quiet: a
+// terminal may still be running it.
+func (l *turnLog) ran(id string, began, last int64, quiet time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if began < l.at[since] {
+		return time.Since(time.Unix(last, 0)) > quiet
+	}
+	at, ok := l.at[id]
+	return ok && began >= at-2 && began <= at+30
 }

@@ -25,6 +25,9 @@ func TestUpgradeOfAPairedComputerIT(t *testing.T) {
 	if os.Getenv("GALOPIN_AGENTS_IT") != "1" || prev == "" {
 		t.Skip("set GALOPIN_AGENTS_IT=1 and GALOPIN_PREV_BIN to run")
 	}
+	if _, err := exec.LookPath("opencode"); err != nil || os.Getenv(gooseEnvOverride) == "" || os.Getenv("GALOPIN_VIBE_BIN") == "" {
+		t.Skip("needs opencode on PATH, " + gooseEnvOverride + " and GALOPIN_VIBE_BIN")
+	}
 	now := filepath.Join(t.TempDir(), "galopin")
 	if out, err := exec.Command("go", "build", "-o", now, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -202,7 +205,7 @@ func upgradeOne(t *testing.T, prev, now, tmp, engine string) {
 	if _, err := os.Stat(proof); err != nil || !asked {
 		t.Errorf("asked %v, ran %v", asked, err)
 	}
-	if _, code := up.call("terminal.open", map[string]any{"workspaceId": ws, "cols": 80, "rows": 24}); code == "" {
-		t.Error("a terminal opens on a computer paired without them")
+	if _, code := up.call("terminal.open", map[string]any{"workspaceId": ws, "cols": 80, "rows": 24}); code != "forbidden" {
+		t.Errorf("a terminal on a computer paired without them: %q", code)
 	}
 }

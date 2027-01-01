@@ -257,6 +257,8 @@ type Backend struct {
 	writes backend.Writes
 	// tools is the MCP tool subsystem's state (tools.go).
 	tools toolState
+	// turns says which turns galopin ran (pin.go).
+	turns turnLog
 	// diffs is galopin's own record of what edit tool calls changed (diffs.go).
 	diffs *filediff.Tracker
 	// loadMu serializes session/load replays (Transcript).
@@ -293,6 +295,11 @@ func New(cfg Config) *Backend {
 		ready: make(chan struct{}),
 	}
 	b.sels.load(cfg.PlanPath, cfg.Logf)
+	turns := ""
+	if cfg.PlanPath != "" {
+		turns = cfg.PlanPath + ".turns"
+	}
+	b.turns.load(turns, cfg.Logf)
 	if cfg.ElsewhereWindow > 0 && cfg.PlanPath != "" {
 		b.writes.Load(cfg.PlanPath+".wrote", cfg.ElsewhereWindow+timeSlack, cfg.Logf)
 	}
