@@ -11,15 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"galopin/internal/backend"
-	"galopin/internal/fsutil"
 )
 
 // errNotFound is ACP's code for a session that does not exist.
@@ -205,7 +201,6 @@ type storedSession struct {
 	} `json:"recipe"`
 	Conversation []struct {
 		Role     string `json:"role"`
-		Created  int64  `json:"created"`
 		Metadata struct {
 			UserVisible bool `json:"userVisible"`
 			Operations  struct {
@@ -247,9 +242,9 @@ func (s storedSession) subagents() (ids []string) {
 	return ids
 }
 
-// turn is where the last turn begins, and when: at the last message of the
+// turn is where the last turn begins: at the last message of the
 // user's that is shown and answers no tool call.
-func (s storedSession) turn() (start int, at int64) {
+func (s storedSession) turn() int {
 	for i := len(s.Conversation) - 1; i >= 0; i-- {
 		m := s.Conversation[i]
 		answer := false
@@ -257,16 +252,16 @@ func (s storedSession) turn() (start int, at int64) {
 			answer = answer || c.Type == "toolResponse"
 		}
 		if m.Role == "user" && m.Metadata.UserVisible && !answer {
-			return i, m.Created
+			return i
 		}
 	}
-	return 0, 0
+	return 0
 }
 
 // midTurn says the last turn stopped with a tool call that waits: for its
 // approval, or for its result.
 func (s storedSession) midTurn() bool {
-	start, _ := s.turn()
+	start := s.turn()
 	open := map[string]bool{}
 	for _, m := range s.Conversation[start:] {
 		for _, c := range m.Content {
@@ -355,7 +350,7 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 	}
 	var (
 		ids          []string // the session first
-		retry, ours  bool
+		retry        bool
 		seen         = map[string]bool{}
 		pending      map[string]bool
 		asGalopinSet = func(s storedSession) bool {
@@ -380,12 +375,11 @@ func (b *Backend) prepareLoad(ctx context.Context, workspaceDir string, st *sess
 		}
 		retry = retry || s.Recipe != nil && s.Recipe.Retry != nil
 		if id == st.id {
-			_, at := s.turn()
-			ours, pending = b.turns.ran(id, at), s.pending()
+			pending = s.pending()
 		}
-		// goose goes on with a turn that stopped at a tool call: only with one
-		// galopin ran itself, on the gateway and asking
-		if (id == st.id || pending[id]) && s.midTurn() && !(ours && asGalopinSet(s)) {
+		// goose goes on with a turn that stopped at a tool call: only on the
+		// gateway and asking, as galopin's own sessions are
+		if (id == st.id || pending[id]) && s.midTurn() && !asGalopinSet(s) {
 			b.cfg.Logf("acp: session %s: not loaded: %s stopped in the middle of a turn elsewhere", st.id, id)
 			return errMidTurn
 		}
@@ -448,43 +442,4 @@ func (b *Backend) prepare(ctx context.Context, conn *rpcConn, id string, subagen
 		}
 	}
 	return nil
-}
-
-// turnLog is when galopin last started a turn in each session, kept across
-// restarts: the proof that a turn cut short was galopin's own.
-type turnLog struct {
-	mu   sync.Mutex
-	path string // "": in memory
-	at   map[string]int64
-}
-
-func (l *turnLog) load(path string) {
-	l.path, l.at = path, map[string]int64{}
-	if body, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(body, &l.at) // unreadable: no turn is known
-	}
-}
-
-func (l *turnLog) started(id string, logf func(string, ...any)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.at[id] = time.Now().Unix()
-	if l.path == "" {
-		return
-	}
-	body, err := json.Marshal(l.at)
-	if err == nil {
-		err = fsutil.WriteFileAtomic(l.path, body, 0o600)
-	}
-	if err != nil {
-		logf("acp: keeping the record of turns: %v", err)
-	}
-}
-
-// ran says the turn that began at that time is the one galopin started.
-func (l *turnLog) ran(id string, began int64) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	at, ok := l.at[id]
-	return ok && began >= at-2 && began <= at+30
 }

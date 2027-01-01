@@ -82,6 +82,7 @@ func newStoredRig(t *testing.T) *storedRig {
 			if m.Role != "user" {
 				continue
 			}
+			r.mu.Lock()
 			for k, cmd := range r.command {
 				if strings.Contains(string(c), "SHELL:"+k) {
 					a, _ := json.Marshal(map[string]string{"command": cmd})
@@ -93,6 +94,7 @@ func newStoredRig(t *testing.T) *storedRig {
 					tool, args, ran = "delegate", d, false
 				}
 			}
+			r.mu.Unlock()
 		}
 		if strings.Contains(text, "HANG") && strings.Contains(text, "Subagent ID:") {
 			r.hang <- struct{}{}
@@ -258,12 +260,14 @@ func TestGooseTurnsLeftByATerminalAreNotResumedIT(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newStoredRig(t)
+			r.mu.Lock()
 			r.command["wait"] = "echo r >> " + filepath.Join(r.ws, "unapproved")
 			r.command["slow"] = "echo r >> " + filepath.Join(r.ws, "slow") + "; sleep 8"
 			r.command["subwait"] = "echo r >> " + filepath.Join(r.ws, "unapproved")
 			r.command["subslow"] = "echo r >> " + filepath.Join(r.ws, "sub") + "; sleep 8"
 			r.task["wait"] = `{"instructions":"SHELL:subwait"}`
 			r.task["slow"] = `{"instructions":"SHELL:subslow"}`
+			r.mu.Unlock()
 			until := ""
 			if c.until != "" {
 				until = filepath.Join(r.ws, c.until)
@@ -335,6 +339,8 @@ func TestGooseSessionCutDuringItsOwnTurnOpensIT(t *testing.T) {
 		}
 	}
 	_ = b.Stop()
+	// A session cut before galopin knew of this rule has nothing but its own
+	// provider and mode to say so.
 	again := start()
 	if _, err := again.ListSessions(ctx, r.ws); err != nil {
 		t.Fatal(err)
