@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -423,7 +424,7 @@ func (b *Backend) runOnce(ctx context.Context) error {
 	if env == nil {
 		env = os.Environ()
 	}
-	cmd.Env = env
+	cmd.Env = append(slices.Clip(env), backend.SessionEnv+"=1")
 	setProcAttrs(cmd)
 
 	stdin, err := cmd.StdinPipe()

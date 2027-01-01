@@ -545,3 +545,7 @@ type AutoHost interface {
 	// false (session.setPermissionMode with onlyIfAuto).
 	RefreshAuto(ctx context.Context, workspaceDir, sessionID string, classes map[string]string) (applied bool, err error)
 }
+
+// SessionEnv is set in the environment of every agent galopin starts, so that
+// what that agent starts can tell (`galopin tools-mcp` offers nothing there).
+const SessionEnv = "GALOPIN_AGENT_SESSION"

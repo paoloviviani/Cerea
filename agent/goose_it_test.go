@@ -364,7 +364,7 @@ func TestGooseSetupProviderAndLocalAgentsExtension(t *testing.T) {
 	if err := os.WriteFile(gooseProviderPath(cfgDir), provider, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	spec := newGooseExt(ext.URL+localmcp.Path, "ext-secret")
+	spec := newGooseHTTPExt(ext.URL+localmcp.Path, "ext-secret")
 	cfg, err := applyGooseConfig("", &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}, true, gooseProviderID, "mock-model", &spec)
 	if err != nil {
 		t.Fatal(err)

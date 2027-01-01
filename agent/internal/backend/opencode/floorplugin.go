@@ -124,9 +124,7 @@ export default {
     // have their own, so this server is not started here.
     await ctx.mcp.transform((mcp) => {
       for (const [, server] of mcp.list()) {
-        let url;
-        try { url = new URL(server.url); } catch { continue; }
-        if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && url.pathname === "/local-agents") server.disabled = true;
+        if (Array.isArray(server.command) && server.command[1] === "tools-mcp") server.disabled = true;
       }
     });
     if (planFile === "") await ctx.mcp.transform((mcp) => {

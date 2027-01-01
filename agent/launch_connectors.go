@@ -341,17 +341,11 @@ func (ls *launchSession) startLaunchConnectors(ctx context.Context) *launchConne
 	src := &launchSource{local: &localAgentSource{}}
 	cfg, haveCfg := readLocalAgentsConfig(ls.stateDir)
 	var hub *mcpconn.Hub
-	if cfg.LocalConnectorsOff {
-		// 'goose setup --no-connectors' withdrew this computer's own connectors.
-	} else if path, _, perr := resolveMcpConfig("", os.Getenv, ls.stateDir); perr != nil {
-		ls.logf("warning: %v: this computer's connectors are not offered", perr)
-	} else if _, serr := os.Stat(path); serr == nil {
-		hub = mcpconn.New(mcpconn.Config{
-			Path: path, StateDir: ls.stateDir, Lookup: os.LookupEnv,
-			Logf:         func(f string, a ...any) { ls.logf(f, a...) },
-			LocalExclude: map[string]bool{playwrightConnectorName: true, legacyBrowserConnectorName: true},
-		})
-		src.local.hub = hub
+	// 'goose setup --no-connectors' withdraws this computer's own connectors.
+	if !cfg.LocalConnectorsOff {
+		if hub = ownConnectorsHub(ls.stateDir, ls.logf); hub != nil {
+			src.local.hub = hub
+		}
 	}
 	if haveCfg {
 		src.upstream = &upstreamEndpoint{url: cfg.URL(), secret: cfg.Secret}
@@ -392,6 +386,24 @@ func (ls *launchSession) startLaunchConnectors(ctx context.Context) *launchConne
 		}
 	}()
 	return c
+}
+
+// ownConnectorsHub runs this computer's own connectors (mcp.json); nil when it
+// has none.
+func ownConnectorsHub(stateDir string, logf func(string, ...any)) *mcpconn.Hub {
+	path, _, err := resolveMcpConfig("", os.Getenv, stateDir)
+	if err != nil {
+		logf("warning: %v: this computer's connectors are not offered", err)
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	return mcpconn.New(mcpconn.Config{
+		Path: path, StateDir: stateDir, Lookup: os.LookupEnv,
+		Logf:         func(f string, a ...any) { logf(f, a...) },
+		LocalExclude: map[string]bool{playwrightConnectorName: true, legacyBrowserConnectorName: true},
+	})
 }
 
 // --- per-tool temporary config ------------------------------------------------
@@ -437,7 +449,7 @@ func addOpencodeMcp(env []string, c *launchConnectors) ([]string, error) {
 // gooseLaunchExtensionYAML is the extensions block appended to the temporary
 // config.yaml.
 func gooseLaunchExtensionYAML(c *launchConnectors) (string, error) {
-	ext := newGooseExt(c.URL, c.Secret)
+	ext := newGooseHTTPExt(c.URL, c.Secret)
 	body, err := yaml.Marshal(map[string]any{gooseKeyExtensions: map[string]any{gooseExtKey: ext}})
 	return string(body), err
 }

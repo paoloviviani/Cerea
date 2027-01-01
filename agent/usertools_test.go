@@ -50,8 +50,11 @@ func TestCereasToolsAreAddedAndRemovedInPlace(t *testing.T) {
 			}
 			added := read()
 			la, _ := readLocalAgentsConfig(state)
-			if !la.LocalConnectors || !strings.Contains(added, la.URL()) || !strings.Contains(added, "Bearer "+la.Secret) {
+			if !la.LocalConnectors || !strings.Contains(added, toolsMCPCommand) || !strings.Contains(added, state) {
 				t.Errorf("entry or opt-in missing: %+v\n%s", la, added)
+			}
+			if strings.Contains(added, la.Secret) || strings.Contains(added, "Bearer") {
+				t.Errorf("the endpoint's secret is in the agent's settings:\n%s", added)
 			}
 			if strings.Contains(c.before, "other") && !strings.Contains(added, "other") || strings.Contains(c.before, "mine") && !strings.Contains(added, "mine") {
 				t.Errorf("the user's content went:\n%s", added)
@@ -88,6 +91,32 @@ func TestCereasToolsAreAddedAndRemovedInPlace(t *testing.T) {
 				t.Errorf("after removing:\n%q\nwant:\n%q", read(), c.before)
 			}
 		})
+	}
+}
+
+// The entry an earlier 'galopin goose setup' wrote, an address with a secret,
+// counts as installed, and setup writes the command over it.
+func TestAnEarlierGooseEntryCountsAsInstalled(t *testing.T) {
+	home, state := usersHome(t)
+	path := filepath.Join(home, ".config", "goose", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ext := newGooseHTTPExt("http://127.0.0.1:41970/local-agents", "s3cret")
+	old, err := applyGooseConfig("", &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}, false, "", "", &ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, old)
+	if got := userToolsState(engineGoose); got != toolsInstalled || !gooseHasToolsAddress() {
+		t.Fatalf("state = %q, address seen %v", got, gooseHasToolsAddress())
+	}
+	if err := setUserTools(engineGoose, state, true); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := os.ReadFile(path)
+	if strings.Contains(string(now), "s3cret") || gooseHasToolsAddress() || userToolsState(engineGoose) != toolsInstalled {
+		t.Errorf("not written over:\n%s", now)
 	}
 }
 

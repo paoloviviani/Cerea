@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"galopin/internal/backend"
 	backendacp "galopin/internal/backend/acp"
 	"galopin/internal/localmcp"
@@ -150,11 +152,16 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 }
 
 // hideUsersTools keeps Cerea's tools of the agent's own settings (usertools.go)
-// out of galopin's sessions, which get them for the session instead.
+// out of galopin's sessions, which get them for the session instead. The command
+// offers nothing there by itself; this also keeps goose from running an entry of
+// the earlier, address kind, and Vibe from starting the command at all.
 func hideUsersTools(engine string, cfg *backendacp.Config, stateDir string) {
 	switch engine {
 	case engineGoose:
-		cfg.DropExtension = isUserToolsURL
+		// Only for an entry of that kind: it costs each session two more calls.
+		if gooseHasToolsAddress() {
+			cfg.DropExtension = isUserToolsURL
+		}
 	case engineVibe:
 		cfg.Shadow = func() (string, string) {
 			la, ok := readLocalAgentsConfig(stateDir)
@@ -164,6 +171,27 @@ func hideUsersTools(engine string, cfg *backendacp.Config, stateDir string) {
 			return userToolsName, strings.TrimSuffix(la.URL(), localmcp.Path) + localmcp.NonePath
 		}
 	}
+}
+
+// gooseHasToolsAddress says goose's settings hold Cerea's tools as the address
+// an earlier 'galopin goose setup' wrote.
+func gooseHasToolsAddress() bool {
+	paths, _ := userToolsFiles(engineGoose)
+	for _, p := range paths {
+		body, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var c struct {
+			Extensions map[string]struct {
+				URI string `yaml:"uri"`
+			} `yaml:"extensions"`
+		}
+		if yaml.Unmarshal(body, &c) == nil && isUserToolsURL(c.Extensions[gooseExtKey].URI) {
+			return true
+		}
+	}
+	return false
 }
 
 // userConfig is the ACP backend's Config on the user's own setup: no mode is

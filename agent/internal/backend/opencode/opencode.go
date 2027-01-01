@@ -699,6 +699,7 @@ func (b *Backend) runOnce(ctx context.Context) error {
 	}
 	env = append(env, "OPENCODE_SERVER_PASSWORD="+b.cfg.Password)
 	env = append(env, b.toolEnv()...)
+	env = append(env, backend.SessionEnv+"=1")
 	cmd.Env = env
 	cmd.Stdout = nil
 	// Only a bounded tail is kept, and only logged if opencode dies (see

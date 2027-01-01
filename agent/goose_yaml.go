@@ -74,30 +74,40 @@ func (sc *gooseSidecar) save(stateDir string) error {
 
 func removeGooseSidecar(stateDir string) { _ = os.Remove(filepath.Join(stateDir, gooseSidecarName)) }
 
-// gooseExtSpec is the "Cerea connectors" extension: a streamable-http MCP
-// server, its bearer secret in a header (goose's own extension schema).
+// gooseExtSpec is the "Cerea connectors" extension: an MCP server on stdin and
+// stdout, galopin's own command (goose's own extension schema).
 type gooseExtSpec struct {
 	Enabled        bool              `yaml:"enabled"`
 	Type           string            `yaml:"type"`
 	Name           string            `yaml:"name"`
 	Description    string            `yaml:"description"`
-	URI            string            `yaml:"uri"`
+	Cmd            string            `yaml:"cmd,omitempty"`
+	Args           []string          `yaml:"args,omitempty"`
+	URI            string            `yaml:"uri,omitempty"`
 	Envs           map[string]string `yaml:"envs"`
 	EnvKeys        []string          `yaml:"env_keys"`
-	Headers        map[string]string `yaml:"headers"`
+	Headers        map[string]string `yaml:"headers,omitempty"`
 	Timeout        int               `yaml:"timeout"`
 	Bundled        *string           `yaml:"bundled"`
 	AvailableTools []string          `yaml:"available_tools"`
 }
 
-func newGooseExt(uri, secret string) gooseExtSpec {
+func newGooseExt(program string, args []string) gooseExtSpec {
 	return gooseExtSpec{
-		Enabled: true, Type: "streamable_http", Name: "Cerea connectors",
-		Description: "Connectors from your Cerea account and this machine, through galopin's local endpoint (needs 'galopin run').",
-		URI:         uri, Envs: map[string]string{}, EnvKeys: []string{},
-		Headers: map[string]string{"Authorization": "Bearer " + secret},
+		Enabled: true, Type: "stdio", Name: "Cerea connectors",
+		Description: "Connectors from your Cerea account and this machine, through galopin.",
+		Cmd:         program, Args: args, Envs: map[string]string{}, EnvKeys: []string{},
 		Timeout: 300, AvailableTools: []string{},
 	}
+}
+
+// newGooseHTTPExt is the same extension at an address with a bearer secret, for
+// the temporary config of a 'galopin launch'.
+func newGooseHTTPExt(uri, secret string) gooseExtSpec {
+	e := newGooseExt("", nil)
+	e.Type, e.URI = "streamable_http", uri
+	e.Headers = map[string]string{"Authorization": "Bearer " + secret}
+	return e
 }
 
 func sortGooseModels(m []gooseModel) {

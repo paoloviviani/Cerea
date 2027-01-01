@@ -85,8 +85,10 @@ use.
 ## Cerea's tools in a terminal
 
 **Add Cerea's tools**, in an agent's **⋯** menu, adds one entry, `cerea`, to the
-agent's own settings. Started in a terminal, the agent then has the computer's
-connectors and your Cerea connectors, while `galopin run` or the service runs.
+agent's own settings: a galopin command the agent starts, so no secret is written
+there. Started in a terminal, the agent then has the computer's connectors, and
+your Cerea connectors while `galopin run` or the service runs. In a session
+started from Cerea the entry gives no tools, so none appears twice.
 The agent calls them under its own rules, not Plan, Ask or Allow. A file it wants
 to show you, it names by its path. **Remove Cerea's tools** takes the entry out.
 An entry of that name that galopin did not write is left alone.
@@ -170,7 +172,8 @@ changes only with `--default`. It works only **while galopin runs** (`galopin ru
 or the [service](galopin.md#keeping-it-running)). `galopin models refresh` keeps
 its model list current. Comments in your goose config are not kept.
 
-Unless you pass `--no-connectors`, it also adds a **Cerea connectors** extension:
+Unless you pass `--no-connectors`, it also adds a **Cerea connectors** extension,
+a galopin command that goose starts (no secret in goose's settings):
 the computer's own connectors, and those in **Resources → Connectors for agents** while **Apps on my computers may use these connectors too** is
 on. goose approves these calls itself; Plan, Ask and Allow do not apply. Each is
 recorded in the approval model log.

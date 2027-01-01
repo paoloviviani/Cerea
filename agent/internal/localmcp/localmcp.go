@@ -74,33 +74,60 @@ type Source interface {
 	Call(ctx context.Context, name string, args json.RawMessage) (string, error)
 }
 
+// ServeStdio serves src on stdin and stdout until the client closes them. The
+// tools are listed when the client asks, so that it is not kept from starting by
+// a slow connector.
+func ServeStdio(ctx context.Context, src Source, version string) error {
+	s := mcp.NewServer(&mcp.Implementation{Name: "Cerea connectors", Version: version},
+		&mcp.ServerOptions{Instructions: instructions, Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			switch method {
+			case "tools/list", "tools/call":
+				// A server of the tools on offer now answers with them.
+				addTools(ctx, s, src)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return s.Run(ctx, &mcp.StdioTransport{})
+}
+
+const instructions = "Connectors your Cerea account offers local agents, and this machine's own. Calls here are not governed by Cerea's Plan / Ask / Allow: your agent's own approval applies."
+
+func newServer(ctx context.Context, src Source, version string) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "Cerea connectors", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	addTools(ctx, s, src)
+	return s
+}
+
+func addTools(ctx context.Context, s *mcp.Server, src Source) {
+	for _, t := range src.Tools(ctx) {
+		name := t.Name
+		schema := t.Schema
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object"}`)
+		}
+		s.AddTool(&mcp.Tool{Name: name, Description: t.Description, InputSchema: schema, Meta: mcp.Meta(t.Meta)},
+			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				args := req.Params.Arguments
+				if len(args) == 0 {
+					args = json.RawMessage(`{}`)
+				}
+				text, err := src.Call(ctx, name, args)
+				if err != nil {
+					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+				}
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+			})
+	}
+}
+
 // Handler serves Path with the given bearer secret.
 func Handler(secret string, src Source, version string) http.Handler {
 	want := sha256.Sum256([]byte(secret))
 	inner := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		s := mcp.NewServer(&mcp.Implementation{Name: "Cerea connectors", Version: version}, &mcp.ServerOptions{
-			Instructions: "Connectors your Cerea account offers local agents, and this machine's own. Calls here are not governed by Cerea's Plan / Ask / Allow: your agent's own approval applies.",
-		})
-		for _, t := range src.Tools(r.Context()) {
-			name := t.Name
-			schema := t.Schema
-			if len(schema) == 0 {
-				schema = json.RawMessage(`{"type":"object"}`)
-			}
-			s.AddTool(&mcp.Tool{Name: name, Description: t.Description, InputSchema: schema, Meta: mcp.Meta(t.Meta)},
-				func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-					args := req.Params.Arguments
-					if len(args) == 0 {
-						args = json.RawMessage(`{}`)
-					}
-					text, err := src.Call(ctx, name, args)
-					if err != nil {
-						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
-					}
-					return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
-				})
-		}
-		return s
+		return newServer(r.Context(), src, version)
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	none := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return mcp.NewServer(&mcp.Implementation{Name: "none", Version: version}, nil)

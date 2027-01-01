@@ -104,6 +104,8 @@ func main() {
 		err = runReset(os.Args[2:])
 	case "goose":
 		err = runGoose(os.Args[2:])
+	case toolsMCPCommand: // hidden: an agent's own settings start it
+		err = runToolsMCP(os.Args[2:])
 	case "connectors":
 		err = runConnectors(os.Args[2:])
 	case "files":

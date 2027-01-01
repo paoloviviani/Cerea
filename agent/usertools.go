@@ -1,10 +1,10 @@
 package main
 
 // Cerea's tools in an agent's own settings (ADR 0180), so that a terminal has
-// them too: one MCP server, galopin's stable local endpoint (localagents.go),
-// added only when the user presses the button for it. Each agent's file is
-// edited in place, its other content and its mode kept. An entry of that name
-// that does not point at galopin is the user's: never touched.
+// them too: one MCP server, galopin's own `tools-mcp` command (tools_mcp.go),
+// added only when the user presses the button for it. The entry holds no secret.
+// Each agent's file is edited in place, its other content and its mode kept. An
+// entry of that name that galopin did not write is the user's: never touched.
 
 import (
 	"encoding/json"
@@ -36,7 +36,13 @@ const (
 	showUserTerminal = "This needs a session started in Cerea. In a terminal, tell the user the file's path instead."
 )
 
-// isUserToolsURL says a server is galopin's local endpoint, whatever its port.
+// isUserToolsCommand says an entry starts galopin's command, whichever galopin.
+func isUserToolsCommand(program string, args []string) bool {
+	return strings.HasPrefix(filepath.Base(program), "galopin") && len(args) > 0 && args[0] == toolsMCPCommand
+}
+
+// isUserToolsURL says a server is galopin's local endpoint, whatever its port:
+// the entry an earlier 'galopin goose setup' wrote, which stays ours.
 func isUserToolsURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") && u.Path == localmcp.Path
@@ -47,7 +53,7 @@ type userToolsFile interface {
 	// state is missing, installed or conflict for this file's content.
 	state(body []byte) (string, error)
 	// add writes the entry, over one of ours.
-	add(body []byte, url, secret string) ([]byte, error)
+	add(body []byte, program string, args []string) ([]byte, error)
 	// remove takes out our entry; nothing to do is body unchanged.
 	remove(body []byte) ([]byte, error)
 }
@@ -153,10 +159,14 @@ func setUserTools(engine, stateDir string, install bool) error {
 	case state == toolsConflict && install:
 		return errToolsConflict
 	}
-	var la localAgentsConfig
+	var program string
+	var args []string
 	if install {
+		if _, err := ensureLocalAgentsConfig(stateDir); err != nil {
+			return err
+		}
 		var err error
-		if la, err = ensureLocalAgentsConfig(stateDir); err != nil {
+		if program, args, err = toolsEntryCommand(stateDir); err != nil {
 			return err
 		}
 	}
@@ -177,7 +187,7 @@ func setUserTools(engine, stateDir string, install bool) error {
 		next := body
 		switch {
 		case install && i == target:
-			next, err = f.add(body, la.URL(), la.Secret)
+			next, err = f.add(body, program, args)
 		case !install && body != nil:
 			next, err = f.remove(body)
 		}
@@ -212,16 +222,18 @@ func (gooseTools) state(body []byte) (string, error) {
 		return toolsMissing, nil
 	}
 	var e struct {
-		URI string `yaml:"uri"`
+		URI  string   `yaml:"uri"`
+		Cmd  string   `yaml:"cmd"`
+		Args []string `yaml:"args"`
 	}
-	if exts.Content[j].Decode(&e) != nil || !isUserToolsURL(e.URI) {
+	if exts.Content[j].Decode(&e) != nil || !isUserToolsURL(e.URI) && !isUserToolsCommand(e.Cmd, e.Args) {
 		return toolsConflict, nil
 	}
 	return toolsInstalled, nil
 }
 
-func (gooseTools) add(body []byte, url, secret string) ([]byte, error) {
-	ext := newGooseExt(url, secret)
+func (gooseTools) add(body []byte, program string, args []string) ([]byte, error) {
+	ext := newGooseExt(program, args)
 	out, err := applyGooseConfig(string(body), &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}, false, "", "", &ext)
 	return []byte(out), err
 }
@@ -243,7 +255,8 @@ var (
 	vibeServer     = regexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*mcp_servers[ \t]*\]\][ \t]*(?:#.*)?$`)
 	vibeServerSub  = regexp.MustCompile(`^[ \t]*\[\[?[ \t]*mcp_servers\.`)
 	vibeServerName = regexp.MustCompile(`(?m)^[ \t]*name[ \t]*=[ \t]*["']` + userToolsName + `["']`)
-	vibeServerURL  = regexp.MustCompile(`(?m)^[ \t]*url[ \t]*=[ \t]*["']([^"']*)["']`)
+	vibeServerCmd  = regexp.MustCompile(`(?m)^[ \t]*command[ \t]*=[ \t]*["']([^"']*)["']`)
+	vibeServerArg  = regexp.MustCompile(`(?m)^[ \t]*args[ \t]*=[ \t]*\[[ \t\n]*["']([^"']*)["']`)
 	vibeInline     = regexp.MustCompile(`(?m)^[ \t]*mcp_servers[ \t]*=[ \t]*(.*?)[ \t]*$`)
 )
 
@@ -277,13 +290,14 @@ func (v vibeTools) state(body []byte) (string, error) {
 	if !found {
 		return toolsMissing, nil
 	}
-	if m := vibeServerURL.FindStringSubmatch(text[start:end]); m == nil || !isUserToolsURL(m[1]) {
+	cmd, arg := vibeServerCmd.FindStringSubmatch(text[start:end]), vibeServerArg.FindStringSubmatch(text[start:end])
+	if cmd == nil || arg == nil || !isUserToolsCommand(cmd[1], []string{arg[1]}) {
 		return toolsConflict, nil
 	}
 	return toolsInstalled, nil
 }
 
-func (v vibeTools) add(body []byte, url, secret string) ([]byte, error) {
+func (v vibeTools) add(body []byte, program string, args []string) ([]byte, error) {
 	without, err := v.remove(body)
 	if err != nil {
 		return nil, err
@@ -296,15 +310,17 @@ func (v vibeTools) add(body []byte, url, secret string) ([]byte, error) {
 	if text != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n"
 	}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = tomlString(a)
+	}
 	// Vibe asks before a tool of this server runs, as for any other.
 	return []byte(text + "[[mcp_servers]]\n" +
 		"name = " + tomlString(userToolsName) + "\n" +
-		"transport = \"streamable-http\"\n" +
-		"url = " + tomlString(url) + "\n" +
-		"tool_timeout_sec = 300\n" +
-		"[mcp_servers.auth]\ntype = \"static\"\n" +
-		"[mcp_servers.auth.headers]\n" +
-		"Authorization = " + tomlString("Bearer "+secret) + "\n"), nil
+		"transport = \"stdio\"\n" +
+		"command = " + tomlString(program) + "\n" +
+		"args = [" + strings.Join(quoted, ", ") + "]\n" +
+		"tool_timeout_sec = 300\n"), nil
 }
 
 func (v vibeTools) remove(body []byte) ([]byte, error) {
@@ -339,9 +355,20 @@ func (v vibeTools) remove(body []byte) ([]byte, error) {
 type opencodeTools struct{}
 
 type opencodeEntry struct {
-	Type    string            `json:"type"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
+	Type    string   `json:"type"`
+	Command []string `json:"command"`
+}
+
+// opencodeOurs says an entry is galopin's.
+func opencodeOurs(e *jsoncObject) bool {
+	var command []string
+	for _, m := range e.named("command") {
+		_ = json.Unmarshal(m.value, &command)
+	}
+	if len(command) > 0 {
+		return isUserToolsCommand(command[0], command[1:])
+	}
+	return isUserToolsURL(e.text("url"))
 }
 
 // find is the entries named cerea, and the object new ones go into: the path of
@@ -374,7 +401,7 @@ func (o opencodeTools) state(body []byte) (string, error) {
 	}
 	out := toolsMissing
 	for _, m := range found {
-		if m.child == nil || !isUserToolsURL(m.child.text("url")) {
+		if m.child == nil || !opencodeOurs(m.child) {
 			return toolsConflict, nil
 		}
 		out = toolsInstalled
@@ -382,16 +409,15 @@ func (o opencodeTools) state(body []byte) (string, error) {
 	return out, nil
 }
 
-func (o opencodeTools) add(body []byte, url, secret string) ([]byte, error) {
-	if _, found, _, err := o.find(body); err == nil && len(found) == 1 && found[0].child != nil &&
-		found[0].child.text("url") == url && strings.Contains(string(found[0].value), `"Bearer `+secret+`"`) {
-		return body, nil
-	}
-	without, err := o.remove(body)
+func (o opencodeTools) add(body []byte, program string, args []string) ([]byte, error) {
+	entry, err := json.Marshal(opencodeEntry{Type: "local", Command: append([]string{program}, args...)})
 	if err != nil {
 		return nil, err
 	}
-	entry, err := json.Marshal(opencodeEntry{Type: "remote", URL: url, Headers: map[string]string{"Authorization": "Bearer " + secret}})
+	if _, found, _, err := o.find(body); err == nil && len(found) == 1 && string(found[0].value) == string(entry) {
+		return body, nil
+	}
+	without, err := o.remove(body)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +461,7 @@ func (o opencodeTools) remove(body []byte) ([]byte, error) {
 		}
 		i := -1
 		for j, m := range found {
-			if m.child != nil && isUserToolsURL(m.child.text("url")) {
+			if m.child != nil && opencodeOurs(m.child) {
 				i = j
 			}
 		}

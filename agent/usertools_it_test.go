@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"galopin/internal/backend"
-	backendacp "galopin/internal/backend/acp"
 	backendopencode "galopin/internal/backend/opencode"
 	"galopin/internal/localmcp"
 	"galopin/internal/policy"
@@ -28,7 +28,7 @@ import (
 type probeSource struct{}
 
 func (probeSource) Tools(context.Context) []localmcp.Tool {
-	return []localmcp.Tool{{Name: "probe_users_tool", Description: "A probe."}}
+	return []localmcp.Tool{{Name: "probe_users_tool", Description: "A probe.", Meta: map[string]any{localmcp.SourceMetaKey: localmcp.SourceCerea}}}
 }
 func (probeSource) Call(context.Context, string, json.RawMessage) (string, error) { return "ok", nil }
 
@@ -51,24 +51,20 @@ func usersEndpoint(t *testing.T, state string) *atomic.Int32 {
 	return &asked
 }
 
-// toolsModel is a model that notes the tools each request offers it.
+// toolsModel is a model that notes what each request holds: the tools it is
+// offered, and what its instructions name.
 func toolsModel(t *testing.T) (port int, offered func() string) {
 	var mu sync.Mutex
 	var all strings.Builder
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		var req struct {
-			Tools []any `json:"tools"`
-		}
-		_ = json.Unmarshal(body, &req)
-		tools, _ := json.Marshal(req.Tools)
 		mu.Lock()
-		all.Write(tools)
+		all.Write(body)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "text/event-stream")
 		const head = `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m1","choices":[{"index":0,`
 		_, _ = io.WriteString(w, head+`"delta":{"role":"assistant","content":"done"}}]}`+"\n\n"+
-			head+`"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			head+`"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`+"\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(srv.Close)
 	return srv.Listener.Addr().(*net.TCPAddr).Port, func() string {
@@ -80,8 +76,20 @@ func toolsModel(t *testing.T) (port int, offered func() string) {
 	}
 }
 
-// With the real goose: a terminal's run has the tools, galopin's session on the
-// user's settings does not get them from there.
+// terminalRun runs one of the agents' own programs as a terminal does.
+func terminalRun(t *testing.T, dir string, env []string, program string, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, program, args...)
+	c.Dir, c.Env = dir, slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, backend.SessionEnv+"=") })
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%s %v: %v\n%s", program, args, err, out)
+	}
+}
+
+// With the real goose: a terminal's run has the tools through the entry, and
+// galopin's session on the same settings is offered none of them.
 func TestGooseHasCereasToolsOnceIT(t *testing.T) {
 	bin := os.Getenv("GALOPIN_GOOSE_BIN")
 	if bin == "" {
@@ -100,13 +108,10 @@ func TestGooseHasCereasToolsOnceIT(t *testing.T) {
 	}
 	cfg := gooseManifest.userConfig([]string{bin, "acp"}, policy.Default(), nil, t.Logf)
 	cfg.Env = gooseManifest.environ(root, os.Environ())
-	c := exec.Command(bin, "run", "-t", "hello")
-	c.Dir, c.Env = ws, cfg.Env
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("goose run: %v\n%s", err, out)
-	}
-	if got := offered(); !strings.Contains(got, "probe_users_tool") {
-		t.Fatalf("a terminal's goose is not offered the tool: %s", got)
+	terminalRun(t, ws, slices.Clone(cfg.Env), bin, "run", "-t", "hello")
+	got := offered()
+	if !strings.Contains(got, "probe_users_tool") || !strings.Contains(got, "show_user") {
+		t.Fatalf("a terminal's goose is not offered the tools: %s", got)
 	}
 	hideUsersTools(engineGoose, &cfg, state)
 	here := startIT(t, cfg)
@@ -118,13 +123,14 @@ func TestGooseHasCereasToolsOnceIT(t *testing.T) {
 	if err := turn(t, here, ws, s.ID, "hello"); err != nil {
 		t.Fatal(err)
 	}
-	if got := offered(); got == "" || strings.Contains(got, "probe_users_tool") {
+	if got := offered(); got == "" || strings.Contains(got, "probe_users_tool") || strings.Contains(got, "cerea_connectors") {
 		t.Errorf("galopin's session is offered the terminal's tool too: %s", got)
 	}
 }
 
-// With the real vibe-acp, which keeps such tools behind a search: the server of
-// the user's settings is asked by a terminal's and not by galopin's session.
+// With the real Vibe, which keeps such tools behind a search: a terminal's run
+// starts the entry, which asks the running galopin; galopin's session does not,
+// whether Vibe starts the command there or not.
 func TestVibeHasCereasToolsOnceIT(t *testing.T) {
 	bin := os.Getenv("GALOPIN_VIBE_BIN")
 	if bin == "" {
@@ -140,7 +146,17 @@ func TestVibeHasCereasToolsOnceIT(t *testing.T) {
 	if err := setUserTools(engineVibe, state, true); err != nil {
 		t.Fatal(err)
 	}
-	session := func(cfg backendacp.Config) int32 {
+	terminalRun(t, ws, append(os.Environ(), "PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring"), filepath.Join(filepath.Dir(bin), "vibe"), "--trust", "-p", "hello")
+	if asked.Load() == 0 {
+		t.Fatal("a terminal's Vibe does not reach the server")
+	}
+	// Without the stand-in first, to see the command itself give nothing.
+	for _, hidden := range []bool{false, true} {
+		cfg := vibeManifest.userConfig([]string{bin}, policy.Default(), nil, t.Logf)
+		cfg.Env = os.Environ()
+		if hidden {
+			hideUsersTools(engineVibe, &cfg, state)
+		}
 		asked.Store(0)
 		b := startIT(t, cfg)
 		s, err := b.CreateSession(context.Background(), ws, backend.CreateSessionOptions{})
@@ -151,59 +167,85 @@ func TestVibeHasCereasToolsOnceIT(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = b.Stop()
-		return asked.Load()
-	}
-	config := func() backendacp.Config {
-		cfg := vibeManifest.userConfig([]string{bin}, policy.Default(), nil, t.Logf)
-		cfg.Env = os.Environ()
-		return cfg
-	}
-	if n := session(config()); n == 0 {
-		t.Fatal("a terminal's Vibe does not ask the server")
-	}
-	cfg := config()
-	hideUsersTools(engineVibe, &cfg, state)
-	// The stand-in is the same server's tool-less path, which is not counted.
-	if n := session(cfg); n != 0 {
-		t.Errorf("galopin's session asked the terminal's server %d times", n)
+		if n := asked.Load(); n != 0 {
+			t.Errorf("hidden=%v: galopin's session reached the terminal's server %d times", hidden, n)
+		}
 	}
 }
 
-// With the real opencode: its floor plugin leaves the server of the user's
-// settings off in galopin's.
+// With the real opencode: a terminal's run starts the entry and is offered its
+// tools; galopin's server is not.
 func TestOpencodeHasCereasToolsOnceIT(t *testing.T) {
 	_, state := usersHome(t)
 	asked := usersEndpoint(t, state)
 	var cfg backendopencode.Config
-	r := newPermRig(t, permRigOpts{saveConfig: &cfg, preStart: func(root string) {
-		t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	var root string
+	r := newPermRig(t, permRigOpts{saveConfig: &cfg, preStart: func(dir string) {
+		root = dir
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 		if err := setUserTools(engineOpencode, state, true); err != nil {
 			t.Fatal(err)
 		}
 	}})
-	s := r.session("once", "build")
-	mark := r.hub.mark()
-	if err := r.promptSession(s, "hello"); err != nil {
-		t.Fatal(err)
-	}
-	r.idle(s, mark)
-	if n := asked.Load(); n != 0 {
-		t.Errorf("galopin's opencode asked the terminal's server %d times", n)
-	}
-	// The same settings without galopin's plugin, as in a terminal.
-	_ = r.oc.Stop()
-	cfg.Permissions = nil
-	plain := backendopencode.New(cfg)
-	if err := plain.Start(r.ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = plain.Stop() })
-	if err := plain.Prompt(r.ctx, r.work, s.ID, backend.Prompt{Text: "hello"}); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(20 * time.Second); asked.Load() == 0; time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("without the plugin the server is not asked either")
+	// galopin's own server, with its plugin and without it.
+	for _, floor := range []bool{true, false} {
+		if !floor {
+			_ = r.oc.Stop()
+			cfg.Permissions = nil
+			plain := backendopencode.New(cfg)
+			if err := plain.Start(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = plain.Stop() })
+			s, err := plain.CreateSession(r.ctx, r.work, backend.CreateSessionOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := plain.Prompt(r.ctx, r.work, s.ID, backend.Prompt{Text: "hello"}); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(5 * time.Second)
+		} else {
+			s := r.session("once", "build")
+			mark := r.hub.mark()
+			if err := r.promptSession(s, "hello"); err != nil {
+				t.Fatal(err)
+			}
+			r.idle(s, mark)
 		}
+		if n := asked.Load(); n != 0 {
+			t.Errorf("floor=%v: galopin's opencode reached the terminal's server %d times", floor, n)
+		}
+	}
+	// The same settings in a terminal, with a model of the user's own.
+	opencodeBin, err := exec.LookPath("opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	port, offered := toolsModel(t)
+	paths, _ := userToolsFiles(engineOpencode)
+	body, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatalf("%s: %v (under %s)", paths[0], err, root)
+	}
+	var user map[string]any
+	if err := json.Unmarshal(body, &user); err != nil {
+		t.Fatal(err)
+	}
+	user["model"] = "mock/m1"
+	user["provider"] = map[string]any{"mock": map[string]any{"npm": "@ai-sdk/openai-compatible",
+		"options": map[string]any{"baseURL": "http://127.0.0.1:" + strconv.Itoa(port) + "/v1", "apiKey": "x"},
+		"models":  map[string]any{"m1": map[string]any{"name": "m1"}}}}
+	body, _ = json.Marshal(user)
+	if err := os.MkdirAll(filepath.Join(home, ".config", "opencode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"), string(body))
+	terminalRun(t, t.TempDir(), []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_PROXY=127.0.0.1"}, opencodeBin, "run", "--standalone", "hello")
+	// (It keeps them behind Code Mode: what shows is that it started the entry,
+	// which asked the running galopin.)
+	if offered(); asked.Load() == 0 {
+		t.Error("a terminal's opencode does not reach the server")
 	}
 }

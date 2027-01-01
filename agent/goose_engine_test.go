@@ -347,7 +347,7 @@ func TestSetupWritesOnlyTheUsersProviderAndLeavesDefaultsAlone(t *testing.T) {
 
 func TestGooseYAMLMergesInlineExtensionsAndHandlesEmptyFiles(t *testing.T) {
 	sc := &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}
-	ext := newGooseExt("http://127.0.0.1:1/local-agents", "tok")
+	ext := newGooseExt("/x/galopin", []string{toolsMCPCommand})
 	out, err := applyGooseConfig("extensions: {developer: {enabled: true, type: builtin, name: developer}}\nGOOSE_MODE: approve\n", sc, false, "", "", &ext)
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +430,7 @@ func TestGooseBinaryIsTheVerifiedCopyNotPATH(t *testing.T) {
 }
 
 func TestGooseYAMLRestoresNonScalarOriginalsAndRefusesMultiDocs(t *testing.T) {
-	ext := newGooseExt("http://127.0.0.1:1/local-agents", "tok")
+	ext := newGooseExt("/x/galopin", []string{toolsMCPCommand})
 	for _, orig := range []string{
 		"GOOSE_PROVIDER:\nGOOSE_MODEL: {a: 1}\n",                // null and a map
 		"base: &p openai\nGOOSE_PROVIDER: *p\nGOOSE_MODEL: m\n", // an alias
