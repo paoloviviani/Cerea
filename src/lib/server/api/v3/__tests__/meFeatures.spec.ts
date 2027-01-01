@@ -22,6 +22,11 @@ vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	codeAgentsAllowedFor: async () => true,
 	consoleAllowedFor: unreadable,
 }));
+const ownModels = vi.hoisted(() => ({ allowed: async () => true }));
+vi.mock("#lib/server/code/ownModels.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/code/ownModels.ts")>()),
+	ownModelsAllowed: () => ownModels.allowed(),
+}));
 vi.mock("#lib/server/documents/client.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/documents/client.ts")>()),
 	canCreateFormat: async (format: string) => {
@@ -48,5 +53,15 @@ describe("apiFeatures", () => {
 			slidesPptx: false,
 			tableXlsx: true,
 		});
+	});
+
+	it("says whether agents may use models outside Pystino, and no when it cannot be read", async () => {
+		const said = async () =>
+			(await apiFeatures({ sessionId: "s", token: "t" } as App.Locals)).agentOwnModels;
+		expect(await said()).toBe(true);
+		ownModels.allowed = async () => false;
+		expect(await said()).toBe(false);
+		ownModels.allowed = unreadable;
+		expect(await said()).toBe(false);
 	});
 });

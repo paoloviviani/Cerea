@@ -45965,9 +45965,6 @@
 							},
 							"upgradedVersion": {
 								"type": "string"
-							},
-							"ownModelsPaired": {
-								"type": "boolean"
 							}
 						},
 						"required": [
@@ -46314,6 +46311,10 @@
 							"description": "Known values: ask, deny. More may be added."
 						},
 						"description": "The most a session may be allowed there, by permission; `*` is every one not named. Empty: no limit known."
+					},
+					"ownModelsPaired": {
+						"type": "boolean",
+						"description": "Paired to keep its own models, those outside Pystino. They are held back while `me.features.agentOwnModels` is false."
 					}
 				},
 				"required": [
@@ -46321,7 +46322,8 @@
 					"fileWrite",
 					"terminal",
 					"agentTools",
-					"permissionCeiling"
+					"permissionCeiling",
+					"ownModelsPaired"
 				]
 			},
 			"ComputerServer": {

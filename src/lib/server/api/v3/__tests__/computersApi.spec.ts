@@ -374,6 +374,7 @@ describe("GET /computers?include=agents", () => {
 				terminal: "allowed",
 				agentTools: "allowed",
 				permissionCeiling: { bash: "ask" },
+				ownModelsPaired: false,
 			},
 			credential: "ok",
 		});
@@ -405,16 +406,14 @@ describe("GET /computers?include=agents", () => {
 		expect(app.agents.detail).not.toHaveProperty("web");
 	});
 
-	it("tells the web that a computer was paired to keep its own models, from any galopin", async () => {
+	it("tells that a computer was paired to keep its own models, from any galopin", async () => {
 		const policy = { ...full.policy, allowFreeModels: false };
 		await machine("forced", { ...full, policy });
 		await machine("held back", { ...full, policy: { ...policy, ownModelsPaired: true } });
 		await machine("older", { ...full, policy: { ...policy, allowFreeModels: true } });
-		await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });
-		const res = await call(computers.GET, owner, { query: "include=agents" });
 		expect(
-			(res.body.items as ComputerItem[])
-				.filter((c) => c.agents.detail?.web?.ownModelsPaired)
+			(await withAgents())
+				.filter((c) => c.agents.detail?.policy.ownModelsPaired)
 				.map((c) => c.name)
 				.sort()
 		).toEqual(["held back", "older"]);
