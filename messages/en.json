@@ -1549,7 +1549,7 @@
 	"workspace.agents.threshold_detail": "Allows an action when the approval model is at least this sure it is safe and routine ({min}–{max}%, default {value}%).",
 	"workspace.agents.threshold_bad": "The threshold must be between {min}% and {max}%.",
 	"workspace.agents.instructions": "Policy",
-	"workspace.agents.instructions_detail": "What counts as routine on your computer, in plain words. Your own text replaces all of the default policy, also where it refuses to show or send secrets, so say what must come to you. It sits inside a fixed prompt you cannot change.",
+	"workspace.agents.instructions_detail": "What may run on your computer without asking you, in plain words. It covers commands, access outside the project and the use of secrets. It sits inside a fixed prompt you cannot change.",
 	"workspace.agents.instructions_default": "Default policy",
 	"workspace.agents.instructions_custom": "Custom policy",
 	"workspace.agents.instructions_reset": "Reset to default",

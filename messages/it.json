@@ -1568,7 +1568,7 @@
 	"workspace.agents.threshold_detail": "Consente un'azione quando il modello di approvazione è almeno così certo che sia sicura e di routine ({min}–{max}%, predefinito {value}%).",
 	"workspace.agents.threshold_bad": "La soglia deve essere tra {min}% e {max}%.",
 	"workspace.agents.instructions": "Criteri (policy)",
-	"workspace.agents.instructions_detail": "Cosa è routine sul tuo computer, in parole semplici. Il tuo testo sostituisce tutta la policy predefinita, anche dove rifiuta di mostrare o inviare segreti, quindi scrivi cosa deve arrivare a te. Sta dentro un prompt fisso che non puoi cambiare.",
+	"workspace.agents.instructions_detail": "Cosa può essere eseguito sul tuo computer senza chiederti, in parole semplici. Riguarda i comandi, l'accesso fuori dal progetto e l'uso dei segreti. Sta dentro un prompt fisso che non puoi cambiare.",
 	"workspace.agents.instructions_default": "Policy predefinita",
 	"workspace.agents.instructions_custom": "Policy personalizzata",
 	"workspace.agents.instructions_reset": "Ripristina il predefinito",
