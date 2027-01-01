@@ -471,7 +471,9 @@ func (l *turnLog) load(path string, logf func(string, ...any)) {
 	l.path, l.at = path, map[string]int64{}
 	if path != "" {
 		if body, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(body, &l.at) // unreadable: it begins again
+			if err := json.Unmarshal(body, &l.at); err != nil {
+				logf("acp: the record of turns is damaged, it begins again: %v", err)
+			}
 		}
 	}
 	if l.at[since] == 0 {
@@ -486,6 +488,20 @@ func (l *turnLog) started(id string, logf func(string, ...any)) {
 		l.at = map[string]int64{}
 	}
 	l.at[id] = time.Now().Unix()
+	l.save(logf)
+}
+
+// ended forgets a turn that came to its end: it was not cut short, and what a
+// terminal says next in the session is not galopin's. One cancelled or failed is
+// kept, as it can leave a tool call without its result.
+func (l *turnLog) ended(id string, logf func(string, ...any)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.at, id)
+	l.save(logf)
+}
+
+func (l *turnLog) save(logf func(string, ...any)) {
 	if l.path == "" {
 		return
 	}

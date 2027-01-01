@@ -12,6 +12,8 @@ func TestWhoseTurnWasCutShort(t *testing.T) {
 	var l turnLog
 	l.load(path, t.Logf)
 	l.started("ours", t.Logf)
+	l.started("done", t.Logf)
+	l.ended("done", t.Logf)
 	var again turnLog // after a restart
 	again.load(path, t.Logf)
 	for name, c := range map[string]struct {
@@ -21,6 +23,7 @@ func TestWhoseTurnWasCutShort(t *testing.T) {
 	}{
 		"ours":                               {"ours", now, now, true},
 		"a terminal's, later in our session": {"ours", now + 300, now + 300, false},
+		"a terminal's, after ours ended":     {"done", now, now, false},
 		"a terminal's":                       {"theirs", now + 1, now + 1, false},
 		"before the log, quiet":              {"old", now - 9000, now - 8000, true},
 		"before the log, just written to":    {"old", now - 9000, now - 5, false},

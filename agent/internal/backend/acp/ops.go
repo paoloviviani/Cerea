@@ -611,6 +611,9 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 		Meta       map[string]any `json:"_meta"`
 	}
 	_ = json.Unmarshal(msg.Result, &res)
+	if b.cfg.PinProvider != "" && res.StopReason == "end_turn" {
+		b.turns.ended(sessionID, b.cfg.Logf)
+	}
 
 	now := time.Now()
 	errMsg := stopReasonError(res.StopReason)
