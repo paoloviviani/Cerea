@@ -13,6 +13,7 @@ import { deleteSubChatRows, removeLateSubChats, subChatIds } from "#lib/server/s
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
+import { logger } from "#lib/server/logger.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 import { turnGatewayCost } from "#lib/server/turnCost.ts";
 import { storeSettledCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
@@ -91,6 +92,14 @@ export async function deleteConversation(
 		// Sub-chats first: a failure between the two leaves no chat without its parent.
 		gone = await deleteSubChatRows([chat], subChats);
 		return collections.conversations.deleteOne(where);
+	}).catch(async (err) => {
+		// The sub-chats already removed take their stored things with them all the same.
+		if (gone.length) {
+			await deleteConversationStorage(gone).catch((cleanup) =>
+				logger.error({ err: cleanup }, "failed to clean up after a chat that was not deleted")
+			);
+		}
+		throw err;
 	});
 	if (res.deletedCount === 0) return false;
 	await deleteConversationStorage([id, ...gone]);
@@ -111,9 +120,11 @@ export async function deleteAllConversations(
 	const filter = { ...ownerCondition(locals) };
 	const ids = await collections.conversations
 		.find(filter)
-		.project<Pick<Conversation, "_id" | "parentConversationId">>({
+		.project<Pick<Conversation, "_id" | "parentConversationId" | "userId" | "sessionId">>({
 			_id: 1,
 			parentConversationId: 1,
+			userId: 1,
+			sessionId: 1,
 		})
 		.toArray();
 	const chatIds = ids.map((c) => new ObjectId(c._id));
@@ -121,8 +132,11 @@ export async function deleteAllConversations(
 		collections.conversations.deleteMany(filter)
 	);
 	await deleteConversationStorage(ids.map((c) => c._id));
+	// A sub-chat started while the delete ran.
+	await removeLateSubChats(locals, ids.filter(isListedChat), sessions);
 	ringChats(locals);
-	return res.deletedCount - ids.filter((row) => !isListedChat(row)).length;
+	// Another delete running alongside may have taken some of these first.
+	return Math.max(0, res.deletedCount - ids.filter((row) => !isListedChat(row)).length);
 }
 
 /** Write the title again. A title the user typed is never replaced. */

@@ -101,3 +101,5 @@ For when sub-chats get a UI; all unchanged for now, so a sub-chat would show in 
   sub-chat like any chat. Leaving it out would leave a card with nowhere to answer it.
 - A schedule can be pointed at a sub-chat by its id; the picker does not offer it.
 - The public API's view of one conversation does not say it has a parent.
+- `keepAsOwnChat` does not check the chat number limit, although the kept chat counts towards it
+  from then on. Decide what happens at the limit when the action gets a UI.
