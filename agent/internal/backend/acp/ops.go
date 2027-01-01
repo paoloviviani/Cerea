@@ -997,6 +997,9 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 	// Cerea offers an image attachment only for a model that claims images; an
 	// ACP agent has one prompt capability for all its models.
 	images := b.promptCaps().promptImage
+	if workspaceDir == "" {
+		workspaceDir = b.cfg.Dir // no folder named: not the list of whichever was used last
+	}
 	models := append([]backend.Model(nil), b.reg.getCaps(workspaceDir).models...)
 	if (len(models) == 0 || b.cfg.ModelsCurrent) && b.cfg.Models != nil {
 		// No session has reported models yet (the composer asks before one exists), or the

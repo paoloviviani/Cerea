@@ -67,6 +67,7 @@ func fakeCtl(t *testing.T, linger string) (calls string) {
   disable) rm -f "`+dir+`/active" ;;
   is-active) [ -f "`+dir+`/active" ] ;;
   is-enabled) [ -f "`+dir+`/active" ] ;;
+  cat) exit 1 ;;
 esac`)
 	script("loginctl", "echo Linger="+linger)
 	script("launchctl", `case "$1" in print) [ -f "`+dir+`/loaded" ] && echo "	pid = 42" ;; bootstrap) : > "`+dir+`/loaded" ;; bootout) rm -f "`+dir+`/loaded" ;; esac`)
@@ -286,7 +287,7 @@ func TestServiceRestartNotInstalled(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "galopin service install") {
 			t.Errorf("%s: %v", goos, err)
 		}
-		if c := readCalls(t, calls); c != "" {
+		if c := strings.TrimSpace(readCalls(t, calls)); c != "" && c != "systemctl --user cat galopin.service" {
 			t.Errorf("%s: called:\n%s", goos, c)
 		}
 	}

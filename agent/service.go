@@ -287,6 +287,16 @@ func noUserBusHint(out string) string {
 	return ""
 }
 
+// unitElsewhere says the user's systemd knows a galopin unit that is not where
+// install writes it.
+func (e *serviceEnv) unitElsewhere() bool {
+	if e.goos != "linux" {
+		return false
+	}
+	_, err := e.ctl("systemctl", "--user", "cat", unitName)
+	return err == nil
+}
+
 func (e *serviceEnv) restart() error {
 	if err := e.guard(); err != nil {
 		return err
@@ -295,19 +305,19 @@ func (e *serviceEnv) restart() error {
 	if e.goos == "darwin" {
 		path = e.plistPath()
 	}
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return fmt.Errorf("galopin is not installed as a service here (no %s). Install it with 'galopin service install', or, if you started 'galopin run' yourself, stop it (Ctrl-C) and run it again", path)
-	} else if err != nil {
+	if _, err := os.Stat(path); os.IsNotExist(err) && !e.unitElsewhere() {
+		return fmt.Errorf("galopin is not installed as a service here (no %s). If you started 'galopin run' yourself, stop it (Ctrl-C) and run it again; if the Cerea app runs it, quit the app and open it again. To run it as a service: galopin service install", path)
+	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if e.goos == "darwin" {
 		if out, err := e.ctl("launchctl", "kickstart", "-k", e.launchTarget()); err != nil {
 			// Installed but not loaded: loading it starts it.
 			if out2, err2 := e.ctl("launchctl", "bootstrap", "gui/"+strconv.Itoa(e.uid), path); err2 != nil {
-				return fmt.Errorf("launchctl kickstart: %v: %s (bootstrap: %v: %s)", err, out, err2, out2)
+				return fmt.Errorf("launchctl kickstart: %v: %s (bootstrap: %v: %s). 'galopin service install' sets it up again; give any flags it had after --", err, out, err2, out2)
 			}
 		}
-		e.say("Restarted galopin. Log: tail -f %s", e.logPath())
+		e.say("Restarted galopin. To see that it runs: galopin service status. Log: tail -f %s", e.logPath())
 		return nil
 	}
 	// An environment the user changed in the unit counts from this start.
@@ -315,7 +325,7 @@ func (e *serviceEnv) restart() error {
 	if out, err := e.ctl("systemctl", "--user", "restart", unitName); err != nil {
 		return fmt.Errorf("systemctl --user restart galopin: %v: %s%s", err, out, noUserBusHint(out))
 	}
-	e.say("Restarted galopin. Log: journalctl --user -u galopin -f")
+	e.say("Restarted galopin. To see that it runs: galopin service status. Log: journalctl --user -u galopin -f")
 	return nil
 }
 
