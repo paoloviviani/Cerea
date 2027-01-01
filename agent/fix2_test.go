@@ -200,7 +200,11 @@ func TestADenyAddedWhileWaitingForAnAgentHolds(t *testing.T) {
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("PATH", root)
+	// An override points at a real program, which is then "the agent on this
+	// computer": Vibe's launcher script finds nothing on this PATH, so the hello
+	// of a computer with no agent would wait for its start to give up.
 	t.Setenv("GALOPIN_GOOSE_BIN", "")
+	t.Setenv("GALOPIN_VIBE_BIN", "")
 	mock := httptest.NewServer(mockllm.New())
 	t.Cleanup(mock.Close)
 	idp := fakeEnrollServer(t)
