@@ -360,6 +360,7 @@ export async function consumeAgentUpdates(
 				break;
 			}
 			case "user": {
+				if (!update.text && !update.files?.length && !update.command) break;
 				if (update.messageId) ctx.onUserMessage?.(update.messageId);
 				if (repeatedUserId !== undefined) {
 					repeatedUserId = undefined;

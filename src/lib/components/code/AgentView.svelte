@@ -52,7 +52,7 @@
 		type CodeWorkspace,
 	} from "#lib/types/CodeAgent.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
-	import type { Message } from "#lib/types/Message.ts";
+	import type { Message, MessageFile } from "#lib/types/Message.ts";
 	import { isConversationGenerationActive } from "#lib/utils/generationState.ts";
 	import { agentDisplayTitle } from "#lib/utils/codeAgentTitle.ts";
 	import {
@@ -110,6 +110,7 @@
 	import { uploadAttachments } from "#lib/utils/apiSend.ts";
 	import { removeUploads, uploadsSent } from "#lib/utils/apiUpload.ts";
 	import { mayHaveArrived } from "#lib/code/agentCall.ts";
+	import { filesToSendAgain } from "#lib/code/retryFiles.ts";
 	import { codeError } from "#lib/code/v3.ts";
 	import { keepReportedUsage } from "#lib/utils/agentUsage.ts";
 	import {
@@ -1213,7 +1214,14 @@
 	// text. Both confirm first, saying whether files come back too. There is
 	// no undo here: the re-sent prompt is what ends a revert's undo window
 	// (opencode drops the reverted turns on the next prompt).
-	let rollback = $state<{ userMessageId: string; text: string; files: string } | null>(null);
+	/** `files` is the dialog's sentence about files on disk; `attachments` are the prompt's own. */
+	interface RollbackTarget {
+		userMessageId: string;
+		text: string;
+		files: string;
+		attachments: MessageFile[];
+	}
+	let rollback = $state<RollbackTarget | null>(null);
 
 	// What the open confirmation lists, when the computer can say: with or without git, its
 	// list is the truth. Null for a computer that cannot.
@@ -1254,7 +1262,15 @@
 	// action uses (same dialog, same files sentence), but never re-sends:
 	// undoing the last prompt is the whole command. The machine id comes
 	// from the transcript fold — the one thing only this view knows.
-	let undoTarget = $state<{ userMessageId: string; text: string; files: string } | null>(null);
+	let undoTarget = $state<RollbackTarget | null>(null);
+
+	/** What a rollback dialog names: the prompt's start, or its files when it has no text. */
+	function targetLabel({ text, attachments }: RollbackTarget): string {
+		if (!text.trim() && attachments.length > 0) {
+			return m["chat.waiting.files"]({ count: attachments.length });
+		}
+		return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+	}
 
 	function openUndoConfirm() {
 		for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -1268,6 +1284,7 @@
 				userMessageId: user.machineMessageId,
 				text: user.content,
 				files: previewRestore(user.machineMessageId),
+				attachments: user.files ?? [],
 			};
 			return;
 		}
@@ -1317,18 +1334,24 @@
 			userMessageId: user.machineMessageId,
 			text: payload.content ?? user.content,
 			files: previewRestore(user.machineMessageId),
+			attachments: user.files ?? [],
 		};
 	}
 
 	async function confirmRollback() {
-		if (!rollback) return;
-		const { userMessageId, text } = rollback;
+		const target = rollback;
+		if (!target) return;
+		const { userMessageId, text, attachments } = target;
+		// Read before anything is rolled back: a failure leaves the session as it is.
+		const files = await filesToSendAgain(text, attachments, attachmentUrl);
+		// The dialog was closed or replaced while the files were read.
+		if (rollback !== target) return;
 		await revertAgent(deviceId, agentId, userMessageId);
 		rollback = null;
 		restartStream();
 		// A refused resend is already on the banner; nothing else to keep here. Its text is quoted
 		// from the transcript, whoever wrote it first (ADR 0156).
-		await handleSend(text, [], true).catch(() => undefined);
+		await handleSend(text, files, true).catch(() => undefined);
 	}
 
 	let loading = $derived(isConversationGenerationActive(messages));
@@ -2224,7 +2247,11 @@
 						onclosed={(answer, key) => composerQuotes.add(key, answer)}
 					/>
 				{/if}
-				<QueuedMessages {queued} oncancel={cancelQueued} />
+				<QueuedMessages
+					{queued}
+					oncancel={cancelQueued}
+					filesLabel={(count) => m["chat.waiting.files"]({ count })}
+				/>
 				<AgentComposer
 					compact={embedded}
 					{deviceId}
@@ -2397,7 +2424,7 @@
 {#if rollback}
 	<CodeConfirmDialog
 		title={m["code.view.retry_title"]()}
-		target={rollback.text.length > 80 ? `${rollback.text.slice(0, 80)}…` : rollback.text}
+		target={targetLabel(rollback)}
 		message={m["code.view.retry_message"]({ files: rollback.files }).trim()}
 		confirmLabel={m["code.view.retry_confirm"]()}
 		busyLabel={m["code.view.rolling_back"]()}
@@ -2414,7 +2441,7 @@
 	     re-send — the command undoes the last prompt and stops there. -->
 	<CodeConfirmDialog
 		title={m["code.view.undo_title"]()}
-		target={undoTarget.text.length > 80 ? `${undoTarget.text.slice(0, 80)}…` : undoTarget.text}
+		target={targetLabel(undoTarget)}
 		message={m["code.view.undo_message"]({ files: undoTarget.files }).trim()}
 		confirmLabel={m["code.view.undo_confirm"]()}
 		busyLabel={m["code.view.rolling_back"]()}

@@ -34,13 +34,19 @@ export const POST = agentRoute(
 	sendAgentMessageEndpoint,
 	async ({ event, locals, device, deviceId, link, body }) => {
 		const { agentId, text, command } = body;
-		if ((text === undefined) === (command === undefined)) {
+		const uploads = body.uploads ?? [];
+		if (command !== undefined && text !== undefined) {
 			throw new ApiProblem("invalid_request", "Send either text or a command.", {
 				fields: ["body.text", "body.command"],
 			});
 		}
+		if (command === undefined && text === undefined && uploads.length === 0) {
+			throw new ApiProblem("invalid_request", "Send text, uploads or a command.", {
+				fields: ["body.text", "body.uploads", "body.command"],
+			});
+		}
 		const messageId = body.messageId ?? randomUUID();
-		const files = takenFiles(locals, device, link, agentId, messageId, body.uploads ?? []);
+		const files = takenFiles(locals, device, link, agentId, messageId, uploads);
 		const sending = {
 			messageId,
 			appSignInId: locals.appSignIn?.id,
@@ -56,7 +62,7 @@ export const POST = agentRoute(
 			} else {
 				await promptSession(link, deviceId, device, agentId, {
 					...sending,
-					text: text as string,
+					text: text ?? "",
 				});
 			}
 		} catch (err) {

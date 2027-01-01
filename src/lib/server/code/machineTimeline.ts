@@ -378,6 +378,10 @@ export interface ThinkingState {
 	 * every connection maps the same events, and a shared memory would let
 	 * the first viewer's stream swallow the change for every other viewer. */
 	todos?: Map<string, string>;
+	/** User message ids that already emitted a `user` frame on this stream, so a
+	 * message with only file parts (or an empty text part) emits one frame instead
+	 * of one per file or none at all. */
+	userEmitted?: Set<string>;
 }
 
 export function newThinkingState(published = false): ThinkingState {
@@ -387,6 +391,7 @@ export function newThinkingState(published = false): ThinkingState {
 		routed: new Map(),
 		openPart: null,
 		todos: new Map(),
+		userEmitted: new Set(),
 		published,
 	};
 }
@@ -963,13 +968,34 @@ function liveFrames(
 			};
 			return [boundary];
 		}
-		case "part":
-			return partToUpdates(
-				event.part,
-				event.part.role === "user" ? resolveClientMessageId?.(event.part.messageId) : undefined,
-				event.part.role === "user" ? resolveCommand?.(event.part.messageId) : undefined,
-				imageUrl
-			);
+		case "part": {
+			const clientMessageId =
+				event.part.role === "user" ? resolveClientMessageId?.(event.part.messageId) : undefined;
+			const command =
+				event.part.role === "user" ? resolveCommand?.(event.part.messageId) : undefined;
+			const updates = partToUpdates(event.part, clientMessageId, command, imageUrl);
+			if (event.part.role === "user") {
+				const emitted = (stream.userEmitted ??= new Set());
+				if (updates.some((u) => u.type === "user")) {
+					emitted.add(event.part.messageId);
+				} else if (
+					clientMessageId &&
+					!emitted.has(event.part.messageId) &&
+					(event.part.type === "file" || (event.part.type === "text" && !event.part.synthetic))
+				) {
+					emitted.add(event.part.messageId);
+					return [
+						{
+							type: "user",
+							text: "",
+							messageId: clientMessageId,
+							...(command ? { command } : {}),
+						},
+					];
+				}
+			}
+			return updates;
+		}
 		case "delta":
 			return []; // routed by part type in `applyThinking`, never here
 		case "part.removed":
@@ -1113,7 +1139,14 @@ export function seedThinking(
 	state: ThinkingState,
 	openPart: string | null
 ): void {
+	state.userEmitted?.clear();
 	for (const { message, parts } of transcript.messages ?? []) {
+		if (
+			message.role === "user" &&
+			(parts ?? []).some((p) => p.type === "file" || (p.type === "text" && !p.synthetic))
+		) {
+			(state.userEmitted ??= new Set()).add(message.id);
+		}
 		for (const part of parts ?? []) {
 			if (part.role === "user") continue;
 			if (part.id === openPart) state.openMessage = message.id;
@@ -1234,16 +1267,31 @@ export function transcriptMessagesToUpdates(
 			messageId: message.id,
 			...(message.role === "user" && message.sentBy ? { sentBy: message.sentBy } : {}),
 		});
+		const partUpdates: AgentStreamUpdate[] = [];
 		for (const part of parts ?? []) {
 			if (part.type === "reasoning" && part.id === openPart) {
-				updates.push(streamToken(THINK_OPEN + part.text));
+				partUpdates.push(streamToken(THINK_OPEN + part.text));
 				continue;
 			}
-			updates.push(
+			partUpdates.push(
 				...partToUpdates(part, clientMessageId, command, imageUrl),
 				...answeredQuestionFromPart(part)
 			);
 		}
+		if (
+			message.role === "user" &&
+			clientMessageId &&
+			!partUpdates.some((u) => u.type === "user") &&
+			(parts ?? []).some((p) => p.type === "file" || (p.type === "text" && !p.synthetic))
+		) {
+			partUpdates.push({
+				type: "user",
+				text: "",
+				messageId: clientMessageId,
+				...(command ? { command } : {}),
+			});
+		}
+		updates.push(...partUpdates);
 		if (after && message.id === after.messageId) updates.push(...after.updates);
 		// A failed turn ends on its own message: live, each turn's terminal
 		// frame lands on the message it closes, so a replay says the same for

@@ -1078,6 +1078,7 @@
 	"code.view.restore_none": "Nessun file cambia: viene riportata indietro solo la sessione.",
 	"code.view.retry": "Riprova",
 	"code.view.retry_confirm": "Annulla e invia",
+	"code.view.retry_files_unreadable": "Impossibile leggere i file allegati, quindi non è stato annullato nulla.",
 	"code.view.retry_message": "La sessione viene riportata a prima di questo prompt, che poi viene inviato di nuovo. {files}",
 	"code.view.retry_title": "Riprovare da qui?",
 	"code.view.rolling_back": "Ripristino in corso…",

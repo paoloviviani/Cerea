@@ -1126,6 +1126,7 @@
 	"code.view.restore_none": "[Ńó ƒíľéś ŵíľľ ćȟáńǧé: óńľý ťȟé śéśśíóń íś ŕóľľéď ƀáćķ.]",
 	"code.view.retry": "[Ŕéťŕý]",
 	"code.view.retry_confirm": "[Ŕóľľ ƀáćķ áńď śéńď]",
+	"code.view.retry_files_unreadable": "[Ťȟé áťťáćȟéď ƒíľéś ćóúľď ńóť ƀé ŕéáď, śó ńóťȟíńǧ ŵáś ŕóľľéď ƀáćķ.]",
 	"code.view.retry_message": "[Ťȟé śéśśíóń íś ŕóľľéď ƀáćķ ťó ƀéƒóŕé ťȟíś þŕóḿþť, ŵȟíćȟ íś ťȟéń śéńť áǧáíń. {files}]",
 	"code.view.retry_title": "[Ŕéťŕý ƒŕóḿ ȟéŕé?]",
 	"code.view.rolling_back": "[Ŕóľľíńǧ ƀáćķ…]",
