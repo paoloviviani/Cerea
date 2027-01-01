@@ -448,6 +448,11 @@
 									? m["chat.approval.agent_action"]()
 									: m["chat.approval.schedule.title"]()}</span
 				>
+				{#if (galopin && toolApproval.args?.ownSetup === true) || relayFacts?.ownSetup}
+					<p class="w-full text-xs text-ink-muted" data-testid="own-setup-note">
+						{m["chat.approval.own_setup"]()}
+					</p>
+				{/if}
 				{#if !summary && !browse && !relay}
 					<span class="text-xs text-ink-faint">
 						<Rich

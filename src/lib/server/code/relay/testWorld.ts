@@ -53,6 +53,8 @@ export interface ConnectOptions {
 	unpaired?: boolean;
 	/** hello.machine.capabilities.relayedCoordination (default true). */
 	relay?: boolean;
+	/** hello.machine.capabilities.agentSetup (default false). */
+	agentSetup?: boolean;
 	/** hello.machine.capabilities.relayedByRule (default true). */
 	byRule?: boolean;
 	policy?: Partial<Policy>;
@@ -92,6 +94,7 @@ export async function startWorld(): Promise<World> {
 					capabilities: {
 						relayedCoordination: opts.relay !== false,
 						relayedByRule: opts.byRule !== false,
+						agentSetup: opts.agentSetup === true,
 					},
 				},
 				policy: {

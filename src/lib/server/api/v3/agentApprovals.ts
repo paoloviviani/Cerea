@@ -200,6 +200,7 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 		item.facts = relayFactsOf(relay).map(({ label, value }) => ({ label, value }));
 		if (relay.op === "spawn") item.notes.push(m["chat.approval.relay.starts_on_ask"]());
 		item.notes.push(m["chat.approval.relay.no_always"]());
+		if (relay.ownSetup) item.notes.push(m["chat.approval.own_setup"]());
 	} else if (relay) {
 		title = m["chat.approval.relay.unapprovable_title"]();
 		item.notes.push(m["chat.approval.relay.unapprovable"]());
@@ -208,6 +209,7 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 		title = m["chat.approval.agent_action"]();
 		item.facts = agentFactsOf(tool, args).map(({ label, value }) => ({ label, value }));
 		if (!item.facts.length) exact = argumentsText(args);
+		if (args.ownSetup === true) item.notes.push(m["chat.approval.own_setup"]());
 	} else {
 		const summary = summarizeApproval({
 			tool,

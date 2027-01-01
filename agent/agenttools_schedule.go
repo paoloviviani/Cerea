@@ -75,6 +75,9 @@ type scheduleFacts struct {
 	scheduledRun bool
 	madeByRun    bool
 	selfStop     bool
+	// ownSetup: its runs are on an agent on the user's own setup, and the caller's
+	// is not.
+	ownSetup bool
 }
 
 // decideSchedule is the whole decision table. Its order matters, and the
@@ -116,6 +119,9 @@ func decideSchedule(f scheduleFacts) (scheduleOutcome, string) {
 	}
 	if f.tool == "schedule_again" || (f.tool != "schedule_create" && f.selfStop) {
 		return scheduleAuto, "own schedule"
+	}
+	if f.ownSetup && f.grant != permrules.Deny {
+		return scheduleAsk, "own setup"
 	}
 	if f.grant == permrules.Deny {
 		return scheduleRefuse, "this session's permissions (Deny) do not allow schedule changes"
@@ -596,9 +602,13 @@ func (at *agentTools) scheduleCreate(ctx context.Context, tc *toolCaller, call b
 	if facts.scheduledRun {
 		meta["scheduledRun"] = true
 	}
-	auto, err := at.scheduleGate(ctx, tc, call, facts, ref, backend.PermissionRequest{
-		Title: "Create a schedule: " + *f.Name, Metadata: meta,
-	})
+	card := backend.PermissionRequest{Title: "Create a schedule: " + *f.Name, Metadata: meta}
+	// A new session is the default agent's.
+	if *f.Session == "new" && at.ownEscalation(at.mc.backFor(tc.session.ID), at.mc.defaultBack()) {
+		facts.ownSetup, meta["ownSetup"] = true, true
+		card.Title += ". " + ownSetupNote
+	}
+	auto, err := at.scheduleGate(ctx, tc, call, facts, ref, card)
 	if err != nil {
 		return "", ref, err
 	}
@@ -668,13 +678,19 @@ func (at *agentTools) scheduleUpdate(ctx context.Context, tc *toolCaller, call b
 		return "", id, err
 	}
 	facts.selfStop = target.Self && len(changes) == 1 && f.Paused != nil && *f.Paused
-	auto, err := at.scheduleGate(ctx, tc, call, facts, id, backend.PermissionRequest{
+	card := backend.PermissionRequest{
 		Title: "Change the schedule: " + target.Name,
 		Metadata: map[string]any{
 			"schedule": map[string]any{"id": id, "name": target.Name, "recurrenceText": target.RecurrenceText, "self": target.Self},
 			"changes":  fields,
 		},
-	})
+	}
+	// What a changed schedule runs on is not listed: the default agent stands for it.
+	if f.Prompt != nil && at.ownEscalation(at.mc.backFor(tc.session.ID), at.mc.defaultBack()) {
+		facts.ownSetup, card.Metadata["ownSetup"] = true, true
+		card.Title += ". " + ownSetupNote
+	}
+	auto, err := at.scheduleGate(ctx, tc, call, facts, id, card)
 	if err != nil {
 		return "", id, err
 	}

@@ -298,6 +298,15 @@ session on Plan is on Plan. `session_spawn` with `plan` is never an escalation t
 new session is on Plan whatever the caller's word; with `build`, a caller on Plan makes a
 session on Plan.
 
+**An agent on the user's own setup** may act without asking, so a turn asked of one by a session
+whose agent is not on its own setup (`session_spawn`, with or without a profile; `session_send`;
+`schedule_create`, and a `schedule_update` of the prompt, for the default agent) is an
+escalation: the gp_ ask carries `ownSetup: true` (and `escalates: true` for a spawn), its title
+says "This agent uses your own settings and may act without asking.", a `review-model` reply to it
+is `invalid`, and, as every escalation, a root on Allow answers it. For `coord.send` and
+`coord.spawn` the card is Cerea's: it reads the target's setup (`agents.list`) and shows it on Auto
+too.
+
 **Several agents (ADR 0180).** galopin finds opencode, Mistral Vibe and goose on the computer, starts each and offers them all. Unless it is on the user's own setup (below), every one runs through the gateway with configuration galopin writes and under galopin's approval rules, as a single engine does: the engine of the pairing uses what `enroll` wrote, the others get theirs from the same credentials and model discovery (`opencode-agent.json`, and the goose and Vibe homes beside the credential file). `galopin models refresh` updates them all.
 
 - **Finding.** For each: its `*_BIN` override, then galopin's pinned copy, then the user's own install (`PATH`, then `~/.local/bin`, `~/.opencode/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). A program of the user's counts, and is run, only if its help says it is that agent (other tools are called `goose` too). The user's own install is never updated. One newer than the tested version runs, and `detail` says so. One older than the tested major.minor is not started, and `detail` says which version is needed, unless the computer is paired with it: then it runs as before and `detail` says to update it. The pairing's engine is always a candidate. Agents not there yet are looked for every minute (a file check, no process); a failed one is started again at most every 10 minutes, or as soon as a missing program appears. One that becomes ready is announced by a reconnect (a new `hello`). With none that starts, galopin serves the connectors and the browser, answers `agents.list`, and keeps looking.

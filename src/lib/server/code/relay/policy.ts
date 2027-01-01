@@ -15,7 +15,8 @@ import { logger } from "#lib/server/logger.ts";
 import { MachineLink, deviceMachineCapabilities } from "#lib/server/code/machines.ts";
 import { createdAt } from "#lib/server/code/startingChat.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
-import type { Session } from "#lib/types/machineProtocol.ts";
+import { parseMachineAgents, type Session } from "#lib/types/machineProtocol.ts";
+import type { RelayOp } from "#lib/types/CodeRelay.ts";
 import { looser, wordOf, type Word } from "./facts";
 
 export type RelayRoute = "run" | "card";
@@ -116,14 +117,52 @@ export async function callerStep(
 	return null;
 }
 
+/** What a call would start a turn in. */
+export interface RelayTarget {
+	computerId: string;
+	op: RelayOp;
+	sessionId?: string | undefined;
+}
+
+/** Whether the agent of a session, or a computer's default agent, is on the user's own settings. */
+async function onOwnSettings(deviceId: string, sessionId?: string): Promise<boolean> {
+	// An older galopin has no such setting.
+	if (deviceMachineCapabilities(deviceId)?.agentSetup !== true) return false;
+	const link = new MachineLink(deviceId);
+	const backend = sessionId ? (await link.sessionGet({ sessionId })).session.backend : undefined;
+	const agents = parseMachineAgents(await link.agentsList());
+	const agent = agents.find((a) => (backend ? a.backend === backend : a.default));
+	return agent?.setup === "own";
+}
+
+/**
+ * Whether a call starts a turn on an agent on the user's own settings, from a session whose agent
+ * is not: its own rules decide what it asks about, so it is more than the caller has (ADR 0180).
+ */
+export async function ownSetupEscalation(
+	callerDeviceId: string,
+	callerSessionId: string,
+	target: RelayTarget
+): Promise<boolean> {
+	if (target.op === "read") return false;
+	return (
+		(await onOwnSettings(target.computerId, target.sessionId)) &&
+		!(await onOwnSettings(callerDeviceId, callerSessionId))
+	);
+}
+
 /** The route of one call, read now. Never throws: what cannot be read is a card. */
 export async function relayRoute(
 	userId: ObjectId,
 	deviceId: string,
-	sessionId: string
+	sessionId: string,
+	target: RelayTarget
 ): Promise<RelayRoute> {
 	try {
-		return routeFor(await callerStep(userId, deviceId, sessionId));
+		const step = await callerStep(userId, deviceId, sessionId);
+		// A caller on Allow already runs anything unasked; any other step is asked.
+		if (step !== "allow" && (await ownSetupEscalation(deviceId, sessionId, target))) return "card";
+		return routeFor(step);
 	} catch (err) {
 		logger.warn({ err: String(err), deviceId }, "relay: could not decide, asking the user");
 		return "card";

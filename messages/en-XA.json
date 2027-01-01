@@ -1461,6 +1461,7 @@
 	"chat.annotate.tool.rect": "[Ŕéćťáńǧľé]",
 	"chat.annotate.undo": "[Úńďó ďŕáŵíńǧ (Ćťŕľ+Ź)]",
 	"chat.approval.agent_action": "[Áǧéńť áćťíóń]",
+	"chat.approval.own_setup": "[Ťȟíś áǧéńť úśéś ýóúŕ óŵń śéťťíńǧś áńď ḿáý áćť ŵíťȟóúť áśķíńǧ.]",
 	"chat.approval.secret_value": "[Ťȟíś ćóńťáíńś ťȟé ǚáľúé óƒ {key} ƒŕóḿ {file}. Óńľý áľľóŵ íť íƒ ýóú ḿéáńť ťó śéńď íť.]",
 	"chat.approval.allow_conversation": "[Áľľóŵ ƒóŕ ťȟíś ćȟáť]",
 	"chat.approval.allow_once": "[Áľľóŵ óńćé]",

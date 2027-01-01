@@ -1727,6 +1727,9 @@ func (mc *machine) opPermissionReply(ctx context.Context, args json.RawMessage) 
 		// rules would have run.
 		return nil, opErrf("invalid", "a rule reply is only for an ask the machine marked read-only, outside access the secret rules would run, or a call to another computer this session's permissions allow")
 	}
+	if actor.Kind == actorReviewModel && asked != nil && asked.Metadata["ownSetup"] == true {
+		return nil, opErrf("invalid", "a turn on an agent with your own settings is yours to allow")
+	}
 	// A write into a git directory is never the approval model's to allow, however the path
 	// reaches it: a link from outside the project can look like any other outside file.
 	if rh, ok := mc.ruleHost(a.SessionID); ok && actor.Kind == actorReviewModel && asked != nil &&

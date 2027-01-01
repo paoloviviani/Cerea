@@ -14,6 +14,11 @@ settings decide when it asks, and only what it does ask follows the step. galopi
 local deny and its own files among those calls. **Plan** holds for opencode and is not offered for
 goose and Mistral Vibe.
 
+So when an agent that is not on your own settings asks one that is to do something (start a
+session, send it a message, schedule a run), on this computer or another, you get a card saying
+that it may act without asking, also on **Auto**; your approval model does not answer it. On
+**Allow** it runs, as everything does there.
+
 | Step      | In short                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------ |
 | **Plan**  | The agent reads and plans. Anything that would change something is refused                                   |

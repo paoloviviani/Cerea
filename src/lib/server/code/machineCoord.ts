@@ -383,7 +383,7 @@ async function opResolve(ctx: Ctx) {
 	if (
 		cap &&
 		(!bothSettleByRule(ctx.deviceId, args.computerId) ||
-			(await relayRoute(ctx.userId, ctx.deviceId, ctx.frame.sessionId)) === "card")
+			(await relayRoute(ctx.userId, ctx.deviceId, ctx.frame.sessionId, args)) === "card")
 	) {
 		throw new CallError("limit", cap);
 	}
@@ -486,7 +486,7 @@ async function opRelay(ctx: Ctx, op: RelayOp, note: (f: AuditFacts) => void) {
 	// Settled without the user: what allowed it must still, now.
 	if (ticket.settledBy) {
 		const route = bothSettleByRule(ctx.deviceId, computerId)
-			? await relayRoute(ctx.userId, ctx.deviceId, callerSessionId)
+			? await relayRoute(ctx.userId, ctx.deviceId, callerSessionId, p)
 			: "card";
 		if (route !== "run") {
 			throw new CallError(
