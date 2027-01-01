@@ -466,7 +466,7 @@
 	"code.nav.keep_failed": "Impossibile tenere la sessione a sé. Riprova.",
 	"code.nav.delete": "Elimina",
 	"code.nav.delete_session": "Elimina sessione",
-	"code.nav.delete_session_message": "La sessione sparisce per sempre: vengono eliminati anche la sua trascrizione e tutti i file allegati. I file locali sul computer non vengono toccati.",
+	"code.nav.delete_session_message": "La sessione viene eliminata definitivamente anche sul computer, pure per l'agente in un terminale, con la trascrizione e i file allegati. I file locali sul computer non vengono toccati.",
 	"code.nav.deleting": "Eliminazione in corso…",
 	"code.nav.devices": "Computer",
 	"code.nav.expand": "Espandi {name}",
