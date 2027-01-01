@@ -332,7 +332,8 @@ On **Ask** and **Auto**, galopin checks outgoing commands and tool calls in two 
   value) and cannot be remembered.
 - **The file itself.** A command that sends out and names a `.env` or credential file, or sends a
   folder holding one, raises a card. So does an outgoing command with a part galopin cannot read,
-  unless Secret rules apply.
+  unless Secret rules apply. The card says what was seen, for example that the command names `.env` and
+  a network command or address: check what it sends and where.
 
 On Ask the card comes to you. On Auto [your approval model decides](#auto), and without one you do.
 
@@ -352,7 +353,7 @@ private keys and credential files.
 A card offers **Deny**, **Allow once** and, where it can be remembered, **Always allow (this
 session)**. A refusal never ends the turn: the agent is told and carries on. Use **Stop** to end it.
 
-A card's tags say what the action touches, such as **Changes files**, **Internet**, **Deletes** or
+A card's tags say what the action touches, such as **Changes files**, **Network**, **Deletes** or
 **Secrets**.
 
 For a shell command, the card says in words what it does, such as "Read notes.txt in the virtual
@@ -366,7 +367,7 @@ that file, that exact command line or address (never a broad form such as `git *
 itself), or reading an outside folder. For some other tools it covers the whole tool: read the card.
 A command is remembered as the whole line: allowing `cd build && make` does not allow `make` alone,
 or the same commands joined another way. A line that holds a `*` is not remembered.
-On a card tagged **Deletes**, **Internet** or **Secrets**, it also asks **Always allow this?** first.
+On a card tagged **Deletes**, **Network** or **Secrets**, it also asks **Always allow this?** first.
 It is not offered when there is nothing exact to remember, for a secret's value, for calls to
 connectors, other sessions or other computers, or for a repeating agent. An edit to `.git`, or on Ask to CI
 files, asks every time, and a command with a redirect to a file, substitution or background job is not

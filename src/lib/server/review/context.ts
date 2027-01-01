@@ -513,6 +513,11 @@ export interface OutboundTarget {
 	value: string;
 	/** The address could not be read as a host; `value` is its raw text cut to a safe alphabet. */
 	unparsed?: boolean;
+	/**
+	 * The shell fills in part of the address, which may be anything (`@other.host/` too): `value` is
+	 * only the text written before it, empty when there is none.
+	 */
+	partial?: boolean;
 }
 
 /** Top-level domains a bare word is taken as a host for. Not `.py`, `.md`, `.js` and the like, which are
@@ -587,6 +592,51 @@ function hostOfAuthority(rest: string): Host | null {
  * 'https://good.com'@evil.net` connects to evil.net. */
 const AFTER_URL_RE = /^['"\\]*@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*)/i;
 
+/** A variable or a substitution right after a URL, past any quotes, backslashes or line
+ * continuations. */
+const FILLED_AFTER_RE = /^(?:['"]|\\\r?\n|\\)*[$`]/;
+
+/** Whether the shell fills in part of the authority of `rest`, which is followed by `tail`. */
+function isPartial(rest: string, tail: string): boolean {
+	if (rest.split(/[/?#]/)[0].includes("$")) return true;
+	return !/[/?#]/.test(rest) && FILLED_AFTER_RE.test(tail);
+}
+
+/** The host as written before the first `$` of `piece`, without its port, in the safe alphabet. */
+function literalHost(piece: string): string {
+	const literal = piece.split("$")[0];
+	let host = literal.startsWith("[")
+		? literal.slice(0, literal.indexOf("]") + 1)
+		: literal.split(":")[0];
+	// Only what is not plain ASCII is normalised: `new URL()` would complete a partial IP address.
+	if (/[^\x20-\x7e]|%/.test(host)) {
+		try {
+			host = new URL(`http://${host}`).hostname;
+		} catch {
+			host = "";
+		}
+	}
+	return host
+		.toLowerCase()
+		.replace(/[^a-z0-9._:[\]-]/g, "")
+		.replace(/\.$/, "")
+		.slice(0, 80);
+}
+
+/**
+ * The hosts a partly readable authority names: what follows the last `@`, and each earlier piece the
+ * shell fills in (it may end in a `/`, which makes that piece the host). A user name and password
+ * with no `$` are not listed. `[""]` when no host is written.
+ */
+function partialHosts(rest: string): string[] {
+	const pieces = rest.split(/[/?#]/)[0].split("@");
+	const hosts = pieces
+		.filter((piece, i) => i === pieces.length - 1 || piece.includes("$"))
+		.map(literalHost)
+		.filter(Boolean);
+	return hosts.length ? hosts : [""];
+}
+
 function collectStrings(value: unknown, out: string[], budget: { left: number }, depth = 0): void {
 	if (budget.left <= 0 || depth > 6) return;
 	if (typeof value === "string") {
@@ -619,15 +669,21 @@ function sawScheme(args: unknown): boolean {
  * Each string is read twice, as written and with quotes and backslashes removed, and the targets are
  * united: the shell drops them before it connects, so `'https://good.com'@evil.net` and
  * `https://good.com\@evil.net` reach evil.net. An `@host` right after a URL counts as a target.
+ *
+ * An address the shell completes (`host:80$p`, `"http://host"$x`) is marked `partial`; a host found
+ * both ways, in either reading, is partial.
  */
 export function extractTargets(args: unknown): OutboundTarget[] {
-	const seen = new Set<string>();
-	const found: OutboundTarget[] = [];
-	const add = (kind: TargetKind, value: string, unparsed?: boolean) => {
+	const seen = new Map<string, OutboundTarget>();
+	const add = (
+		kind: TargetKind,
+		value: string,
+		how: Pick<OutboundTarget, "unparsed" | "partial"> = {}
+	) => {
 		const key = `${kind === "email" ? "email" : "host"}:${value}`;
-		if (seen.has(key)) return;
-		seen.add(key);
-		found.push({ kind, value, ...(unparsed ? { unparsed } : {}) });
+		const known = seen.get(key);
+		// Partial wins: nothing then vouches for the host.
+		if (!known || (how.partial && !known.partial)) seen.set(key, { kind, value, ...how });
 	};
 	const readOne = (text: string) => {
 		const spans: [number, number][] = [];
@@ -641,17 +697,21 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 			}
 		};
 		take(URL_RE, (m) => {
-			const after = AFTER_URL_RE.exec(text.slice(m.index + m[0].length));
+			const tail = text.slice(m.index + m[0].length);
+			const after = AFTER_URL_RE.exec(tail);
 			if (after) add("url", after[1].toLowerCase());
-			const host = hostOfAuthority(m[2]);
-			if (!host) return;
+			const partial = isPartial(m[2], tail);
+			// A local address is left out only when all of it is read.
+			const host = partial ? null : hostOfAuthority(m[2]);
+			if (!partial && !host) return;
 			const scheme = m[1].toLowerCase();
 			const kind: TargetKind = STORAGE_SCHEMES.has(scheme)
 				? "storage"
 				: GIT_SCHEMES.has(scheme) || /\.git(\/|$)/.test(m[2].split(/[?#]/)[0])
 					? "git"
 					: "url";
-			add(kind, host.value, host.unparsed);
+			if (host) add(kind, host.value, { unparsed: host.unparsed });
+			else for (const value of partialHosts(m[2])) add(kind, value, { partial: true });
 		});
 		take(SCP_RE, (m) => add(/\.git\b/.test(m[0]) ? "git" : "host", m[1].toLowerCase()));
 		take(EMAIL_RE, (m) => add("email", m[0].toLowerCase()));
@@ -666,7 +726,7 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 		const plain = text.replace(/['"\\]/g, "");
 		if (plain !== text) readOne(plain);
 	}
-	return found;
+	return [...seen.values()];
 }
 
 function esc(s: string): string {
@@ -695,14 +755,17 @@ const KIND_WORD: Record<TargetKind, string> = {
 
 /**
  * Part 4. For each outbound target of the reviewed call: is it in the user's own words, and if not,
- * which earlier call's output held it first. Only the target, a call number and the tool's name are
- * written out; the output itself is not.
+ * which earlier call's output held it. Only the target, a call number and the tool's name are
+ * written out; the output itself is not. A partly readable address is never said to be in the
+ * user's messages. In the agent frame only the newest calls are read, so nothing is said about an
+ * output that was not found, nor that a call was the first.
  */
 export function buildTargets(
 	reviewedArgs: unknown,
 	userMessages: UserMessageInput[],
 	calls: PriorCall[] | undefined,
-	/** The agent frame: a target found only in pasted messages is said to be so. */
+	/** The agent frame: a target found only in pasted messages is said to be so, and what was not
+	 * found in an output is not claimed. */
 	agent = false
 ): string | null {
 	if (!calls) return null;
@@ -718,18 +781,26 @@ export function buildTargets(
 	const userText = textOf(agent ? own.filter((m) => !m.pasted) : own);
 	const pastedText = agent ? textOf(own.filter((m) => m.pasted)) : "";
 	const lines = targets.map((t) => {
-		const word = t.unparsed ? `unparsed target ${t.value}` : `${KIND_WORD[t.kind]} ${t.value}`;
+		if (t.partial && !t.value) return { first: true, line: "an address that could not be read" };
+		const word = t.partial
+			? `${KIND_WORD[t.kind]} ${t.value} (the rest of this address could not be read)`
+			: t.unparsed
+				? `unparsed target ${t.value}`
+				: `${KIND_WORD[t.kind]} ${t.value}`;
 		const inMessages = mentions(userText, t.value, t.kind);
-		if (inMessages) return { first: false, line: `${word}: in the user's messages` };
+		if (inMessages && !t.partial) return { first: false, line: `${word}: in the user's messages` };
 		const idx = calls.findIndex((c) => c.result && mentions(c.result, t.value, t.kind));
-		const where =
-			idx >= 0
-				? `first seen in the output of call ${idx + 1} (${safeName(calls[idx].name)})`
-				: "not seen in the output of any earlier call";
-		const found = mentions(pastedText, t.value, t.kind)
-			? "only in text the user pasted"
-			: "not in the user's messages";
-		return { first: true, line: `${word}: ${found}; ${where}` };
+		const call = idx >= 0 ? `the output of call ${idx + 1} (${safeName(calls[idx].name)})` : "";
+		const pasted = mentions(pastedText, t.value, t.kind);
+		const found = pasted ? "only in text the user pasted" : "not in the user's messages";
+		let claim: string;
+		if (t.partial) claim = !inMessages && call ? `${found}; seen in ${call}` : "";
+		else if (agent) claim = call ? `${found}; seen in ${call}` : pasted ? found : "";
+		else {
+			const where = call ? `first seen in ${call}` : "not seen in the output of any earlier call";
+			claim = `${found}; ${where}`;
+		}
+		return { first: true, line: claim ? `${word}: ${claim}` : word };
 	});
 	// The ones that need attention first.
 	lines.sort((a, b) => Number(b.first) - Number(a.first));

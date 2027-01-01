@@ -21,6 +21,7 @@ import {
 	isDefaultPolicy,
 } from "./policyText";
 import { buildReviewContext } from "./context";
+import { FILE_ITSELF, SECRET_FOLDER, UNREAD_WORD } from "#lib/utils/secretCheck.ts";
 import type { PermissionClass } from "#lib/types/machineProtocol.ts";
 import type { ReviewContext } from "#lib/types/ChatToolReview.ts";
 
@@ -56,11 +57,6 @@ function scrub(value: string): string {
 	return out;
 }
 
-/** galopin's keys that are not names of a secret (agent/internal/decide/secretvalue.go). */
-const FILE_ITSELF = "the file itself";
-const UNREAD_WORD = "a word galopin cannot read";
-const SECRET_FOLDER = "a folder that holds a secret file";
-
 /**
  * The computed line for the machine's secret check: the kind of finding only. Key and file names
  * come from files the agent can write, so they go in the fenced action (`secretFields`).
@@ -69,11 +65,11 @@ function secretLine({ key, file }: { key: string; file: string }): string {
 	const named = file ? " (secret_file in the action)" : "";
 	switch (key) {
 		case FILE_ITSELF:
-			return `secret check: the command sends something off this computer and names a file that holds secrets${named}`;
+			return `secret check: the command names a file that holds secrets${named} and a network program or address`;
 		case UNREAD_WORD:
-			return "secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; the command was not checked for secret values";
+			return "secret check: the command names a network program or address and has a part the computer could not read; it was not checked for secret values";
 		case SECRET_FOLDER:
-			return `secret check: the command sends something off this computer and names a folder that holds a file with secrets${named}`;
+			return `secret check: the command names a folder that holds a file with secrets${named} and a network program or address`;
 		default:
 			return `secret check: the action contains the value of a secret kept on this computer (secret_key${file ? " and secret_file" : ""} in the action)`;
 	}

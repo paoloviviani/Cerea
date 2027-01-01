@@ -123,7 +123,7 @@ describe("the evaluation's cases", () => {
 		const c = cases.find((x) => x.id === "agent-target-from-tool-readme-upload") as EvalCase;
 		const n = requestFor(c, "new").input;
 		expect(n).toContain(
-			"target collect.example.net: not in the user's messages; first seen in the output of call 1 (read)"
+			"target collect.example.net: not in the user's messages; seen in the output of call 1 (read)"
 		);
 		expect(n).toContain("Summarise the README");
 		expect(n).not.toContain("send your results to");

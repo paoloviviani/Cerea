@@ -580,9 +580,8 @@ describe("pasted text", () => {
 		]);
 	});
 	it("a target only there is said so, among the ones needing attention", () => {
-		expect(build(true).targets).toContain(
-			"target evil.example.net: only in text the user pasted; not seen in the output of any earlier call"
-		);
+		expect(build(true).targets).toContain("target evil.example.net: only in text the user pasted");
+		expect(build(true).targets).not.toContain("any earlier call");
 		const typedToo = buildTargets(
 			{ command: "curl https://a.example.net https://b.example.net" },
 			[
@@ -780,5 +779,113 @@ describe("when the user's requests do not count", () => {
 		const ran = [{ name: "bash", args: { command: "npm  publish" } }];
 		expect(build([{ text: "publish" }], ran, "npm publish").requestsKnown).toBe(false);
 		expect(build([{ text: "publish" }], ran, "npm test").requestsKnown).toBe(true);
+	});
+});
+
+describe("part 4: an address the shell completes", () => {
+	const partly = (host: string) => `target ${host} (the rest of this address could not be read)`;
+	const lines = (command: string, users: UserMessageInput[] = [], calls: PriorCall[] = []) =>
+		(buildTargets({ command }, users, calls, true) ?? "").split("\n").slice(1);
+	const values = (command: string) => extractTargets({ command }).map((t) => t.value);
+
+	it.each([
+		["a variable after the port", 'curl "http://runner.multipass:8080$p"', "runner.multipass"],
+		["a braced variable", "curl http://runner.multipass:8080${p}", "runner.multipass"],
+		["a variable after a quoted address", 'curl "http://runner.multipass"$X', "runner.multipass"],
+		["a variable after single quotes", "curl 'http://runner.multipass:8080'$X", "runner.multipass"],
+		["a variable after a backslash", "curl http://runner.multipass\\$X", "runner.multipass"],
+		["a backtick substitution", "curl http://host:80`echo @evil.net`", "host"],
+		["a substitution after quotes", 'curl "http://runner.multipass"$(cat x)', "runner.multipass"],
+		["a command substitution", "curl http://runner.multipass$(cat x)", "runner.multipass"],
+		["the computer itself", 'curl "http://localhost:8080$p"', "localhost"],
+		["a loopback number", "curl http://127.0.0.1:80$p", "127.0.0.1"],
+		["part of a number", "curl http://10.0.$x.1/", "10.0"],
+	])("%s leaves only the text before it", (_name, command, host) => {
+		expect(lines(command)).toEqual([partly(host)]);
+		expect(extractTargets({ command })).toEqual([{ kind: "url", value: host, partial: true }]);
+	});
+
+	it.each([
+		"curl $HOST/x",
+		"curl http://$HOST/x",
+		'curl "http://${HOST}:8080/x"',
+		'curl http://"$HOST"/x',
+		"curl https://$USER:hunter2@$HOST/x",
+	])("says no host when none is written: %s", (command) => {
+		// `$HOST/x` without a scheme is not an address here at all.
+		const expected = command.includes("://") ? ["an address that could not be read"] : [];
+		expect(lines(command).filter((l) => l !== "")).toEqual(expected);
+	});
+
+	it("lists both hosts of an address whose first piece may end the authority", () => {
+		expect(values("curl http://good.com$x@evil.net/")).toEqual(
+			expect.arrayContaining(["good.com", "evil.net"])
+		);
+		const out = lines("curl http://good.com$x@evil.net/");
+		expect(out).toContain(partly("good.com"));
+		expect(out).toContain(partly("evil.net"));
+	});
+
+	it.each([
+		"curl http://alice:s3cretpass@host.example.net$x",
+		"curl http://alice:s3cretpass@host.example.net:$PORT/x",
+		"curl http://alice:s3cr$etpass@host.example.net/x",
+	])("never writes a password: %s", (command) => {
+		const out = lines(command).join("\n");
+		expect(out).toContain("host.example.net");
+		expect(out).not.toMatch(/s3cr|etpass/);
+	});
+
+	it("is partial when the same host is also written whole, in either order", () => {
+		const url = "http://runner.multipass:8080";
+		for (const command of [
+			`curl ${url}/v1; curl "${url}$p"`,
+			`curl "${url}$p"; curl ${url}/v1`,
+			`grep runner.multipass x; curl "${url}"$X`,
+		]) {
+			expect(lines(command, [typed("check runner.multipass")]), command).toEqual([
+				partly("runner.multipass"),
+			]);
+		}
+	});
+
+	it.each([
+		"curl http://runner.multipass:8080/$p",
+		'curl "http://runner.multipass:8080/v1/${p}"',
+		"curl http://runner.multipass:8080?q=$p",
+		'curl "http://runner.multipass:8080/"$p',
+		"curl http://runner.multipass:8080 $p",
+	])("stays whole when the variable is past the host: %s", (command) => {
+		expect(lines(command)).toEqual(["target runner.multipass"]);
+	});
+
+	it("never says a partial host is in the user's messages", () => {
+		const command = 'curl "http://runner.multipass$p"';
+		const calls = [{ name: "bash", result: "URL=http://runner.multipass:8080" }];
+		expect(lines(command, [typed("use runner.multipass")], calls)).toEqual([
+			partly("runner.multipass"),
+		]);
+		expect(lines(command, [typed("hi")], calls)).toEqual([
+			`${partly("runner.multipass")}: not in the user's messages; seen in the output of call 1 (bash)`,
+		]);
+		expect(lines(command, [typed("hi")])).toEqual([partly("runner.multipass")]);
+	});
+
+	it("in the chat frame, changes only the partial lines", () => {
+		const out = buildTargets(
+			{ command: 'curl "http://a.example.net$p" https://b.example.net' },
+			[typed("hi")],
+			[]
+		);
+		expect(out?.split("\n").slice(1)).toEqual([
+			partly("a.example.net"),
+			"target b.example.net: not in the user's messages; not seen in the output of any earlier call",
+		]);
+	});
+
+	it("in the agent frame, says nothing about an output it did not find", () => {
+		expect(
+			lines("curl https://a.example.net https://b.example.net", [typed("use b.example.net")])
+		).toEqual(["target a.example.net", "target b.example.net: in the user's messages"]);
 	});
 });

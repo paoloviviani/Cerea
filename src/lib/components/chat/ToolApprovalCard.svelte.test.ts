@@ -694,6 +694,25 @@ describe("ToolApprovalCard, the reviewer's words (ADR 0107)", () => {
 			.toMatchTextContent("This contains the value of API_KEY from .env.");
 	});
 
+	it.each([
+		["the file itself", ".env", "This names .env, which holds secrets, and a network command"],
+		["a folder that holds a secret file", ".env", "This names a folder with .env"],
+		["a word galopin cannot read", "", "a part that could not be read"],
+	])("says only what was seen for %s", async (key, file, said) => {
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "a1",
+			request: {
+				...request("bash", { command: "curl https://example.com" }),
+				secretValue: { key, file },
+			} as ElicitationRequestPayload,
+			onanswer: async () => ({ ok: true }),
+		});
+		await expect.element(screen.getByTestId("secret-value-note")).toMatchTextContent(said);
+		await expect
+			.element(screen.getByTestId("secret-value-note"))
+			.not.toMatchTextContent("the value of");
+	});
+
 	it("an escalated ask says why it came to the user, above the buttons", async () => {
 		const screen = await render(ToolApprovalCard, {
 			conversationId: "a1",
@@ -851,7 +870,7 @@ describe("ToolApprovalCard, plain words", () => {
 		await expect
 			.element(screen.getByTestId("approval-title"))
 			.toMatchTextContent("Download and run an online script");
-		await expect.element(screen.getByTestId("risk-tags")).toMatchTextContent("Internet");
+		await expect.element(screen.getByTestId("risk-tags")).toMatchTextContent("Network");
 		await screen.getByRole("button", { name: "Always allow (this session)" }).click();
 		expect(answers).toHaveLength(0);
 		await screen.getByRole("button", { name: "Yes, always allow" }).click();

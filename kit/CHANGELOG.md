@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Approval cards say only what was seen.** A command that names a file holding secrets, such as `.env`, and a network command or address no longer says it contains the file's content: the card says what it names and asks you to check what it sends and where. The **Internet** tag is now **Network**, as it also marks addresses on your own computer and network.
+- **Your approval model gets accurate facts about such commands.** It is no longer told that they send something off the computer, and an address partly filled in by the shell is marked as partly unreadable.
 - **A computer can run several coding agents.** An up-to-date galopin finds opencode, Mistral Vibe and goose on it and offers them all, through your gateway and under the same permission rules. The **Computers** page lists them under **Agents and profiles**, where a user can make one the default; a new session, a delegate profile, a schedule and the chat can each name one. A computer with an older galopin keeps its one agent. Containers and cloud environments keep opencode only.
 - **Schedules and delegate profiles keep their agent.** Each stores the agent it was saved for, the computer's default being preselected, so changing the default moves none. Schedules made before keep the agent that was the default until then. A due run waits about a minute for an agent that is still starting; if its agent is not running, the run fails and says so, and three failures in a row switch the schedule off.
 - **An up-to-date galopin uses a user's own goose or Mistral Vibe** when it has no pinned copy. It never updates or changes that install.

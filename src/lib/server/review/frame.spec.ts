@@ -342,13 +342,13 @@ describe("the machine's secret check (C73)", () => {
 
 	it("words galopin's three file keys as what was seen, not as a found value", () => {
 		expect(line("the file itself", ".env")).toBe(
-			"secret check: the command sends something off this computer and names a file that holds secrets (secret_file in the action)"
+			"secret check: the command names a file that holds secrets (secret_file in the action) and a network program or address"
 		);
 		expect(line("a word galopin cannot read", "")).toBe(
-			"secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; the command was not checked for secret values"
+			"secret check: the command names a network program or address and has a part the computer could not read; it was not checked for secret values"
 		);
 		expect(line("a folder that holds a secret file", ".env")).toBe(
-			"secret check: the command sends something off this computer and names a folder that holds a file with secrets (secret_file in the action)"
+			"secret check: the command names a folder that holds a file with secrets (secret_file in the action) and a network program or address"
 		);
 		expect(action("the file itself", ".env")).not.toHaveProperty("secret_key");
 		expect(action("a word galopin cannot read", "")).not.toHaveProperty("secret_file");

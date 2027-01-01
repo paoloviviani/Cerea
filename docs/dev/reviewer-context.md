@@ -25,11 +25,30 @@ because the shell drops those characters before it connects: `curl 'https://good
 `curl https://good.com\@evil.net` list evil.net (an `@host` right after a URL is a target too). A host is
 normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot parse is listed as an
 "unparsed target" with its raw text cut to a safe alphabet. "none found" is only printed when no `scheme://` was
-seen; a local-only or empty address says so. The lines read "in the user's messages" / "not in the user's
-messages": the approval model is the reader. Paths and command words are not checked, on purpose (they come from tool output in
+seen; a local-only or empty address says so.
+
+An address is **partly readable** when its authority (before the first `/`, `?` or `#`) holds a `$`, or when
+the URL ends with none of those and a `$` or a backtick follows it (past quotes and backslashes): the shell
+fills that part in, and it may be anything, `@other.host/` included. Only the host written before the `$` is
+listed, without its port, as `target HOST (the rest of this address could not be read)`, or `an address that
+could not be read` when none is written. The authority is split at `@`: the last piece is listed, and each
+earlier one that holds a `$`; nothing after a `:` is printed. A loopback host written this way is listed too.
+A host found both whole and partly, in either reading, is partial, and a partial one is never said to be in
+the user's messages.
+
+The lines are read by the approval model, so they claim only what was checked. A whole target reads "in the
+user's messages" when it is there. In the chat frame the others read "not in the user's messages; first seen
+in the output of call N" or "... not seen in the output of any earlier call". In the agent frame only the
+newest calls are read: an output that holds the target gives "not in the user's messages; seen in the output
+of call N" ("only in text the user pasted" when it is there), and with none the line is just `target HOST`.
+A partial target gets the "seen in" words only when an output holds its host and the user's messages do not.
+Paths and command words are not checked, on purpose (they come from tool output in
 ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
-`sub.example.com` or `example.com.other.net` (`www.` is ignored). It can be avoided: a script the agent wrote
-first, a computed host, an encoding, or a target the user did name; and it checks the target, not the payload.
+`sub.example.com` or `example.com.other.net` (`www.` is ignored), and not after an `@`, so an scp-style remote
+the user typed (`git@host:path`) does not count as theirs. It can be avoided: a script the agent wrote
+first, a host the shell computes with no `scheme://` before it, an encoding, or a target the user did name; a
+host written without a scheme after `TCP:` or `@` may not be listed at all; and it checks the target, not the
+payload.
 
 ## Who wrote a message: `origin`
 
@@ -202,7 +221,11 @@ check on that. Without one, or when it cannot answer, they are the user's: an as
 Cerea's place only for outside access by a file tool with nothing secret found or named (`secretRulesAllow`),
 on a galopin with the `outsideByRule` capability, which checks the same again before it takes the reply. The input's computed part then has a
 `secret check:` line saying the kind of finding only; the key and file names are in the fenced block
-(`secret_key`, `secret_file`), and so is the command as written, a literal value included. galopin does not
+(`secret_key`, `secret_file`), and so is the command as written, a literal value included. For galopin's
+three keys that are not a secret's name (`lib/utils/secretCheck.ts`) the line says only what was seen: the
+command names a secret file, or a folder that holds one, and a network program or address; or it has a part
+that could not be read. It does not say that anything is sent. The user's card says the same
+(`lib/utils/secretNote.ts`), and "contains the value of" only for a value that was found. galopin does not
 read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
@@ -272,7 +295,7 @@ rules, the length, cap, health and grant checks, `judge` calls (a relayed ask is
   message marked "same round"; the agent's last text before the call as its claim. Tool outputs are capped with
   `capResult` and used only for part 4.
 - Part 4: the ask's command and path (`targetsOf`) through `buildTargets`. It only sees the 40 newest messages,
-  so "not seen in the output of any earlier call" can miss an older output.
+  so an older output is not looked at: nothing is said about a target that no read output holds.
 - Whatever did not arrive in time is omitted. Notes are appended to part 1 for what it lacks (the first message
   not reached, messages dropped from the 200 kept, the chat's messages not read, the session's own messages not
   read). Without the origins the session's messages are left out (part 1 keeps the chat's own stamped words and

@@ -129,6 +129,19 @@ describe("approvals", () => {
 		expect([res.status, res.body.items?.[0]?.conversationTitle]).toEqual([200, ""]);
 	});
 
+	it("notes an unread part as that, not as a value found", async () => {
+		const { owner } = await twoUsers();
+		await waiting(owner, {
+			...toolAsk,
+			secretValue: { key: "a word galopin cannot read", file: "" },
+		});
+		const res = await call(approvals.GET, await appToken(owner));
+		expect(res.body.items[0].notes).toEqual([
+			"This has a network command or address and a part that could not be read. Check what it sends and where.",
+			"The approval model was unsure.",
+		]);
+	});
+
 	it("lists the caller's open asks with everything the card says", async () => {
 		const { owner, stranger } = await twoUsers();
 		const { id, approvalId } = await waiting(owner);
