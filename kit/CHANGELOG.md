@@ -19,7 +19,7 @@ Pins: Cerea `0.109.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `ce
 **Before going back to v0.108.0, put agents that run on the user's own settings back on Cerea's settings** (**Computers** page, **Use Cerea's settings**): v0.108.0 has no page for it, and with the new galopin they would go on running commands without asking. Then put the v0.108.0 files back and run `docker compose pull && docker compose up -d`. There is no database step.
 
 **Read these first. They change what users and administrators see:**
-- **Old thresholds and policy texts apply again.** A user who had set a low threshold or written a policy before v0.108.0 gets it back, and their text now also decides secrets and access outside the project.
+- **Old thresholds and policy texts apply again.** The threshold (50 to 99%, 85% by default) and a user's own policy text are back on the **Approval model** page, and values saved before v0.108.0 count again: users should check theirs. An own text now also decides access outside the project and commands that use secrets.
 - **A project's own opencode setup loads** on computers already paired, as soon as galopin is upgraded. Code that came with a project can run when a session starts there.
 - **A session started through the API without `engineId`** runs the computer's default agent, no longer always opencode.
 - **The browser opens other sites without a card.** Administrators: check the list of sites it may not use (`CHAT_BROWSER_SITES_DENY`).
