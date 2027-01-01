@@ -115,6 +115,8 @@
 		}
 	}
 
+	// The administrator's switch (ADR 0180): off, the command never keeps other providers.
+	const ownModels = $derived(page.data.codeOwnModels !== false);
 	const enrollOptions = $derived({
 		origin,
 		issuer: page.data.codeOidcIssuerUrl ?? "",
@@ -122,6 +124,7 @@
 		clientId: page.data.codeOidcClientId,
 		flow: page.data.codeMachineFlow,
 		...policyChoices,
+		allowOpencodeProvider: ownModels && policyChoices.allowOpencodeProvider,
 		pairingCode,
 	});
 	const command = $derived(
@@ -418,7 +421,13 @@
 				</span>
 			{/if}
 		</p>
-		<EnrollPolicyControls bind:choices={policyChoices} bind:installOpencode {docker} {groups} />
+		<EnrollPolicyControls
+			bind:choices={policyChoices}
+			bind:installOpencode
+			{docker}
+			{groups}
+			{ownModels}
+		/>
 
 		{#if !docker && upgradable.length > 0}
 			<div class="mt-4 text-xs text-ink-muted" data-testid="pair-upgrade">
