@@ -27,8 +27,9 @@ normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot pa
 "unparsed target" with its raw text cut to a safe alphabet. With no target the line says what was recognised,
 not what exists: "none recognised", or "no outside address was recognised" when a `scheme://` was seen.
 
-An `@` that follows a URL, past quotes, backslashes, line continuations or `) } ] < >`, makes what was matched
-a user name: the host after it is listed instead. An address is **partly readable** when its authority (before
+An `@` that follows a URL, past quotes, backslashes or line continuations, makes what was matched a user name:
+the host after it is listed instead. Past a `) } ] < >` either host may be the one reached: both are listed as
+partial, so neither is said to be the user's. An address is **partly readable** when its authority (before
 the first `/`, `?` or `#`) holds a `$`, or when a `$` or a backtick follows it: the shell fills that part in,
 and it may be anything, `@other.host/` included. Only the host written before the `$` is listed, without its
 port, as `target HOST (the rest of this address could not be read)`. Only what follows the last `@` is a

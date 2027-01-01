@@ -695,7 +695,11 @@ describe("ToolApprovalCard, the reviewer's words (ADR 0107)", () => {
 	});
 
 	it.each([
-		["the file itself", ".env", "This mentions .env, a name used for files with secrets"],
+		[
+			"the file itself",
+			".env",
+			"This mentions .env, which looks like the name of a file with secrets",
+		],
 		[
 			"a folder that holds a secret file",
 			".env",

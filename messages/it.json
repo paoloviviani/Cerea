@@ -1378,7 +1378,7 @@
 	"chat.annotate.undo": "Annulla disegno (Ctrl+Z)",
 	"chat.approval.agent_action": "Azione dell'agente",
 	"chat.approval.secret_value": "Contiene il valore di {key} da {file}. Consentilo solo se volevi inviarlo.",
-	"chat.approval.secret_file": "Nomina {file}, un nome usato per file con segreti, e contiene una parola che indica un comando di rete, oppure un indirizzo. Controlla se invia qualcosa e dove.",
+	"chat.approval.secret_file": "Nomina {file}, che sembra il nome di un file con segreti, e contiene una parola che indica un comando di rete, oppure un indirizzo. Controlla se invia qualcosa e dove.",
 	"chat.approval.secret_folder": "Nomina una cartella con {file}, che può contenere segreti, e contiene una parola che indica un comando di rete, oppure un indirizzo. Controlla se invia qualcosa e dove.",
 	"chat.approval.secret_unread": "Contiene una parola che indica un comando di rete, oppure un indirizzo, e una parte che non è stato possibile leggere. Controlla se invia qualcosa e dove.",
 	"chat.approval.allow_conversation": "Consenti per questa chat",

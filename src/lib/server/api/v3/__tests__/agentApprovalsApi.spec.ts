@@ -267,7 +267,7 @@ describe("the list", () => {
 		]);
 		const [item] = await list(c);
 		expect(item.notes).toEqual([
-			"This mentions .env, a name used for files with secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where.",
+			"This mentions .env, which looks like the name of a file with secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where.",
 		]);
 	});
 

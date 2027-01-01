@@ -10,7 +10,7 @@ describe("what a card says about the secret check", () => {
 	});
 	it("says a file or a folder is mentioned, not that its content is there", () => {
 		expect(secretNote({ key: FILE_ITSELF, file: ".env" })).toBe(
-			"This mentions .env, a name used for files with secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where."
+			"This mentions .env, which looks like the name of a file with secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where."
 		);
 		expect(secretNote({ key: SECRET_FOLDER, file: ".env" })).toBe(
 			"This mentions a folder with .env, which can hold secrets, and has a word that names a network command, or an address. Check whether it sends anything, and where."

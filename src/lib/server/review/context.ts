@@ -596,8 +596,9 @@ function hostOfAuthority(rest: string): Host | null {
 	return { value: raw || "(unreadable address)", unparsed: true };
 }
 
-/** What the shell drops, and the brackets that end a URL here but not in the address the shell
- * hands on: `curl "https://good.com)@evil.net/"` connects to evil.net. */
+/** What may stand between a URL and the rest of its address: what the shell drops, which joins the
+ * two for certain, and brackets, which may end it (`$(…http://a.net)@b.net` reaches a.net) or be
+ * part of it (`"https://a.net)@b.net/"` reaches b.net). */
 const JOINED_RE = /^(?:\\\r?\n|['"\\)}\]<>])*/;
 
 /** `@host` right after a URL, past what `JOINED_RE` skips: `curl 'https://good.com'@evil.net`. */
@@ -662,7 +663,7 @@ interface PartialHost {
  * may then be a user name or a token). What comes before an `@` is never listed. `tail` is what
  * follows the URL.
  */
-function partialHost(rest: string, tail: string): PartialHost {
+function partialHost(rest: string, tail: string, bracket: boolean): PartialHost {
 	const authority = authorityOf(rest);
 	const at = authority.lastIndexOf("@");
 	const piece = authority.slice(at + 1);
@@ -672,7 +673,9 @@ function partialHost(rest: string, tail: string): PartialHost {
 		!!value &&
 		(/:\d/.test(literal) || (at >= 0 && (!piece.includes("$") || literal.includes(":"))));
 	const next = tail.slice(JOINED_RE.exec(tail)?.[0].length ?? 0);
-	const cut = UNREAD_RE.test(authority) || (!/[/?#]/.test(rest) && next.search(UNREAD_RE) === 0);
+	// A bracket may end the address before a substitution that follows it: the host is then whole.
+	const cut =
+		UNREAD_RE.test(authority) || (!bracket && !/[/?#]/.test(rest) && next.search(UNREAD_RE) === 0);
 	if (cut && !finished) return { value: "", cut };
 	return { value, ...(finished ? { finished } : {}) };
 }
@@ -769,19 +772,21 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 		take(URL_RE, (m) => {
 			const tail = text.slice(m.index + m[0].length);
 			const after = AFTER_URL_RE.exec(tail);
-			if (after) add("url", after[1].toLowerCase());
 			const joined = JOINED_RE.exec(tail)?.[0] ?? "";
 			const next = tail.slice(joined.length);
 			const ended = /[/?#]/.test(m[2]);
-			// An `@` that follows makes what was matched a user name.
-			if (!ended && next.startsWith("@")) {
-				if (!after) add("url", "", { partial: true });
-				return;
-			}
-			const partial = authorityOf(m[2]).includes("$") || (!ended && /^[$`]/.test(next));
+			const bracket = /[)}\]<>]/.test(joined);
+			const at = next.startsWith("@");
+			// Past a bracket, either host may be the one reached: both are listed, neither vouched for.
+			const either = at && bracket;
+			if (after) {
+				add("url", after[1].toLowerCase(), either ? { partial: true, finished: true } : {});
+			} else if (at && (bracket || !ended)) add("url", "", { partial: true });
+			// Otherwise an `@` that follows makes what was matched a user name.
+			if (at && !bracket && !ended) return;
+			const partial = either || authorityOf(m[2]).includes("$") || (!ended && /^[$`]/.test(next));
 			// A quote or a line continuation inside the host: the reading without them has it whole.
-			if (!partial && !ended && joined && !/[)}\]<>]/.test(joined) && /^[\w.%:-]/.test(next))
-				return;
+			if (!partial && !ended && joined && !bracket && /^[\w.%:-]/.test(next)) return;
 			// A local address is left out only when all of it is read.
 			const host = partial ? null : hostOfAuthority(m[2]);
 			if (!partial && !host) return;
@@ -795,7 +800,7 @@ export function extractTargets(args: unknown): OutboundTarget[] {
 				add(kind, host.value, { unparsed: host.unparsed });
 				return;
 			}
-			const { value, finished, cut } = partialHost(m[2], tail);
+			const { value, finished, cut } = partialHost(m[2], tail, bracket);
 			add(kind, value, { partial: true, finished });
 			// What is written before a cut may be a user name or a token.
 			for (const inside of cut ? [] : hostsInside(m[2])) {
