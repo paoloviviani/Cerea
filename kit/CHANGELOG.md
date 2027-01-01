@@ -7,6 +7,26 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+## v0.109.0 — 2027-01-01
+
+Pins: Cerea `0.109.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.53.0` (unchanged), other images unchanged.
+**Agents' own providers, such as a Mistral plan, stop until an administrator turns on Administration → Agents → Allow models outside Pystino, also after an upgrade.** If your users rely on them, turn it on right after the update.
+**To update from v0.108.0:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.109.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting and no database step. From an older version, read the notes of the versions in between too: v0.108.0 and v0.98.0 change Pystino's database.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**Update galopin** on every computer that runs coding agents, right after Cerea (the **Computers** page offers the update; with the desktop app, update the app). Restart running cloud environments. If the sandbox host is a separate machine, update it too. **Download the browser extension again** and replace its files.
+**The first Python sandbox after an update** downloads its image (`cerea-sandbox-python`, about 220 MB) because `docker compose pull` does not fetch it. To avoid the wait, run `docker pull ghcr.io/paoloviviani/cerea-sandbox-python:0.109.0` after the update.
+**Before going back to v0.108.0, put agents that run on the user's own settings back on Cerea's settings** (**Computers** page, **Use Cerea's settings**): v0.108.0 has no page for it, and with the new galopin they would go on running commands without asking. Then put the v0.108.0 files back and run `docker compose pull && docker compose up -d`. There is no database step.
+
+**Read these first. They change what users and administrators see:**
+- **Old thresholds and policy texts apply again.** A user who had set a low threshold or written a policy before v0.108.0 gets it back, and their text now also decides secrets and access outside the project.
+- **A project's own opencode setup loads** on computers already paired, as soon as galopin is upgraded. Code that came with a project can run when a session starts there.
+- **A session started through the API without `engineId`** runs the computer's default agent, no longer always opencode.
+- **The browser opens other sites without a card.** Administrators: check the list of sites it may not use (`CHAT_BROWSER_SITES_DENY`).
+- **`galopin enroll` refuses the options that turned something off,** such as `--no-terminal`. Scripts that use them must call `galopin policy set` after enrolling.
+
+**Known faults:** when a turn in the terminal starts and ends while a longer one runs in Cerea, in the same opencode session, Cerea shows the terminal's turn only after galopin restarts (nothing is lost). Changing an agent's setup twice within a second or two can answer that the computer is offline; try again.
+
 - **The approval model's threshold and policy text are back,** on the same page as the model (**Resources → Approval model**). The default is 85% and the default policy. **Check yours after updating: values saved before v0.108.0 apply again,** so a user who had set a lower threshold or written a policy of their own gets it back. A user's own text replaces all of the default policy, and also decides access outside the project and commands that use secrets. The API accepts `threshold` and `instructions` again (revision 9 ignored them).
 - **Check this before updating: a computer's own providers stop until you turn a switch on.** **Administration → Agents → Allow models outside Pystino** is new and off. While it is off, every computer uses your gateway's models only, also one paired with **Force Pystino models** off. If your users rely on their own providers or accounts, turn it on; their usage there has no Pystino quotas, privacy rules or costs. The **Computers** page says so on such a computer. Without a gateway nothing changes.
 - **Terminal sessions show in Cerea.** An up-to-date galopin uses the user's own session store, so the sessions they started in a terminal in a workspace's folder are listed, and sessions started in Cerea show in the terminal. Deleting a session in Cerea deletes it on the computer for both.
