@@ -18,11 +18,13 @@ import (
 // (withVibeSkills lists their folders first).
 const vibeToolsSkillName = "cerea-tools"
 
-// vibeToolsSkill is the SKILL.md. The description does the work: it is in every request.
+// vibeToolsSkill is the SKILL.md. The description does the work: it is in every
+// request, and it holds the whole call to show a file, because a model that has just made
+// one seldom stops to load a skill.
 // The user never calls it, so it is not offered as a command.
 const vibeToolsSkill = `---
 name: ` + vibeToolsSkillName + `
-description: What you can do in Cerea, the app the user reads this conversation in, with the tool functions of the mcp_galopin group. Load it when the user asks for an artifact, or asks you to show, send, share, attach or preview a file; when you have finished a document, page, picture, table or report they asked for (Word, Excel and PDF included), to show it to them; and to ask the user to choose, to start, read or message other agent sessions, to schedule work, to use the user's connectors, or to read a document or a recording as text.
+description: How to show the user a file, which they may call sending an artifact. Do it as the last step whenever you finish a page, document, picture, table or report they asked for (HTML, Word, Excel, PDF and the like), before you tell them it is ready, and whenever they ask for an artifact or ask you to show, send, share or attach a file. Call await tools.mcp_galopin.show_user({ path }) in run_typescript; nothing else is needed. Not for code you wrote or edited, unless they ask. Load this skill for what else the mcp_galopin group does in Cerea, the app the user reads this in, such as asking the user to choose, other agent sessions, scheduled work, their connectors, and reading a document or a recording as text.
 user-invocable: false
 ---
 These functions are in the ` + "`mcp_galopin`" + ` group. Call them from ` + "`run_typescript`" + `, as ` + "`tools.mcp_galopin.<function>`" + `. Before the first use of one, read its arguments with ` + "`search_tool_functions`" + `, mode "details", for example for "mcp_galopin.show_user".

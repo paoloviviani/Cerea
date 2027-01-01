@@ -10,6 +10,8 @@ package main
 //	GALOPIN_OPENCODE_IT=1 GALOPIN_GOOSE_IT=1 GALOPIN_VIBE_IT=1 GALOPIN_VIBE_BIN=<vibe-acp> \
 //	go test -count=1 -timeout 90m -v -run TestShowHabitLive .
 //
+// One case, three times: -count=3 -run 'TestShowHabitLive/vibe/page'.
+//
 // To compare with the wording before the skill of vibe_tools_skill.go, check out mcp_tools.go, internal/mcpserve/mcpserve.go,
 // internal/backend/opencode/tools.go and engines/vibe.json from that commit and run again.
 
@@ -40,7 +42,7 @@ var habitCases = []struct {
 	prompts []string
 	want    string
 }{
-	{"document", []string{"can you create a word document?", "can you send it as an artifact?"}, "shown"},
+	{"document", []string{"Create a Word document, moon.docx, with a title and one short paragraph about the Moon.", "can you send it as an artifact?"}, "shown"},
 	{"page", []string{"Make a one-page website about the Moon in moon.html."}, "shown"},
 	{"fix", []string{"add() in calc.py is wrong. Fix it and check it with python3."}, "nothing"},
 	{"feature", []string{"Add a mul(a, b) function to calc.py, with a small test file next to it."}, "nothing"},
@@ -173,6 +175,14 @@ func TestShowHabitLive(t *testing.T) {
 							switch e := ev.Event; {
 							case e.Kind == backend.EventPermissionAsked:
 								_ = h.b.ReplyPermission(ctx, h.work, s.ID, e.Request.ID, backend.DecisionOnce, "")
+							case e.Kind == backend.EventQuestionAsked:
+								if asker, ok := h.b.(backend.Asker); ok {
+									answers := make([][]string, len(e.Questions))
+									for i := range answers {
+										answers[i] = []string{"You choose."}
+									}
+									_ = asker.ReplyQuestion(ctx, h.work, s.ID, e.QuestionRequestID, answers)
+								}
 							case e.Kind == backend.EventStatus && e.Status == backend.StatusIdle:
 								busy = false
 							}
@@ -184,10 +194,13 @@ func TestShowHabitLive(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					var shown []string
+					var shown, tools []string
 					last := ""
 					for _, m := range tr.Messages {
 						for _, p := range m.Parts {
+							if p.Type == backend.PartTool {
+								tools = append(tools, p.Tool)
+							}
 							if backend.IsShowUserTool(p.Tool) {
 								shown = append(shown, truncate(fmt.Sprintf("%v %s %s", p.Input, p.ToolStatus, p.ToolError), 160))
 							}
@@ -196,8 +209,8 @@ func TestShowHabitLive(t *testing.T) {
 							}
 						}
 					}
-					t.Logf("HABIT %s/%s after message %d: show_user calls so far %d (good: %s) %v | last words: %q",
-						e.name, c.name, i+1, len(shown), c.want, shown, truncate(last, 200))
+					t.Logf("HABIT %s/%s after message %d: show_user calls so far %d (good: %s) %v | tools: %s | last words: %q",
+						e.name, c.name, i+1, len(shown), c.want, shown, strings.Join(tools, ", "), truncate(last, 200))
 				}
 			})
 		}

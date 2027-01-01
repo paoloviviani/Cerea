@@ -86,7 +86,7 @@ func TestVibeEngineKnowsHowToShowAnArtifact(t *testing.T) {
 		}
 	}
 	first := strings.Join(r.requestLog()[0].Prompts, "\n")
-	if !strings.Contains(first, "- "+vibeToolsSkillName+": What you can do in Cerea") {
+	if !strings.Contains(first, "- "+vibeToolsSkillName+": How to show the user a file") {
 		t.Error("the first request does not list the skill")
 	}
 }
