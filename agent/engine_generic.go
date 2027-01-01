@@ -14,6 +14,7 @@ import (
 
 	"galopin/internal/backend"
 	backendacp "galopin/internal/backend/acp"
+	"galopin/internal/localmcp"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -132,6 +133,7 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 	}
 	cfg := m.userConfig(cmd, pol, protect, logf)
 	cfg.Env = os.Environ()
+	hideUsersTools(m.ID, &cfg, filepath.Dir(credsPath))
 	// galopin's own record, kept where Cerea's setup keeps it, so that a session
 	// put on Plan there is not forgotten here.
 	cfg.PlanPath = filepath.Join(home, planSessionsFile)
@@ -145,6 +147,23 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 		return nil, fmt.Errorf("starting %s: %w", m.DisplayName, err)
 	}
 	return acpBackend, nil
+}
+
+// hideUsersTools keeps Cerea's tools of the agent's own settings (usertools.go)
+// out of galopin's sessions, which get them for the session instead.
+func hideUsersTools(engine string, cfg *backendacp.Config, stateDir string) {
+	switch engine {
+	case engineGoose:
+		cfg.DropExtension = isUserToolsURL
+	case engineVibe:
+		cfg.Shadow = func() (string, string) {
+			la, ok := readLocalAgentsConfig(stateDir)
+			if !ok || userToolsState(engineVibe) != toolsInstalled {
+				return "", ""
+			}
+			return userToolsName, strings.TrimSuffix(la.URL(), localmcp.Path) + localmcp.NonePath
+		}
+	}
 }
 
 // userConfig is the ACP backend's Config on the user's own setup: no mode is

@@ -1132,6 +1132,10 @@ var reqExceptions = map[string]string{
 // answers invalid (bad arguments) or unknown op for them. Rewrites the
 // fixtures' workspace and path stand-ins for the rig's real ones.
 func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
+	// Some ops write the user's settings (agents.tools): never the real ones.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, f := range protofix.Load(t) {
 		h := f.Head(t)
 		if h.Type != "req" {
@@ -1141,6 +1145,7 @@ func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
 		t.Run(f.File, func(t *testing.T) {
 			back := &fxStubBackend{session: backend.Session{ID: "ses_01", Backend: "stub", Status: backend.StatusIdle}}
 			mc := newTestMachine(t, back)
+			mc.policyPath = filepath.Join(t.TempDir(), policyFileName)
 			dir := t.TempDir()
 			w, err := mc.workspaces.Create("ws", dir, nil)
 			if err != nil {
@@ -1149,7 +1154,7 @@ func TestProtocolFixtureReqsThroughHandle(t *testing.T) {
 			for _, id := range []string{"ses_01", "ses_02"} {
 				mc.trackSession(w, backend.Session{ID: id, Backend: "stub", Status: backend.StatusIdle})
 			}
-			mc.agents = newAgentHost(t.TempDir(), engineOpencode)
+			mc.agents = newAgentHost(filepath.Dir(mc.policyPath), engineOpencode)
 			mc.agents.adopt(engineOpencode, &fxRunningBackend{back})
 			t.Cleanup(func() { mc.terminals.CloseAll(true) })
 

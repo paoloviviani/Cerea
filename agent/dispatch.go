@@ -394,6 +394,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opAgentsSetDefault(args)
 	case "agents.setSetup":
 		return mc.opAgentsSetSetup(args)
+	case "agents.tools":
+		return mc.opAgentsTools(args)
 
 	case "session.list":
 		return mc.opSessionList(ctx, args)

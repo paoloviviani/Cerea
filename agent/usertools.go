@@ -1,0 +1,469 @@
+package main
+
+// Cerea's tools in an agent's own settings (ADR 0180), so that a terminal has
+// them too: one MCP server, galopin's stable local endpoint (localagents.go),
+// added only when the user presses the button for it. Each agent's file is
+// edited in place, its other content and its mode kept. An entry of that name
+// that does not point at galopin is the user's: never touched.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"galopin/internal/localmcp"
+)
+
+const (
+	// userToolsName is the server's name in opencode's and Vibe's settings; goose
+	// keeps the one 'galopin goose setup' writes (gooseExtKey).
+	userToolsName = "cerea"
+
+	toolsInstalled = "installed"
+	toolsMissing   = "missing"
+	toolsConflict  = "conflict"
+
+	// showUserTool is show_user as a terminal has it: there is no panel.
+	showUserTool     = "show_user"
+	showUserTerminal = "This needs a session started in Cerea. In a terminal, tell the user the file's path instead."
+)
+
+// isUserToolsURL says a server is galopin's local endpoint, whatever its port.
+func isUserToolsURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") && u.Path == localmcp.Path
+}
+
+// userToolsFile is how one agent's settings hold the entry.
+type userToolsFile interface {
+	// state is missing, installed or conflict for this file's content.
+	state(body []byte) (string, error)
+	// add writes the entry, over one of ours.
+	add(body []byte, url, secret string) ([]byte, error)
+	// remove takes out our entry; nothing to do is body unchanged.
+	remove(body []byte) ([]byte, error)
+}
+
+// userToolsFiles are the files an agent reads its servers from, the one to write
+// first; nil for an agent that cannot be offered them.
+func userToolsFiles(engine string) ([]string, userToolsFile) {
+	switch engine {
+	case engineOpencode:
+		dir := os.Getenv("XDG_CONFIG_HOME")
+		if !filepath.IsAbs(dir) {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, nil
+			}
+			dir = filepath.Join(home, ".config")
+		}
+		dir = filepath.Join(dir, "opencode")
+		paths := []string{filepath.Join(dir, "opencode.jsonc"), filepath.Join(dir, "opencode.json")}
+		if _, err := os.Stat(paths[0]); err != nil {
+			paths[0], paths[1] = paths[1], paths[0]
+		}
+		return paths, opencodeTools{}
+	case engineGoose:
+		dir, err := gooseUserConfigDir()
+		if err != nil {
+			return nil, nil
+		}
+		return []string{filepath.Join(dir, "config.yaml")}, gooseTools{}
+	case engineVibe:
+		home := userVibeHome()
+		if home == "" {
+			return nil, nil
+		}
+		return []string{filepath.Join(home, "config.toml")}, vibeTools{}
+	}
+	return nil, nil
+}
+
+func readOptional(path string) ([]byte, error) {
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return body, err
+}
+
+// userToolsState is agents.list's `tools`, "" where they cannot be offered.
+func userToolsState(engine string) string {
+	paths, f := userToolsFiles(engine)
+	if f == nil {
+		return ""
+	}
+	out := toolsMissing
+	for _, p := range paths {
+		body, err := readOptional(p)
+		if err != nil {
+			return ""
+		}
+		s, err := f.state(body)
+		switch {
+		case err != nil:
+			return ""
+		case s == toolsConflict:
+			return s
+		case s == toolsInstalled:
+			out = s
+		}
+	}
+	return out
+}
+
+var errToolsConflict = errors.New("its settings already have an entry of that name that galopin did not write")
+
+// writeUsersFile replaces a file of the user's, through a link to it, keeping its
+// mode.
+func writeUsersFile(path string, body []byte) error {
+	mode := fs.FileMode(0o600)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+		if info, err := os.Stat(path); err == nil {
+			mode = info.Mode().Perm()
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, body, mode)
+}
+
+// setUserTools adds the entry to engine's settings, or takes it out of them.
+// Adding it is also the opt-in to this computer's own connectors at the
+// endpoint, as 'galopin goose setup' is.
+func setUserTools(engine, stateDir string, install bool) error {
+	paths, f := userToolsFiles(engine)
+	if f == nil {
+		return fmt.Errorf("Cerea's tools cannot be added to this agent")
+	}
+	state := userToolsState(engine)
+	switch {
+	case state == "":
+		return fmt.Errorf("its settings (%s) could not be read", paths[0])
+	case state == toolsConflict && install:
+		return errToolsConflict
+	}
+	var la localAgentsConfig
+	if install {
+		var err error
+		if la, err = ensureLocalAgentsConfig(stateDir); err != nil {
+			return err
+		}
+	}
+	// Where the entry is already, so that it is one and stays one.
+	target := 0
+	for i, p := range paths {
+		if body, err := readOptional(p); err == nil {
+			if s, _ := f.state(body); s == toolsInstalled {
+				target = i
+			}
+		}
+	}
+	for i, p := range paths {
+		body, err := readOptional(p)
+		if err != nil {
+			return err
+		}
+		next := body
+		switch {
+		case install && i == target:
+			next, err = f.add(body, la.URL(), la.Secret)
+		case !install && body != nil:
+			next, err = f.remove(body)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if string(next) != string(body) {
+			if err := writeUsersFile(p, next); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ---- goose: YAML, the entry 'galopin goose setup' writes
+
+type gooseTools struct{}
+
+func (gooseTools) state(body []byte) (string, error) {
+	_, root, err := parseGooseConfig(string(body))
+	if err != nil {
+		return "", err
+	}
+	i := mapIndex(root, gooseKeyExtensions)
+	if i < 0 || root.Content[i].Kind != yaml.MappingNode {
+		return toolsMissing, nil
+	}
+	exts := root.Content[i]
+	j := mapIndex(exts, gooseExtKey)
+	if j < 0 {
+		return toolsMissing, nil
+	}
+	var e struct {
+		URI string `yaml:"uri"`
+	}
+	if exts.Content[j].Decode(&e) != nil || !isUserToolsURL(e.URI) {
+		return toolsConflict, nil
+	}
+	return toolsInstalled, nil
+}
+
+func (gooseTools) add(body []byte, url, secret string) ([]byte, error) {
+	ext := newGooseExt(url, secret)
+	out, err := applyGooseConfig(string(body), &gooseSidecar{Was: map[string]*string{}, Set: map[string]string{}}, false, "", "", &ext)
+	return []byte(out), err
+}
+
+func (g gooseTools) remove(body []byte) ([]byte, error) {
+	if s, err := g.state(body); err != nil || s != toolsInstalled {
+		return body, err
+	}
+	out, _, err := withdrawGooseExtension(string(body), &gooseSidecar{})
+	return []byte(out), err
+}
+
+// ---- Vibe: TOML, one [[mcp_servers]] table
+
+type vibeTools struct{}
+
+var (
+	tomlHeader     = regexp.MustCompile(`(?m)^[ \t]*\[`)
+	vibeServer     = regexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*mcp_servers[ \t]*\]\][ \t]*(?:#.*)?$`)
+	vibeServerSub  = regexp.MustCompile(`^[ \t]*\[\[?[ \t]*mcp_servers\.`)
+	vibeServerName = regexp.MustCompile(`(?m)^[ \t]*name[ \t]*=[ \t]*["']` + userToolsName + `["']`)
+	vibeServerURL  = regexp.MustCompile(`(?m)^[ \t]*url[ \t]*=[ \t]*["']([^"']*)["']`)
+	vibeInline     = regexp.MustCompile(`(?m)^[ \t]*mcp_servers[ \t]*=[ \t]*(.*?)[ \t]*$`)
+)
+
+// block is the byte range of the server named cerea, its sub-tables included.
+func (vibeTools) block(text string) (start, end int, found bool) {
+	for _, at := range vibeServer.FindAllStringIndex(text, -1) {
+		end := len(text)
+		for _, h := range tomlHeader.FindAllStringIndex(text[at[1]:], -1) {
+			if next := at[1] + h[0]; !vibeServerSub.MatchString(text[next:]) {
+				end = next
+				break
+			}
+		}
+		own := text[at[1]:end]
+		if sub := tomlHeader.FindStringIndex(own); sub != nil {
+			own = own[:sub[0]]
+		}
+		if vibeServerName.MatchString(own) {
+			return at[0], end, true
+		}
+	}
+	return 0, 0, false
+}
+
+func (v vibeTools) state(body []byte) (string, error) {
+	text := string(body)
+	if m := vibeInline.FindStringSubmatch(text); m != nil && m[1] != "[]" {
+		return "", errors.New("mcp_servers is written on one line")
+	}
+	start, end, found := v.block(text)
+	if !found {
+		return toolsMissing, nil
+	}
+	if m := vibeServerURL.FindStringSubmatch(text[start:end]); m == nil || !isUserToolsURL(m[1]) {
+		return toolsConflict, nil
+	}
+	return toolsInstalled, nil
+}
+
+func (v vibeTools) add(body []byte, url, secret string) ([]byte, error) {
+	without, err := v.remove(body)
+	if err != nil {
+		return nil, err
+	}
+	text := string(without)
+	// `mcp_servers = []` and a [[mcp_servers]] table cannot both be.
+	if m := vibeInline.FindStringIndex(text); m != nil {
+		text = text[:m[0]] + strings.TrimPrefix(text[m[1]:], "\n")
+	}
+	if text != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n"
+	}
+	// Vibe asks before a tool of this server runs, as for any other.
+	return []byte(text + "[[mcp_servers]]\n" +
+		"name = " + tomlString(userToolsName) + "\n" +
+		"transport = \"streamable-http\"\n" +
+		"url = " + tomlString(url) + "\n" +
+		"tool_timeout_sec = 300\n" +
+		"[mcp_servers.auth]\ntype = \"static\"\n" +
+		"[mcp_servers.auth.headers]\n" +
+		"Authorization = " + tomlString("Bearer "+secret) + "\n"), nil
+}
+
+func (v vibeTools) remove(body []byte) ([]byte, error) {
+	if s, err := v.state(body); err != nil || s != toolsInstalled {
+		return body, err
+	}
+	text := string(body)
+	start, end, _ := v.block(text)
+	// A comment just above the next table is that table's.
+	kept := text[start:end]
+	tail := ""
+	lines := strings.SplitAfter(kept, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" && !strings.HasPrefix(l, "#") {
+			tail = strings.TrimLeft(strings.Join(lines[i+1:], ""), "\n")
+			break
+		}
+	}
+	head := strings.TrimRight(text[:start], "\n")
+	rest := tail + text[end:]
+	switch {
+	case head == "":
+		return []byte(rest), nil
+	case rest == "":
+		return []byte(head + "\n"), nil
+	}
+	return []byte(head + "\n\n" + rest), nil
+}
+
+// ---- opencode: JSON with comments, mcp.servers (or mcp itself, as opencode 1 wrote it)
+
+type opencodeTools struct{}
+
+type opencodeEntry struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+}
+
+// find is the entries named cerea, and the object new ones go into: the path of
+// its keys from the root.
+func (opencodeTools) find(body []byte) (root *jsoncObject, found []jsoncMember, into []string, err error) {
+	if root, err = parseJSONC(body); err != nil || root == nil {
+		return nil, nil, []string{"mcp", "servers"}, err
+	}
+	into = []string{"mcp", "servers"}
+	mcp := root.object("mcp")
+	if mcp == nil {
+		return root, nil, into, nil
+	}
+	if servers := mcp.object("servers"); servers != nil {
+		found = append(found, servers.named(userToolsName)...)
+	} else {
+		for _, m := range mcp.members {
+			if m.child != nil && m.child.named("type") != nil {
+				into = []string{"mcp"} // opencode 1's shape, which it still reads
+			}
+		}
+	}
+	return root, append(found, mcp.named(userToolsName)...), into, nil
+}
+
+func (o opencodeTools) state(body []byte) (string, error) {
+	_, found, _, err := o.find(body)
+	if err != nil {
+		return "", err
+	}
+	out := toolsMissing
+	for _, m := range found {
+		if m.child == nil || !isUserToolsURL(m.child.text("url")) {
+			return toolsConflict, nil
+		}
+		out = toolsInstalled
+	}
+	return out, nil
+}
+
+func (o opencodeTools) add(body []byte, url, secret string) ([]byte, error) {
+	if _, found, _, err := o.find(body); err == nil && len(found) == 1 && found[0].child != nil &&
+		found[0].child.text("url") == url && strings.Contains(string(found[0].value), `"Bearer `+secret+`"`) {
+		return body, nil
+	}
+	without, err := o.remove(body)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := json.Marshal(opencodeEntry{Type: "remote", URL: url, Headers: map[string]string{"Authorization": "Bearer " + secret}})
+	if err != nil {
+		return nil, err
+	}
+	root, _, into, err := o.find(without)
+	if err != nil {
+		return nil, err
+	}
+	if root == nil {
+		without = []byte("{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n")
+		if root, err = parseJSONC(without); err != nil {
+			return nil, err
+		}
+	}
+	// Down to the deepest object there is; what is missing is written around the entry.
+	at, rest := root, into
+	for len(rest) > 0 {
+		next := at.object(rest[0])
+		if next == nil {
+			if at.named(rest[0]) != nil {
+				return nil, fmt.Errorf("its %q is not an object", rest[0])
+			}
+			break
+		}
+		at, rest = next, rest[1:]
+	}
+	member := `"` + userToolsName + `": ` + string(entry)
+	for i := len(rest) - 1; i >= 0; i-- {
+		member = `"` + rest[i] + `": {` + member + "}"
+	}
+	return at.insert(without, member), nil
+}
+
+func (o opencodeTools) remove(body []byte) ([]byte, error) {
+	if s, err := o.state(body); err != nil || s == toolsMissing {
+		return body, err
+	}
+	for {
+		_, found, _, err := o.find(body)
+		if err != nil {
+			return nil, err
+		}
+		i := -1
+		for j, m := range found {
+			if m.child != nil && isUserToolsURL(m.child.text("url")) {
+				i = j
+			}
+		}
+		if i < 0 {
+			return o.prune(body)
+		}
+		body = found[i].cut(body)
+	}
+}
+
+// prune takes out mcp.servers and mcp once nothing is in them.
+func (opencodeTools) prune(body []byte) ([]byte, error) {
+	for _, path := range [][]string{{"mcp", "servers"}, {"mcp"}} {
+		root, err := parseJSONC(body)
+		if err != nil || root == nil {
+			return body, err
+		}
+		parent := root
+		if len(path) == 2 {
+			if parent = root.object(path[0]); parent == nil {
+				continue
+			}
+		}
+		for _, m := range parent.named(path[len(path)-1]) {
+			if m.child != nil && len(m.child.members) == 0 && strings.Join(strings.Fields(string(m.value)), "") == "{}" {
+				body = m.cut(body)
+			}
+		}
+	}
+	return body, nil
+}

@@ -151,6 +151,12 @@ type localAgentSource struct {
 	hub   *mcpconn.Hub
 	calls func() machineCaller // nil result: no Cerea link
 
+	// localOn says, at each request, whether the user has opted this computer's
+	// own connectors in; nil: always.
+	localOn func() bool
+	// showUser adds the terminal's show_user (usertools.go).
+	showUser bool
+
 	mu    sync.Mutex
 	index map[string]localAgentTool // name offered -> where it goes
 }
@@ -197,7 +203,11 @@ func (s *localAgentSource) Tools(ctx context.Context) []localmcp.Tool {
 		index[t.Name] = to
 		out = append(out, t)
 	}
-	if s.hub != nil {
+	if s.showUser {
+		add(localmcp.Tool{Name: showUserTool, Description: "Show a file to the user. In a terminal there is no panel: tell them the file's path instead.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)}, localAgentTool{})
+	}
+	if s.hub != nil && (s.localOn == nil || s.localOn()) {
 		for _, v := range s.hub.List() {
 			if v.State != mcpconn.StateReady {
 				continue
@@ -248,6 +258,9 @@ func (s *localAgentSource) cereaCaller() machineCaller {
 }
 
 func (s *localAgentSource) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	if s.showUser && name == showUserTool {
+		return showUserTerminal, nil
+	}
 	s.mu.Lock()
 	to, ok := s.index[name]
 	s.mu.Unlock()
@@ -317,8 +330,10 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 		}
 		cfg = c
 	}
-	if !cfg.LocalConnectors {
-		src.hub = nil
+	src.showUser = true
+	src.localOn = func() bool {
+		c, ok := readLocalAgentsConfig(stateDir)
+		return ok && c.LocalConnectors
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Port))
 	if err != nil {
@@ -329,6 +344,7 @@ func startLocalAgentEndpoint(ctx context.Context, stateDir string, src *localAge
 	h := localmcp.Handler(cfg.Secret, src, agentVersion)
 	mux.Handle(localmcp.Path, h)
 	mux.Handle(localmcp.WhoamiPath, h) // the secret-free challenge a 'galopin launch' asks first
+	mux.Handle(localmcp.NonePath, h)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -798,6 +798,13 @@ type agentInfo struct {
 	Tools *string `json:"tools"`
 }
 
+// listed says engine is one agents.list names.
+func (h *agentHost) listed(engine string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.status[engine] != nil
+}
+
 // list is the agents found, in agentOrder. def is the engine of the backend that
 // is the default now. One that listings wait for and that has not been looked at
 // yet is "starting".
@@ -807,6 +814,12 @@ func (h *agentHost) list(def string) []agentInfo {
 	for _, engine := range agentOrder {
 		if h.discovering {
 			_, can[engine] = h.ownSetupOf(engine)
+		}
+	}
+	tools := map[string]*string{}
+	for _, engine := range agentOrder {
+		if state := userToolsState(engine); state != "" {
+			tools[engine] = &state
 		}
 	}
 	h.mu.Lock()
@@ -822,7 +835,7 @@ func (h *agentHost) list(def string) []agentInfo {
 			}
 			continue
 		}
-		info := agentInfo{Engine: engine, Name: agentName(engine), Version: s.version, State: s.state, Detail: s.detail, Default: engine == def, Skill: s.skill, Setup: s.setup, CanChangeSetup: can[engine]}
+		info := agentInfo{Engine: engine, Name: agentName(engine), Version: s.version, State: s.state, Detail: s.detail, Default: engine == def, Skill: s.skill, Setup: s.setup, CanChangeSetup: can[engine], Tools: tools[engine]}
 		if info.Setup == "" {
 			info.Setup = setupCerea
 		}

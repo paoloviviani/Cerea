@@ -1233,7 +1233,13 @@ func (b *Backend) promptCaps() acpAgentCapabilities {
 
 // callOpen is a session/new, session/load or session/resume call, with the engine's
 // BeforeSession work done first and no other open overlapping it.
-func (b *Backend) callOpen(ctx context.Context, conn *rpcConn, method, workspaceDir string, params map[string]any) (json.RawMessage, error) {
+func (b *Backend) callOpen(ctx context.Context, conn *rpcConn, method, workspaceDir string, params map[string]any) (raw json.RawMessage, err error) {
+	b.shadow(params)
+	defer func() {
+		if err == nil {
+			b.dropExtensions(ctx, conn, raw, params)
+		}
+	}()
 	if b.cfg.BeforeSession == nil {
 		return conn.call(ctx, method, params)
 	}

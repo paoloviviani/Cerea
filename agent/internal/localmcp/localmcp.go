@@ -32,6 +32,11 @@ const Path = "/local-agents"
 // is talking to the galopin that wrote that secret before it ever sends it.
 const WhoamiPath = Path + "/whoami"
 
+// NonePath is an MCP server with no tool, asking for no secret: it stands in,
+// under the same name, for a server an agent's settings name and galopin does
+// not want in one of its own sessions.
+const NonePath = Path + "/none"
+
 // SourceMetaKey is the _meta key a tool carries to say where it comes from:
 // SourceCerea for the user's Cerea connectors.
 const (
@@ -97,6 +102,9 @@ func Handler(secret string, src Source, version string) http.Handler {
 		}
 		return s
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	none := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return mcp.NewServer(&mcp.Implementation{Name: "none", Version: version}, nil)
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !loopbackHost(r.Host) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -105,6 +113,10 @@ func Handler(secret string, src Source, version string) http.Handler {
 		if r.URL.Path == WhoamiPath && r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"proof": Proof(secret, r.URL.Query().Get("nonce"))})
+			return
+		}
+		if r.URL.Path == NonePath {
+			none.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path != Path {

@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"strings"
 
 	"galopin/internal/backend"
@@ -177,6 +179,31 @@ func (mc *machine) opAgentsSetSetup(args json.RawMessage) (any, *link.OpError) {
 	res := mc.agentsAnswer()
 	res.then = then
 	return res, nil
+}
+
+// opAgentsTools adds Cerea's tools to an agent's own settings, or removes them:
+// the one thing galopin writes there, and only when the user asks.
+func (mc *machine) opAgentsTools(args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		Engine  string `json:"engine"`
+		Install bool   `json:"install"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	if mc.agents == nil || !mc.agents.listed(a.Engine) {
+		return nil, opErrf("invalid", "that agent is not on this computer")
+	}
+	switch err := setUserTools(a.Engine, filepath.Dir(mc.policyPath), a.Install); {
+	case errors.Is(err, errToolsConflict):
+		return nil, opErrf("conflict", "%s: %v.", agentName(a.Engine), err)
+	case err != nil:
+		return nil, opErrf("invalid", "%s: %v.", agentName(a.Engine), err)
+	}
+	if mc.audit != nil {
+		mc.audit.agentsTools(a.Engine, a.Install)
+	}
+	return mc.agentsAnswer(), nil
 }
 
 // runCtx outlives a request: what an op leaves running uses it.

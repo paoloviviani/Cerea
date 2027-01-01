@@ -276,6 +276,12 @@ func (a *auditLogger) agentsSetSetup(engine, setup string) {
 	a.write(map[string]any{"action": "agents.setSetup", "engine": engine, "setup": setup})
 }
 
+// agentsTools records Cerea's tools being added to, or taken out of, an agent's
+// own settings.
+func (a *auditLogger) agentsTools(engine string, install bool) {
+	a.write(map[string]any{"action": "agents.tools", "engine": engine, "install": install})
+}
+
 // profilesSet records the machine's delegate profiles being replaced from the
 // panel: how many there are and which is the default ("" for none). Model ids
 // are not secret but are not needed in the row.

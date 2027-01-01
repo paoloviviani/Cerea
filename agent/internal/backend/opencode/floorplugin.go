@@ -120,6 +120,15 @@ export default {
     };
     await ctx.session.hook("http.request", (e) => toGateway(e.request.url));
     await ctx.session.hook("experimental.ws.handshake", (e) => toGateway(e.url));
+    // Cerea's tools of the user's own settings (a terminal's): galopin's sessions
+    // have their own, so this server is not started here.
+    await ctx.mcp.transform((mcp) => {
+      for (const [, server] of mcp.list()) {
+        let url;
+        try { url = new URL(server.url); } catch { continue; }
+        if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && url.pathname === "/local-agents") server.disabled = true;
+      }
+    });
     if (planFile === "") await ctx.mcp.transform((mcp) => {
       for (const [, server] of mcp.list()) server.codemode = false;
     });

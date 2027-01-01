@@ -73,6 +73,11 @@ type Config struct {
 	// ones it holds; ElsewhereWindow is how recent another program's change to a
 	// session must be to be told (an agent that takes no lock). 0: neither.
 	IdleClose, ElsewhereWindow time.Duration
+	// Shadow names a server of the agent's own settings to replace, in galopin's
+	// sessions, with the one at url ("": none). DropExtension names those to take
+	// out of a session once open (goose, which keeps both of one name).
+	Shadow        func() (name, url string)
+	DropExtension func(url string) bool
 	// NoPlan says Plan cannot be guaranteed here: the user's own settings can
 	// let a call run without asking, whatever mode the session is in.
 	NoPlan bool

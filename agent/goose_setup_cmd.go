@@ -241,7 +241,9 @@ func gooseSetupRemove(cfgDir, stateDir string) error {
 	removeGooseSidecar(stateDir)
 	// The endpoint's secret is no longer in any goose config: retire it, so the
 	// next setup mints a new one and a restarted 'run' opens no endpoint.
-	_ = os.Remove(filepath.Join(stateDir, localAgentsFileName))
+	if userToolsState(engineOpencode) != toolsInstalled && userToolsState(engineVibe) != toolsInstalled {
+		_ = os.Remove(filepath.Join(stateDir, localAgentsFileName))
+	}
 	if !removed {
 		fmt.Fprintln(os.Stderr, "nothing to remove: 'galopin goose setup' had not been run here.")
 	}
