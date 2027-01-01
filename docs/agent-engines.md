@@ -165,6 +165,11 @@ Vibe sessions see the skills in your `~/.agents/skills/`, `~/.claude/skills/` an
 (or `skills/` in your `VIBE_HOME`). For a name used twice, `~/.agents/skills/` wins. A repository's
 skills (`.vibe/`, `.agents/`, `.claude/`) are not loaded.
 
+Beside the delegation skill that every agent gets, galopin adds `cerea-tools` to its Vibe home. Vibe tells a model only the name of
+galopin's tool group, so the skill says what the tools are for: showing you a file as an artifact,
+asking you a question, other sessions, schedules, connectors and reading documents. Neither is there
+when agent tools are off on the computer.
+
 A Vibe session can read the files bundled with a skill in `~/.vibe/skills/`, one file at a time; a
 command cannot use them, and opencode sessions cannot read them. Put a skill with scripts to run in `~/.agents/skills/` or `~/.claude/skills/`.
 

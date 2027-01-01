@@ -311,6 +311,8 @@ like the chat's own [artifacts](artifacts.md). Showing a file never needs approv
 nothing, and it can show only what the Files view could open. A path outside the
 workspace, a file hidden with **Hide files** and galopin's own files are refused. An older galopin cannot show files.
 
+If an agent only names the file's path, ask it to show you the file or to send it as an artifact.
+
 ![A report an agent showed, open beside its session.](assets/screenshots/agent-shown-file.webp){ loading=lazy }
 
 - **Pages** run in a sandbox with no network, no cookies and no access to the app. Files the page names

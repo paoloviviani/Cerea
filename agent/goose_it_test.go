@@ -28,14 +28,15 @@ import (
 // workflow runs it against the pinned and the latest goose.
 
 type gooseRig struct {
-	t       *testing.T
-	b       runningBackend
-	events  <-chan backend.BackendEvent
-	work    string
-	env     []string // HOME and XDG_DATA_HOME, to run goose's own CLI against the same store
-	restart func()   // starts goose again over the same store
-	mock    *httptest.Server
-	mockURL string
+	t         *testing.T
+	b         runningBackend
+	events    <-chan backend.BackendEvent
+	credsPath string
+	work      string
+	env       []string // HOME and XDG_DATA_HOME, to run goose's own CLI against the same store
+	restart   func()   // starts goose again over the same store
+	mock      *httptest.Server
+	mockURL   string
 }
 
 func newGooseRig(t *testing.T) *gooseRig { return newGooseRigVia(t, nil) }
@@ -59,7 +60,7 @@ func newGooseRigVia(t *testing.T, via **shim) *gooseRig {
 	t.Setenv("GOOSE_PATH_ROOT", "")
 	t.Setenv("TMPDIR", t.TempDir())
 
-	mock := httptest.NewServer(mockllm.New())
+	mock := httptest.NewServer(itModel())
 	t.Cleanup(mock.Close)
 	port := mock.Listener.Addr().(*net.TCPAddr).Port
 
@@ -102,7 +103,7 @@ func newGooseRigVia(t *testing.T, via **shim) *gooseRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &gooseRig{t: t, b: b, events: events, work: t.TempDir(), mock: mock, mockURL: mock.URL,
+	r := &gooseRig{t: t, credsPath: credsPath, b: b, events: events, work: t.TempDir(), mock: mock, mockURL: mock.URL,
 		env: append(os.Environ(), "HOME="+home, "XDG_DATA_HOME="+filepath.Join(home, "data"), "XDG_CONFIG_HOME="+filepath.Join(home, "config"))}
 	r.restart = func() {
 		if err := r.b.Stop(); err != nil {

@@ -319,3 +319,43 @@ test("access given back keeps the reason a stopped link shows", async () => {
 	for (let i = 0; i < 20; i++) await settle();
 	assert.deepEqual((await view()).link, before);
 });
+
+test("the periodic wake-up during a sign-out does not bring the link back", async () => {
+	const { app, api } = await start();
+	const leaving = app.signOut();
+	api.alarms.onAlarm.fire({ name: "cerea-wake" });
+	await leaving;
+	for (let i = 0; i < 20; i++) await settle();
+	assert.equal(await app.auth.credential(), null);
+	assert.equal(app.link.stopped, true);
+	assert.equal(app.link.socket, null);
+	assert.equal(app.linkState.state, "off");
+});
+
+test("a sign-out does not wait for the provider to revoke the token", async () => {
+	const { app } = await start(browser(), {
+		credential: { revocationEndpoint: "https://id.example.org/revoke" },
+		fetch: () => new Promise(() => {}),
+	});
+	await app.signOut();
+	assert.equal(await app.auth.credential(), null);
+	assert.equal(app.linkState.state, "off");
+});
+
+test("the periodic wake-up during a sign-in leaves one link, the one signing out closes", async () => {
+	const { app, api } = await start();
+	const held = await api.storage.local.get("auth");
+	await app.signOut();
+	const before = app.link;
+	app.auth.pending = async () => ({});
+	app.auth.pollDeviceFlow = async () => {
+		await api.storage.local.set(held);
+		api.alarms.onAlarm.fire({ name: "cerea-wake" });
+		await settle();
+	};
+	await app.listen();
+	for (let i = 0; i < 20; i++) await settle();
+	assert.notEqual(app.link, before);
+	assert.equal(before.socket, null, "the earlier link is closed");
+	assert.ok(app.link.socket);
+});
