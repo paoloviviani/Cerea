@@ -394,7 +394,7 @@ export const ENV_KEYS = {
 	CHAT_FILE_RETENTION_DAYS: num(
 		DB,
 		"Days produced files are kept; 0 is no expiry.",
-		"30 (not a whole number in range reads as the default)",
+		"90 (not a whole number in range reads as the default)",
 		{ parsedBy: "execution/deliverables.ts" }
 	),
 	CHAT_REPLICAS: num(

@@ -5,15 +5,15 @@ import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One deliverable an `execute_code` tool run surfaced as output, persisted
- * per-user for 30 days (ADR 0073's 2026-09-16 amendment) so a download card
+ * per-user for the retention period (`fileRetentionDays`; ADR 0073's 2026-09-16 amendment) so a download card
  * survives a reload and works from another device — the same trust model as
  * a message attachment, not a new one.
  *
  * Bytes live in the blob store's `codeOutputs` bucket (`collections.blobStore`),
  * keyed by `gridFsId`; this row is the access-checked index over them (by
- * conversation + content hash, for dedup and lookup) and the TTL anchor.
+ * conversation + content hash, for dedup and lookup) and what its age is read from.
  * Deleting a conversation deletes its rows and bytes together
- * (`deleteConversationDeliverables`); the TTL index here is the 30-day
+ * (`deleteConversationDeliverables`); the retention sweep is the
  * backstop for conversations that are never deleted.
  */
 export interface CodeExecutionOutput {

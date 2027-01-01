@@ -146,7 +146,7 @@ Generated from `src/lib/server/env/schema.ts` and the frozen pre-refactor invent
 | `CHAT_S3_SSE` | string / helper | commented | enum (AES256, aws:kms) (parsed by blobs/config.ts, not the schema) | env | empty | blobs/config.ts |
 | `CHAT_S3_SSE_KMS_KEY_ID` | string / helper | commented | string (parsed by blobs/config.ts, not the schema) | env | empty | blobs/config.ts |
 | `CHAT_S3_CREATE_BUCKET` | string / helper | commented | raw string (parsed by blobs/config.ts, not the schema) | env | off | blobs/config.ts |
-| `CHAT_FILE_RETENTION_DAYS` | string / helper | empty | number (parsed by execution/deliverables.ts, not the schema) | config | 30 (not a whole number in range reads as the default) | execution/deliverables.ts |
+| `CHAT_FILE_RETENTION_DAYS` | string / helper | empty | number (parsed by execution/deliverables.ts, not the schema) | config | 90 (not a whole number in range reads as the default) | execution/deliverables.ts |
 
 ## Connectors (MCP)
 

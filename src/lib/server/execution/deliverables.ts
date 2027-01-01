@@ -97,8 +97,8 @@ export const MAX_DELIVERABLES_PER_CONVERSATION = 200;
  */
 export const MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION = 5 * MAX_DELIVERABLE_BYTES;
 
-/** ADR 0073's amendment: computed deliverables persist for 30 days by default. */
-export const DEFAULT_RETENTION_DAYS = 30;
+/** ADR 0073's amendment: computed deliverables persist for 90 days by default (30 up to v0.109.0). */
+export const DEFAULT_RETENTION_DAYS = 90;
 /** Ten years: a number past this is a typo, and "forever" is 0. */
 export const MAX_RETENTION_DAYS = 3650;
 
@@ -125,7 +125,7 @@ export function parseRetentionDays(value: string | undefined): number {
 	return days <= MAX_RETENTION_DAYS ? days : DEFAULT_RETENTION_DAYS;
 }
 
-/** How long produced files are kept, as the model is told it: "for 30 days", or "with the conversation". */
+/** How long produced files are kept, as the model is told it: "for 90 days", or "with the conversation". */
 export function retentionPhrase(days = fileRetentionDays()): string {
 	if (days === 0) return "with the conversation, without expiry";
 	return days === 1 ? "for 1 day" : `for ${days} days`;

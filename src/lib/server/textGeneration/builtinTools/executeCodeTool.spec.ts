@@ -258,7 +258,7 @@ describe("the tool result a resumed code turn reads", () => {
 		expect(text).toContain("stdout:\nhello");
 		expect(text).toContain("Result: 'done'");
 		expect(text).toContain("out.csv");
-		expect(text).toContain("30 days");
+		expect(text).toContain("90 days");
 	});
 
 	it("offers only the output folder's files as cards, and says so", () => {

@@ -407,7 +407,7 @@ describe("deleteConversationDeliverables", () => {
 });
 
 describe("sweepExpiredDeliverables", () => {
-	it("removes a deliverable past the 30-day TTL, bytes included", async () => {
+	it("removes a deliverable past the default period, bytes included", async () => {
 		const conversationId = newConversationId();
 		const stored = await storeDeliverable({
 			conversationId,
@@ -419,7 +419,7 @@ describe("sweepExpiredDeliverables", () => {
 		if (!stored.ok) return;
 		await collections.codeExecutionOutputs.updateOne(
 			{ conversationId, sha256: stored.ref.sha256 },
-			{ $set: { createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) } }
+			{ $set: { createdAt: new Date(Date.now() - 91 * 24 * 60 * 60 * 1000) } }
 		);
 
 		await sweepExpiredDeliverables();
@@ -456,7 +456,9 @@ describe("sweepExpiredDeliverables", () => {
 		if (!stored.ok) return;
 		await collections.codeExecutionOutputs.updateOne(
 			{ conversationId, sha256: stored.ref.sha256 },
-			{ $set: { createdAt: new Date(), latestAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) } }
+			{
+				$set: { createdAt: new Date(), latestAt: new Date(Date.now() - 100 * 24 * 60 * 60 * 1000) },
+			}
 		);
 
 		await sweepExpiredDeliverables();
@@ -500,10 +502,19 @@ describe("retention is configurable", () => {
 		return { conversationId, sha256: stored.ref.sha256 };
 	}
 
+	it("keeps files for 90 days by default, and a file of 89 days is still there", async () => {
+		expect(DEFAULT_RETENTION_DAYS).toBe(90);
+		const old = await storeAged("old.txt", 91);
+		const fresh = await storeAged("recent.txt", 89);
+		await sweepExpiredDeliverables();
+		expect(await downloadDeliverable(old.conversationId, old.sha256)).toBeUndefined();
+		expect(await downloadDeliverable(fresh.conversationId, fresh.sha256)).toBeDefined();
+	});
+
 	it("reads the setting, and an unreadable value as the default", () => {
 		expect(parseRetentionDays(undefined)).toBe(DEFAULT_RETENTION_DAYS);
 		expect(parseRetentionDays("")).toBe(DEFAULT_RETENTION_DAYS);
-		expect(parseRetentionDays("90")).toBe(90);
+		expect(parseRetentionDays("30")).toBe(30);
 		expect(parseRetentionDays("0")).toBe(0);
 		expect(parseRetentionDays("-3")).toBe(DEFAULT_RETENTION_DAYS);
 		expect(parseRetentionDays("7.5")).toBe(DEFAULT_RETENTION_DAYS);

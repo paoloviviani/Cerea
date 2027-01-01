@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Files the assistant makes are kept for 90 days by default, instead of 30** (Word, Excel and PDF files, charts and other files from a run). This applies as soon as you update, also to files that are already there; files already deleted do not come back. A period set under **Administration → Storage** or in `CHAT_FILE_RETENTION_DAYS` stays as it is. **Check your disk or object storage:** with the default, these files can take up to three times the space over the next two months. To keep the old period, enter 30 there.
+
 ## v0.109.0 — 2027-01-01
 
 Pins: Cerea `0.109.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.53.0` (unchanged), other images unchanged.
