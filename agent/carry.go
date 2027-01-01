@@ -6,6 +6,8 @@ package main
 // every session is known to be in the user's; until then it stays in use.
 
 import (
+	toml "github.com/pelletier/go-toml/v2"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -163,12 +165,41 @@ func carryGooseSessions(ctx context.Context, cmd []string, root string) error {
 				return err
 			}
 		}
+		// A session on Plan stays on it under its new id.
+		if err := renamePlanned(filepath.Join(root, planSessionsFile), done); err != nil {
+			return err
+		}
 		logf("copied %d goose sessions to your own", len(old))
 	}
 	if err := os.Rename(store, store+carriedSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return os.Remove(mark)
+}
+
+// renamePlanned gives the sessions listed as on Plan the ids of ids.
+func renamePlanned(path string, ids map[string]string) error {
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var planned []string
+	if err := json.Unmarshal(body, &planned); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	for i, id := range planned {
+		if next := ids[id]; next != "" {
+			planned[i] = next
+		}
+	}
+	out, err := json.Marshal(planned)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, out, 0o600)
 }
 
 var gooseImported = regexp.MustCompile(`(?m)^(\S+) - `)
@@ -184,25 +215,22 @@ func userVibeSessions() string {
 		return ""
 	}
 	body, _ := os.ReadFile(filepath.Join(home, "config.toml"))
-	_, table, found := strings.Cut("\n"+string(body), "\n[session_logging]")
-	if found {
-		if next := tomlTable.FindStringIndex(table); next != nil {
-			table = table[:next[0]]
+	var c struct {
+		Logging struct {
+			SaveDir string `toml:"save_dir"`
+		} `toml:"session_logging"`
+	}
+	if toml.Unmarshal(body, &c) == nil {
+		dir := c.Logging.SaveDir
+		if user, err := os.UserHomeDir(); err == nil && strings.HasPrefix(dir, "~/") {
+			dir = filepath.Join(user, dir[2:])
 		}
-		if m := vibeSaveDir.FindStringSubmatch(table); m != nil {
-			dir := m[1] + m[2]
-			if user, err := os.UserHomeDir(); err == nil && strings.HasPrefix(dir, "~/") {
-				dir = filepath.Join(user, dir[2:])
-			}
-			if filepath.IsAbs(dir) {
-				return dir
-			}
+		if filepath.IsAbs(dir) {
+			return dir
 		}
 	}
 	return filepath.Join(home, "logs", "session")
 }
-
-var vibeSaveDir = regexp.MustCompile(`(?m)^[ \t]*save_dir[ \t]*=[ \t]*(?:"([^"]+)"|'([^']+)')`)
 
 // vibeSessionStore is the store galopin's Vibe config names: the user's, unless
 // galopin's own still holds sessions ("" then, Vibe's default).

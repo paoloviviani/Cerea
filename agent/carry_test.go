@@ -88,3 +88,17 @@ func TestVibeSessionStoreInAWrittenOutTable(t *testing.T) {
 		t.Errorf("config:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// The store named on one line, as galopin and Vibe may write it, is the user's.
+func TestVibeSessionStoreInAnInlineTable(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("VIBE_HOME", "")
+	if err := os.MkdirAll(filepath.Join(user, ".vibe"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(user, ".vibe", "config.toml"), "session_logging = { enabled = true, save_dir = \"~/kept\" }\n")
+	if got := userVibeSessions(); got != filepath.Join(user, "kept") {
+		t.Errorf("store = %s", got)
+	}
+}
