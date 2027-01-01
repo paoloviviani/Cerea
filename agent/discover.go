@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,10 +21,10 @@ import (
 )
 
 // agentOrder is the order an agent is preferred in when nothing names a default.
-var agentOrder = []string{engineOpencode, engineVibe, engineGoose}
+var agentOrder = []string{engineOpencode, engineVibe, engineGoose, engineClaude}
 
 // agentCommands is the program a user's own install of each agent puts on PATH.
-var agentCommands = map[string]string{engineOpencode: "opencode", engineVibe: "vibe-acp", engineGoose: "goose"}
+var agentCommands = map[string]string{engineOpencode: "opencode", engineVibe: "vibe-acp", engineGoose: "goose", engineClaude: "claude"}
 
 // agentName is how an agent is named to the user.
 func agentName(engine string) string {
@@ -34,8 +35,12 @@ func agentName(engine string) string {
 }
 
 func testedVersion(engine string) string {
-	if engine == engineOpencode {
+	switch engine {
+	case engineOpencode:
 		return packaging.OpencodeVersion()
+	case engineClaude:
+		// the user's own program; the pin in its manifest is the adapter's
+		return packaging.ClaudeCodeVersion()
 	}
 	return enginePins[manifestEngine(engine).Pin]()
 }
@@ -57,14 +62,19 @@ func userInstall(engine string) string {
 	if p, err := exec.LookPath(name); err == nil {
 		candidates = append(candidates, p)
 	}
-	for _, d := range userBinDirs() {
+	dirs := userBinDirs()
+	if home, err := os.UserHomeDir(); err == nil && engine == engineClaude {
+		dirs = append(dirs, filepath.Join(home, ".claude", "local"))
+	}
+	for _, d := range dirs {
 		p := filepath.Join(d, name)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
 			candidates = append(candidates, p)
 		}
 	}
 	for _, p := range candidates {
-		if isAgent(engine, p) {
+		// a shim 'galopin setup claude' wrote would start galopin again
+		if !isSetupShim(p) && isAgent(engine, p) {
 			return p
 		}
 	}
@@ -80,6 +90,7 @@ var identity = map[string]struct {
 	engineOpencode: {[]string{"--help"}, "opencode"},
 	engineVibe:     {[]string{"--help"}, "mistral vibe"},
 	engineGoose:    {[]string{"acp", "--help"}, "acp agent"},
+	engineClaude:   {[]string{"--version"}, "claude code"},
 }
 
 type probed struct {
@@ -125,7 +136,7 @@ func isAgent(engine, path string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, identity[engine].args...)
-	cmd.Env = append(os.Environ(), "VIBE_HOME="+tmp, "GOOSE_PATH_ROOT="+tmp)
+	cmd.Env = append(os.Environ(), "VIBE_HOME="+tmp, "GOOSE_PATH_ROOT="+tmp, "CLAUDE_CONFIG_DIR="+tmp)
 	cmd.WaitDelay = 5 * time.Second
 	killGroupOnCancel(cmd)
 	out, err := cmd.CombinedOutput()
@@ -155,7 +166,8 @@ type agentFound struct {
 // folder: what the install line puts in ~/.opencode/bin is found as any other.
 func findAgent(engine string) (agentFound, bool) {
 	m := manifestEngine(engine)
-	if m != nil {
+	// Claude Code is always the user's own; galopin installs only what drives it.
+	if m != nil && engine != engineClaude {
 		if cmd, err := m.command(); err == nil {
 			return agentFound{engine: engine, cmd: cmd}, true
 		}
@@ -196,6 +208,9 @@ const engineAuto = "auto"
 // be run there and does not count.
 func installedEngine() string {
 	for _, engine := range agentOrder {
+		if engine == engineClaude {
+			continue // never a pairing's engine
+		}
 		f, ok := findAgent(engine)
 		if ok && !(f.own && engine != engineOpencode && inContainerForAgents()) {
 			return engine
@@ -243,6 +258,9 @@ func parseVersion(s string) (v [3]int, ok bool) {
 // not say which it is. detail is for the user, "" when there is nothing to say.
 func judgeVersion(engine, have, tested string) (ok bool, detail string) {
 	name := agentName(engine)
+	if engine == engineClaude {
+		return judgeClaudeVersion(have, tested)
+	}
 	t, _ := parseVersion(tested)
 	needed := fmt.Sprintf("version %d.%d or later is needed", t[0], t[1])
 	h, parsed := parseVersion(have)
@@ -253,6 +271,24 @@ func judgeVersion(engine, have, tested string) (ok bool, detail string) {
 		return false, fmt.Sprintf("%s %s is installed, and %s.", name, strings.TrimPrefix(have, "v"), needed)
 	case h[0] > t[0] || h[0] == t[0] && (h[1] > t[1] || h[2] > t[2]):
 		return true, fmt.Sprintf("%s %s is newer than the version galopin is tested with (%s).", name, strings.TrimPrefix(have, "v"), tested)
+	}
+	return true, ""
+}
+
+// judgeClaudeVersion: the adapter names the oldest Claude Code it drives, to the
+// patch, and releases come too often to hold one to major.minor.
+func judgeClaudeVersion(have, tested string) (ok bool, detail string) {
+	name := agentName(engineClaude)
+	least, _ := parseVersion(claudeCodeMinimum)
+	t, _ := parseVersion(tested)
+	h, parsed := parseVersion(have)
+	switch {
+	case !parsed:
+		return false, fmt.Sprintf("%s did not say which version it is, and version %s or later is needed.", name, claudeCodeMinimum)
+	case slices.Compare(h[:], least[:]) < 0:
+		return false, fmt.Sprintf("%s %s is installed, and version %s or later is needed.", name, have, claudeCodeMinimum)
+	case slices.Compare(h[:], t[:]) > 0:
+		return true, fmt.Sprintf("%s %s is newer than the version galopin is tested with (%s).", name, have, tested)
 	}
 	return true, ""
 }
@@ -281,6 +317,9 @@ func ownVersion(ctx context.Context, f agentFound, credsPath string) string {
 	w := strings.Fields(packaging.Plain(out))
 	if err != nil || len(w) == 0 {
 		return ""
+	}
+	if f.engine == engineClaude {
+		return w[0] // "2.1.358 (Claude Code)"
 	}
 	return w[len(w)-1]
 }

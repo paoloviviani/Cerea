@@ -76,6 +76,10 @@ func (s *agentStarter) start(ctx context.Context, f agentFound) (runningBackend,
 		run = s.configured
 	}
 	back, err := run(ctx, f)
+	var failed *setupFailure
+	if errors.As(err, &failed) {
+		return nil, version, failed.detail, err
+	}
 	if errors.Is(err, errNoModels) {
 		return nil, version, agentName(f.engine) + " could not be set up: the gateway's models could not be listed. galopin tries again.", err
 	}
@@ -116,6 +120,8 @@ func (s *agentStarter) startConfigured(ctx context.Context, f agentFound) (runni
 		}
 		opts.backendKind, opts.opencodeBin = "opencode", f.cmd[0]
 		return startBackend(ctx, &opts, s.stateDir, pol, s.live, logf)
+	case engineClaude:
+		return s.startClaude(ctx, f, protect)
 	default:
 		m := manifestEngine(f.engine)
 		if f.userSetup {
@@ -259,6 +265,11 @@ func refreshOtherAgents(ctx context.Context, creds *credentials, credsPath strin
 			_, err = refreshGooseConfig(ctx, creds, credsPath, token)
 		case engineVibe:
 			_, err = refreshVibeConfig(ctx, creds, credsPath, token)
+		case engineClaude:
+			var models []gatewayModel
+			if models, err = discoverModels(ctx, creds, token); err == nil {
+				err = writeClaudeModels(claudeHomeFor(credsPath), models)
+			}
 		}
 		if err != nil {
 			logf("warning: %s's models were not refreshed: %v", agentName(engine), err)
@@ -271,6 +282,9 @@ func refreshOtherAgents(ctx context.Context, creds *credentials, credsPath strin
 func agentConfigFor(engine, credsPath string) string {
 	if engine == engineOpencode {
 		return agentOpencodeConfigFor(credsPath)
+	}
+	if engine == engineClaude {
+		return filepath.Join(claudeHomeFor(credsPath), claudeModelsFile)
 	}
 	m := manifestEngine(engine)
 	return filepath.Join(m.homeFor(credsPath), m.Wiring.Files[len(m.Wiring.Files)-1].Path)

@@ -144,6 +144,8 @@ func (s *agentStarter) refreshModels(ctx context.Context, engine string, own, as
 		_, err = refreshGooseConfigIf(ctx, &creds, s.credsPath, s.sh.Token, asked)
 	case engineVibe:
 		_, err = refreshVibeConfigIf(ctx, &creds, s.credsPath, s.sh.Token, asked || s.pol.OwnPaired())
+	case engineClaude:
+		err = s.writeClaudeModels(ctx, asked)
 	}
 	return err
 }

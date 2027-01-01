@@ -15,6 +15,8 @@ func skillsDirFor(engine, credsPath string) string {
 		return filepath.Join(vibeHomeFor(credsPath), "skills")
 	case engineGoose:
 		return filepath.Join(gooseRootFor(credsPath), "config", "skills")
+	case engineClaude:
+		return filepath.Join(claudeHomeFor(credsPath), "skills")
 	}
 	return ""
 }

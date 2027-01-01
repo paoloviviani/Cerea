@@ -54,5 +54,5 @@
 		"safe": "default",
 		"hidden": ["acceptEdits", "bypassPermissions", "dontAsk", "auto"]
 	},
-	"flags": { "compact_command": "/compact", "efforts": true, "effort_default": "default" }
+	"flags": { "compact_command": "/compact", "efforts": true, "effort_default": "default", "hidden_commands": ["login", "logout"] }
 }

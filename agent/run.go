@@ -414,7 +414,10 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		}
 		starter := &agentStarter{opts: *opts, creds: *creds, credsPath: credsPath, stateDir: stateDir, pol: pol, live: live, sh: sh, paired: paired}
 		agents.start, agents.models = starter.start, starter.refreshModels
-		if back = agents.boot(agentCtx); back == nil {
+		// An agent that has to be downloaded first does not hold the computer
+		// offline: it is started once the link is up.
+		agents.later = func(engine string) bool { return engine == engineClaude && claudeNeedsInstall(agentCtx) }
+		if back = agents.bootNow(agentCtx); back == nil {
 			// Connectors and the browser are served meanwhile, and the agents
 			// looked for, so one installed later is picked up as it stands.
 			waiting := *opts
@@ -652,7 +655,7 @@ type runningBackend interface {
 // credentials (--creds) and the opencode.json enroll wrote (--output). Those two are
 // listed as files, so what lies beside them stays open.
 func machineProtected(home, stateDir, credsPath, issuedConfig string, extra ...string) decide.Protected {
-	own := []string{gooseRootFor(credsPath), vibeHomeFor(credsPath), credsPath, issuedConfig, agentOpencodeConfigFor(credsPath)}
+	own := []string{gooseRootFor(credsPath), vibeHomeFor(credsPath), claudeHomeFor(credsPath), credsPath, issuedConfig, agentOpencodeConfigFor(credsPath)}
 	return decide.NewProtected(home, stateDir, append(own, extra...)...)
 }
 
