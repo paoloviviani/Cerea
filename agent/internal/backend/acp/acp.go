@@ -44,6 +44,9 @@ type Config struct {
 	// means inherit os.Environ(), matching internal/backend/opencode's
 	// Config.Env).
 	Env []string
+	// Dir is the folder the agent starts in, "" for galopin's own. An agent reads
+	// that folder's plugins and hooks, which are not its sessions' business.
+	Dir string
 	// StartupTimeout bounds Start's wait for the initialize handshake to
 	// complete (default 30s).
 	StartupTimeout time.Duration
@@ -429,6 +432,7 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 // blocks until the connection ends (stdout closes) or the process exits.
 func (b *Backend) runOnce(ctx context.Context) error {
 	cmd := exec.Command(b.cfg.Command[0], b.cfg.Command[1:]...)
+	cmd.Dir = b.cfg.Dir
 	env := b.cfg.Env
 	if env == nil {
 		env = os.Environ()

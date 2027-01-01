@@ -71,6 +71,11 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 	if w := m.overrideWarning(); w != "" {
 		logf("%s", w)
 	}
+	// absolute: the agent starts in another folder than galopin
+	credsPath, err := filepath.Abs(credsPath)
+	if err != nil {
+		return nil, err
+	}
 	cfg := backendacp.Config{
 		Command:         cmd,
 		StartupTimeout:  90 * time.Second,
@@ -101,6 +106,7 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 			return nil, fmt.Errorf("galopin's %s config is missing under %s: re-run 'galopin enroll --engine %s'", m.DisplayName, home, m.ID)
 		}
 		cfg.Env = m.environ(home, os.Environ())
+		cfg.Dir = home
 		cfg.PlanPath = filepath.Join(home, planSessionsFile)
 		if err := m.prepare(&cfg, home, pol, protect, logf); err != nil {
 			return nil, err
@@ -115,6 +121,7 @@ func startEngineBackend(ctx context.Context, m *engineManifest, cmd []string, cr
 		}
 		// No home of its own here: kept in galopin's state directory, one file per engine.
 		cfg.PlanPath = filepath.Join(filepath.Dir(credsPath), m.ID+"-"+planSessionsFile)
+		cfg.Dir = filepath.Dir(credsPath)
 	}
 	acpBackend := backendacp.New(cfg)
 	if err := acpBackend.Start(ctx); err != nil {
@@ -135,6 +142,11 @@ func startUserEngine(ctx context.Context, m *engineManifest, cmd []string, creds
 	}
 	cfg := m.userConfig(cmd, pol, protect, logf)
 	cfg.Env = os.Environ()
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Dir = userHome
 	hideUsersTools(m.ID, &cfg, filepath.Dir(credsPath))
 	// galopin's own record, kept where Cerea's setup keeps it, so that a session
 	// put on Plan there is not forgotten here.
