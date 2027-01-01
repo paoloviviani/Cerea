@@ -111,7 +111,9 @@ func newRPCConn(w io.Writer, onRequest func(id json.RawMessage, method string, p
 func (c *rpcConn) readLoop(r io.Reader) {
 	defer close(c.done)
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 16<<20)
+	// An answer is one line, and goose exports a whole session in one. A longer
+	// line would end the connection.
+	scanner.Buffer(make([]byte, 64*1024), 256<<20)
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
