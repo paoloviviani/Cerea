@@ -37,6 +37,7 @@
  * `Project.memoryBaseId`, which is what makes acting as the base's owner safe.
  */
 
+import { countListedChats, isListedChat, NOT_SUB_CHAT } from "#lib/server/subChats/listed.ts";
 import { INDEX_SENTENCES } from "#lib/server/knowledge/indexSentences.ts";
 import {
 	hasOwnerKey,
@@ -274,11 +275,8 @@ export async function projectView(access: ProjectAccess, viewerId: OwnerKey): Pr
 	// Chats are listed per author: the viewer's own are counted, the rest only
 	// as a number (never titles or ids).
 	const [conversationCount, totalCount] = await Promise.all([
-		collections.conversations.countDocuments({
-			projectId: project._id,
-			userId: await ownerFilterValue(viewerId),
-		}),
-		collections.conversations.countDocuments({ projectId: project._id }),
+		countListedChats({ projectId: project._id, userId: await ownerFilterValue(viewerId) }),
+		countListedChats({ projectId: project._id }),
 	]);
 	return {
 		id: project._id.toString(),
@@ -723,11 +721,12 @@ export async function searchPastChats(options: {
 	const spaceId = project.memoryBaseId;
 	if (!spaceId || !ObjectId.isValid(spaceId)) return [];
 	const own = { projectId: project._id, userId: await ownerFilterValue(caller.userId) };
-	// Ids alone, which an index holds: a chat is read, messages and all, only when it is a hit.
-	const chats = await collections.conversations
-		.find(own, { projection: { _id: 1 } })
-		.map((row) => row._id)
+	// Ids and parents alone, which an index holds: a chat is read, messages and all, only when it
+	// is a hit.
+	const rowsOwned = await collections.conversations
+		.find(own, { projection: { _id: 1, parentConversationId: 1 } })
 		.toArray();
+	const chats = rowsOwned.filter(isListedChat).map((row) => row._id);
 	const searched = chats.filter((id) => !excludeConversationId?.equals(id));
 	if (searched.length === 0) return [];
 	const bySourceRef = new Map(searched.map((id) => [conversationSourceRef(id), id]));
@@ -744,7 +743,7 @@ export async function searchPastChats(options: {
 	});
 	// Read after the search, so a chat deleted or moved out meanwhile is dropped.
 	const rows = await collections.conversations
-		.find({ ...own, _id: { $in: found.map(({ id }) => id) } })
+		.find({ ...own, ...NOT_SUB_CHAT, _id: { $in: found.map(({ id }) => id) } })
 		.project<Pick<Conversation, "_id"> & { title?: string; updatedAt?: Date }>({
 			title: 1,
 			updatedAt: 1,
@@ -930,6 +929,7 @@ async function readTranscript(conversationId: Conversation["_id"], projectId: Pr
 		{
 			projection: {
 				projectId: 1,
+				parentConversationId: 1,
 				title: 1,
 				"messages.id": 1,
 				"messages.from": 1,
@@ -938,7 +938,8 @@ async function readTranscript(conversationId: Conversation["_id"], projectId: Pr
 		}
 	);
 	if (!row) return "gone";
-	if (!row.projectId?.equals(projectId)) return "moved";
+	// A sub-chat is never indexed: as for a chat that is not in the project.
+	if (!row.projectId?.equals(projectId) || !isListedChat(row)) return "moved";
 	const running = new Set(runs.map((run) => run.messageId));
 	const lines = row.messages
 		.filter(
@@ -998,6 +999,8 @@ export async function indexConversation(options: {
 	/** The turn's locals: whose memory base this is, for ownership and reach. */
 	locals: App.Locals | undefined;
 }): Promise<void> {
+	// Sub-chats are never indexed, and make no memory base (`readTranscript` looks again).
+	if (!isListedChat(options.conversation)) return;
 	const { project, conversation, token, locals } = options;
 	// No pipeline, no memory: with the deployment switch off there is no store
 	// to write to, and answering the turn never depended on this anyway.
