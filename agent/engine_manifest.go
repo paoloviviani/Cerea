@@ -124,6 +124,8 @@ type engineManifest struct {
 var enginePins = map[string]func() string{
 	"goose": packaging.GooseVersion,
 	"vibe":  packaging.VibeVersion,
+	// the adapter; the Claude Code it drives is the user's own
+	"claude-agent-acp": packaging.ClaudeAdapterVersion,
 }
 
 // knownExtensions and knownModelSources are the code a manifest may name.

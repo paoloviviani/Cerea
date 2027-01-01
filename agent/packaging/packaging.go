@@ -58,3 +58,36 @@ var vibeRequirements []byte
 
 // VibeRequirements is the hash-pinned lock Mistral Vibe is installed from.
 func VibeRequirements() []byte { return vibeRequirements }
+
+//go:embed claude-adapter-version
+var claudeAdapterVersion string
+
+// ClaudeAdapterVersion is the claude-agent-acp release galopin installs to drive
+// Claude Code. Written with the files beside it only by bump-claude.sh.
+func ClaudeAdapterVersion() string { return strings.TrimSpace(claudeAdapterVersion) }
+
+//go:embed claude-code-version
+var claudeCodeVersion string
+
+// ClaudeCodeVersion is the Claude Code release galopin is tested with. galopin
+// never installs it.
+func ClaudeCodeVersion() string { return strings.TrimSpace(claudeCodeVersion) }
+
+//go:embed claude-adapter-lock.json
+var claudeAdapterLock []byte
+
+// ClaudeAdapterLock names every package of the adapter with its sha512.
+func ClaudeAdapterLock() []byte { return claudeAdapterLock }
+
+//go:embed claude-node-version
+var claudeNodeVersion string
+
+// ClaudeNodeVersion is the Node galopin downloads where the computer has none
+// the adapter runs on.
+func ClaudeNodeVersion() string { return strings.TrimSpace(claudeNodeVersion) }
+
+//go:embed claude-node-sha256
+var claudeNodeSums string
+
+// ClaudeNodeSHA256 is "<sha256>  <archive name>" per line, from nodejs.org.
+func ClaudeNodeSHA256() string { return claudeNodeSums }
