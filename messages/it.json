@@ -5453,7 +5453,7 @@
 	"code.agents.remove": "Rimuovi",
 	"code.agents.remove_message": "Le sessioni già avviate con questo profilo non cambiano.",
 	"code.agents.remove_title": "Rimuovi questo profilo",
-	"code.agents.set_up_by_cerea": "Configurato da Cerea, chiede come scegli in ogni sessione",
+	"code.agents.rules": "Usa le impostazioni di Cerea, chiede come scegli in ogni sessione",
 	"code.agents.skill": "Skill di delega",
 	"code.agents.starting": "In avvio",
 	"code.agents.title": "Agenti e profili"

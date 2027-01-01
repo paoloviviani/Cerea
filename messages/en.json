@@ -5386,7 +5386,7 @@
 	"code.agents.remove": "Remove",
 	"code.agents.remove_message": "Sessions already started with it are not changed.",
 	"code.agents.remove_title": "Remove this profile",
-	"code.agents.set_up_by_cerea": "Set up by Cerea, asks as you choose in each session",
+	"code.agents.rules": "Uses Cerea's settings, asks as you choose in each session",
 	"code.agents.skill": "Delegation skill",
 	"code.agents.starting": "Starting",
 	"code.agents.title": "Agents and profiles"
