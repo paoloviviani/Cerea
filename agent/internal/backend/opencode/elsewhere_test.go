@@ -170,3 +170,44 @@ func TestChangedLooksBehindTheNewestAnswer(t *testing.T) {
 		t.Errorf("looked before: changed, or %d pages read, want 1", pages)
 	}
 }
+
+// An answer that had no end at one look is found ended at a later one, behind
+// more answers than the first page holds.
+func TestChangedFindsALateEnd(t *testing.T) {
+	ended := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/session/ses_1/message" {
+			http.NotFound(w, r)
+			return
+		}
+		at := func(age time.Duration) int64 { return time.Now().Add(-age).UnixMilli() }
+		var data []map[string]any
+		next := ""
+		if r.URL.Query().Get("cursor") == "" {
+			for i := range 10 {
+				data = append(data, map[string]any{"id": fmt.Sprintf("ours_%d", i), "type": "assistant", "time": map[string]any{"created": at(11 * time.Minute), "completed": at(11 * time.Minute)}})
+			}
+			next = "2"
+		} else {
+			tm := map[string]any{"created": at(12 * time.Minute)}
+			if ended {
+				tm["completed"] = at(0)
+			}
+			data = append(data, map[string]any{"id": "theirs", "type": "assistant", "time": tm})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "cursor": map[string]any{"next": next}})
+	}))
+	defer srv.Close()
+	b := fakeServerBackend(t, srv)
+	b.made = time.Now().Add(-time.Hour)
+	changed := func() bool {
+		return b.Changed(context.Background(), "/w", "ses_1", func(id string, done bool) bool { return id != "theirs" || !done })
+	}
+	if changed() {
+		t.Error("not ended, not being written: read again")
+	}
+	ended = true
+	if !changed() {
+		t.Error("its end is not found")
+	}
+}

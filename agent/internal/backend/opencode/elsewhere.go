@@ -13,6 +13,9 @@ import (
 // whose server died leaves its session busy for good.
 const elsewhereRecent = 10 * time.Minute
 
+// unendedKept bounds how long an answer with no end is looked at again for one.
+const unendedKept = 24 * time.Hour
+
 // OpenElsewhere implements backend.ElsewhereChecker: the database says a turn is
 // running in the session (busy after idle, written to lately), this server is not
 // the one running it and it is not one of ours that a restart cut short.
@@ -53,6 +56,7 @@ func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, h
 		return false // the newest stored answers are the ones rolled back
 	}
 	now := time.Now()
+	looked := now
 	b.mu.Lock()
 	since, ok := b.checked[sessionID]
 	b.mu.Unlock()
@@ -61,7 +65,7 @@ func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, h
 	}
 	since = since.Add(-elsewhereRecent)
 	unended, cursor := false, ""
-	for limit := 10; ; limit = messagePageLimit {
+	for page, limit := 0, 10; page < 1000; page, limit = page+1, messagePageLimit {
 		msgs, next, err := b.messagesPage(ctx, sessionID, "desc", cursor, limit)
 		if err != nil {
 			return false
@@ -76,7 +80,12 @@ func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, h
 			if !held(msg.ID, msg.CompletedAt != nil) {
 				return true
 			}
-			unended = unended || msg.CompletedAt == nil
+			if msg.CompletedAt == nil {
+				unended = true
+				if msg.CreatedAt.Before(looked) && now.Sub(msg.CreatedAt) < unendedKept {
+					looked = msg.CreatedAt // the next look reaches it, for its end
+				}
+			}
 		}
 		if older || next == "" || len(msgs) == 0 {
 			break
@@ -92,7 +101,7 @@ func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, h
 	if b.checked == nil {
 		b.checked = map[string]time.Time{}
 	}
-	b.checked[sessionID] = now
+	b.checked[sessionID] = looked
 	b.mu.Unlock()
 	return false
 }
