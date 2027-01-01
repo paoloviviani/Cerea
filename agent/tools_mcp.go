@@ -4,8 +4,10 @@ package main
 // `galopin tools-mcp`, an MCP server on stdin and stdout. The entry holds no
 // secret: this process reads the endpoint's from galopin's state, asks who
 // answers the port first, and forwards, as `galopin launch` does
-// (launch_connectors.go). With galopin stopped it still offers show_user and
-// this computer's connectors. Inside a session galopin started it offers
+// (launch_connectors.go). This computer's connectors come from it too, so that
+// mcp.json's variables hold what they hold for the service. With galopin stopped
+// it still offers show_user and runs those connectors itself, with the
+// environment the agent gave it. Inside a session galopin started it offers
 // nothing: that session has its own tools, under Plan, Ask and Allow.
 
 import (
@@ -78,7 +80,7 @@ func runToolsMCP(args []string) error {
 	if inGalopinSession() {
 		return localmcp.ServeStdio(ctx, &noTools{}, agentVersion)
 	}
-	src := &launchSource{local: &localAgentSource{showUser: true}}
+	src := &launchSource{local: &localAgentSource{showUser: true}, whole: true}
 	if cfg, ok := readLocalAgentsConfig(*stateDir); ok {
 		src.upstream = &upstreamEndpoint{url: cfg.URL(), secret: cfg.Secret}
 		if cfg.LocalConnectors && !cfg.LocalConnectorsOff {

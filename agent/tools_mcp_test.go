@@ -122,3 +122,36 @@ func TestTheToolsCommand(t *testing.T) {
 		t.Error("the same behind no agent offers nothing")
 	}
 }
+
+// With galopin running, this computer's connectors are the ones it runs, with
+// the service's environment; stopped, the command runs them itself.
+func TestTheToolsCommandTakesConnectorsFromTheRunningGalopin(t *testing.T) {
+	srv := httptest.NewServer(localmcp.Handler("s3cret", ownSource{}, "t"))
+	src := &launchSource{local: &localAgentSource{showUser: true}, whole: true,
+		upstream: &upstreamEndpoint{url: srv.URL + localmcp.Path, secret: "s3cret"}}
+	ctx := context.Background()
+	var names []string
+	for _, tool := range src.Tools(ctx) {
+		names = append(names, tool.Name)
+	}
+	if !slices.Equal(names, []string{showUserTool, "disk-read"}) {
+		t.Fatalf("running: %v", names)
+	}
+	if got, err := src.Call(ctx, "disk-read", nil); err != nil || got != "from the service" {
+		t.Fatalf("call = %q, %v", got, err)
+	}
+	srv.Close()
+	if _, err := src.Call(ctx, "disk-read", nil); err == nil || strings.Contains(err.Error(), "Cerea") {
+		t.Errorf("stopped: %v", err)
+	}
+}
+
+// ownSource is a running galopin with one connector of the computer's.
+type ownSource struct{}
+
+func (ownSource) Tools(context.Context) []localmcp.Tool {
+	return []localmcp.Tool{{Name: showUserTool}, {Name: "disk-read"}}
+}
+func (ownSource) Call(context.Context, string, json.RawMessage) (string, error) {
+	return "from the service", nil
+}

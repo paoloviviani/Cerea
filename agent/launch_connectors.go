@@ -176,6 +176,9 @@ type launchSnapshot struct {
 type launchSource struct {
 	local    *localAgentSource
 	upstream *upstreamEndpoint // nil: no running galopin to forward to
+	// whole takes this computer's connectors from the running galopin too, which
+	// has the service's environment; local runs them only while none answers.
+	whole bool
 
 	mu      sync.Mutex
 	snap    *launchSnapshot
@@ -216,21 +219,38 @@ func (s *launchSource) current(ctx context.Context, force bool) *launchSnapshot 
 
 func (s *launchSource) build(ctx context.Context) *launchSnapshot {
 	snap := &launchSnapshot{routes: map[string]string{}, at: time.Now()}
+	if s.whole && s.upstream != nil {
+		snap.tools = (&localAgentSource{showUser: s.local.showUser}).Tools(ctx)
+		snap.localN = len(snap.tools)
+		if s.forward(ctx, snap) {
+			return snap
+		}
+		snap = &launchSnapshot{routes: map[string]string{}, at: snap.at}
+	}
 	snap.tools = s.local.Tools(ctx)
 	snap.localN = len(snap.tools)
+	if s.upstream != nil {
+		s.forward(ctx, snap)
+	}
+	return snap
+}
+
+// forward adds the running galopin's tools to snap: Cerea's, and with whole this
+// computer's too. False when it did not answer.
+func (s *launchSource) forward(ctx context.Context, snap *launchSnapshot) bool {
 	taken := map[string]bool{}
 	for _, t := range snap.tools {
 		taken[t.Name] = true
 	}
 	if s.upstream == nil {
-		return snap
+		return false
 	}
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	sess, err := s.upstream.connect(lctx)
 	if err != nil {
 		snap.upErr = err
-		return snap
+		return false
 	}
 	defer sess.Close()
 	for t, lerr := range sess.Tools(lctx, nil) {
@@ -238,7 +258,7 @@ func (s *launchSource) build(ctx context.Context) *launchSnapshot {
 			snap.upErr = lerr
 			break
 		}
-		if t.Meta[localmcp.SourceMetaKey] != localmcp.SourceCerea {
+		if t.Meta[localmcp.SourceMetaKey] != localmcp.SourceCerea && (!s.whole || t.Name == showUserTool) {
 			continue
 		}
 		name := t.Name
@@ -251,7 +271,7 @@ func (s *launchSource) build(ctx context.Context) *launchSnapshot {
 		snap.tools = append(snap.tools, localmcp.Tool{Name: name, Description: t.Description, Schema: schema, Meta: map[string]any(t.Meta)})
 		snap.cerea++
 	}
-	return snap
+	return snap.upErr == nil
 }
 
 func (s *launchSource) Tools(ctx context.Context) []localmcp.Tool {
@@ -272,6 +292,12 @@ func (s *launchSource) Call(ctx context.Context, name string, args json.RawMessa
 		return s.local.Call(ctx, name, args)
 	}
 	sess, err := s.upstream.connect(ctx)
+	if err != nil && s.whole {
+		// It stopped since the listing: this computer's own run here now.
+		if _, still := s.current(ctx, true).routes[name]; !still {
+			return s.local.Call(ctx, name, args)
+		}
+	}
 	if err != nil {
 		return "", errors.New("the Cerea connectors are unavailable: galopin run (or the service) is not answering")
 	}

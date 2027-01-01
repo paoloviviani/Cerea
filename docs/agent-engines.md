@@ -80,7 +80,8 @@ once; the old copy is kept, renamed with `.carried`.
 Cerea says so before it sends. For opencode and goose you can continue anyway;
 goose can then lose one of the two answers. Vibe locks an open session: close it
 in the terminal first. Cerea lets go of a Vibe session a minute after its last
-use.
+use; on your own Vibe settings it keeps one that ran a shell command or a
+subagent, since closing it would end a command still running.
 
 What you did in the terminal shows in Cerea when you next open the session or send
 in it.
@@ -90,7 +91,9 @@ in it.
 **Add Cerea's tools**, in an agent's **⋯** menu, adds one entry, `cerea`, to the
 agent's own settings: a galopin command the agent starts, so no secret is written
 there. Started in a terminal, the agent then has the computer's connectors, and
-your Cerea connectors while `galopin run` or the service runs. In a session
+your Cerea connectors while `galopin run` or the service runs. While it runs, the
+computer's connectors run there too; with it stopped they run in the agent, where
+a variable `mcp.json` names (`${VAR}`) must be set in the terminal. In a session
 started from Cerea the entry gives no tools, so none appears twice.
 The agent calls them under its own rules, not Plan, Ask or Allow. A file it wants
 to show you, it names by its path. **Remove Cerea's tools** takes the entry out.
