@@ -44,23 +44,56 @@ var (
 )
 
 // Changed implements backend.ChangeChecker: another server of the shared
-// database writes no event here, so the newest answer it holds is looked for.
+// database writes no event here, so the answers it holds are looked for. Not only
+// the newest: a turn elsewhere can start and end during a longer one of ours. The
+// look goes back to shortly before the last one that found nothing missing, or
+// before this backend was made, as what is held was read from the store since.
 func (b *Backend) Changed(ctx context.Context, workspaceDir, sessionID string, held func(string, bool) bool) bool {
 	if b.revertPoint(ctx, sessionID) != "" {
 		return false // the newest stored answers are the ones rolled back
 	}
-	msgs, _, err := b.messagesPage(ctx, sessionID, "desc", "", 10)
-	if err != nil {
-		return false
+	now := time.Now()
+	b.mu.Lock()
+	since, ok := b.checked[sessionID]
+	b.mu.Unlock()
+	if !ok {
+		since = b.made
 	}
-	for _, m := range asMaps(msgs) {
-		if getStr(m, "type") == "assistant" {
-			done := messageFromMap(m).CompletedAt != nil
-			// One that never ended is read again only while it is being written:
-			// cut short, it would be read again for ever.
-			return !held(getStr(m, "id"), done) || !done && b.OpenElsewhere(ctx, workspaceDir, sessionID)
+	since = since.Add(-elsewhereRecent)
+	unended, cursor := false, ""
+	for limit := 10; ; limit = messagePageLimit {
+		msgs, next, err := b.messagesPage(ctx, sessionID, "desc", cursor, limit)
+		if err != nil {
+			return false
 		}
+		older := false
+		for _, m := range asMaps(msgs) {
+			msg := messageFromMap(m)
+			older = older || getFloat(getMap(m, "time"), "created") > 0 && msg.CreatedAt.Before(since)
+			if getStr(m, "type") != "assistant" {
+				continue
+			}
+			if !held(msg.ID, msg.CompletedAt != nil) {
+				return true
+			}
+			unended = unended || msg.CompletedAt == nil
+		}
+		if older || next == "" || len(msgs) == 0 {
+			break
+		}
+		cursor = next
 	}
+	// One that never ended is read again only while it is being written: cut
+	// short, it would be read again for ever.
+	if unended && b.OpenElsewhere(ctx, workspaceDir, sessionID) {
+		return true
+	}
+	b.mu.Lock()
+	if b.checked == nil {
+		b.checked = map[string]time.Time{}
+	}
+	b.checked[sessionID] = now
+	b.mu.Unlock()
 	return false
 }
 
