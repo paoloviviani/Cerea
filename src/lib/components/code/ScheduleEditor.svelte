@@ -169,8 +169,7 @@
 	// alone is Auto (ADR 0109).
 	type Step = "deny" | "ask" | "auto" | "allow" | "session";
 	const storedStep: Step =
-		stored.step ??
-		(stored.permissionMode === "allow" ? "auto" : (stored.permissionMode ?? "ask"));
+		stored.step ?? (stored.permissionMode === "allow" ? "auto" : (stored.permissionMode ?? "ask"));
 	// A stored Plan mode is the Plan step, whatever step was stored beside it.
 	let stepState = $state<Step>(stored.modeId === "plan" ? "deny" : storedStep);
 	// What the user chose here, as opposed to what was filled in for them.
@@ -246,8 +245,7 @@
 	/** The step shown and saved. A new schedule follows where it runs until a step is clicked; a new
 	 * session each run has no step of its own, so that choice falls back to the user's default. */
 	const shownStep = $derived.by<Step>(() => {
-		const step =
-			!editing && !stepClicked ? (existingChosen ? "session" : defaultStep) : stepState;
+		const step = !editing && !stepClicked ? (existingChosen ? "session" : defaultStep) : stepState;
 		return step === "session" && !existingChosen ? defaultStep : step;
 	});
 	/** The permission steps: Plan is left out for an agent that cannot be held to it, unless it
