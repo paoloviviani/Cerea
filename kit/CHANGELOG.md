@@ -7,6 +7,11 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Refresh models.** An agent's menu on the **Computers** page reads its model list again, without restarting galopin. Opening a session's model menu also does, when the list is over a minute old. Running turns go on. Update galopin.
+- **`galopin service restart`** restarts the installed service on Linux and macOS, in place of `systemctl --user restart galopin`.
+- **opencode: a turn from the terminal that starts and ends during a longer one in Cerea** now shows in Cerea without restarting galopin.
+- **API:** `GET /api/v3/agents/engines/models` takes `refresh=true`, and a computer's `capabilities.modelRefresh` says whether its galopin can do it (revision 11).
+
 ## v0.109.0 — 2027-01-01
 
 Pins: Cerea `0.109.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.53.0` (unchanged), other images unchanged.
