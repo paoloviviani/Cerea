@@ -32,7 +32,11 @@ engine's own mode, and it stays on Plan after galopin restarts (other steps go b
 With opencode on your own settings, a session on opencode's plan agent is on Plan whatever
 step is chosen beside it: your own rules could otherwise let it change things.
 On Cerea's settings, Claude Code entering plan mode by itself puts the session on Plan too;
-approving its request to leave brings your step back.
+approving its request to leave brings your step back. An Auto step comes back asking for each
+kind of action, until your next message brings your current choices. If galopin restarts
+while Claude Code is in plan mode, the session stays on Plan until you choose another step, and
+the request to leave is refused. In a session another session started, Claude Code cannot enter
+plan mode by itself.
 
 New sessions start on **Ask**. To start on another step, set **Begin in** under
 **Resources → New coding sessions**.
@@ -90,6 +94,9 @@ you a file and starting a subagent need no approval: the subagent's own actions 
 
 - **galopin's own state and configuration** (its settings, credentials, connector file and the engine
   configuration it owns, including your own opencode, goose and Vibe folders) are refused in every step.
+  So are your Claude Code sign-in files (`~/.claude.json`, and `.credentials.json` and `sessions` in
+  `~/.claude` or `CLAUDE_CONFIG_DIR`), for reading and writing, and changes to the `settings*.json`
+  files in those folders.
   One exception: a Mistral Vibe session can read the files in the `skills` folder of your own Vibe
   folder (`~/.vibe/skills`, or `skills` in your `VIBE_HOME`), like any other file outside the
   project. Files only: listing or searching those folders, changing them, running a command that
@@ -441,6 +448,11 @@ Start a new session.
   one sent.
 - **Commands that write `.git` or CI files.** The card above is for the editing tools. A command that
   your approval model or you allow can write them.
+- **A search through files.** On Plan, Claude Code can search the project's files, and a search that
+  names no file, or a broad `glob` such as `*`, returns matching lines of `.env` files too. A search
+  naming a `.env` file, by path or `glob`, is refused like reading it.
+- **A session nobody watches.** A scheduled run, or a session a chat started, in which Claude Code
+  enters plan mode waits on the request to leave until someone answers it.
 - **Timing.** The check happens before the command runs; a link swapped in between is not seen.
 - **Tools that ask nothing.** An ACP agent asks only as far as its own settings go. With opencode,
   tools added by plugins and connectors follow your step too, but a plugin's own code runs as you and

@@ -434,7 +434,7 @@ are shared with your terminal.
   are not offered. In its plan mode, galopin also refuses every change.
 - The same holds when Claude Code enters plan mode by itself: your step comes back
   when you approve leaving it. A session you put on Plan stays there until you
-  change it. Claude Code has its search tools, so it can search on Plan, where
+  change it (as after a restart of galopin while it was planning). Claude Code has its search tools, so it can search on Plan, where
   galopin refuses shell commands.
 - A project's `CLAUDE.md`, agents, skills, commands and `.mcp.json` servers are
   loaded. The servers **start with the session, without asking**, and each use of
@@ -447,7 +447,8 @@ are shared with your terminal.
   from galopin's environment. The files are read when a session starts or is
   opened again: a name added to them while it runs can still take effect.
 - Where a project's setup is off, or one of those settings files cannot be read,
-  none of the project's settings, agents, skills or `CLAUDE.md` load.
+  none of the project's settings, agents, skills or `CLAUDE.md` load. This counts a settings file
+  in a folder further up too; only galopin's log says so.
 - A project cannot choose the model or the address requests go to. Subagents and
   Claude Code's background calls run on the first of your gateway's models,
   whatever model the session is on.
