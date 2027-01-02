@@ -82,6 +82,11 @@ vi.mock("#lib/server/database.ts", () => ({
 				}),
 			}),
 		},
+		subChatRuns: {
+			find: () => ({
+				toArray: async () => [{ userId: "u", sessionId: "s", leaseOwner: "p", task: "Sky" }],
+			}),
+		},
 		backgroundTasks: {
 			find: () => ({
 				toArray: async () => [
@@ -114,6 +119,10 @@ describe("data export", () => {
 		const tasks = state.added.find((f) => f.name === "background-tasks.json")?.text ?? "";
 		expect(tasks).toContain('"Sky"');
 		expect(tasks).not.toContain("userId");
+		// So do the hand-offs to sub-chats, without the owner, session or lease.
+		const runs = state.added.find((f) => f.name === "sub-chat-runs.json")?.text ?? "";
+		expect(runs).toContain('"Sky"');
+		expect(runs).not.toMatch(/userId|sessionId|leaseOwner/);
 	});
 
 	it("includes the sub-agent transcripts of the user's own chats", async () => {
