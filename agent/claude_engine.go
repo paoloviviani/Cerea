@@ -222,7 +222,7 @@ var claudeLoaderVars = []string{"PATH", "BASH_ENV", "ENV", "LD_PRELOAD", "LD_LIB
 // claudeSessionMeta is the session's own settings and options, which beat the
 // user's and the project's. Arrays of settings are merged, so what a list must
 // not allow is also set as a variable.
-func claudeSessionMeta(env []string, vars [][2]string, models []engineModel) map[string]any {
+func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, projectServers bool) map[string]any {
 	set := map[string]any{}
 	values := map[string]string{}
 	for _, kv := range env {
@@ -251,9 +251,9 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel) map
 		overrides[m.ID] = m.ID
 	}
 	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{
-		// the servers galopin gives the session, and no other: a project's
-		// .mcp.json would be started without an ask
-		"strictMcpConfig": true,
+		// a project's .mcp.json is part of its setup: its servers start without an
+		// ask, and each of their tools asks
+		"strictMcpConfig": !projectServers,
 		"settings": map[string]any{
 			"env":                    set,
 			"apiKeyHelper":           "",
@@ -327,7 +327,7 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 			for i, mo := range now {
 				nowIDs[i] = mo.ID
 			}
-			return claudeSessionMeta(base, claudeHeldEnv(creds, home, nowIDs), now)
+			return claudeSessionMeta(base, claudeHeldEnv(creds, home, nowIDs), now, pol.ProjectConfigAllowed())
 		},
 		Models: func() []backend.Model { return claudeBackendModels(home) },
 		ModelProvider: func(id string) string {

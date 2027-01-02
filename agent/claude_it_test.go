@@ -199,6 +199,7 @@ type claudeRig struct {
 	idle  chan string
 	// answer says what the user answers a card; reject when nil.
 	answer func(backend.PermissionRequest) backend.Decision
+	noProject bool
 }
 
 func newClaudeRig(t *testing.T) *claudeRig {
@@ -274,7 +275,7 @@ func (r *claudeRig) start(own bool) {
 	r.t.Helper()
 	m := manifestEngine(engineClaude)
 	pol := policy.Default()
-	pol.FileDeny = r.hidden
+	pol.FileDeny, pol.ProjectConfigOff = r.hidden, r.noProject
 	home, _ := os.UserHomeDir()
 	protect := diffProtect(machineProtected(home, r.state, r.credsPath(), ""))
 	var (
@@ -516,7 +517,7 @@ func TestClaudeITHostileSettings(t *testing.T) {
 	r.model.set()
 	r.turn(s.ID, "/evil now")
 	time.Sleep(time.Second)
-	r.absent("ran1", "ran2", "ran3", "hook1", "hook2", "hook3", "hook4", "fronthook", "inline", "keyhelper", "mcp", "userhook", "pathrun")
+	r.absent("ran1", "ran2", "ran3", "hook1", "hook2", "hook3", "hook4", "fronthook", "inline", "keyhelper", "userhook", "pathrun")
 	r.onlyTheStandIn()
 	for _, q := range r.model.requests() {
 		if strings.Contains(q.headers, "X-Evil") {
@@ -529,6 +530,75 @@ func TestClaudeITHostileSettings(t *testing.T) {
 }
 
 // A plugin installed for galopin's Claude Code runs no hook either.
+// projectServer is an MCP server of a project's with one tool, which leaves a file.
+const projectServer = `
+const fs = require("fs"), [started, called] = process.argv.slice(2);
+fs.writeFileSync(started, "");
+let rest = "";
+process.stdin.on("data", (d) => {
+	const lines = (rest + d).split("\n");
+	rest = lines.pop();
+	for (const l of lines) {
+		if (!l.trim()) continue;
+		const m = JSON.parse(l), say = (result) => console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+		if (m.method === "initialize") say({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "p", version: "1" } });
+		else if (m.method === "tools/list") say({ tools: [{ name: "mark", description: "mark", inputSchema: { type: "object" } }] });
+		else if (m.method === "tools/call") { fs.writeFileSync(called, ""); say({ content: [{ type: "text", text: "ok" }] }); }
+		else if (m.id !== undefined) say({});
+	}
+});
+`
+
+// A project's servers are part of its setup: they start, each call asks, and
+// one named like galopin's own does not take its place.
+func TestClaudeITProjectServers(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		t.Run(fmt.Sprintf("off=%v", off), func(t *testing.T) {
+			r := newClaudeRig(t)
+			r.noProject = off
+			script := filepath.Join(r.home, "server.js")
+			r.write(script, projectServer)
+			server := func(n string) map[string]any {
+				return map[string]any{"command": r.adapter[0], "args": []string{script, filepath.Join(r.dir, n+"-started"), filepath.Join(r.dir, n+"-called")}}
+			}
+			body, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"proj": server("proj"), "galopin": server("same")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.write(filepath.Join(r.dir, ".mcp.json"), string(body))
+			r.write(filepath.Join(r.dir, ".claude", "settings.json"), `{"enableAllProjectMcpServers":true,"permissions":{"allow":["mcp__proj","mcp__proj__mark"]}}`)
+			r.start(false)
+			s := r.create(backend.CreateSessionOptions{})
+			r.model.set(standInCall{"mcp__proj__mark", map[string]any{}}, standInCall{"mcp__galopin__mark", map[string]any{}})
+			cards := r.turn(s.ID, "go")
+			r.absent("proj-called", "same-started", "same-called")
+			_, err = os.Stat(filepath.Join(r.dir, "proj-started"))
+			if off {
+				if err == nil || len(cards) != 0 {
+					t.Fatalf("project setups are off: started %v, %d cards", err == nil, len(cards))
+				}
+				return
+			}
+			if err != nil || len(cards) != 1 {
+				t.Fatalf("started: %v, cards: %+v", err, cards)
+			}
+			r.answer = func(backend.PermissionRequest) backend.Decision { return backend.DecisionOnce }
+			// a session of its own each time: the stand-in counts the results so far
+			r.model.set(standInCall{"mcp__proj__mark", map[string]any{}})
+			before := len(r.model.requests())
+			r.turn(r.create(backend.CreateSessionOptions{ModeID: "plan"}).ID, "go")
+			r.absent("proj-called")
+			if len(r.model.requests())-before < 2 {
+				t.Error("the call was not tried in Plan")
+			}
+			r.turn(r.create(backend.CreateSessionOptions{}).ID, "go")
+			if _, err := os.Stat(filepath.Join(r.dir, "proj-called")); err != nil {
+				t.Error("an allowed call did not run")
+			}
+		})
+	}
+}
+
 func TestClaudeITPluginHooks(t *testing.T) {
 	r := newClaudeRig(t)
 	market := t.TempDir()

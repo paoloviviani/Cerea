@@ -432,9 +432,10 @@ are shared with your terminal.
 - Every tool call is decided by the session's [permission step](agent-permissions.md),
   and **Always allow** stays a galopin rule. Claude Code's modes that skip asking
   are not offered. In its plan mode, galopin also refuses every change.
-- A project's `CLAUDE.md`, agents, skills and commands are read. Its **hooks do
-  not run**, its `.mcp.json` servers are not started, and shell lines inside its
-  skills and commands are not run.
+- A project's `CLAUDE.md`, agents, skills, commands and `.mcp.json` servers are
+  loaded. The servers **start with the session, without asking**, and each use of
+  their tools asks. The project's **hooks do not run**, nor do shell lines inside
+  its skills and commands.
 - A project cannot choose the model or the address requests go to. Subagents and
   Claude Code's background calls run on the first of your gateway's models,
   whatever model the session is on.
