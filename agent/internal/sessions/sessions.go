@@ -1526,35 +1526,38 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 // whatever st already has for any message/permission id live events have
 // already supplied (those are more current than a point-in-time fetch that
 // may have raced them). Seeded messages are ones this process has not seen
-// a live event for, which — since the materializer subscribes from process
-// start — means they predate this epoch; they are ordered before whatever
-// live messages are already tracked, rather than appended after (seeding
-// happens lazily, possibly well after those live messages arrived, so
-// insertion order alone would put history after activity that happened
-// later in wall-clock time). Caller holds m.mu.
+// a live event for: most predate this epoch, but another program may have
+// added some between live ones. So each goes where the transcript has it, and
+// a live message the transcript lacks stays after the live one before it.
+// Caller holds m.mu.
 func mergeSeedLocked(st *sessionState, tr backend.Transcript) {
 	if st.seeded {
 		return
 	}
-	var seededOrder []string
+	live := st.messageOrder
+	order := make([]string, 0, len(live)+len(tr.Messages))
 	for _, entry := range tr.Messages {
 		if _, exists := st.messages[entry.Message.ID]; exists {
+			if i := slices.Index(live, entry.Message.ID); i >= 0 {
+				order = append(order, live[:i+1]...)
+				live = live[i+1:]
+			}
 			continue
 		}
 		msg := entry.Message
 		st.messages[msg.ID] = &msg
-		seededOrder = append(seededOrder, msg.ID)
+		order = append(order, msg.ID)
 		parts := map[string]*backend.Part{}
-		order := make([]string, 0, len(entry.Parts))
+		partOrder := make([]string, 0, len(entry.Parts))
 		for _, p := range entry.Parts {
 			part := p
 			parts[p.ID] = &part
-			order = append(order, p.ID)
+			partOrder = append(partOrder, p.ID)
 		}
 		st.parts[msg.ID] = parts
-		st.partOrder[msg.ID] = order
+		st.partOrder[msg.ID] = partOrder
 	}
-	st.messageOrder = append(seededOrder, st.messageOrder...)
+	st.messageOrder = append(order, live...)
 	for _, perm := range tr.Permissions {
 		if _, exists := st.permissions[perm.ID]; exists {
 			continue

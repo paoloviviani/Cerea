@@ -155,7 +155,7 @@ by hand. So:
   both directions: new Cerea with old galopin, and the reverse.
 - The release note must say whether machines need the galopin update (re-run
   the install line from the pairing dialog, then
-  `systemctl --user restart galopin`).
+  `galopin service restart`).
 
 ### Bumping opencode
 

@@ -23,9 +23,9 @@ Usage:
             discovery fails or lists no chat model, the file is left alone
             and the command exits non-zero. It signs in with the stored
             refresh credential: no login, no new machine id.
-            A running 'galopin run' keeps the list it started with: restart
-            it to pick the new one up ('run' refreshes by itself at start,
-            unless --no-refresh-models).
+            A running 'galopin run' offers the new list from then on. It
+            also reads the list again by itself when Cerea asks for it,
+            unless --no-refresh-models.
 
   --creds   Credential file (default <config-dir>/galopin/credentials.json).
 `
@@ -99,7 +99,7 @@ func runModels(args []string) error {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 	}
 	if diff.Changed() {
-		fmt.Fprintln(os.Stderr, "a running 'galopin run' keeps its old list: restart it to pick this one up.")
+		fmt.Fprintln(os.Stderr, "a running 'galopin run' offers this list from now on.")
 	}
 	return nil
 }

@@ -463,6 +463,8 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "session.sync") return 20_000;
 	// Relayed coordination (ADR 0121): a list is bounded at 5 s, the rest at 20 s.
 	if (op === "coord.list") return 5_000;
+	// Read again at its source (`refresh`), which can be slow.
+	if (op === "backend.models") return 60_000;
 	// A rollback and its preview may load the session and wait for the engine.
 	if (op === "session.revert" || op === "session.revertPreview") return 60_000;
 	// machine.upgrade answers once the installer has fetched itself and detached.
@@ -761,6 +763,8 @@ const machineCapabilitiesSchema = z.object({
 	agents: z.boolean().optional(),
 	/** `agents.setSetup` and `agents.tools` work (§6). */
 	agentSetup: z.boolean().optional(),
+	/** `backend.models` takes `refresh`, and reads an old list again by itself (§6). */
+	modelRefresh: z.boolean().optional(),
 	/** A turn on a session open in a terminal is refused `open_elsewhere` (§6). */
 	openElsewhere: z.boolean().optional(),
 	/** This galopin sends `coord.*` machine calls and answers the `coord.*` requests

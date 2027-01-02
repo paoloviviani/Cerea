@@ -7,6 +7,8 @@ package opencode
 // on Plan.
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"galopin/internal/backend"
 	"galopin/internal/fsutil"
 	"galopin/internal/permrules"
 )
@@ -116,7 +119,24 @@ func userEnv(cfg Config, env []string) ([]string, error) {
 	if len(skills) > 0 {
 		content["skills"] = skills
 	}
-	if provider := offeredProvider(cfg.OfferConfig); provider != nil {
+	// The gateway's provider goes in the added config, which no project's setup
+	// overrides, except its models: those go in a file, which opencode reads again
+	// when they change. Where the user names a config file of their own it goes in the
+	// added config instead, and new models then wait for opencode's next start.
+	provider := offeredProvider(cfg.OfferConfig)
+	if path := offerFile(cfg); path != "" && !slices.ContainsFunc(env, func(kv string) bool {
+		v, ok := strings.CutPrefix(kv, "OPENCODE_CONFIG=")
+		return ok && v != ""
+	}) {
+		if err := writeOfferFile(cfg); err != nil {
+			return nil, err
+		}
+		env = append(env, "OPENCODE_CONFIG="+path)
+		delete(provider, "models")
+	} else if path != "" {
+		_ = os.Remove(path) // it says the file is in use
+	}
+	if provider != nil {
 		content = mergeConfig(content, map[string]any{"provider": map[string]any{gatewayProviderID: provider}})
 	}
 	// An option turned off on the computer stays off.
@@ -130,6 +150,45 @@ func userEnv(cfg Config, env []string) ([]string, error) {
 	}
 	return append(env, "OPENCODE_CONFIG_CONTENT="+string(body)), nil
 }
+
+// offerFile is the config file that holds the gateway's models alone.
+func offerFile(cfg Config) string {
+	if !cfg.UserSetup || cfg.StateDir == "" || cfg.OfferConfig == "" {
+		return ""
+	}
+	path, err := filepath.Abs(filepath.Join(cfg.StateDir, "opencode-offer.json"))
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+func writeOfferFile(cfg Config) error {
+	content := map[string]any{}
+	if provider := offeredProvider(cfg.OfferConfig); provider != nil {
+		content["provider"] = map[string]any{gatewayProviderID: map[string]any{"models": provider["models"]}}
+	}
+	body, err := json.MarshalIndent(content, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := offerFile(cfg)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, body) {
+		return nil
+	}
+	return fsutil.WriteFileAtomic(path, body, 0o600)
+}
+
+// RefreshModels implements backend.ModelRefresher. opencode watches its config
+// files, the user's own too: only the file with the gateway's models is written.
+func (b *Backend) RefreshModels(context.Context, string, bool) error {
+	if _, err := os.Stat(offerFile(b.cfg)); err != nil {
+		return nil // not in use
+	}
+	return writeOfferFile(b.cfg)
+}
+
+var _ backend.ModelRefresher = (*Backend)(nil)
 
 // offeredProvider is the gateway's provider block of galopin's own config, nil
 // when there is none to offer.

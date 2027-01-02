@@ -1242,6 +1242,9 @@
 						"agentSetup": {
 							"type": "boolean"
 						},
+						"modelRefresh": {
+							"type": "boolean"
+						},
 						"openElsewhere": {
 							"type": "boolean"
 						},
@@ -3920,6 +3923,9 @@
 				},
 				"workspaceId": {
 					"type": "string"
+				},
+				"refresh": {
+					"type": "boolean"
 				}
 			}
 		},

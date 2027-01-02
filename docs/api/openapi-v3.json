@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.10",
+		"version": "3.0.11",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 10
+		"x-revision": 11
 	},
 	"servers": [
 		{
@@ -4309,6 +4309,19 @@
 							"type": "string",
 							"maxLength": 200,
 							"pattern": "^[A-Za-z0-9_.:~-]+$"
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "`true` reads the list again at its source first, without restarting the engine. Only where the computer's `capabilities.modelRefresh` is true. Without it a list older than a minute is read again too, but for a few seconds at most.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
 						}
 					}
 				],
@@ -46085,6 +46098,10 @@
 					"delegateProfiles": {
 						"type": "boolean"
 					},
+					"modelRefresh": {
+						"type": "boolean",
+						"description": "`GET /agents/engines/models` takes `refresh`."
+					},
 					"agents": {
 						"type": "boolean",
 						"description": "It lists the agents it found (`GET /agents/installed`), and a profile can name one."
@@ -46103,6 +46120,7 @@
 					"terminal",
 					"sessionChanges",
 					"delegateProfiles",
+					"modelRefresh",
 					"agents"
 				]
 			},

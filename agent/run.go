@@ -413,7 +413,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 			logf("warning: the delegate profiles were left as they are: %v", err)
 		}
 		starter := &agentStarter{opts: *opts, creds: *creds, credsPath: credsPath, stateDir: stateDir, pol: pol, live: live, sh: sh, paired: paired}
-		agents.start = starter.start
+		agents.start, agents.models = starter.start, starter.refreshModels
 		if back = agents.boot(agentCtx); back == nil {
 			// Connectors and the browser are served meanwhile, and the agents
 			// looked for, so one installed later is picked up as it stands.
@@ -444,6 +444,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 			return startBackend(ctx, opts, stateDir, pol, live, logf)
 		})
 		agents.adopt(paired, back)
+		agents.models = (&agentStarter{opts: *opts, creds: *creds, credsPath: credsPath, stateDir: stateDir, pol: pol, sh: sh, paired: paired}).refreshModels
 		logf("%s started (backend %s %s)", opts.backendKind, back.ID(), back.Version())
 	}
 	if err != nil {
@@ -775,7 +776,9 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		// agents: the agents.* ops, and profiles that name their agent.
 		"agents": true,
 		// agentSetup: agents.setSetup and agents.tools.
-		"agentSetup":    true,
+		"agentSetup": true,
+		// modelRefresh: backend.models takes refresh.
+		"modelRefresh":  true,
 		"openElsewhere": true,
 		// fileWrite: this build implements files.write.
 		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "fileTransfer": true, "folderDownload": true, "browserStage": true, "terminal": terminal.Supported,

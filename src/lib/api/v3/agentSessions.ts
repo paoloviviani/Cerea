@@ -642,7 +642,15 @@ export const listAgentEngineModelsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents/engines/models",
 	summary: "The models a computer may drive with one of its engines, all at once.",
-	query: z.object(engineQuery),
+	query: z.object({
+		...engineQuery,
+		refresh: z
+			.enum(["true", "false"])
+			.optional()
+			.describe(
+				"`true` reads the list again at its source first, without restarting the engine. Only where the computer's `capabilities.modelRefresh` is true. Without it a list older than a minute is read again too, but for a few seconds at most."
+			),
+	}),
 	errors: COMPUTER_CALL_ERRORS,
 	response: z.object({
 		items: z.array(agentModelSchema),

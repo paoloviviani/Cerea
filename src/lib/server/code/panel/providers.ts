@@ -29,10 +29,11 @@ export async function engineModels(
 	link: MachineLink,
 	device: Pick<CodeDevice, "policy">,
 	engine: string,
-	workspace: string | undefined
+	workspace: string | undefined,
+	refresh = false
 ) {
 	const listed = await withWorkspaceFallback(workspace, (workspaceArgs) =>
-		link.backendModels({ backend: engine, ...workspaceArgs })
+		link.backendModels({ backend: engine, ...workspaceArgs, ...(refresh ? { refresh } : {}) })
 	);
 	const { models, hidden: hiddenHere } = filterModels(
 		device,

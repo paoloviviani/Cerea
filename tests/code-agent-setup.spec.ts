@@ -39,7 +39,9 @@ async function connectFakeMachine(sub: string, name: string) {
 					tools: "missing",
 				},
 			],
-			machine: { capabilities: { agents: true, agentSetup: true, openElsewhere: true } },
+			machine: {
+				capabilities: { agents: true, agentSetup: true, modelRefresh: true, openElsewhere: true },
+			},
 			policy: { workspaceRoots: [], allowFreeModels: false },
 		}
 	);
@@ -91,9 +93,37 @@ test.describe("an agent's settings and a session open in a terminal", () => {
 		await page.getByRole("dialog").getByRole("button", { name: "Use my own settings" }).click();
 		await expect(agent).toContainText("Uses your own settings");
 
+		// The model list is read again from the agent's menu, and when a session's opens.
+		const reads = (refresh: boolean) =>
+			machine.opLog.filter(
+				(e) => e.op === "backend.models" && !!(e.args as { refresh?: boolean }).refresh === refresh
+			).length;
+		machine.model.models = [
+			...machine.model.models,
+			{ id: "pystino/new", label: "Brand New", providerId: "pystino" },
+		];
+		await agent.getByRole("button", { name: "Actions for opencode" }).click();
+		await page.getByRole("menuitem", { name: "Refresh models" }).click();
+		await expect(agent).toContainText("Up to date: 1 model.");
+		expect(reads(true)).toBe(1);
+
 		await page.getByRole("button", { name: "New session in repo" }).click();
 		await page.getByRole("button", { name: "Start session" }).click();
 		await expect(page.getByRole("dialog")).toHaveCount(0);
+
+		// The first opening shows what the page read with the session; a later one, what is new.
+		const picker = page.getByRole("button", { name: /^Model/ });
+		await picker.click();
+		await expect(page.getByText("Brand New")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(page.getByText("Brand New")).toHaveCount(0);
+		machine.model.models = [
+			...machine.model.models,
+			{ id: "pystino/newer", label: "Even Newer", providerId: "pystino" },
+		];
+		await picker.click();
+		await expect(page.getByText("Even Newer")).toBeVisible();
+		await page.keyboard.press("Escape");
 
 		machine.onOp<{ force?: boolean }>("session.prompt", (args) => {
 			if (args.force) return {};

@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -432,6 +433,22 @@ func (r *registry) setCaps(workspaceDir string, c workspaceCaps) {
 	r.caps[workspaceDir] = c
 	r.lastCaps = workspaceDir
 	r.capsMu.Unlock()
+}
+
+// setLastCaps makes a workspace's caps the ones a workspace without any goes by.
+func (r *registry) setLastCaps(workspaceDir string) {
+	r.capsMu.Lock()
+	defer r.capsMu.Unlock()
+	if _, ok := r.caps[workspaceDir]; ok {
+		r.lastCaps = workspaceDir
+	}
+}
+
+// capsDirs is every workspace whose caps are known.
+func (r *registry) capsDirs() []string {
+	r.capsMu.Lock()
+	defer r.capsMu.Unlock()
+	return slices.Sorted(maps.Keys(r.caps))
 }
 
 // getCaps is the caps for workspaceDir, or, when none were filled for it yet, the

@@ -372,3 +372,44 @@ func TestOpencodeTurnsOfATerminalAreReadAgainIT(t *testing.T) {
 	send("cerea four")
 	check()
 }
+
+// With the real opencode: a terminal's turn that starts and ends while a longer
+// turn of Cerea runs is shown in its place, though that turn's last answer is
+// the newest, whether or not the session was open in Cerea before.
+func TestOpencodeTurnOfATerminalDuringALongerOneIsReadIT(t *testing.T) {
+	for name, opened := range map[string]bool{"opened before": true, "not opened yet": false} {
+		t.Run(name, func(t *testing.T) {
+			var cfg backendopencode.Config
+			r := newPermRig(t, permRigOpts{userSetup: true, saveConfig: &cfg})
+			s := r.session("shared", "build")
+			if opened {
+				shown(t, r.mat, s.ID)
+			}
+			r.script(map[string]any{"toolCalls": []map[string]any{{"id": "call_long", "name": "bash",
+				"arguments": mustJSON2(map[string]any{"command": "touch started; while [ ! -e go ]; do sleep 0.2; done", "description": "x"})}}})
+			mark := r.hub.mark()
+			if err := r.promptSession(s, "cerea long"); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				if _, err := os.Stat(filepath.Join(r.work, "started")); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the command did not start")
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			r.script(nil)
+			terminalRun(t, r.work, slices.Clone(cfg.Env), "opencode", "run", "--standalone", "--session", s.ID, "--model", "pystino/mock-model", "terminal short")
+			if err := os.WriteFile(filepath.Join(r.work, "go"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.idle(s, mark)
+			if got, want := shown(t, r.mat, s.ID), []string{"cerea long", "terminal short"}; !slices.Equal(got, want) {
+				t.Fatalf("shown %q, want %q", got, want)
+			}
+		})
+	}
+}

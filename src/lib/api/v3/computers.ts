@@ -85,6 +85,7 @@ const machineCapabilities = z
 		terminal: z.boolean(),
 		sessionChanges: z.boolean().describe("It says what the agent changed in one turn."),
 		delegateProfiles: z.boolean(),
+		modelRefresh: z.boolean().describe("`GET /agents/engines/models` takes `refresh`."),
 		agents: z
 			.boolean()
 			.describe(

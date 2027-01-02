@@ -126,6 +126,7 @@ export function agentDetail(device: CodeDevice, { web = false } = {}): Detail {
 			terminal: c.terminal === true,
 			sessionChanges: c.sessionChanges === true,
 			delegateProfiles: c.delegateProfiles === true,
+			modelRefresh: c.modelRefresh === true,
 			agents: c.agents === true,
 		},
 		policy: {

@@ -73,6 +73,7 @@
 				"delegateProfiles": true,
 				"agents": true,
 				"agentSetup": true,
+				"modelRefresh": true,
 				"openElsewhere": true,
 				"mcp": true,
 				"relayedCoordination": true,

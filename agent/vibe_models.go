@@ -14,6 +14,12 @@ import (
 // config from them. It never acts on a failed or empty discovery: an empty list would
 // leave Vibe with nothing to offer.
 func refreshVibeConfig(ctx context.Context, creds *credentials, credsPath string, token func(context.Context) (string, error)) (*modelsDiff, error) {
+	return refreshVibeConfigIf(ctx, creds, credsPath, token, true)
+}
+
+// refreshVibeConfigIf is refreshVibeConfig that, unless always, writes nothing when
+// the gateway's models are the same. The user's own are then not looked at.
+func refreshVibeConfigIf(ctx context.Context, creds *credentials, credsPath string, token func(context.Context) (string, error), always bool) (*modelsDiff, error) {
 	if creds.Gateway == "" {
 		return nil, fmt.Errorf("the credential file has no gateway: re-run 'galopin enroll'")
 	}
@@ -36,6 +42,9 @@ func refreshVibeConfig(ctx context.Context, creds *credentials, credsPath string
 	pol.Cerea = policy.LoadOwnModelsGate(filepath.Join(filepath.Dir(policyPathFor(credsPath)), ownModelsFileName))
 	old, _ := readVibeModels(path)
 	diff := vibeModelsDiff(old, vm)
+	if !always && !diff.Changed() {
+		return diff, nil
+	}
 	var own vibeOwnList
 	if pol.OwnProviders() {
 		own = sessionVibeOwnModels(home, sessionVibeSignIn(home))

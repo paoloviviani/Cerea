@@ -6,9 +6,15 @@ import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 
 export const GET = agentRoute(
 	listAgentEngineModelsEndpoint,
-	async ({ device, link, query: { engineId, workspaceId } }) => {
+	async ({ device, link, query: { engineId, workspaceId, refresh } }) => {
 		const engine = providerEngine(device, engineId);
-		const { models, hidden } = await engineModels(link, device, engine, workspaceId);
+		const { models, hidden } = await engineModels(
+			link,
+			device,
+			engine,
+			workspaceId,
+			refresh === "true"
+		);
 		return { items: models.map(toAgentModel), hidden };
 	}
 );

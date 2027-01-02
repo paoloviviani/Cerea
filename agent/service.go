@@ -18,6 +18,7 @@ const serviceUsage = `galopin service — keep 'galopin run' going: start at log
 
 Usage:
   galopin service install [-- RUN FLAGS...]
+  galopin service restart
   galopin service uninstall
   galopin service status
 
@@ -29,6 +30,8 @@ install   Linux: writes the systemd user unit ~/.config/systemd/user/galopin.ser
           --machine-name laptop); without any, the service runs a plain 'galopin run',
           which uses what 'enroll' recorded. Running it again updates the service and
           restarts it.
+restart   Restarts the service as it is installed, for example after an upgrade by hand.
+          An agent's turn under way is cut off.
 uninstall Stops the service and removes its file.
 status    Whether it is installed and running, and where its log is.
 
@@ -77,7 +80,7 @@ func runService(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(os.Stderr, serviceUsage)
 		if len(args) == 0 {
-			return exitError{code: 2, err: fmt.Errorf("service: want install, uninstall or status")}
+			return exitError{code: 2, err: fmt.Errorf("service: want install, restart, uninstall or status")}
 		}
 		return nil
 	}
@@ -99,6 +102,11 @@ func (e *serviceEnv) dispatch(args []string) error {
 			return fmt.Errorf("service install: unexpected argument %q; flags for 'galopin run' go after --", runArgs[0])
 		}
 		return e.install(runArgs)
+	case "restart":
+		if len(args) > 1 {
+			return fmt.Errorf("service restart: unexpected arguments: %v (to change the service's flags: galopin service install -- FLAGS...)", args[1:])
+		}
+		return e.restart()
 	case "uninstall":
 		if len(args) > 1 {
 			return fmt.Errorf("service uninstall: unexpected arguments: %v", args[1:])
@@ -110,7 +118,7 @@ func (e *serviceEnv) dispatch(args []string) error {
 		}
 		return e.status()
 	}
-	return fmt.Errorf("service: unknown subcommand %q (want install, uninstall or status)", args[0])
+	return fmt.Errorf("service: unknown subcommand %q (want install, restart, uninstall or status)", args[0])
 }
 
 // guard refuses the places a service does not belong.
@@ -196,11 +204,7 @@ func (e *serviceEnv) installSystemd(runArgs []string) error {
 	}
 	e.say("Wrote %s", path)
 	if out, err := e.ctl("systemctl", "--user", "daemon-reload"); err != nil {
-		hint := ""
-		if strings.Contains(strings.ToLower(out), "failed to connect") {
-			hint = " (over SSH, run: export XDG_RUNTIME_DIR=/run/user/$(id -u) and try again)"
-		}
-		return fmt.Errorf("systemctl --user daemon-reload: %v: %s%s", err, out, hint)
+		return fmt.Errorf("systemctl --user daemon-reload: %v: %s%s", err, out, noUserBusHint(out))
 	}
 	if out, err := e.ctl("systemctl", "--user", "enable", "--now", unitName); err != nil {
 		return fmt.Errorf("systemctl --user enable --now galopin: %v: %s", err, out)
@@ -272,6 +276,56 @@ func (e *serviceEnv) installLaunchd(runArgs []string) error {
 	e.say("galopin now starts when you log in and restarts if it stops. Started it.")
 	e.say("If a 'galopin run' is still open in a terminal, stop it (Ctrl-C): only one galopin can run per pairing, so the service stops with 'another galopin is already running' until you do.")
 	e.say("Log: tail -f %s", e.logPath())
+	return nil
+}
+
+// noUserBusHint is what to do when systemctl does not reach the user's systemd.
+func noUserBusHint(out string) string {
+	if strings.Contains(strings.ToLower(out), "failed to connect") {
+		return " (over SSH, run: export XDG_RUNTIME_DIR=/run/user/$(id -u) and try again)"
+	}
+	return ""
+}
+
+// unitElsewhere says the user's systemd knows a galopin unit that is not where
+// install writes it.
+func (e *serviceEnv) unitElsewhere() bool {
+	if e.goos != "linux" {
+		return false
+	}
+	_, err := e.ctl("systemctl", "--user", "cat", unitName)
+	return err == nil
+}
+
+func (e *serviceEnv) restart() error {
+	if err := e.guard(); err != nil {
+		return err
+	}
+	path := e.unitPath()
+	if e.goos == "darwin" {
+		path = e.plistPath()
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) && !e.unitElsewhere() {
+		return fmt.Errorf("galopin is not installed as a service here (no %s). If you started 'galopin run' yourself, stop it (Ctrl-C) and run it again; if the Cerea app runs it, quit the app and open it again. To run it as a service: galopin service install", path)
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if e.goos == "darwin" {
+		if out, err := e.ctl("launchctl", "kickstart", "-k", e.launchTarget()); err != nil {
+			// Installed but not loaded: loading it starts it.
+			if out2, err2 := e.ctl("launchctl", "bootstrap", "gui/"+strconv.Itoa(e.uid), path); err2 != nil {
+				return fmt.Errorf("launchctl kickstart: %v: %s (bootstrap: %v: %s). 'galopin service install' sets it up again; give any flags it had after --", err, out, err2, out2)
+			}
+		}
+		e.say("Restarted galopin. To see that it runs: galopin service status. Log: tail -f %s", e.logPath())
+		return nil
+	}
+	// An environment the user changed in the unit counts from this start.
+	_, _ = e.ctl("systemctl", "--user", "daemon-reload")
+	if out, err := e.ctl("systemctl", "--user", "restart", unitName); err != nil {
+		return fmt.Errorf("systemctl --user restart galopin: %v: %s%s", err, out, noUserBusHint(out))
+	}
+	e.say("Restarted galopin. To see that it runs: galopin service status. Log: journalctl --user -u galopin -f")
 	return nil
 }
 

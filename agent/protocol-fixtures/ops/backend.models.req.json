@@ -9,6 +9,7 @@
 		"id": "r1",
 		"op": "backend.models",
 		"args": {
+			"refresh": true,
 			"backend": "opencode",
 			"workspaceId": "ws_01"
 		}

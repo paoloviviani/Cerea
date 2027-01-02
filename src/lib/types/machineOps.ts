@@ -382,7 +382,12 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 		res: z.object({ modes: z.array(modeSchema) }),
 	},
 	"backend.models": {
-		req: z.object({ backend: str.optional(), workspaceId: str.optional() }),
+		req: z.object({
+			backend: str.optional(),
+			workspaceId: str.optional(),
+			/** Read the list again at its source first (`modelRefresh`). */
+			refresh: bool.optional(),
+		}),
 		res: z.object({ models: z.array(modelSchema), hidden: num }),
 	},
 	"backend.commands": {

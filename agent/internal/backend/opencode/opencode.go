@@ -149,6 +149,10 @@ type Backend struct {
 	diffs *filediff.Tracker
 	// turns is when this server's turns ran, kept across restarts (elsewhere.go).
 	turns backend.Writes
+	// made is when this backend was; checked, under mu, is when Changed last found
+	// nothing missing in a session (elsewhere.go).
+	made    time.Time
+	checked map[string]time.Time
 
 	client *http.Client
 	// longClient carries the calls that legitimately run long — today only
@@ -319,6 +323,7 @@ func New(cfg Config) *Backend {
 		cfg.Logf = func(string, ...any) {}
 	}
 	b := &Backend{
+		made:             time.Now(),
 		cfg:              cfg,
 		att:              attach.New(cfg.AttachmentCacheBytes),
 		diffs:            filediff.New(cfg.Protect),

@@ -97,6 +97,9 @@ type agentHost struct {
 	// skill puts the delegation skill in place for a running agent and says
 	// whether it is there; nil in tests that do not care.
 	skill func(engine string, b runningBackend) bool
+	// models brings galopin's config of an agent up to date with the gateway's
+	// models while it runs; nil in tests that do not care.
+	models func(ctx context.Context, engine string, own, asked bool) error
 	// attach wires an agent that became ready after the machine was built.
 	attach func(ctx context.Context, b backend.Backend)
 	// changed is told when an agent becomes ready after the machine was built.

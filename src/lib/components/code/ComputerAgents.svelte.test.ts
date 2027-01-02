@@ -111,6 +111,29 @@ describe("ComputerAgents", () => {
 		expect(api.setDefaultAgent).toHaveBeenCalledWith("d1", "vibe");
 	});
 
+	it("reads an agent's models again, and says what came of it", async () => {
+		await browserPage.viewport(1200, 800);
+		localStorage.setItem("codeAgentsOpen:d1", "1");
+		const able = {
+			...device,
+			machine: { capabilities: { ...device.machine?.capabilities, modelRefresh: true } },
+		} as unknown as CodeDeviceView;
+		const screen = await renderWithApp(ComputerAgents, { device: able, onrequest }, undefined);
+		// A failed agent has nothing to read.
+		expect(screen.getByRole("button", { name: "Actions for goose" }).elements()).toHaveLength(0);
+		const refresh = async () => {
+			await screen.getByRole("button", { name: "Actions for opencode" }).click();
+			await browserPage.getByRole("menuitem", { name: "Refresh models" }).click();
+		};
+		await refresh();
+		expect(api.listProviderModels).toHaveBeenLastCalledWith("d1", "opencode", undefined, true);
+		await expect.element(block()).toMatchTextContent("Up to date: 2 models.");
+		api.listProviderModels.mockRejectedValue(new Error("the gateway did not answer"));
+		await refresh();
+		await expect.element(block()).toMatchTextContent("the gateway did not answer");
+		await vi.waitFor(() => expect(block().element().textContent).not.toContain("Up to date"));
+	});
+
 	it("changes whose settings an agent uses, after asking", async () => {
 		await browserPage.viewport(1200, 800);
 		localStorage.setItem("codeAgentsOpen:d1", "1");

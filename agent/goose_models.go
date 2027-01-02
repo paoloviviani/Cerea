@@ -13,6 +13,12 @@ import (
 // own goose config from them. It never touches a failed or empty discovery's
 // result: an empty list would leave goose with nothing to offer.
 func refreshGooseConfig(ctx context.Context, creds *credentials, credsPath string, token func(context.Context) (string, error)) (*modelsDiff, error) {
+	return refreshGooseConfigIf(ctx, creds, credsPath, token, true)
+}
+
+// refreshGooseConfigIf is refreshGooseConfig that, unless always, writes nothing
+// when the models are the same.
+func refreshGooseConfigIf(ctx context.Context, creds *credentials, credsPath string, token func(context.Context) (string, error), always bool) (*modelsDiff, error) {
 	if creds.Gateway == "" {
 		return nil, fmt.Errorf("the credential file has no gateway: re-run 'galopin enroll'")
 	}
@@ -31,6 +37,9 @@ func refreshGooseConfig(ctx context.Context, creds *credentials, credsPath strin
 	}
 	old, _ := readGooseProviderModels(path)
 	diff := diffModelIDs(old, gm)
+	if !always && !diff.Changed() {
+		return diff, nil
+	}
 	if err := writeGooseEngineConfig(root, creds, models); err != nil {
 		return nil, err
 	}
@@ -84,7 +93,7 @@ func refreshGooseModelsCmd(ctx context.Context, creds *credentials, credsPath st
 	}
 	fmt.Fprint(os.Stderr, diff.Summary(filepath.Join(gooseRootFor(credsPath), "config", "custom_providers", gooseProviderID+".json")))
 	if diff.Changed() {
-		fmt.Fprintln(os.Stderr, "a running 'galopin run' keeps its old list: restart it to pick this one up.")
+		fmt.Fprintln(os.Stderr, "a running 'galopin run' offers this list from now on.")
 	}
 	return nil
 }
