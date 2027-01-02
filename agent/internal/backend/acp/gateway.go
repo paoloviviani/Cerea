@@ -25,6 +25,15 @@ func (b *Backend) listedModel(id string) bool {
 	return id != "" && b.cfg.ModelProvider != nil && b.cfg.ModelProvider(id) != ""
 }
 
+var errModelGone = errors.New("acp: the session's model is no longer one of this computer's")
+
+// keepModel stores the model a session is on, for after a restart.
+func (b *Backend) keepModel(sessionID, modelID string) {
+	if b.listedModel(modelID) {
+		b.reg.models.set(sessionID, modelID)
+	}
+}
+
 // pinModel puts a session whose agent is on a model that is not listed (an
 // agent's "default" is one of its maker's) on the one it had, or the first.
 func (b *Backend) pinModel(ctx context.Context, workspaceDir string, st *sessionState) error {
@@ -38,6 +47,9 @@ func (b *Backend) pinModel(ctx context.Context, workspaceDir string, st *session
 		return nil
 	}
 	if !b.listedModel(want) {
+		if want != "" && b.reg.models.get(st.id) == want {
+			return errModelGone // what was chosen is not swapped for another unasked
+		}
 		want = ""
 		for _, m := range b.cfg.Models() {
 			want = m.ID

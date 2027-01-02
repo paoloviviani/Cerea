@@ -453,6 +453,8 @@ are shared with your terminal.
   Claude Code's own side calls (a session's title, the summary of a fetched page),
   run on the model the session is on, also after you change it. A subagent at work
   when you change it can finish on the one before.
+- If the session's model is no longer on your gateway, galopin sends nothing and
+  asks you to choose another.
 - If the gateway refuses or cannot be reached, the turn fails. Your own sign-in
   is never used instead.
 - Claude Code does not delete old sessions, keeps no memory of a project

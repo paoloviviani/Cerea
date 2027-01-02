@@ -617,3 +617,59 @@ func TestClaudeITSubagentModel(t *testing.T) {
 		_ = r.back.Cancel(r.ctx(), r.ws.Path, s.ID)
 	}
 }
+
+// A session keeps its model over a restart, however it was chosen; one that is
+// gone is not swapped for another.
+func TestClaudeITModelKept(t *testing.T) {
+	r := newClaudeRig(t)
+	r.throughProxy()
+	r.start(false)
+	first := r.create(backend.CreateSessionOptions{ModelID: "pyst-a"})
+	r.turn(first.ID, "go")
+	typed := r.create(backend.CreateSessionOptions{ModelID: "pyst-b"})
+	r.turn(typed.ID, "go")
+	r.turn(typed.ID, "/model pyst-a")
+	gone := r.create(backend.CreateSessionOptions{ModelID: "pyst-b"})
+	r.turn(gone.ID, "go")
+
+	r.cancel()
+	_ = r.back.Stop()
+	r.setModels("aaa-new", "pyst-a")
+	r.start(false)
+	list, _, err := listOf(r.ctx(), r.back, r.ws.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		r.mc.trackSession(r.ws, x)
+		r.mc.mat.SetSource(x.ID, r.back.ID())
+	}
+	on := func(what, model string, from int) {
+		got := r.model.requests()[from:]
+		if len(got) == 0 {
+			t.Errorf("%s: nothing was sent", what)
+		}
+		for _, q := range got {
+			if q.model != model {
+				t.Errorf("%s: a request on %q, not %q", what, q.model, model)
+			}
+		}
+	}
+	from := len(r.model.requests())
+	r.turn(first.ID, "more")
+	on("the first of the list", "pyst-a", from)
+	from = len(r.model.requests())
+	r.turn(typed.ID, "more")
+	on("typed in the chat", "pyst-a", from)
+
+	from = len(r.model.requests())
+	err = r.back.Prompt(r.ctx(), r.ws.Path, gone.ID, backend.Prompt{Text: "more"})
+	if err == nil || !strings.Contains(err.Error(), "no longer available") || len(r.model.requests()) != from {
+		t.Errorf("a model that is gone: %v, %d requests", err, len(r.model.requests())-from)
+	}
+	if _, err := r.back.SetModel(r.ctx(), r.ws.Path, gone.ID, "aaa-new"); err != nil {
+		t.Fatal(err)
+	}
+	r.turn(gone.ID, "more")
+	on("another one chosen", "aaa-new", from)
+}

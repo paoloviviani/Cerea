@@ -232,6 +232,8 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		if _, err := b.SetModel(ctx, workspaceDir, id, opts.ModelID); err != nil {
 			b.cfg.Logf("acp: session/new: setting initial model %q: %v", opts.ModelID, err)
 		}
+	} else {
+		b.keepModel(id, curModel)
 	}
 	return b.GetSession(ctx, workspaceDir, id)
 }
@@ -456,6 +458,9 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		if b.cfg.ListedOnly {
 			if err := b.pinModel(ctx, workspaceDir, st); err != nil {
 				b.cfg.Logf("acp: session %s: %v", sessionID, err)
+				if errors.Is(err, errModelGone) {
+					return backend.NotSentError("This session's model is no longer available, so nothing was sent. Choose another model.")
+				}
 				return backend.NotSentError("This session could not be put on one of this computer's models, so nothing was sent.")
 			}
 		}
@@ -865,7 +870,7 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 	st.modelID, st.agentModel, st.modelHeld = modelID, modelID, false
 	st.updatedAt = time.Now()
 	st.mu.Unlock()
-	b.reg.models.set(sessionID, modelID)
+	b.keepModel(sessionID, modelID)
 	if modelID != prev {
 		b.dropEffort(st)
 	}
@@ -950,6 +955,7 @@ func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg session
 		st.modelConfigID = cfg.modelConfigID
 		if !st.modelHeld {
 			st.modelID = cfg.modelID
+			b.keepModel(st.id, cfg.modelID)
 		}
 		if b.cfg.PinProvider == "" || cfg.providerID == "" || cfg.providerID == b.cfg.PinProvider {
 			caps.models = cfg.models // another provider's are not offered

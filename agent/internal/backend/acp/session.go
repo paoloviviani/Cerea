@@ -74,11 +74,11 @@ type sessionState struct {
 	refused     map[string]string
 	// usedShell: a shell, or a subagent that may have, ran in it.
 	usedShell bool
-	// effortConfigID is the thinking-level option's id ("" when the agent has none);
-	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// modelHeld: modelID is the stored choice, and the agent was not put on it yet since
 	// it opened the session; what it reports meanwhile is not a choice.
 	modelHeld bool
+	// effortConfigID is the thinking-level option's id ("" when the agent has none);
+	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// the person's choice ("" for the model's default): see efforts.go.
 	// userMsgID is the running turn's user message (galopin's own id); entryIDs maps such
 	// ids to the agent's own entry id for that message (rewind and fork name it).
