@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"galopin/internal/backend"
+	"galopin/internal/permrules"
 )
 
 // pendingPermission is one outstanding session/request_permission the agent
@@ -20,6 +21,7 @@ type pendingPermission struct {
 	jsonrpcID json.RawMessage
 	options   []permissionOption
 	request   backend.PermissionRequest
+	planExit  bool
 }
 
 type permissionOption struct {
@@ -137,10 +139,14 @@ type sessionState struct {
 	// closed when it is done. Permission answers wait on it.
 	reasserting chan struct{}
 	// modeGen counts mode changes, so a put-back that a newer change overtook is dropped.
-	modeGen   int
-	status    backend.SessionStatus
-	createdAt time.Time
-	updatedAt time.Time
+	modeGen int
+	// planBefore is the step the session was on when the agent entered its plan
+	// mode by itself; planApproved, that the person let it leave (planfollow.go).
+	planBefore   *permrules.Selector
+	planApproved bool
+	status       backend.SessionStatus
+	createdAt    time.Time
+	updatedAt    time.Time
 
 	messages  []backend.TranscriptEntry
 	msgIndex  map[string]int // message id -> index into messages

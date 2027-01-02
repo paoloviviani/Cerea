@@ -117,7 +117,8 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 		st.letThrough[req.CallID] = true
 		delete(st.refused, req.CallID) // an id can come again
 	}
-	st.pending[localID] = pendingPermission{jsonrpcID: id, options: p.Options, request: req}
+	st.pending[localID] = pendingPermission{jsonrpcID: id, options: p.Options, request: req,
+		planExit: b.cfg.HoldPlan && askedTool(p.ToolCall) == "ExitPlanMode"}
 	workspaceDir := st.workspaceDir
 	st.mu.Unlock()
 
@@ -187,7 +188,14 @@ func (b *Backend) handleNotify(method string, params json.RawMessage) {
 	case "usage_update":
 		b.handleUsageUpdate(st, upd)
 	case "config_option_update":
+		st.mu.Lock()
+		prev := st.modeID
+		st.mu.Unlock()
 		b.applyConfig(st.workspaceDir, st, parseSessionConfig(upd, b.cfg.ModelProvider))
+		st.mu.Lock()
+		now := st.modeID
+		st.mu.Unlock()
+		b.followPlan(st, prev, now)
 		st.mu.Lock()
 		sess := b.toSession(st)
 		workspaceDir := st.workspaceDir
@@ -485,6 +493,10 @@ func (b *Backend) handleModeUpdate(st *sessionState, upd map[string]any) {
 	if modeID == "" {
 		return
 	}
+	st.mu.Lock()
+	prev := st.modeID
+	st.mu.Unlock()
+	b.followPlan(st, prev, modeID)
 	st.mu.Lock()
 	st.modeID = modeID
 	st.modeGen++

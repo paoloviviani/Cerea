@@ -105,6 +105,9 @@ type Policy struct {
 	SafeDirs []string
 	// PlanDirs are directories the plan agent writes its plans into.
 	PlanDirs []string
+	// OwnPlanDirs are those of PlanDirs that lie among galopin's own files: a
+	// plan (.md) there is read and written despite that.
+	OwnPlanDirs []string
 	// Protected is galopin's own paths (a fixed refusal) and the credential
 	// stores (the secrets class). The zero value protects nothing.
 	Protected Protected
@@ -300,6 +303,13 @@ func (p Policy) planPath(workspace, pat string) bool {
 	return underAny(p.PlanDirs, pat)
 }
 
+// ownPlan says r only reads or writes plans in the agent's own plan folder.
+func (p Policy) ownPlan(r Request) bool {
+	return (r.Key == "edit" || r.Key == "read") && !r.Removes && allMatch(r.Patterns, func(pat string) bool {
+		return strings.HasSuffix(pat, ".md") && underAny(p.OwnPlanDirs, pat)
+	})
+}
+
 // coveredBy reports whether one of an exception's patterns matches s.
 func coveredBy(patterns []string, s string) bool {
 	return slices.ContainsFunc(patterns, func(ep string) bool { return permrules.MatchException(s, ep) })
@@ -476,7 +486,7 @@ func Decide(p Policy, s State, r Request) Result {
 	leak := p.Protected.SecretValueLeak(r)
 	classes := p.classesOf(r, cat, sensitive, leak)
 	class := primary(classes)
-	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal {
+	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal && !p.ownPlan(r) {
 		return Result{Verdict: Reject, Step: "floor", Category: cat, Class: class, Reason: FloorReason}
 	}
 	for _, c := range classes {

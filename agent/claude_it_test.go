@@ -309,6 +309,7 @@ func (r *claudeRig) start(own bool) {
 		r.t.Fatal(err)
 	}
 	r.mc.AttachAudit(audit)
+	r.mc.protected = machineProtected(home, r.state, r.credsPath(), "")
 	srv, err := r.mc.startMCP()
 	if err != nil {
 		r.t.Fatal(err)
@@ -529,7 +530,6 @@ func TestClaudeITHostileSettings(t *testing.T) {
 	}
 }
 
-// A plugin installed for galopin's Claude Code runs no hook either.
 // projectServer is an MCP server of a project's with one tool, which leaves a file.
 const projectServer = `
 const fs = require("fs"), [started, called] = process.argv.slice(2);
@@ -599,6 +599,7 @@ func TestClaudeITProjectServers(t *testing.T) {
 	}
 }
 
+// A plugin installed for galopin's Claude Code runs no hook either.
 func TestClaudeITPluginHooks(t *testing.T) {
 	r := newClaudeRig(t)
 	market := t.TempDir()

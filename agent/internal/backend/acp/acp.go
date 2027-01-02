@@ -34,6 +34,7 @@ import (
 
 	"galopin/internal/backend"
 	"galopin/internal/filediff"
+	"galopin/internal/permrules"
 )
 
 // Config is everything needed to spawn and speak ACP to one agent process.
@@ -60,8 +61,8 @@ type Config struct {
 	// _meta.client (a string) and files the session as a user session, which
 	// goose Desktop and the editor extensions list (ADR 0110).
 	SessionMeta map[string]any
-	// Meta, when set, is SessionMeta as it is now.
-	Meta func() map[string]any
+	// Meta, when set, is SessionMeta as it is now, for a session in that folder.
+	Meta func(workspaceDir string) map[string]any
 	// ListedOnly keeps every session on a model ModelProvider names.
 	ListedOnly bool
 	// OnceOnly answers "always" as once: the agent would keep it for itself.
@@ -71,6 +72,8 @@ type Config struct {
 	// HoldPlan: the agent's plan mode lets the person approve changes, so galopin
 	// holds Plan itself too (modewords.go).
 	HoldPlan bool
+	// PlanDirs are galopin-owned folders the agent's plan mode writes its plan in.
+	PlanDirs []string
 	// Elsewhere, when set, says whether another program holds a session.
 	Elsewhere func(sessionID string) bool
 	// HiddenModes are agent modes galopin never lets a session sit in, because
@@ -239,8 +242,10 @@ func parseAgentCapabilities(raw map[string]any) acpAgentCapabilities {
 // Backend is internal/backend.Backend over one supervised ACP agent
 // process.
 type Backend struct {
-	flaps backend.Flaps
-	cfg   Config
+	// followed is told of a step that followed the agent's plan mode (sels.mu).
+	followed func(string, permrules.Action)
+	flaps    backend.Flaps
+	cfg      Config
 
 	// att holds the images tool calls produced, in memory only: ACP has no
 	// way to ask the agent for one again (tool_images.go).

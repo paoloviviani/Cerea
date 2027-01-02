@@ -14,9 +14,9 @@ import (
 
 var errNoModel = errors.New("acp: that model is not one of this computer's")
 
-func (b *Backend) sessionMeta() map[string]any {
+func (b *Backend) sessionMeta(workspaceDir string) map[string]any {
 	if b.cfg.Meta != nil {
-		return b.cfg.Meta()
+		return b.cfg.Meta(workspaceDir)
 	}
 	return b.cfg.SessionMeta
 }

@@ -47,7 +47,11 @@ func (mc *machine) decidePolicy(rh backend.RuleHost) decide.Policy {
 			deny[c] = true
 		}
 	}
-	return decide.Policy{Deny: deny, SafeDirs: l.SafeDirs, PlanDirs: rh.PlanDirs(), Protected: mc.protected}
+	p := decide.Policy{Deny: deny, SafeDirs: l.SafeDirs, PlanDirs: rh.PlanDirs(), Protected: mc.protected}
+	if own, ok := rh.(interface{ OwnPlanDirs() []string }); ok {
+		p.OwnPlanDirs = own.OwnPlanDirs()
+	}
+	return p
 }
 
 // rootState is the ROOT session's selector, which every ask from the root and
@@ -135,6 +139,11 @@ func (mc *machine) decideAsk(rh backend.RuleHost, dir string, req backend.Permis
 			return decide.Result{Verdict: decide.Once, Step: "allow"}
 		}
 		return decide.Result{Verdict: decide.Card, Step: "gp"}
+	}
+	if x, ok := mc.backFor(req.SessionID).(interface {
+		PlanExit(backend.PermissionRequest) bool
+	}); ok && st.Mode == permrules.Deny && x.PlanExit(req) {
+		return decide.Result{Verdict: decide.Card, Step: "plan-exit"}
 	}
 	res := decide.Decide(mc.decidePolicy(rh), st, mc.askRequest(dir, req))
 	if o, ok := mc.backFor(req.SessionID).(interface {
@@ -336,6 +345,11 @@ func (mc *machine) wirePermissions(b backend.Backend) bool {
 	if ok {
 		id := b.ID()
 		rh.OnProcessStart(func() { mc.mat.WithdrawPendingOf(id) })
+	}
+	if f, ok := b.(interface {
+		OnPlanFollowed(func(string, permrules.Action))
+	}); ok {
+		f.OnPlanFollowed(func(session string, mode permrules.Action) { mc.audit.permissionMode(session, string(mode)) })
 	}
 	return ok
 }

@@ -156,7 +156,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	defer cancel()
 	servers, ep := b.mcpServers()
 	newParams := map[string]any{"cwd": workspaceDir, "mcpServers": servers}
-	if meta := b.sessionMeta(); len(meta) > 0 {
+	if meta := b.sessionMeta(workspaceDir); len(meta) > 0 {
 		newParams["_meta"] = meta
 	}
 	raw, err := b.callOpen(callCtx, conn, "session/new", workspaceDir, newParams)
@@ -756,6 +756,7 @@ func (b *Backend) SetMode(ctx context.Context, workspaceDir, sessionID, modeID s
 		return backend.Session{}, err
 	}
 	st.mu.Lock()
+	st.planApproved = false
 	configID := st.modeConfigID
 	st.mu.Unlock()
 	callCtx, cancel := context.WithTimeout(ctx, rpcCallTimeout)
@@ -982,6 +983,12 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 	st.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("acp: no pending permission %q", requestID)
+	}
+	if pending.planExit && decision != backend.DecisionReject {
+		// before the answer: the agent reports the mode it left for at once
+		st.mu.Lock()
+		st.planApproved = true
+		st.mu.Unlock()
 	}
 	var optionID string
 	switch decision {
@@ -1257,7 +1264,7 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		servers, ep = b.mcpServers()
 	}
 	params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir, "mcpServers": servers}
-	if meta := b.sessionMeta(); len(meta) > 0 {
+	if meta := b.sessionMeta(workspaceDir); len(meta) > 0 {
 		params["_meta"] = meta
 	}
 	raw, err = b.callOpen(callCtx, conn, method, workspaceDir, params)

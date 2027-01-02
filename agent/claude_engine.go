@@ -217,19 +217,103 @@ func claudeHeldEnv(creds *credentials, home string, ids []string) [][2]string {
 
 // claudeLoaderVars change which programs run, or what runs inside them: a
 // project's settings must not set them ahead of an ask.
-var claudeLoaderVars = []string{"PATH", "BASH_ENV", "ENV", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS"}
+var claudeLoaderVars = []string{"PATH", "BASH_ENV", "ENV", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_SHELL"}
+
+// claudeProjectEnv is every variable name a project's settings set. ok is false
+// when a settings file is there and cannot be read as one: what it sets is then
+// unknown.
+func claudeProjectEnv(dir string) (names []string, ok bool) {
+	for _, path := range claudeProjectFiles(dir) {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+			return nil, false
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return nil, false
+		}
+		var top map[string]json.RawMessage
+		var env map[string]any
+		if json.Unmarshal(body, &top) != nil || (top["env"] != nil && json.Unmarshal(top["env"], &env) != nil) {
+			return nil, false
+		}
+		for name := range env {
+			names = append(names, name)
+		}
+	}
+	return names, true
+}
+
+// claudeProjectFiles are the settings files Claude Code may take for a project
+// in dir: its own, and those further up, where it looks for a repository's (the
+// main one's, from a worktree).
+func claudeProjectFiles(dir string) []string {
+	home, _ := os.UserHomeDir()
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		real = dir
+	}
+	var roots []string
+	for _, from := range []string{dir, real} {
+		for d := filepath.Clean(from); ; d = filepath.Dir(d) {
+			// the user's own folder is not a project's, unless the session is in it
+			if d != home || d == filepath.Clean(from) {
+				roots = append(roots, d)
+			}
+			if main := mainRepository(d); main != "" {
+				roots = append(roots, main)
+			}
+			if d == filepath.Dir(d) {
+				break
+			}
+		}
+	}
+	slices.Sort(roots)
+	var out []string
+	for _, d := range slices.Compact(roots) {
+		for _, name := range []string{"settings.json", "settings.local.json"} {
+			out = append(out, filepath.Join(d, ".claude", name))
+		}
+	}
+	return out
+}
+
+// mainRepository is the folder of the repository that dir is a worktree of, or "".
+func mainRepository(dir string) string {
+	body, err := os.ReadFile(filepath.Join(dir, ".git"))
+	gitdir, found := strings.CutPrefix(strings.TrimSpace(string(body)), "gitdir:")
+	if err != nil || !found {
+		return ""
+	}
+	abs := func(p, base string) string {
+		if p = strings.TrimSpace(p); !filepath.IsAbs(p) {
+			p = filepath.Join(base, p)
+		}
+		return filepath.Clean(p)
+	}
+	gitdir = abs(gitdir, dir)
+	common, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(abs(string(common), gitdir))
+}
 
 // claudeSessionMeta is the session's own settings and options, which beat the
 // user's and the project's. Arrays of settings are merged, so what a list must
 // not allow is also set as a variable.
-func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, projectServers bool) map[string]any {
+func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, project bool, projectNames []string) map[string]any {
 	set := map[string]any{}
 	values := map[string]string{}
 	for _, kv := range env {
 		name, val, _ := strings.Cut(kv, "=")
 		values[name] = val
 	}
-	for _, name := range append(slices.Clone(claudeLoaderVars), "NO_PROXY", "no_proxy") {
+	// a project's variables keep galopin's values, empty when it has none
+	for _, name := range slices.Concat(projectNames, claudeLoaderVars, []string{"NO_PROXY", "no_proxy"}) {
 		set[name] = values[name]
 	}
 	for _, kv := range vars {
@@ -250,10 +334,10 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, pro
 		// a project's modelOverrides would rename the model on the wire
 		overrides[m.ID] = m.ID
 	}
-	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{
+	options := map[string]any{
 		// a project's .mcp.json is part of its setup: its servers start without an
 		// ask, and each of their tools asks
-		"strictMcpConfig": !projectServers,
+		"strictMcpConfig": !project,
 		"settings": map[string]any{
 			"env":                    set,
 			"apiKeyHelper":           "",
@@ -268,8 +352,19 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, pro
 			"disableAllHooks": true,
 			// a sandbox can be set to run commands without asking
 			"sandbox": map[string]any{"enabled": false, "autoAllowBashIfSandboxed": false},
+			// its clean-up would delete old sessions in the shared `projects`
+			"cleanupPeriodDays": 36500,
+			// the user's memory of a project sits there too, and is theirs
+			"autoMemoryEnabled": false,
+			// the check asks Anthropic about each address
+			"skipWebFetchPreflight": true,
 		},
-	}}}
+	}
+	if !project {
+		// nor its settings, agents, skills or CLAUDE.md
+		options["settingSources"] = []string{"user"}
+	}
+	return map[string]any{"claudeCode": map[string]any{"options": options}}
 }
 
 // claudeConfig is the ACP backend's Config on Cerea's settings. bin is the
@@ -318,7 +413,7 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 		HiddenModes:    m.Modes.Hidden,
 		ForceMode:      m.Modes.Safe,
 		PlanPath:       filepath.Join(home, planSessionsFile),
-		Meta: func() map[string]any {
+		Meta: func(workspaceDir string) map[string]any {
 			now := readClaudeModels(home)
 			if len(now) == 0 {
 				now = models
@@ -327,7 +422,13 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 			for i, mo := range now {
 				nowIDs[i] = mo.ID
 			}
-			return claudeSessionMeta(base, claudeHeldEnv(creds, home, nowIDs), now, pol.ProjectConfigAllowed())
+			project, names := pol.ProjectConfigAllowed(), []string(nil)
+			if project {
+				if names, project = claudeProjectEnv(workspaceDir); !project {
+					logf("warning: a Claude Code settings file in %s cannot be read: the project's setup is not loaded", workspaceDir)
+				}
+			}
+			return claudeSessionMeta(base, claudeHeldEnv(creds, home, nowIDs), now, project, names)
 		},
 		Models: func() []backend.Model { return claudeBackendModels(home) },
 		ModelProvider: func(id string) string {
@@ -341,6 +442,7 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 		OnceOnly:      true,
 		AllowTools:    map[string]bool{"ToolSearch": true},
 		HoldPlan:      true,
+		PlanDirs:      []string{filepath.Join(home, "plans")},
 		Elsewhere:     claudeOpenElsewhere,
 		Logf:          func(format string, args ...any) { logf(format, args...) },
 	}, nil
