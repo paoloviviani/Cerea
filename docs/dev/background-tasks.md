@@ -125,7 +125,7 @@ OPENAI_BASE_URL=https://example.com/v1 OPENAI_API_KEY_FILE=/path/to/key MODEL=<m
   node scripts/handoff-eval.ts
 ```
 
-`REPEAT` (5), `CONCURRENCY` (2), `CASE` (ids, or `held-out`), `VARIANT` (today, sub-chats), `OUT` (`eval-output/handoff`);
+`REPEAT` (5), `CONCURRENCY` (2), `CASE` (ids, or `held-out`), `VARIANT` (today, sub-chats, sub-chats-2), `OUT` (`eval-output/handoff`);
 `--list` shows the cases and `--summary` rewrites the summary without sending. Behind an HTTP proxy,
 set `NODE_USE_ENV_PROXY=1`. Each finished run is appended to `<OUT>/<variant>-<model>.jsonl` and
 skipped on the next start, so a stopped evaluation is resumed by starting it again; an errored run is
@@ -142,16 +142,17 @@ the latest message, memory, projects or connectors. A question written as plain 
 as asking.
 
 `VARIANT=sub-chats` tries one `hand_off` tool and a `sub_chats` tool in place of delegate, research,
-background tasks and helpers; the live chat has neither. Its snapshot is derived from `today.json`
-(`handoffEval/subChatsVariant.ts`), and `subChatsVariant.spec.ts` checks that the file still matches.
+background tasks and helpers; the live chat has neither. `sub-chats-2` is a second wording of the same
+two tools. Their snapshots are derived from `today.json` (`handoffEval/subChatsVariant.ts`, which holds
+each wording), and `subChatsVariant.spec.ts` checks that the files still match.
 A variant is one entry in `VARIANTS` (which tools hand off) and one snapshot. To write them:
 
 ```bash
 # today: captured from the live chat
 HANDOFF_PROMPT_OUT=$PWD/src/lib/server/textGeneration/handoffEval/prompts/today.json \
   npx vitest run src/lib/server/textGeneration/handoffEval/emit.spec.ts
-# sub-chats: derived from today.json
-HANDOFF_SUB_CHATS_OUT=$PWD/src/lib/server/textGeneration/handoffEval/prompts/sub-chats.json \
+# sub-chats and sub-chats-2: derived from today.json; the file name says which one is written
+HANDOFF_SUB_CHATS_OUT=$PWD/src/lib/server/textGeneration/handoffEval/prompts/sub-chats-2.json \
   npx vitest run src/lib/server/textGeneration/handoffEval/subChatsVariant.spec.ts
 npx prettier --write src/lib/server/textGeneration/handoffEval/prompts
 ```

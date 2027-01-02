@@ -76,6 +76,11 @@ export const VARIANTS: Record<string, Variant> = {
 		askTools: ["ask_user_question"],
 		followUpArgs: { hand_off: "sub_chat" },
 	},
+	"sub-chats-2": {
+		handoffTools: ["hand_off"],
+		askTools: ["ask_user_question"],
+		followUpArgs: { hand_off: "sub_chat" },
+	},
 };
 
 const FILLER = {
