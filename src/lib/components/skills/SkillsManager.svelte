@@ -28,6 +28,7 @@
 	import { saveNote } from "#lib/settings/saveNote.svelte.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucideEye from "~icons/lucide/eye";
@@ -71,6 +72,8 @@
 
 	let userSkills = $state<UserSkill[]>([]);
 	let adminSkills = $state<DeploymentSkill[]>([]);
+	/** Folded until asked for; kept here so that coming back from a skill finds it as it was. */
+	let builtinOpen = $state(false);
 	let loading = $state(true);
 	const sk = delayedLoading(() => loading);
 	let failure = $state<string | null>(null);
@@ -538,11 +541,18 @@
 						{/if}
 
 						{#if adminSkills.length > 0}
-							<div>
-								<h3 class={s.SECTION_TITLE}>
-									{m["skills.manager.builtin.heading"]({ count: adminSkills.length })}
-								</h3>
-								<ul class={ROWS}>
+							<details class="group" bind:open={builtinOpen} data-testid="builtin-skills">
+								<summary
+									class="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 rounded-md focus-visible:shadow-focus focus-visible:outline-hidden max-lg:min-h-11 [&::-webkit-details-marker]:hidden"
+								>
+									<h3 class="text-sm font-medium text-ink">
+										{m["skills.manager.builtin.heading"]({ count: adminSkills.length })}
+									</h3>
+									<LucideChevronRight
+										class="size-4 shrink-0 text-ink-faint transition-transform group-open:rotate-90"
+									/>
+								</summary>
+								<ul class="{ROWS} mt-2">
 									{#each adminSkills as skill (skill.id)}
 										<ItemRow
 											title={skill.name}
@@ -553,7 +563,7 @@
 										/>
 									{/each}
 								</ul>
-							</div>
+							</details>
 						{/if}
 					{/if}
 

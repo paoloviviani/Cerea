@@ -6,6 +6,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { topicItem } from "#lib/settings/topicItem.svelte.ts";
 import { openRow } from "#lib/components/__tests__/openRow.ts";
 import SkillsManager from "./SkillsManager.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
@@ -179,6 +180,17 @@ describe("SkillsManager", () => {
 		await openRow("my-skill");
 		await expect.element(page.getByRole("switch")).toBeInTheDocument();
 		await expect.element(page.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+	});
+
+	it("folds the built-in skills, and keeps them open on the way back from one", async () => {
+		await expect.element(page.getByText("my-skill")).toBeVisible();
+		await expect.element(page.getByText("csv-shaping")).not.toBeVisible();
+		await page.getByText("Built-in skills (1)").click();
+		await expect.element(page.getByText("csv-shaping")).toBeVisible();
+		await openRow("csv-shaping");
+		await expect.element(page.getByText("Read-only built-in skill")).toBeVisible();
+		topicItem.leave();
+		await expect.element(page.getByText("csv-shaping")).toBeVisible();
 	});
 
 	it("turns a skill off on its screen, through the API", async () => {
