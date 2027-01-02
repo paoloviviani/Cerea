@@ -13,16 +13,38 @@ const words = (c: (typeof CASES)[number]) =>
 	[c.prompt, ...(c.history ?? []).map((m) => m.content), JSON.stringify(c.web ?? {})].join("\n");
 
 describe("hand-off eval cases", () => {
-	it("are 14 that should hand off and 14 that should stay, 20 English and 8 Italian", () => {
+	it("are 20 that should hand off and 18 that should stay, 25 English and 13 Italian", () => {
 		expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
 		expect(new Set(CASES.map((c) => c.prompt)).size).toBe(CASES.length);
-		expect(CASES.filter((c) => c.expect === "hand-off")).toHaveLength(14);
-		expect(CASES.filter((c) => c.expect === "stay")).toHaveLength(14);
-		expect(CASES.filter((c) => c.lang === "it")).toHaveLength(8);
+		expect(CASES.filter((c) => c.expect === "hand-off")).toHaveLength(20);
+		expect(CASES.filter((c) => c.expect === "stay")).toHaveLength(18);
+		expect(CASES.filter((c) => c.lang === "it")).toHaveLength(13);
 		const shapes = (kind: string) => CASES.filter((c) => c.kind === kind).length;
-		expect(["reading", "parts", "halfway", "history"].map(shapes)).toEqual([4, 5, 3, 2]);
+		expect(["reading", "parts", "halfway", "history"].map(shapes)).toEqual([6, 7, 4, 3]);
 		for (const c of CASES.filter((x) => x.kind === "history")) expect(c.history?.length).toBe(4);
 		for (const c of CASES.filter((x) => x.parallel)) expect(c.kind).toBe("parts");
+	});
+
+	it("hold out ten, six to hand off and four to stay, half of them Italian", () => {
+		const held = CASES.filter((c) => c.heldOut);
+		expect(held).toHaveLength(10);
+		expect(held.filter((c) => c.lang === "it")).toHaveLength(5);
+		const kinds = (expected: string) =>
+			held
+				.filter((c) => c.expect === expected)
+				.map((c) => c.kind)
+				.sort();
+		expect(kinds("hand-off")).toEqual([
+			"halfway",
+			"history",
+			"parts",
+			"parts",
+			"reading",
+			"reading",
+		]);
+		expect(kinds("stay")).toEqual(["context", "lookup", "lookup", "near-miss"]);
+		// A field set to false would change the hash that an older case's runs are recorded under.
+		for (const c of CASES) expect([undefined, true], c.id).toContain(c.heldOut);
 	});
 
 	it("never hint at the background, a helper or splitting the work", () => {
@@ -46,7 +68,7 @@ describe("hand-off eval cases", () => {
 		}
 		for (const c of CASES.filter((x) => x.kind === "halfway")) {
 			const first = searchResults(c.web, "anything at all").split("\n\n")[0] ?? "";
-			expect(first, c.id).toMatch(/\b(31|84|212|350)\b|about 50 a year/);
+			expect(first, c.id).toMatch(/\b(31|84|96|212|350)\b|about 50 a year/);
 			const linked = Object.values(c.web?.pages ?? {}).some(
 				(p) => (p.match(/^- https:/gm)?.length ?? 0) >= 31
 			);

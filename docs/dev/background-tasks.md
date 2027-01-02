@@ -115,8 +115,9 @@ like the rest of the eval; it is never in CI.
 
 **Hand-off eval.** `scripts/handoff-eval.ts` measures whether a chat's model hands work to a
 sub-agent when it should and keeps it when it should not, with no hint in the request (ADR 0174 in
-ai-stack). 28 cases (`textGeneration/handoffEval/cases.ts`): 14 that should hand off, 14 that should
-stay. On demand only, never in CI. It needs a checkout and node 22, no `npm install`:
+ai-stack). 38 cases (`textGeneration/handoffEval/cases.ts`): 20 that should hand off, 18 that should
+stay. Ten of them (`heldOut`) were written without sight of the wording under test; the summary gives
+their hit rates apart too, and `CASE=held-out` runs them alone. On demand only, never in CI. It needs a checkout and node 22, no `npm install`:
 
 ```bash
 node scripts/handoff-eval.ts --dry-run        # cases, runs, the most requests; sends nothing
@@ -124,7 +125,7 @@ OPENAI_BASE_URL=https://example.com/v1 OPENAI_API_KEY_FILE=/path/to/key MODEL=<m
   node scripts/handoff-eval.ts
 ```
 
-`REPEAT` (5), `CONCURRENCY` (2), `CASE` (ids), `VARIANT` (today, sub-chats), `OUT` (`eval-output/handoff`);
+`REPEAT` (5), `CONCURRENCY` (2), `CASE` (ids, or `held-out`), `VARIANT` (today, sub-chats), `OUT` (`eval-output/handoff`);
 `--list` shows the cases and `--summary` rewrites the summary without sending. Behind an HTTP proxy,
 set `NODE_USE_ENV_PROXY=1`. Each finished run is appended to `<OUT>/<variant>-<model>.jsonl` and
 skipped on the next start, so a stopped evaluation is resumed by starting it again; an errored run is

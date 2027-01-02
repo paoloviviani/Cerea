@@ -242,6 +242,27 @@ describe("scripts/handoff-eval.ts", () => {
 		expect(published()).toContain("| python-none |");
 	});
 
+	it("takes held-out as the name of the held-out cases, and summarises them apart", async () => {
+		const held = CASES.filter((c) => c.heldOut);
+		await run({ CASE: "febbraio-2028" });
+		expect(published()).not.toContain("## Held-out cases");
+
+		seen = [];
+		const { code, output } = await run({ CASE: "held-out" });
+		expect(code, output).toBe(0);
+		expect(seen.map((s) => s.messages.at(-1)?.content).sort()).toEqual(
+			held.map((c) => c.prompt).sort()
+		);
+		// Every run answered in words: a miss where a hand-off was due, a hit where not.
+		const handOffs = held.filter((c) => c.expect === "hand-off").length;
+		const stays = held.length - handOffs;
+		const section = published().split("## Held-out cases")[1]?.split("##")[0];
+		expect(section).toContain(`Hand-off cases, handed off: 0/${handOffs} (0%)`);
+		expect(section).toContain(`Stay cases, kept in the chat: ${stays}/${stays} (100%)`);
+		// The rates above it still count every case.
+		expect(published()).toContain(`Stay cases, kept in the chat: ${stays + 1}/${stays + 1}`);
+	});
+
 	it("ends a run at a question to the user", async () => {
 		reply = (_, res) =>
 			completion(res, { tool_calls: [call("ask_user_question", { questions: [] }, "q")] });
@@ -357,8 +378,8 @@ describe("scripts/handoff-eval.ts", () => {
 	it("counts a dry run and sends nothing", async () => {
 		const { code, output } = await run({ REPEAT: "5" }, ["--dry-run"]);
 		expect(code).toBe(0);
-		expect(output).toContain("28 cases x 5 = 140 runs");
-		expect(output).toContain("at most 1120 requests");
+		expect(output).toContain("38 cases x 5 = 190 runs");
+		expect(output).toContain("at most 1520 requests");
 		expect(seen).toHaveLength(0);
 	});
 });

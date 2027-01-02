@@ -8,8 +8,8 @@
  *   OPENAI_BASE_URL=... OPENAI_API_KEY_FILE=... MODEL=... node scripts/handoff-eval.ts
  *   MODEL=... node scripts/handoff-eval.ts --summary   # rewrite the summary from what is recorded
  *
- * Also: OPENAI_API_KEY, REPEAT (5), OUT (eval-output/handoff), CASE (ids, comma-separated),
- * VARIANT (today), CONCURRENCY (2). The prompt and tools are the variant's committed snapshot
+ * Also: OPENAI_API_KEY, REPEAT (5), OUT (eval-output/handoff), CASE (ids, comma-separated;
+ * `held-out` names all the held-out cases), VARIANT (today), CONCURRENCY (2). The prompt and tools are the variant's committed snapshot
  * (`handoffEval/prompts/<variant>.json`); tools are simulated, nothing is executed.
  * Finished runs are appended to `<OUT>/<variant>-<model>.jsonl` and skipped on the next start.
  * The outputs never hold the key or the endpoint, so they can be published.
@@ -402,6 +402,9 @@ function summary(
 		return `${own.length} (hand-off cases ${own.length - stay}, stay cases ${stay})`;
 	};
 	const rates = tally(scored.map((j) => j.v));
+	const held = cases.some((c) => c.heldOut)
+		? tally(scored.filter((j) => j.c.heldOut).map((j) => j.v))
+		: undefined;
 	const followUps = judged.filter((j) =>
 		j.r.rounds.some((x) =>
 			x.calls.some((k) => k.followUp ?? followUp(k.name, k.args, variant) ?? false)
@@ -425,6 +428,15 @@ function summary(
 		`- Runs cut off by the token limit, not in the hit rates: ${leftOut("truncated")}`,
 		`- Runs that reached the ${MAX_ROUNDS}-round limit, not in the hit rates: ${leftOut("limit")}`,
 		"",
+		...(held
+			? [
+					"## Held-out cases",
+					"",
+					`- Hand-off cases, handed off: ${percent(held["hand-off"].hits, held["hand-off"].runs)}`,
+					`- Stay cases, kept in the chat: ${percent(held.stay.hits, held.stay.runs)}`,
+					"",
+				]
+			: []),
 		"## By kind",
 		"",
 		"| kind | expected | hits |",
@@ -529,7 +541,10 @@ async function main() {
 	const snapshot = JSON.parse(
 		readFileSync(new URL(`prompts/${variantName}.json`, SOURCE), "utf8")
 	) as Snapshot;
-	const only = (env.CASE ?? "").split(",").filter(Boolean);
+	const only = (env.CASE ?? "")
+		.split(",")
+		.filter(Boolean)
+		.flatMap((id) => (id === "held-out" ? CASES.filter((c) => c.heldOut).map((c) => c.id) : [id]));
 	const missing = only.filter((id) => !CASES.some((c) => c.id === id));
 	if (missing.length) fail(`Unknown CASE: ${missing.join(", ")}.`);
 	const cases = CASES.filter((c) => only.length === 0 || only.includes(c.id));
