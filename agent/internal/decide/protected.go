@@ -36,6 +36,10 @@ type Protected struct {
 	// Vibe home. Searches, changes, commands, and sending a file off the computer
 	// are not excepted.
 	ReadableDirs []string
+	// ClaudeDirs are the user's own Claude Code folders, whose settings files
+	// (settings*.json) nothing writes; claudeSettings lists those it reads.
+	ClaudeDirs     []string
+	claudeSettings []string
 	// WorkspaceGlobs are workspace-relative globs for WRITES only. `**` matches
 	// any depth.
 	WorkspaceGlobs []string
@@ -128,6 +132,33 @@ func NewProtected(home, stateDir string, extraOwn ...string) Protected {
 	}
 	add(&pr.OwnDirs, vibe...)
 	add(&pr.SecretDirs, vibe...)
+	// The user's own Claude Code: its sign-in (and the keys of running sessions)
+	// are as galopin's own files, and its settings are read-only (a write there
+	// could set its permission mode, or a hook). Not the whole folder: sessions'
+	// tool results, memory and plans are in it.
+	var claude, signIn []string
+	if home != "" {
+		claude = append(claude, filepath.Join(home, ".claude"))
+		signIn = append(signIn, filepath.Join(home, ".claude.json"))
+	}
+	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
+		if rest, ok := strings.CutPrefix(root, "~/"); ok && home != "" {
+			root = filepath.Join(home, rest)
+		}
+		claude = append(claude, root)
+		signIn = append(signIn, filepath.Join(root, ".claude.json"))
+	}
+	for _, dir := range claude {
+		signIn = append(signIn, filepath.Join(dir, ".credentials.json"), filepath.Join(dir, "sessions"))
+	}
+	add(&pr.OwnDirs, signIn...)
+	add(&pr.SecretDirs, signIn...)
+	add(&pr.ClaudeDirs, claude...)
+	pr.ClaudeDirs = withResolved(pr.ClaudeDirs)
+	for _, dir := range pr.ClaudeDirs {
+		add(&pr.claudeSettings, filepath.Join(dir, "settings.json"), filepath.Join(dir, "settings.local.json"))
+	}
+	pr.claudeSettings = withResolved(pr.claudeSettings)
 	// The files bundled with the user's Vibe skills can be read. The root is
 	// taken with its links resolved and `skills` joined to it, never resolved
 	// itself: a skills folder that links to ~/.vibe must open nothing. A root that
@@ -184,6 +215,35 @@ func withResolved(dirs []string) []string {
 
 // OwnHit reports whether the request reaches galopin's own state or config.
 func (pr Protected) OwnHit(r Request) (string, bool) { return pr.hit(pr.OwnDirs, r) }
+
+// settingsWrite reports a request that writes the settings of the user's own
+// Claude Code: an edit of a settings*.json in its folder, or a command naming
+// one that is not seen to only read.
+func (p Policy) settingsWrite(r Request) bool {
+	pr := p.Protected
+	switch r.Key {
+	case "edit":
+		return slices.ContainsFunc(r.Patterns, func(pat string) bool {
+			abs := pr.abs(pat, r.Workspace)
+			forms := []string{abs}
+			if real, ok := resolve(abs); ok {
+				forms = append(forms, real)
+			}
+			return slices.ContainsFunc(forms, func(f string) bool {
+				name := pr.cmp(filepath.Base(f))
+				if slices.ContainsFunc(pr.claudeSettings, func(s string) bool { return pr.cmp(s) == pr.cmp(f) }) {
+					return true
+				}
+				return strings.HasPrefix(name, "settings") && strings.HasSuffix(name, ".json") &&
+					slices.ContainsFunc(pr.ClaudeDirs, func(d string) bool { return pr.cmp(d) == pr.cmp(filepath.Dir(f)) })
+			})
+		})
+	case "bash":
+		_, named := pr.bashHit(pr.claudeSettings, r)
+		return named && !p.ReadOnlyCommand(r)
+	}
+	return false
+}
 
 // SecretHit reports whether the request reaches a credential store.
 func (pr Protected) SecretHit(r Request) (string, bool) {

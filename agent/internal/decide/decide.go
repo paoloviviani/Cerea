@@ -486,7 +486,7 @@ func Decide(p Policy, s State, r Request) Result {
 	leak := p.Protected.SecretValueLeak(r)
 	classes := p.classesOf(r, cat, sensitive, leak)
 	class := primary(classes)
-	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal && !p.ownPlan(r) {
+	if _, hit := p.Protected.OwnHit(r); cat != Internal && (hit && !p.ownPlan(r) || p.settingsWrite(r)) {
 		return Result{Verdict: Reject, Step: "floor", Category: cat, Class: class, Reason: FloorReason}
 	}
 	for _, c := range classes {
@@ -758,7 +758,7 @@ func CoordinationFor(p Policy, s State, key string, delegate bool, target permru
 // galopin's own paths never get one.
 func AskAlwaysOK(p Policy, r Request) bool {
 	cat, sensitive := Classify(p, r)
-	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal {
+	if _, hit := p.Protected.OwnHit(r); cat != Internal && (hit || p.settingsWrite(r)) {
 		return false
 	}
 	leak := p.Protected.SecretValueLeak(r)
