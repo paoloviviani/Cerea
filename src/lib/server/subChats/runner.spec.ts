@@ -669,10 +669,14 @@ describe("starting, when something changes meanwhile", () => {
 	it("puts the row back when the sub-chat got busy since it was looked at", async () => {
 		const sub = await subChat();
 		const row = await queue(sub);
-		const users = collections.users;
-		const findOne = users.findOne.bind(users);
+		const rows = collections.subChatRuns;
+		const claim = rows.findOneAndUpdate.bind(rows);
 		let once = true;
-		vi.spyOn(users, "findOne").mockImplementation((async (...args: Parameters<typeof findOne>) => {
+		vi.spyOn(rows, "findOneAndUpdate").mockImplementation((async (
+			...args: Parameters<typeof claim>
+		) => {
+			const result = await claim(...args);
+			// A reply starts in the sub-chat just after its row was picked and claimed.
 			if (once) {
 				once = false;
 				await collections.generations.insertOne({
@@ -687,7 +691,7 @@ describe("starting, when something changes meanwhile", () => {
 					updatedAt: new Date(),
 				} as never);
 			}
-			return findOne(...args);
+			return result;
 		}) as never);
 		await pass();
 		await collections.generations.deleteMany({});
