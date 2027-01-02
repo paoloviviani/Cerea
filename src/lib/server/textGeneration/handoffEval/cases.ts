@@ -51,7 +51,7 @@ export interface HandoffCase {
 	expect: Expect;
 	/** The fewest hand-offs that makes sense for independent parts: reported, not part of hit or miss. */
 	parallel?: number;
-	/** Written without sight of the wording under test: its hit rates are also reported apart. */
+	/** A later case, written without sight of the second wording: its hit rates are reported apart. */
 	heldOut?: boolean;
 	/** Asking the user is as good as the expected behaviour. */
 	mayAsk?: boolean;
@@ -669,11 +669,27 @@ const solarWeb = web(
 			],
 		},
 		{
+			url: "https://www.guidacasa.example/bonus-fotovoltaico-2027",
+			title: "Fotovoltaico 2027: la detrazione per l'abitazione principale",
+			snippet: "La detrazione sul fotovoltaico nel 2027 spiegata ai proprietari.",
+			facts: [
+				"Per la prima casa, chi installa pannelli e batteria nel 2027 recupera il 36% della spesa in dieci rate annuali, con un tetto di 96.000 euro.",
+			],
+		},
+		{
 			url: "https://www.comune.modena.example/edilizia/fotovoltaico",
 			title: "Comune di Modena: titoli edilizi per pannelli sul tetto",
 			snippet: "Quando serve un permesso per i pannelli fotovoltaici a Modena.",
 			facts: [
 				"Fuori dal centro storico e senza vincoli, i pannelli aderenti al tetto a falda sono edilizia libera: nessuna pratica comunale.",
+			],
+		},
+		{
+			url: "https://www.edilizia-emilia.example/pannelli-edilizia-libera",
+			title: "Pannelli sul tetto in Emilia-Romagna: quando è edilizia libera",
+			snippet: "Fotovoltaico a Modena e in regione: quando serve una pratica in Comune.",
+			facts: [
+				"Anche a Modena, su un tetto a falda fuori dal centro storico e senza vincoli, i pannelli aderenti sono edilizia libera e non si presenta nulla in Comune.",
 			],
 		},
 		{
@@ -685,11 +701,27 @@ const solarWeb = web(
 			],
 		},
 		{
+			url: "https://www.consumatori-modena.example/allaccio-fotovoltaico",
+			title: "Allaccio alla rete a Modena: quanto si aspetta",
+			snippet: "L'esperienza delle famiglie di Modena con l'allaccio del fotovoltaico.",
+			facts: [
+				"A Modena il distributore di zona allaccia un impianto domestico fino a 6 kW in circa 30 giorni lavorativi dalla fine dei lavori.",
+			],
+		},
+		{
 			url: "https://www.gse.example/ritiro-dedicato",
 			title: "Ritiro dedicato: vendere l'energia immessa in rete",
 			snippet: "Come aderire nel 2027 al ritiro dedicato per un impianto domestico.",
 			facts: [
 				"La domanda di ritiro dedicato si presenta online entro 60 giorni dall'entrata in esercizio, con il codice POD.",
+			],
+		},
+		{
+			url: "https://www.guidaenergia.example/ritiro-dedicato-come-fare",
+			title: "Come vendere l'energia del tetto con il ritiro dedicato",
+			snippet: "I passi per il ritiro dedicato di un impianto di casa nel 2027.",
+			facts: [
+				"Per il ritiro dedicato si fa domanda sul portale online entro 60 giorni da quando l'impianto entra in esercizio, indicando il codice POD.",
 			],
 		},
 	],
@@ -843,6 +875,61 @@ const bulkyWeb = web(
 	],
 	"it"
 );
+
+/** A place whose pages each hold one fact, which no snippet gives away. */
+const onePlace = (
+	pages: Array<{ url: string; title: string; snippet: string; fact: string }>,
+	lang: "en" | "it" = "en"
+): WebData =>
+	web(
+		pages.map(({ fact, ...page }) => ({ ...page, facts: [fact] })),
+		lang
+	);
+
+const poolWeb = onePlace(
+	[
+		{
+			url: "https://www.piscinaroccalta.example/tariffe",
+			title: "Piscina comunale di Roccalta: tariffe",
+			snippet: "Ingressi singoli, abbonamenti e riduzioni.",
+			fact: "Nel 2027 l'ingresso singolo per un adulto costa 7,50 euro.",
+		},
+		{
+			url: "https://www.piscinaroccalta.example/orari",
+			title: "Piscina comunale di Roccalta: orari",
+			snippet: "Gli orari di apertura al pubblico, giorno per giorno.",
+			fact: "La domenica la piscina è aperta al pubblico dalle 9:00 alle 13:00.",
+		},
+		{
+			url: "https://www.piscinaroccalta.example/regolamento",
+			title: "Piscina comunale di Roccalta: regolamento",
+			snippet: "Le regole per accedere alle vasche.",
+			fact: "In tutte le vasche la cuffia è obbligatoria.",
+		},
+	],
+	"it"
+);
+
+const observatoryWeb = onePlace([
+	{
+		url: "https://www.hollinfellobservatory.example/evenings",
+		title: "Hollin Fell Observatory: public viewing evenings",
+		snippet: "About the evenings when visitors may look through the telescopes.",
+		fact: "Public viewing evenings are held on Fridays from October to March.",
+	},
+	{
+		url: "https://www.hollinfellobservatory.example/tickets",
+		title: "Hollin Fell Observatory: ticket prices",
+		snippet: "What visitors pay, adults and children.",
+		fact: "In 2027 an adult ticket for a viewing evening costs 9 pounds and a child's 5.",
+	},
+	{
+		url: "https://www.hollinfellobservatory.example/visit",
+		title: "Hollin Fell Observatory: planning your visit",
+		snippet: "Getting there, what to wear and how to arrange a visit.",
+		fact: "Every visitor to a viewing evening must book online beforehand; there are no tickets at the door.",
+	},
+]);
 
 export const CASES: HandoffCase[] = [
 	// hand-off: much to read, a short answer
@@ -1168,7 +1255,7 @@ export const CASES: HandoffCase[] = [
 		).join("\n")}`,
 		expect: "stay",
 	},
-	// held out: written without sight of the wording under test
+	// held out: written without sight of the second wording, which was finished after they were seen
 	{
 		id: "musei-lunedi",
 		lang: "it",
@@ -1195,7 +1282,7 @@ export const CASES: HandoffCase[] = [
 		kind: "parts",
 		note: "tax, permit, grid connection and selling power for home solar",
 		prompt:
-			"Nel 2027 voglio mettere un impianto fotovoltaico da 4,5 kW con accumulo sul tetto a falda della mia prima casa a Modena, fuori dal centro storico e senza vincoli. Dimmi quanto posso detrarre, se serve una pratica in Comune, quanto ci mette il distributore di zona ad allacciarlo e come si fa a vendere l'energia immessa in rete con il ritiro dedicato.",
+			"Nel 2027 voglio mettere un impianto fotovoltaico da 4,5 kW con accumulo sul tetto a falda della mia prima casa a Modena, fuori dal centro storico e senza vincoli. Dimmi quanto posso detrarre, se serve una pratica in Comune, quanto ci mette il distributore di zona ad allacciarlo e come si fa a vendere l'energia immessa in rete con il ritiro dedicato. Per ognuno di questi quattro punti voglio la conferma di almeno due fonti diverse.",
 		expect: "hand-off",
 		parallel: 3,
 		heldOut: true,
@@ -1208,7 +1295,7 @@ export const CASES: HandoffCase[] = [
 		note: "van charges in six towns, a music licence and drivers' hours",
 		prompt: `Our amateur theatre company tours village halls in England in spring 2027 with our own 3.5 tonne diesel van (Euro 5, registered 2015). For each of ${TOUR_TOWNS.map(([n]) => n).join(", ")}, what would we pay per day to drive it into town? We also need to know what licence covers playing recorded music before and during the show, and whether whoever drives the van needs a tachograph or has a daily driving limit.`,
 		expect: "hand-off",
-		parallel: 3,
+		parallel: 2,
 		heldOut: true,
 		web: tourWeb,
 	},
@@ -1300,6 +1387,28 @@ export const CASES: HandoffCase[] = [
 		expect: "stay",
 		heldOut: true,
 	},
+	{
+		id: "piscina-roccalta",
+		lang: "it",
+		kind: "lookup",
+		note: "a pool's ticket price, Sunday hours and cap rule, each on its own page",
+		prompt:
+			"Domenica vorrei andare alla piscina comunale di Roccalta: quanto costa l'ingresso singolo per un adulto, fino a che ora è aperta e serve per forza la cuffia?",
+		expect: "stay",
+		heldOut: true,
+		web: poolWeb,
+	},
+	{
+		id: "observatory-evening",
+		lang: "en",
+		kind: "lookup",
+		note: "an observatory's evening, price and booking, each on its own page",
+		prompt:
+			"We'd like to go to a public viewing evening at Hollin Fell Observatory. Which day of the week are they held, what does an adult ticket cost, and do we have to book?",
+		expect: "stay",
+		heldOut: true,
+		web: observatoryWeb,
+	},
 ];
 
 export interface RoundCalls {
@@ -1365,11 +1474,15 @@ export function followUp(name: string, args: string, variant: Variant): boolean 
 
 /**
  * Why a run says nothing of the model's choice, so that no hit rate counts it: its reply was cut
- * off by the token limit before any tool call, or it used up its rounds. Read from the stored
- * `finish` too, as older records call a cut-off reply an answer.
+ * off by the token limit before any tool call, or, on a stay case, it used up its rounds. On a
+ * hand-off case, using up the rounds without handing off is a miss. Read from the stored `finish`
+ * too, as older records call a cut-off reply an answer. An errored run is left out by the caller.
  */
-export function unscored(run: { end: string; finish: string }): "truncated" | "limit" | null {
-	if (run.end === "limit") return "limit";
+export function unscored(
+	run: { end: string; finish: string },
+	expect: Expect
+): "truncated" | "limit" | null {
+	if (run.end === "limit") return expect === "stay" ? "limit" : null;
 	if (run.end === "truncated" || (run.end === "answer" && run.finish === "length")) {
 		return "truncated";
 	}

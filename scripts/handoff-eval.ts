@@ -394,17 +394,29 @@ function summary(
 			else judged.push({ c, r, v: judge(c, r.rounds, variant) });
 		}
 	}
-	// Cut off and out of rounds say nothing of the choice: no hit rate counts them.
-	const scored = judged.filter((j) => !unscored(j.r));
-	const leftOut = (why: "truncated" | "limit") => {
-		const own = judged.filter((j) => unscored(j.r) === why);
-		const stay = own.filter((j) => j.c.expect === "stay").length;
-		return `${own.length} (hand-off cases ${own.length - stay}, stay cases ${stay})`;
-	};
+	// A cut-off run says nothing of the choice, nor does a stay case that ran out of rounds.
+	const scored = judged.filter((j) => !unscored(j.r, j.c.expect));
+	const cutOff = judged.filter((j) => unscored(j.r, j.c.expect) === "truncated");
+	const cutOffStay = cutOff.filter((j) => j.c.expect === "stay").length;
+	const outOfRounds = judged.filter((j) => j.r.end === "limit");
+	const outOfRoundsStay = outOfRounds.filter((j) => j.c.expect === "stay").length;
 	const rates = tally(scored.map((j) => j.v));
-	const held = cases.some((c) => c.heldOut)
-		? tally(scored.filter((j) => j.c.heldOut).map((j) => j.v))
-		: undefined;
+	// With held-out runs, the two sets are shown side by side and every other number mixes them.
+	const split = cases.some((c) => c.heldOut);
+	const all = split ? " (all cases)" : "";
+	const sets = [false, true].map((heldOut) => {
+		const inSet = (caseId: string) => cases.some((c) => c.id === caseId && !!c.heldOut === heldOut);
+		const own = scored.filter((j) => inSet(j.c.id));
+		return {
+			rates: tally(own.map((j) => j.v)),
+			unscored:
+				judged.filter((j) => inSet(j.c.id)).length -
+				own.length +
+				errors.filter((r) => inSet(r.case)).length,
+		};
+	});
+	const row = (label: string, value: (set: (typeof sets)[number]) => string) =>
+		`| ${label} | ${sets.map(value).join(" | ")} |`;
 	const followUps = judged.filter((j) =>
 		j.r.rounds.some((x) =>
 			x.calls.some((k) => k.followUp ?? followUp(k.name, k.args, variant) ?? false)
@@ -417,27 +429,34 @@ function summary(
 		...missingRuns(records),
 		`Prompt snapshot from commit ${head.commit.slice(0, 12)}. ${scored.length} runs judged, ${errors.length} errored (not counted).`,
 		"",
-		`- Hand-off cases, handed off: ${percent(rates["hand-off"].hits, rates["hand-off"].runs)}`,
-		`- Stay cases, kept in the chat: ${percent(rates.stay.hits, rates.stay.runs)}`,
+		...(split
+			? [
+					"## Earlier and held-out cases",
+					"",
+					"| | Earlier cases | Held-out cases |",
+					"| --- | --- | --- |",
+					row("Hand-off cases, handed off", ({ rates: r }) =>
+						percent(r["hand-off"].hits, r["hand-off"].runs)
+					),
+					row("Stay cases, kept in the chat", ({ rates: r }) => percent(r.stay.hits, r.stay.runs)),
+					row("Unscored runs (cut off, out of rounds or errored)", (set) => String(set.unscored)),
+					"",
+					"## All cases",
+					"",
+				]
+			: []),
+		`- Hand-off cases, handed off${all}: ${percent(rates["hand-off"].hits, rates["hand-off"].runs)}`,
+		`- Stay cases, kept in the chat${all}: ${percent(rates.stay.hits, rates.stay.runs)}`,
 		`- Runs that asked the user: ${judged.filter((j) => j.v.asked).length}`,
 		...(variant.followUpArgs
 			? [
 					`- Runs with a follow-up to a sub-chat, though the chat had none (counted as hand-offs): ${followUps}`,
 				]
 			: []),
-		`- Runs cut off by the token limit, not in the hit rates: ${leftOut("truncated")}`,
-		`- Runs that reached the ${MAX_ROUNDS}-round limit, not in the hit rates: ${leftOut("limit")}`,
+		`- Runs cut off by the token limit, not in the hit rates: ${cutOff.length} (hand-off cases ${cutOff.length - cutOffStay}, stay cases ${cutOffStay})`,
+		`- Runs that reached the ${MAX_ROUNDS}-round limit without handing off: ${outOfRounds.length} (hand-off cases ${outOfRounds.length - outOfRoundsStay}, counted as misses; stay cases ${outOfRoundsStay}, not in the hit rates)`,
 		"",
-		...(held
-			? [
-					"## Held-out cases",
-					"",
-					`- Hand-off cases, handed off: ${percent(held["hand-off"].hits, held["hand-off"].runs)}`,
-					`- Stay cases, kept in the chat: ${percent(held.stay.hits, held.stay.runs)}`,
-					"",
-				]
-			: []),
-		"## By kind",
+		`## By kind${all}`,
 		"",
 		"| kind | expected | hits |",
 		"| --- | --- | --- |",
@@ -461,7 +480,7 @@ function summary(
 			return `| ${c.id} | ${c.expect} | ${counted.filter((j) => j.v.hit).length}/${counted.length} | ${rounds.length ? median(rounds) : "-"} | ${median(own.map((j) => j.r.promptTokens))}/${median(own.map((j) => j.r.completionTokens))} | ${median(own.map((j) => j.r.seconds))} | ${cell(tools)} |`;
 		}),
 		"",
-		"## Tools",
+		`## Tools${all}`,
 		"",
 		`All calls: ${countNames(judged.flatMap((j) => j.r.rounds.flatMap((x) => x.calls.map((k) => k.name))))}`,
 		`Hand-off calls: ${countNames(
@@ -659,7 +678,7 @@ async function main() {
 			const outcome =
 				record.end === "error"
 					? `ERR  ${record.error}`
-					: `${unscored(record) ? "--  " : judge(job.c, record.rounds, variant).hit ? "ok  " : "MISS"} ${record.end}`;
+					: `${unscored(record, job.c.expect) ? "--  " : judge(job.c, record.rounds, variant).hit ? "ok  " : "MISS"} ${record.end}`;
 			console.log(`${job.c.id.padEnd(22)} #${job.repeat} ${outcome} (${record.seconds} s)`);
 			// A key or an address that is wrong fails every run the same way.
 			if (status === 401 || status === 403 || status === 404) refused = true;

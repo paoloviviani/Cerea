@@ -115,9 +115,12 @@ like the rest of the eval; it is never in CI.
 
 **Hand-off eval.** `scripts/handoff-eval.ts` measures whether a chat's model hands work to a
 sub-agent when it should and keeps it when it should not, with no hint in the request (ADR 0174 in
-ai-stack). 38 cases (`textGeneration/handoffEval/cases.ts`): 20 that should hand off, 18 that should
-stay. Ten of them (`heldOut`) were written without sight of the wording under test; the summary gives
-their hit rates apart too, and `CASE=held-out` runs them alone. On demand only, never in CI. It needs a checkout and node 22, no `npm install`:
+ai-stack). 40 cases (`textGeneration/handoffEval/cases.ts`): 20 that should hand off, 20 that should
+stay. Twelve of them are held out (`heldOut`): they were written without sight of the second wording,
+but that wording was finished after its author had seen them, so they test new subjects and are not a
+fully blind test. The same kinds of request recur in both sets. The summary shows earlier and held-out
+cases side by side, and `CASE=held-out` runs the held-out ones alone. On demand only, never in CI. It
+needs a checkout and node 22, no `npm install`:
 
 ```bash
 node scripts/handoff-eval.ts --dry-run        # cases, runs, the most requests; sends nothing
@@ -131,7 +134,8 @@ set `NODE_USE_ENV_PROXY=1`. Each finished run is appended to `<OUT>/<variant>-<m
 skipped on the next start, so a stopped evaluation is resumed by starting it again; an errored run is
 tried again and counts neither way. A run ends at the first round that hands off (recorded whole), at
 a question, at a final answer, at a reply cut off by the token limit before any tool call, or after 8
-rounds. The last two are counted apart and are in no hit rate. `<variant>-<model>.md` holds the hit
+rounds. A run that uses up its rounds without handing off is a miss on a hand-off case and is not
+scored on a stay case; cut-off and errored runs are not scored. `<variant>-<model>.md` holds the hit
 rates of the two kinds, to be read side by side, over everything recorded in the `.jsonl`, also when
 `CASE` or `REPEAT` narrowed the latest start. Neither file holds the key or the endpoint.
 
