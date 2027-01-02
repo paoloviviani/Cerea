@@ -45,7 +45,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { claim, every, lease, type JobFields } from "#lib/server/jobs/index.ts";
-import { availableKinds, getExecutor, type ExecutorOutcome } from "./executors";
+import { availableKinds, getExecutor, sweepExecutors, type ExecutorOutcome } from "./executors";
 import { schedulesEnabled } from "./limits";
 import { earliest, intervalAfter, MIN_INTERVAL_MS, nextOccurrence } from "./recurrence";
 import {
@@ -568,6 +568,8 @@ export class ScheduleRunner {
 
 	private constructor() {
 		every(TICK_MS, () => runDue(), "[schedules] tick failed");
+		// Apart from the runs, which can take a minute, and also with schedules switched off.
+		every(TICK_MS, () => sweepExecutors(), "[schedules] sweep failed");
 	}
 
 	public static getInstance(): ScheduleRunner {

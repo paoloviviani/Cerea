@@ -10,7 +10,8 @@
  * timezone, the `CHAT_SCHEDULES_ENABLED` kill switch), plus the agent's own:
  *  - the target machine is always the calling one, and the workspace must be
  *    on it (the executor's `validateTarget` checks it live);
- *  - the permission mode is no looser than the caller's (deny < ask < allow);
+ *  - the permission mode is no looser than the caller's (deny < ask < allow), and a schedule on
+ *    another session's own step counts as allow;
  *  - at most `MAX_ACTIVE_AGENT_SCHEDULES` running agent-created schedules per
  *    machine, and `MAX_CALLS_PER_HOUR` changes per machine per hour (a pause
  *    or a delete is counted but never refused: stopping must always work);
@@ -35,6 +36,7 @@ import { handleToolsToken } from "#lib/server/code/agentRunTools.ts";
 import { COORD_CALL_OPS, handleCoordCall } from "#lib/server/code/machineCoord.ts";
 import "#lib/server/code/scheduleAgentExecutor.ts";
 import { parseTarget, type AgentTarget } from "#lib/server/code/scheduleAgentExecutor.ts";
+import { stepToComeBack } from "#lib/server/code/scheduleStepRestore.ts";
 import {
 	claimDeviceScheduleSlot,
 	releaseDeviceScheduleClaim,
@@ -137,9 +139,30 @@ function parseArgs<T>(schema: z.ZodType<T>, args: unknown): T {
 	return parsed.data;
 }
 
+/**
+ * How loose a run of the target may be. Another session's own step can be anything, Allow
+ * included. The caller's own is what the caller has, or, while a scheduled run has it on
+ * another step, the one it gets back (Auto is "ask" on the wire).
+ */
+async function rankFor(ctx: CallContext, target: AgentTarget): Promise<number> {
+	if (target.step !== "session") return RANK[target.permissionMode];
+	const own = ctx.frame.rootSessionId;
+	if (target.sessionId !== own) return RANK.allow;
+	const back = await stepToComeBack(ctx.userId, ctx.deviceId, own);
+	return back ? RANK[back] : RANK.deny;
+}
+
 /** Refuse anything wider than what the calling session has itself. */
-function checkWithinCaller(frame: CallFrame, target: AgentTarget): void {
-	if (RANK[target.permissionMode] > RANK[frame.caller.permissionMode]) {
+async function checkWithinCaller(ctx: CallContext, target: AgentTarget): Promise<void> {
+	const { frame } = ctx;
+	if ((await rankFor(ctx, target)) > RANK[frame.caller.permissionMode]) {
+		if (target.step === "session") {
+			throw new CallError(
+				"forbidden",
+				"That schedule runs on a session's own permission setting, which may be looser than " +
+					"yours, so only a session on Allow can hand it a prompt or start it."
+			);
+		}
 		throw new CallError(
 			"forbidden",
 			`A schedule cannot run with looser permissions than yours: you are on ${WORD[frame.caller.permissionMode]}, ` +
@@ -239,9 +262,8 @@ async function callerAgent(ctx: CallContext): Promise<string | undefined> {
  * which only reads. A fixed session keeps its own mode, so its step stands.
  */
 function asRun(target: AgentTarget, planDefault: boolean): AgentTarget {
-	return planDefault && !target.modeId && target.sessionMode === "new"
-		? { ...target, permissionMode: "deny" }
-		: target;
+	if (!planDefault || target.modeId || target.sessionMode !== "new") return target;
+	return { ...target, step: undefined, permissionMode: "deny" };
 }
 
 function listItem(schedule: Schedule, self: boolean, planDefault: boolean) {
@@ -265,6 +287,7 @@ function listItem(schedule: Schedule, self: boolean, planDefault: boolean) {
 		workspace: { id: target.workspaceId, name: target.labels?.workspace ?? "" },
 		session: target.sessionMode === "existing" ? (target.sessionId ?? "new") : "new",
 		permissionMode: target.permissionMode,
+		...(target.step ? { step: target.step } : {}),
 		// No stored mode: the executor starts opencode on Plan; elsewhere it runs on its step.
 		...(target.modeId || planDefault ? { agentMode: target.modeId ?? "plan" } : {}),
 		// Absent = repeats for ever; firedCount is what the limit counts.
@@ -414,12 +437,14 @@ async function opAgain(ctx: CallContext) {
 	// The note becomes part of the next run's prompt, so it may not go to a run with looser
 	// permissions than the session that wrote it. The check alone is only the schedule once more.
 	if (args.note?.trim()) {
-		const { permissionMode } = asRun(target, await startsOnPlan(ctx, target));
+		const next = asRun(target, await startsOnPlan(ctx, target));
 		const mine = ctx.frame.caller.permissionMode;
-		if (RANK[permissionMode] > RANK[mine]) {
+		if ((await rankFor(ctx, next)) > RANK[mine]) {
+			const on =
+				next.step === "session" ? "a session's own permission setting" : WORD[next.permissionMode];
 			throw new CallError(
 				"forbidden",
-				`The next run is on ${WORD[permissionMode]} and you are on ${WORD[mine]}, so you cannot ` +
+				`The next run is on ${on} and you are on ${WORD[mine]}, so you cannot ` +
 					"leave it a note. Plan the check without one."
 			);
 		}
@@ -476,7 +501,13 @@ async function opCreate(ctx: CallContext) {
 		labels: { machine: "", workspace: "" },
 	};
 	if (!target.workspaceId) throw new CallError("invalid", "Say which workspace (workspaceId).");
-	checkWithinCaller(ctx.frame, target);
+	await checkWithinCaller(ctx, target);
+	// A caller on Allow keeps its own session where it is: "allow" would move it to Auto for the
+	// run. A new session each run stays on Auto: an agent cannot make a hands-off one there.
+	if (args.session === "this" && args.permissionMode === "allow" && target.modeId !== "plan") {
+		target.step = "session";
+		target.permissionMode = "ask";
+	}
 	// Made by a scheduled run: its own runs may then make no more without the user's say.
 	const byRunOf = await latestRunOf(ctx);
 	// Claim the slot before the row exists, so two creates racing for the last one cannot both pass.
@@ -546,6 +577,8 @@ async function opUpdate(ctx: CallContext) {
 			...(args.agentMode ? { modeId: args.agentMode } : {}),
 			permissionMode: args.permissionMode ?? before.permissionMode,
 		};
+		// Naming a step, or Plan, replaces what the user had chosen beside the word.
+		if (args.permissionMode !== undefined || args.agentMode === "plan") delete target.step;
 		if (target.workspaceId !== before.workspaceId && before.sessionMode === "existing") {
 			throw new CallError(
 				"invalid",
@@ -558,7 +591,7 @@ async function opUpdate(ctx: CallContext) {
 	// The agent mode alone is not bounded by the caller.
 	const boundChanged = args.workspaceId !== undefined || args.permissionMode !== undefined;
 	if (args.prompt !== undefined || boundChanged || paused === false) {
-		checkWithinCaller(ctx.frame, target ?? before);
+		await checkWithinCaller(ctx, target ?? before);
 	}
 	if (paused === false && !existing.enabled && existing.createdBy?.kind === "agent") {
 		if ((await activeAgentSchedules(ctx, existing._id)) >= MAX_ACTIVE_AGENT_SCHEDULES) {

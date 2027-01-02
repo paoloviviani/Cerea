@@ -51254,7 +51254,15 @@
 							"ask",
 							"allow"
 						],
-						"description": "`allow` is Auto: routed by the user's approval settings. One of: deny, ask, allow."
+						"description": "`allow` is Auto: routed by the user's approval settings. `step`, when present, says more. One of: deny, ask, allow."
+					},
+					"step": {
+						"type": "string",
+						"x-extensible-enum": [
+							"allow",
+							"session"
+						],
+						"description": "What `permissionMode` cannot say. `allow`: Allow, the agent does not ask (`permissionMode` is `allow`). `session`: with `sessionMode` `existing`, the session keeps its own step (`permissionMode` is `ask`). Beside any other `permissionMode` it is ignored. Absent: `permissionMode` is the step. An app that does not know this field shows `allow` or `ask`. Left out: no step, so saving a target without it takes away Allow (back to Auto) or the session's own (back to Ask). One of: allow, session."
 					},
 					"names": {
 						"description": "Kept only when the computer is offline and cannot be asked.",
@@ -52566,7 +52574,15 @@
 							"ask",
 							"allow"
 						],
-						"description": "`allow` is Auto: routed by the user's approval settings. Known values: deny, ask, allow. More may be added."
+						"description": "`allow` is Auto: routed by the user's approval settings. `step`, when present, says more. Known values: deny, ask, allow. More may be added."
+					},
+					"step": {
+						"type": "string",
+						"x-extensible-enum": [
+							"allow",
+							"session"
+						],
+						"description": "What `permissionMode` cannot say. `allow`: Allow, the agent does not ask (`permissionMode` is `allow`). `session`: with `sessionMode` `existing`, the session keeps its own step (`permissionMode` is `ask`). Beside any other `permissionMode` it is ignored. Absent: `permissionMode` is the step. An app that does not know this field shows `allow` or `ask`. Known values: allow, session. More may be added."
 					},
 					"names": {
 						"description": "As last seen, to show while the computer is offline. May be empty.",

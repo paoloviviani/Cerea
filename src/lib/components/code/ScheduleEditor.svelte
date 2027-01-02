@@ -93,6 +93,7 @@
 		modeId?: string;
 		modelId?: string;
 		permissionMode?: "deny" | "ask" | "allow";
+		step?: "allow" | "session";
 		labels?: { machine?: string; workspace?: string; session?: string };
 	};
 	const stored = (untrack(() => editing?.target) ?? {}) as Target;
@@ -164,16 +165,16 @@
 	let storedSessionAgent = $state("");
 	let sessionsRead = $state(false);
 	let agentLoading = $state(false);
+	// The choices. "session" is the chosen session's own step. Stored as a word and `step`: "allow"
+	// alone is Auto (ADR 0109).
+	type Step = "deny" | "ask" | "auto" | "allow" | "session";
+	const storedStep: Step =
+		stored.step ?? (stored.permissionMode === "allow" ? "auto" : (stored.permissionMode ?? "ask"));
 	// A stored Plan mode is the Plan step, whatever step was stored beside it.
-	let permissionMode = $state<"deny" | "ask" | "allow">(
-		stored.modeId === "plan" ? "deny" : (stored.permissionMode ?? "ask")
-	);
+	let stepState = $state<Step>(stored.modeId === "plan" ? "deny" : storedStep);
 	// What the user chose here, as opposed to what was filled in for them.
 	let stepClicked = $state(false);
 	let modePicked = false;
-	// A schedule's third step is Auto (ADR 0109): an unattended run is routed by the owner's rows
-	// and never hands off.
-	const thirdLabel = $derived(m["code.permission_mode.auto"]());
 	// A new schedule starts from the user's "New coding sessions" defaults (Settings → Agents); an
 	// existing one keeps its own values, and so does any value the user has already changed.
 	let sessionDefaults = $state<{ step: string; modelId: string | null } | null>(null);
@@ -235,17 +236,33 @@
 					(sessionsRead ? (agents[0] ?? "") : ""))
 	);
 	const engine = $derived(provider || backendOf(device)?.id);
+	const existingChosen = $derived(sessionNow !== NEW);
+	const defaultStep = $derived<Step>(
+		sessionDefaults && ["deny", "ask", "auto", "allow"].includes(sessionDefaults.step)
+			? (sessionDefaults.step as Step)
+			: "ask"
+	);
+	/** The step shown and saved. A new schedule follows where it runs until a step is clicked; a new
+	 * session each run has no step of its own, so that choice falls back to the user's default. */
+	const shownStep = $derived.by<Step>(() => {
+		const step = !editing && !stepClicked ? (existingChosen ? "session" : defaultStep) : stepState;
+		return step === "session" && !existingChosen ? defaultStep : step;
+	});
 	/** The permission steps: Plan is left out for an agent that cannot be held to it, unless it
 	 * is what the schedule holds now. */
 	const planChoices = $derived(
 		(
 			[
+				["session", m["code.schedule_editor.step_session"]()],
 				["deny", m["code.permission_mode.plan"]()],
 				["ask", m["code.permission_mode.ask"]()],
-				["allow", thirdLabel],
+				["auto", m["code.permission_mode.auto"]()],
+				["allow", m["code.permission_mode.allow"]()],
 			] as const
 		).filter(
-			([step]) => step !== "deny" || permissionMode === "deny" || planOffered(device, engine)
+			([step]) =>
+				(step !== "session" || existingChosen) &&
+				(step !== "deny" || shownStep === "deny" || planOffered(device, engine))
 		)
 	);
 	/** The mode menu is for the user's own opencode agents. On other engines it shows only for a
@@ -286,16 +303,15 @@
 	);
 	$effect(() => {
 		if (!editing || kind !== "agent" || stepClicked || isStepMode(stored.modeId ?? "")) return;
+		// The session's own step comes with the session's own mode: there is no default to show.
+		if (stored.step === "session") return;
 		const keepsStored = stored.modeId
 			? deviceId === stored.deviceId
 			: !moved && stored.sessionMode === "existing";
 		const opencode = moved
 			? hasCustomAgents(engine) || hasCustomAgents(storedEngine)
 			: engine !== undefined && hasCustomAgents(engine);
-		permissionMode =
-			(opencode && !keepsStored) || (unpinned && !moved)
-				? "deny"
-				: (stored.permissionMode ?? "ask");
+		stepState = (opencode && !keepsStored) || (unpinned && !moved) ? "deny" : storedStep;
 	});
 	const recurrence = $derived<Recurrence>(
 		preset === "hours"
@@ -392,17 +408,12 @@
 		return () => unsubscribe?.();
 	});
 
+	// Also read when editing: what "the session's own" falls back to.
 	onMount(() => {
-		if (editing) return;
 		void getAutoApproval()
 			.then((a) => {
 				if (!a.sessionStart) return;
 				sessionDefaults = a.sessionStart;
-				// A schedule's third step is Auto: Allow (hands off) is not offered to an unattended run.
-				if (stored.permissionMode === undefined && !stepClicked) {
-					const step = a.sessionStart.step;
-					permissionMode = step === "deny" ? "deny" : step === "ask" ? "ask" : "allow";
-				}
 				applyModelDefault();
 			})
 			.catch(() => {});
@@ -559,12 +570,20 @@
 				editing !== undefined && !stored.modeId && !moved && !stepClicked && !modePicked;
 			// Another engine's usual mode, filled in above, must not override Plan.
 			const usualOnPlan =
-				permissionMode === "deny" &&
+				shownStep === "deny" &&
 				engine !== undefined &&
 				!hasCustomAgents(engine) &&
 				modeId === usualMode(engine);
 			const own = usualOnPlan ? "" : modeId;
-			const mode = untouched ? "" : own || (permissionMode === "deny" ? "plan" : "build");
+			// On the session's own step it keeps its mode, unless an agent of the user's own is chosen.
+			const mode =
+				shownStep === "session"
+					? own && !isStepMode(own) && hasCustomAgents(engine)
+						? own
+						: ""
+					: untouched
+						? ""
+						: own || (shownStep === "deny" ? "plan" : "build");
 			const target = {
 				deviceId,
 				workspaceId,
@@ -575,7 +594,13 @@
 				...(!existing && newAgent ? { backend: newAgent } : {}),
 				...(mode ? { modeId: mode } : {}),
 				...(modelId ? { modelId } : {}),
-				permissionMode,
+				permissionMode:
+					shownStep === "auto" || shownStep === "allow"
+						? "allow"
+						: shownStep === "session"
+							? "ask"
+							: shownStep,
+				...(shownStep === "allow" || shownStep === "session" ? { step: shownStep } : {}),
 				labels: {
 					...(workspaceName ? { workspace: workspaceName } : {}),
 					...(existing ? { session: sessionTitle(sessionChoice) ?? stored.labels?.session } : {}),
@@ -972,10 +997,10 @@
 						<button
 							type="button"
 							role="radio"
-							aria-checked={permissionMode === value}
-							class={permissionMode === value ? s.PRIMARY : s.SECONDARY}
+							aria-checked={shownStep === value}
+							class={shownStep === value ? s.PRIMARY : s.SECONDARY}
 							onclick={() => {
-								permissionMode = value;
+								stepState = value;
 								stepClicked = true;
 							}}
 							disabled={busy}
@@ -984,14 +1009,25 @@
 						</button>
 					{/each}
 				</div>
-				{#if permissionMode === "ask"}
+				{#if shownStep === "ask"}
 					<p class="{s.NOTICE} mt-2" data-testid="ask-warning">
 						{m["code.schedule_editor.ask_warning"]()}
 					</p>
-				{:else if permissionMode === "allow"}
+				{:else if shownStep === "auto"}
 					<p class={s.HINT}>{m["code.schedule_editor.allow_hint"]()}</p>
+				{:else if shownStep === "allow"}
+					<p class="{s.NOTICE} mt-2" data-testid="allow-warning">
+						{m["code.schedule_editor.step_allow_hint"]()}
+					</p>
+				{:else if shownStep === "session"}
+					<p class={s.HINT}>{m["code.schedule_editor.step_session_hint"]()}</p>
 				{:else}
 					<p class={s.HINT}>{m["code.schedule_editor.plan_hint"]()}</p>
+				{/if}
+				{#if existingChosen && shownStep !== "session"}
+					<p class={s.HINT} data-testid="step-comes-back">
+						{m["code.schedule_editor.step_comes_back"]()}
+					</p>
 				{/if}
 			</div>
 		{/if}

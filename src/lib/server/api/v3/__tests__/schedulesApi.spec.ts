@@ -379,6 +379,23 @@ describe("an app", () => {
 		expect(ran.body.result.agent.agentId).toBeTruthy();
 	});
 
+	it("takes and answers `step`, and a save without it does not keep Allow", async () => {
+		const computerId = await computer();
+		const body = agentBody(computerId);
+		const withStep = (step?: string) => ({
+			...body.target,
+			agent: { ...body.target.agent, permissionMode: "allow", ...(step ? { step } : {}) },
+		});
+		const made = await create({ ...body, target: withStep("allow") }, await token(owner));
+		expect(made.target).toMatchObject({ agent: { permissionMode: "allow", step: "allow" } });
+		const again = await call(root.PATCH, web(), {
+			body: { scheduleId: made.id, target: withStep() },
+		});
+		expect(again.status).toBe(200);
+		expect(again.body.target.agent.permissionMode).toBe("allow");
+		expect(again.body.target.agent).not.toHaveProperty("step");
+	});
+
 	it("may read background access, and nobody can switch it off", async () => {
 		await create();
 		const app = await token(owner);

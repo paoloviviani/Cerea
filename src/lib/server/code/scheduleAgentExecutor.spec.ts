@@ -343,6 +343,40 @@ describe("a new session each run", () => {
 		expect(await rows()).toEqual([]);
 	});
 
+	it("sets Allow, with no map, only where the target says so", async () => {
+		const row = await make({}, { step: "allow" });
+		expect(row.target).toMatchObject({ permissionMode: "allow", step: "allow" });
+		await runNow(person.user._id, row._id.toString());
+		expect(machine.model.sessions[0].permissionMode).toBe("allow");
+		expect(machine.model.sessions[0].autoClasses).toBeUndefined();
+	});
+
+	it("never loosens on a save without step, and refuses the session's own for new sessions", async () => {
+		const row = await make({}, { step: "allow" });
+		const saved = await updateSchedule(person.user._id, row._id.toString(), { target: target() });
+		expect(saved.target).not.toHaveProperty("step");
+		await expect(make({}, { permissionMode: "ask", step: "session" })).rejects.toMatchObject({
+			message: "Only a chosen session has a permission setting of its own.",
+		});
+		// Plan is one choice, whatever was stored beside it.
+		const plan = await make({ name: "Plan" }, { modeId: "plan", step: "allow" });
+		expect(plan.target).toMatchObject({ permissionMode: "deny" });
+		expect(plan.target).not.toHaveProperty("step");
+	});
+
+	it("ignores a `step` beside a word that does not go with it", async () => {
+		machine.model.sessions.push(sessionRow("s1", "ws1", "Long-running"));
+		const ask = await make({}, { permissionMode: "ask", step: "allow" });
+		expect(ask.target).toMatchObject({ permissionMode: "ask" });
+		expect(ask.target).not.toHaveProperty("step");
+		const deny = await make(
+			{ name: "Deny" },
+			{ sessionMode: "existing", sessionId: "s1", permissionMode: "deny", step: "session" }
+		);
+		expect(deny.target).toMatchObject({ permissionMode: "deny" });
+		expect(deny.target).not.toHaveProperty("step");
+	});
+
 	it("applies Deny and Ask as chosen, and leaves a new session's Ask alone", async () => {
 		const deny = await make({}, { permissionMode: "deny" });
 		await runNow(person.user._id, deny._id.toString());
@@ -1085,7 +1119,7 @@ describe("coordination", () => {
 		expect(run.status).toBe("sent");
 		expect(grants()).toHaveLength(0);
 		expect(run.detail).toBe(
-			'Sent to "' + machine.model.sessions[0].title + '" with Allow permissions.'
+			'Sent to "' + machine.model.sessions[0].title + '" with Auto permissions.'
 		);
 		machine.model.sessions.push(sessionRow("s1", "ws1", "Long-running"));
 		const pinned = await make({ name: "Pinned" }, { sessionMode: "existing", sessionId: "s1" });

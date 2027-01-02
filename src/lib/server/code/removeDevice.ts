@@ -11,6 +11,7 @@ import { dropMachineConnection, liveMachineToken } from "#lib/server/code/machin
 import { endDeviceSignIn, markSignInRemoved } from "#lib/server/code/endSignIn.ts";
 import { dropDeviceRemovals } from "#lib/server/code/sessionRemovals.ts";
 import { disableSchedulesForDevice } from "#lib/server/code/scheduleAgentExecutor.ts";
+import { dropDeviceStepRestores } from "#lib/server/code/scheduleStepRestore.ts";
 import { deleteCodeDeviceAttachments } from "#lib/server/codeAttachments.ts";
 import { resetLocalListCache } from "#lib/server/mcp/local.ts";
 import { onDeviceRemoved } from "#lib/server/transfer/deviceRemoval.ts";
@@ -77,6 +78,9 @@ export async function removeOwnedDevice(
 	// Nothing is left to delete on a computer that is gone.
 	void dropDeviceRemovals(deviceId).catch((err) =>
 		logger.error({ err, deviceId }, "failed to drop a revoked device's queued deletions")
+	);
+	void dropDeviceStepRestores(deviceId).catch((err) =>
+		logger.error({ err, deviceId }, "failed to drop a revoked device's schedule restores")
 	);
 	// Its transfer tickets stop working and the files kept for its sessions go (ADR 0152).
 	void onDeviceRemoved(userId, deviceId);

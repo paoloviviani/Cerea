@@ -137,14 +137,14 @@ describe("ScheduleEditor starts from the new-session defaults", () => {
 		await expect.element(screen.getByLabelText("Model")).toHaveValue("pystino/m");
 	});
 
-	it("keeps the computer's default when it does not offer the user's model, and Auto for Allow", async () => {
+	it("keeps the computer's default when it does not offer the user's model, and Allow for Allow", async () => {
 		api.getAutoApproval.mockResolvedValue({
 			available: true,
 			sessionStart: { step: "allow", modelId: "pystino/other" },
 		});
 		const { screen } = await mount();
 		await expect
-			.element(screen.getByRole("radio", { name: "Auto" }))
+			.element(screen.getByRole("radio", { name: "Allow" }))
 			.toHaveAttribute("aria-checked", "true");
 		await screen.getByLabelText("1. Computer").selectOptions("d1");
 		await expect.element(screen.getByLabelText("Model")).toHaveValue("");
@@ -176,7 +176,10 @@ describe("ScheduleEditor starts from the new-session defaults", () => {
 		await expect
 			.element(screen.getByRole("radio", { name: "Ask" }))
 			.toHaveAttribute("aria-checked", "true");
-		expect(api.getAutoApproval).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(api.getAutoApproval).toHaveBeenCalled());
+		await expect
+			.element(screen.getByRole("radio", { name: "Ask" }))
+			.toHaveAttribute("aria-checked", "true");
 	});
 });
 
@@ -1218,5 +1221,95 @@ describe("ScheduleEditor one choice for Plan and the agent mode", () => {
 		const target = await saveEdit(screen);
 		expect(target).toMatchObject({ permissionMode: "allow" });
 		expect(target).not.toHaveProperty("modeId");
+	});
+});
+
+describe("ScheduleEditor Allow and the session's own step", () => {
+	type Screen = Awaited<ReturnType<typeof mount>>["screen"];
+	const checked = (screen: Screen, name: string) =>
+		expect.element(screen.getByRole("radio", { name })).toHaveAttribute("aria-checked", "true");
+	const click = (screen: Screen, name: string) => screen.getByRole("radio", { name }).click();
+	const defaults = (step: string) =>
+		api.getAutoApproval.mockResolvedValue({
+			available: true,
+			sessionStart: { step, modelId: null },
+		});
+	const onSession = { prefill: { deviceId: "d1", workspaceId: "w1", sessionId: "s2" } };
+
+	const save = async (screen: Screen, onsaved: ReturnType<typeof vi.fn>) => {
+		await screen.getByLabelText("Name", { exact: true }).fill("n");
+		await screen.getByLabelText("Prompt", { exact: true }).fill("p");
+		await screen.getByRole("button", { name: "Create schedule" }).click();
+		await vi.waitFor(() => expect(onsaved).toHaveBeenCalled());
+		return api.createSchedule.mock.calls.at(-1)?.[0].target;
+	};
+
+	it("starts a new schedule on a chosen session on its own step, and saves no mode", async () => {
+		defaults("allow");
+		const { screen, onsaved } = await mount(onSession);
+		await checked(screen, "The session's own");
+		const target = await save(screen, onsaved);
+		expect(target).toMatchObject({ permissionMode: "ask", step: "session" });
+		expect(target).not.toHaveProperty("modeId");
+	});
+
+	it("saves Allow as a step beside the word, and Auto without one", async () => {
+		const { screen, onsaved } = await mount(onSession);
+		await expect.element(screen.getByLabelText("3. Session")).toHaveValue("s2");
+		await click(screen, "Allow");
+		await expect.element(screen.getByTestId("allow-warning")).toBeVisible();
+		await expect.element(screen.getByTestId("step-comes-back")).toBeVisible();
+		expect(await save(screen, onsaved)).toMatchObject({ permissionMode: "allow", step: "allow" });
+		await click(screen, "Auto");
+		onsaved.mockClear();
+		const target = await save(screen, onsaved);
+		expect(target).toMatchObject({ permissionMode: "allow", modeId: "build" });
+		expect(target).not.toHaveProperty("step");
+	});
+
+	it("falls back to the user's default when a new session each run is chosen", async () => {
+		defaults("deny");
+		const { screen } = await mount(onSession);
+		await click(screen, "The session's own");
+		await screen.getByLabelText("3. Session").selectOptions("__new__");
+		await checked(screen, "Plan");
+		expect(screen.getByRole("radio", { name: "The session's own" }).elements()).toHaveLength(0);
+	});
+
+	const editing = (target: Record<string, unknown>) => ({
+		editing: {
+			id: "sch1",
+			kind: "agent",
+			name: "n",
+			prompt: "p",
+			enabled: true,
+			recurrence: { type: "daily", at: "09:00" },
+			timezone: "UTC",
+			target: {
+				deviceId: "d1",
+				workspaceId: "w1",
+				sessionMode: "existing",
+				sessionId: "s1",
+				...target,
+			},
+		},
+	});
+
+	it.each([
+		["Auto", { permissionMode: "allow" }],
+		["Allow", { permissionMode: "allow", step: "allow" }],
+		["The session's own", { permissionMode: "ask", step: "session" }],
+	])("shows a stored schedule as %s", async (name, target) => {
+		defaults("allow");
+		const { screen } = await mount(editing(target));
+		await checked(screen, name);
+	});
+
+	it("does not loosen a stored session's-own schedule that becomes a new session each run", async () => {
+		defaults("ask");
+		const { screen } = await mount(editing({ permissionMode: "ask", step: "session" }));
+		await expect.element(screen.getByLabelText("3. Session")).toHaveValue("s1");
+		await screen.getByLabelText("3. Session").selectOptions("__new__");
+		await checked(screen, "Ask");
 	});
 });

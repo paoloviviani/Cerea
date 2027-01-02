@@ -62,7 +62,11 @@ const chatModeText =
 	"`continue`: post into `conversationId`. `new`: a new chat each run. `dedicated`: one chat of its own for every run.";
 const chatPermissionText =
 	"Tools that need approval are refused (`ask`), or run as the user's settings allow (`allow`).";
-const agentPermissionText = "`allow` is Auto: routed by the user's approval settings.";
+const agentStep = ["allow", "session"] as const;
+const agentPermissionText =
+	"`allow` is Auto: routed by the user's approval settings. `step`, when present, says more.";
+const agentStepText =
+	"What `permissionMode` cannot say. `allow`: Allow, the agent does not ask (`permissionMode` is `allow`). `session`: with `sessionMode` `existing`, the session keeps its own step (`permissionMode` is `ask`). Beside any other `permissionMode` it is ignored. Absent: `permissionMode` is the step. An app that does not know this field shows `allow` or `ask`.";
 
 const target = z
 	.object({
@@ -96,6 +100,7 @@ const target = z
 				modeId: z.string().optional(),
 				modelId: z.string().optional(),
 				permissionMode: openEnum(agentPermission, agentPermissionText),
+				step: openEnum(agentStep, agentStepText).optional(),
 				names: z
 					.object({
 						computer: z.string(),
@@ -151,6 +156,10 @@ const newTarget = z
 				modeId: z.string().optional(),
 				modelId: z.string().optional(),
 				permissionMode: oneOf(agentPermission, agentPermissionText),
+				step: oneOf(
+					agentStep,
+					`${agentStepText} Left out: no step, so saving a target without it takes away Allow (back to Auto) or the session's own (back to Ask).`
+				).optional(),
 				names: z
 					.object({ workspace: z.string().optional(), agent: z.string().optional() })
 					.meta({ id: "NewScheduleAgentNames" })

@@ -73,6 +73,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	agentReviewConfig: false, // the deployment's auto-approval settings, not user content
 	scheduleCounts: true, // the per-user schedule cap counter, _id is the user; rebuilt on merge, dropped with the schedules
 	scheduleRuns: true, // one row per occurrence considered: the record of what a schedule did
+	scheduleStepRestores: true, // what a scheduled run has still to put back on a reused session; owner-keyed, 90 days, merged and erased with the account
 	agentSessionRemovals: true, // sessions of deleted chats still to be deleted; owner-keyed, merged and erased with the account
 	agentSessionChats: true, // which chats started and last prompted a coding-agent session (ADR 0106); owner-keyed, merged and erased with the account
 	fileRegistry: true, // ADR 0152: kept files by owner, scope and path; merged with folding, erased with the owner's content-addressed blobs
