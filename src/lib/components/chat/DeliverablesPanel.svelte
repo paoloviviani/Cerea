@@ -66,7 +66,7 @@
 
 	// How long produced files are kept (Administration → Storage), 0 when they never expire.
 	const retentionDays = $derived(
-		(page.data as { fileRetentionDays?: number }).fileRetentionDays ?? 30
+		(page.data as { fileRetentionDays?: number }).fileRetentionDays ?? 90
 	);
 
 	/**
@@ -86,7 +86,7 @@
 	 * Conversation-scoped by construction: the store keys rows by
 	 * conversationId (no cross-conversation index exists), so this lists the
 	 * open chat's files — persistent across reloads and devices for the
-	 * 30-day retention window, not across conversations.
+	 * retention period, not across conversations.
 	 *
 	 * Rows open the artifact in the panel (registry entry with versions and
 	 * preview) rather than a bare new-tab open, so the same thing is never

@@ -123,7 +123,7 @@ export async function initServer(): Promise<void> {
 	void backfillApprovalResumes().catch((err) =>
 		logger.error({ err }, "[approval] backfill of answered approvals failed")
 	);
-	// 30-day retention for persisted execute_code deliverables (ADR 0073's amendment).
+	// Retention for persisted execute_code deliverables (ADR 0073's amendment).
 	DeliverableReaper.getInstance();
 	// Daily backstop for the knowledge pipeline's deleteDerived: orphan
 	// chunks, unattached uploads, transcripts of deleted conversations.

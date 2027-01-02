@@ -186,7 +186,7 @@ personal tokens off; the other presets write no key.
 
 | Variable                        | Default   | What it does                                                                                       |
 | ------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
-| `CHAT_FILE_RETENTION_DAYS`      | `30`      | Days [files a run produced](artifacts.md) are kept; `0` for ever. Also under Administration.       |
+| `CHAT_FILE_RETENTION_DAYS`      | `90`      | Days [files a run produced](artifacts.md) are kept; `0` for ever. Also under Administration.       |
 | `ARTIFACT_MAX_VERSIONS`         | unlimited | Versions kept per artifact. Older ones are deleted hourly, except those with an active share link. |
 | `DELIVERABLE_SWEEP_INTERVAL_MS` | `3600000` | How often that clean-up runs.                                                                      |
 | `CHAT_WEBFETCH_CACHE_DAYS`      | `7`       | Days the text of a fetched page is kept for its chat (at most 365; `0` off).                       |

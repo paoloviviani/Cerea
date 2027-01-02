@@ -348,7 +348,7 @@ export interface MessageCodeExecutionRequestUpdate {
  * RunOutput → FileCard path while the tab holds them.
  *
  * `files`, when present, is the durable side: deliverables the browser
- * uploaded to the server-side output store (30-day TTL, per-user, access
+ * uploaded to the server-side output store (kept for the retention period, per-user, access
  * controlled like a message attachment — see
  * `#lib/server/execution/deliverables.ts`). A download card on replay, on
  * reload, or from another device renders from these references, addressed by

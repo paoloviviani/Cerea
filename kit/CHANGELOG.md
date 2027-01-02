@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Files the assistant makes are kept for 90 days by default, instead of 30** (Word, Excel and PDF files, charts and other files from a run). This applies as soon as you update, also to files that are already there; files already deleted do not come back. A period set under **Administration → Storage** or in `CHAT_FILE_RETENTION_DAYS` stays as it is. **Check your disk or object storage:** with the default, these files can take up to three times the space over the next two months. A chat still holds at most 200 such files or 250 MB, versions included, so a chat that makes files every day, such as one with a schedule, can reach that sooner. To keep the old period, enter 30 there.
+  **Before going back to v0.109.0,** save 90 days under **Administration → Storage**, or set `CHAT_FILE_RETENTION_DAYS=90`. Otherwise it deletes files older than 30 days as soon as it starts. **With several chat replicas,** stop all the old ones before you start the new ones, for the same reason.
 - **Refresh models.** An agent's menu on the **Computers** page reads its model list again, without restarting galopin. Opening a session's model menu also does, when the list is over a minute old. Running turns go on. Update galopin.
 - **`galopin service restart`** restarts the installed service on Linux and macOS, in place of `systemctl --user restart galopin`.
 - **opencode: a turn from the terminal that starts and ends during a longer one in Cerea** now shows in Cerea without restarting galopin.

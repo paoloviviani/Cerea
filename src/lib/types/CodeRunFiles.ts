@@ -16,7 +16,7 @@ import type { PersistedDeliverableRef } from "./ParkedCall";
  * updates, so everything downstream sees one shape.
  *
  * The bytes are in the deliverable store (`codeExecutionOutputs`); this only
- * names them. Same 30-day retention, and deleted with the conversation.
+ * names them. Same retention, and deleted with the conversation.
  */
 export interface CodeRunFiles {
 	_id: ObjectId;

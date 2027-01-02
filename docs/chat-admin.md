@@ -347,7 +347,7 @@ that run on a user's own settings, on computers with this version of galopin or 
 
 ## Storage
 
-**Keep produced files for** sets how long files made by the assistant's code are kept: **30 days** by
+**Keep produced files for** sets how long files made by the assistant's code are kept: **90 days** by
 default, or **Never expire**. Text artifacts and uploaded attachments live with their chat and are not
 affected. Before a shorter period is saved, the screen says how many files would be deleted; they go at
 the next sweep and cannot be recovered. Variable: `CHAT_FILE_RETENTION_DAYS`. Where files are stored is
