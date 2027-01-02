@@ -132,6 +132,14 @@ describe("the execute_code tool", () => {
 		);
 	});
 
+	it("tells the model to write notes and plans as text, not to print them from code", () => {
+		for (const kind of ["browser", "server"]) {
+			expect(executeCodeDescription(kind)).toMatch(
+				/never run code only to print a note or a plan/i
+			);
+		}
+	});
+
 	it("says what the model sees and how a missing runner is handled, and leaves the sandbox facts to the system prompt", () => {
 		for (const kind of ["browser", "server"]) {
 			const d = executeCodeDescription(kind);
@@ -258,7 +266,7 @@ describe("the tool result a resumed code turn reads", () => {
 		expect(text).toContain("stdout:\nhello");
 		expect(text).toContain("Result: 'done'");
 		expect(text).toContain("out.csv");
-		expect(text).toContain("30 days");
+		expect(text).toContain("90 days");
 	});
 
 	it("offers only the output folder's files as cards, and says so", () => {

@@ -78,7 +78,7 @@ describe("DeliverablesPanel", () => {
 		const forever = await mountOpen(undefined, { fileRetentionDays: 0 });
 		await expect.element(forever.getByText("No files yet")).toBeVisible();
 		expect(forever.getByText(/kept for/).elements()).toHaveLength(0);
-		expect(forever.getByText(/30 days/).elements()).toHaveLength(0);
+		expect(forever.getByText(/90 days/).elements()).toHaveLength(0);
 		forever.unmount();
 	});
 

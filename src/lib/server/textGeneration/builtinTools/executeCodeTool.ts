@@ -58,7 +58,7 @@ import type { ParkedCall } from "#lib/types/ParkedCall.ts";
  * page load) — but a run's own output files ARE its deliverables, so
  * `CodeExecutionCard` additionally uploads their bytes to the per-user output
  * store (`#lib/server/execution/deliverables.ts`, GridFS behind
- * `authCondition`, 30-day TTL) once the run settles, and the resolved update
+ * `authCondition`, kept for the retention period) once the run settles, and the resolved update
  * carries the persisted references so a download card survives a reload and
  * works from another device (ADR 0073's amendment). Nothing else that runs
  * through the same RunOutput/FileCard components (a fence, an artifact cell)
@@ -150,7 +150,8 @@ const callContract = (viewImage: boolean, browser: boolean) =>
 		? "result or file: fall back to a plain fenced ```python code block with no `title=`; it runs " +
 			"automatically once complete.\n\n"
 		: "result or file: say that the code could not be run.\n\n") +
-	"Code the person wants to read or keep belongs in a code block, not here. Each call spends " +
+	"Code the person wants to read or keep belongs in a code block, not here. Never run code only to " +
+	"print a note or a plan: write it as normal text. Each call spends " +
 	"one of this turn's few execute_code calls; prefer one decisive snippet over many fragments.";
 
 const browserDescription = (viewImage = false) =>

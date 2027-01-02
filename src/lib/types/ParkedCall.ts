@@ -5,7 +5,7 @@ import type { Timestamps } from "./Timestamps";
 import type { RunOutcome, RuntimeFile } from "#lib/utils/execution/protocol.ts";
 
 /**
- * A deliverable persisted to the server-side output store (30-day TTL) — see
+ * A deliverable persisted to the server-side output store (kept for the retention period) — see
  * `#lib/server/execution/deliverables.ts`. No `path`: the sandbox path is
  * meaningless once the worker filesystem is gone, and the download route is
  * addressed by conversation + sha256, exactly like a message attachment.

@@ -13,6 +13,7 @@
  * capabilities fixture and the 15 built-in skills. Connectors, memory and projects add to it.
  */
 import { describe, expect, it, vi } from "vitest";
+import { assemble } from "./__tests__/assemblePrompt";
 import { FILES_TOOL_DEFINITIONS } from "./routingEval/cases";
 import fixture from "#lib/server/documents/capabilities.fixture.json";
 
@@ -83,59 +84,6 @@ const HOW_TO_FIX = (name: string, size: number, budget: number) =>
 	`First look at what you added: can it be said once, shorter, or only when the tool it is about is ` +
 	`offered (see utils/toolPrompt.ts)? If the growth is worth it, raise BUDGET in ` +
 	`src/lib/server/textGeneration/promptBudget.spec.ts to the new size plus about 5%, and say why in the PR.`;
-
-async function assemble() {
-	const { getEnabledBuiltinTools } = await import("./builtinTools");
-	const { resolvePreprompt } = await import("./preprompt");
-	const { buildToolPreprompt } = await import("./utils/toolPrompt");
-	const { UNTRUSTED_SYSTEM_LINE } = await import("./untrusted");
-	const skills = await import("#lib/server/skills/service.ts");
-	const { buildSkillsPreprompt } = await import("#lib/server/skills/prompt.ts");
-	const { getCapabilities } = await import("#lib/server/documents/client.ts");
-	const { ObjectId } = await import("mongodb");
-
-	const builtins = getEnabledBuiltinTools({
-		conv: { _id: new ObjectId(), webSearch: true } as never,
-		toolsEnabled: true,
-		askUserQuestionEnabled: true,
-		memoryEnabled: false,
-		webSearchEnabled: true,
-		searchModelIds: ["search-1"],
-		searchBackends: [],
-		allowedFetchUrls: new Set<string>(),
-		token: "x",
-		documentCapabilities: (await getCapabilities()) ?? undefined,
-		modelSeesImages: true,
-		modelArtifacts: { supportsArtifacts: true, supportsTools: true },
-		delegation: { models: [{ id: "m1", name: "Model one" } as never] },
-		scheduling: { timezone: "Europe/Paris" },
-	} as never);
-	builtins.push(skills.skillLoadBuiltin, skills.skillLoadFileBuiltin);
-	const definitions = builtins.map((tool) => tool.definition);
-	const skillsIndex = buildSkillsPreprompt(
-		skills
-			.listAdminSkills()
-			.map((s) => ({ name: s.name, description: s.description, owner: "admin" as const })),
-		[]
-	);
-	const system = [
-		UNTRUSTED_SYSTEM_LINE,
-		buildToolPreprompt(definitions as never, "Europe/Paris", builtins as never, {
-			artifacts: false,
-			artifactsMode: "tool",
-			fileRefs: true,
-		}),
-		resolvePreprompt({
-			supportsArtifacts: true,
-			supportsTools: true,
-			forceTools: true,
-			skillsPreprompt: skillsIndex,
-			timezone: "Europe/Paris",
-			now: new Date("2026-12-11T10:00:00Z"),
-		}) ?? "",
-	].join("\n\n");
-	return { builtins, definitions, system, skills };
-}
 
 describe("prompt size budget", () => {
 	it("the ordinary team-preset chat: system prompt plus tool definitions", async () => {

@@ -83,17 +83,17 @@ beforeEach(() => {
 });
 
 describe("admin storage", () => {
-	it("reports the default 30 days, the store's size and what it would expire", async () => {
+	it("reports the default 90 days, the store's size and what it would expire", async () => {
 		const body = await (await GET(get())).json();
 		expect(body).toMatchObject({
-			retentionDays: 30,
-			defaultDays: 30,
+			retentionDays: 90,
+			defaultDays: 90,
 			configurable: true,
 			files: 3,
 			bytes: 3000,
 			expiring: { files: 1 },
 		});
-		expect(state.lastSummaryDays).toBe(30);
+		expect(state.lastSummaryDays).toBe(90);
 	});
 
 	it("previews another period without saving it", async () => {
@@ -107,8 +107,8 @@ describe("admin storage", () => {
 	});
 
 	it("saves a period, and 0 for never", async () => {
-		expect((await (await PATCH(patch({ retentionDays: 90 }))).json()).retentionDays).toBe(90);
-		expect(setMock).toHaveBeenCalledWith("CHAT_FILE_RETENTION_DAYS", "90");
+		expect((await (await PATCH(patch({ retentionDays: 30 }))).json()).retentionDays).toBe(30);
+		expect(setMock).toHaveBeenCalledWith("CHAT_FILE_RETENTION_DAYS", "30");
 		expect((await (await PATCH(patch({ retentionDays: 0 }))).json()).retentionDays).toBe(0);
 	});
 

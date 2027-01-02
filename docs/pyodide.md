@@ -68,7 +68,7 @@ You need no `savefig`: `plt.show()` and any figure left open are saved. A figure
 | Network   | none for the code; only package installs reach PyPI              |
 | First run | loads the runtime once; later runs start at once                 |
 | Listing   | at most 200 files and 20 figures per run                         |
-| Retention | produced files are kept 30 days by default                       |
+| Retention | produced files are kept 90 days by default                       |
 
 A run past the time limit is stopped and the sandbox restarts. Ask for smaller steps or a sample. On
 a phone, a run continues only while the page is open.

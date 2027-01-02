@@ -108,7 +108,7 @@ that cannot open there has **Download** on its card instead.
 - **Versions follow the name.** Writing `report.pdf` again makes v2; an identical file adds nothing.
   Within one reply it is still one version.
 - **A card opens what it showed**, even after later versions exist.
-- **Files are kept for 30 days** by default, across reloads and devices. An administrator sets the
+- **Files are kept for 90 days** by default, across reloads and devices. An administrator sets the
   period, or no expiry, under [Administration → Storage](chat-admin.md).
 
 To edit a PDF yourself, see [Editing a PDF yourself](office.md#editing-a-pdf-yourself).

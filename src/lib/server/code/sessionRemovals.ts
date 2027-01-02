@@ -108,10 +108,23 @@ export async function deletingChats<T>(
 		await runQueued(queued.filter((row) => !kept(row))).catch(failed);
 		throw err;
 	}
-	await releaseOwnedSessions(userId, chatIds).catch((err) =>
-		logger.error({ err }, "failed to give up the sessions of deleted chats")
+	// One of them may have stayed (a sub-chat kept as its own chat meanwhile): it keeps its
+	// sessions. Unreadable, they are all taken as gone, and the pass still checks each row's chat.
+	const stayed = await collections.conversations
+		.find({ _id: { $in: chatIds } })
+		.project<{ _id: ObjectId }>({ _id: 1 })
+		.toArray()
+		.catch(() => []);
+	const stay = new Set(stayed.map((chat) => String(chat._id)));
+	const kept = (row: AgentSessionRemoval) => stay.has(String(row.conversationId));
+	await dropQueued(queued.filter(kept)).catch((err) =>
+		logger.error({ err }, "failed to drop the session deletions of a chat that stayed")
 	);
-	await runQueued(queued);
+	await releaseOwnedSessions(
+		userId,
+		chatIds.filter((id) => !stay.has(String(id)))
+	).catch((err) => logger.error({ err }, "failed to give up the sessions of deleted chats"));
+	await runQueued(queued.filter((row) => !kept(row)));
 	return result;
 }
 
