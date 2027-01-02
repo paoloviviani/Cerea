@@ -198,7 +198,7 @@ type claudeRig struct {
 	cards []backend.PermissionRequest
 	idle  chan string
 	// answer says what the user answers a card; reject when nil.
-	answer func(backend.PermissionRequest) backend.Decision
+	answer    func(backend.PermissionRequest) backend.Decision
 	noProject bool
 }
 
