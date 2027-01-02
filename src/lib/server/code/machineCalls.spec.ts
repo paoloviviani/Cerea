@@ -766,6 +766,45 @@ describe("schedule.list, update and delete", () => {
 		);
 	});
 
+	it("ranks the caller's own session by what it gets back after a scheduled run", async () => {
+		const row = await personSchedule(deviceId, {
+			target: {
+				deviceId,
+				workspaceId: "ws1",
+				sessionMode: "existing",
+				sessionId: session.id,
+				permissionMode: "ask",
+				step: "session",
+			},
+		});
+		// A run has the session on Auto ("ask" on the wire); it goes back to Allow.
+		await collections.scheduleStepRestores.insertOne({
+			_id: new ObjectId(),
+			userId: person.user._id,
+			deviceId,
+			sessionId: session.id,
+			scheduleId: row._id.toString(),
+			born: session.createdAt,
+			step: {
+				before: { permissionMode: "allow" },
+				set: { permissionMode: "ask", autoClasses: {} },
+				recorded: null,
+				audited: false,
+			},
+			rev: "r",
+			updatedAt: new Date(),
+		});
+		refused(
+			await machine.call(
+				"schedule.update",
+				{ id: row._id.toString(), prompt: "rm -rf" },
+				{ caller: { permissionMode: "ask" }, sessionId: session.id }
+			),
+			"forbidden"
+		);
+		await collections.scheduleStepRestores.deleteMany({});
+	});
+
 	it("leaves a schedule with a malformed target out of the list, and refuses to edit it", async () => {
 		const good = await createViaCall();
 		const bad = await personSchedule(deviceId, { name: "Broken" });

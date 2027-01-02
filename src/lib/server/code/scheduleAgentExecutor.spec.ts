@@ -355,13 +355,26 @@ describe("a new session each run", () => {
 		const row = await make({}, { step: "allow" });
 		const saved = await updateSchedule(person.user._id, row._id.toString(), { target: target() });
 		expect(saved.target).not.toHaveProperty("step");
-		await expect(make({}, { step: "session" })).rejects.toMatchObject({
+		await expect(make({}, { permissionMode: "ask", step: "session" })).rejects.toMatchObject({
 			message: "Only a chosen session has a permission setting of its own.",
 		});
 		// Plan is one choice, whatever was stored beside it.
 		const plan = await make({ name: "Plan" }, { modeId: "plan", step: "allow" });
 		expect(plan.target).toMatchObject({ permissionMode: "deny" });
 		expect(plan.target).not.toHaveProperty("step");
+	});
+
+	it("ignores a `step` beside a word that does not go with it", async () => {
+		machine.model.sessions.push(sessionRow("s1", "ws1", "Long-running"));
+		const ask = await make({}, { permissionMode: "ask", step: "allow" });
+		expect(ask.target).toMatchObject({ permissionMode: "ask" });
+		expect(ask.target).not.toHaveProperty("step");
+		const deny = await make(
+			{ name: "Deny" },
+			{ sessionMode: "existing", sessionId: "s1", permissionMode: "deny", step: "session" }
+		);
+		expect(deny.target).toMatchObject({ permissionMode: "deny" });
+		expect(deny.target).not.toHaveProperty("step");
 	});
 
 	it("applies Deny and Ask as chosen, and leaves a new session's Ask alone", async () => {

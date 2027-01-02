@@ -67,8 +67,12 @@ import { noteLine, runStamp, scheduledRunHeader } from "#lib/server/schedules/ru
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
 import {
 	holdSessionStep,
+	permissionOf,
 	restoreDueSteps,
-	type PendingStep,
+	SessionNotReady,
+	setPermission,
+	stepIn,
+	type SessionHold,
 } from "#lib/server/code/scheduleStepRestore.ts";
 import {
 	agentsListResultSchema,
@@ -129,7 +133,10 @@ export function parseTarget(target: unknown): AgentTarget | null {
 	const parsed = targetSchema.safeParse(target);
 	if (!parsed.success) return null;
 	const t = parsed.data;
-	let step = t.step === "session" && t.sessionMode !== "existing" ? undefined : t.step;
+	// `step` only counts beside the word that goes with it: "allow" with allow, "session" with ask.
+	const word = t.step === "allow" ? "allow" : "ask";
+	let step = t.permissionMode === word ? t.step : undefined;
+	if (step === "session" && t.sessionMode !== "existing") step = undefined;
 	// On the session's own step it keeps its own mode too; a user's own agent mode stays.
 	const modeId = step === "session" && t.modeId && isStepMode(t.modeId) ? undefined : t.modeId;
 	// Plan only reads: one choice, though old rows and older apps may store another step.
@@ -143,13 +150,7 @@ export function parseTarget(target: unknown): AgentTarget | null {
 		...(t.backend && t.sessionMode === "new" ? { backend: t.backend } : {}),
 		...(modeId ? { modeId } : {}),
 		...(t.modelId ? { modelId: t.modelId } : {}),
-		permissionMode: plan
-			? "deny"
-			: step === "allow"
-				? "allow"
-				: step === "session"
-					? "ask"
-					: t.permissionMode,
+		permissionMode: plan ? "deny" : t.permissionMode,
 		...(step ? { step } : {}),
 		labels: {
 			machine: t.labels?.machine ?? "",
@@ -245,8 +246,10 @@ registerExecutor({
 					"Choose a machine and workspace, a session (or a new one each run) and a permission mode.",
 			};
 		}
+		const given = input as { step?: unknown; permissionMode?: unknown } | null;
 		if (
-			(input as { step?: unknown } | null)?.step === "session" &&
+			given?.step === "session" &&
+			given.permissionMode === "ask" &&
 			target.sessionMode !== "existing"
 		) {
 			return { ok: false, error: "Only a chosen session has a permission setting of its own." };
@@ -464,126 +467,136 @@ registerExecutor({
 				? "deny"
 				: (target.step ?? (target.permissionMode === "allow" ? "auto" : target.permissionMode));
 
-		let pending: PendingStep | null = null;
+		// Cerea's evidence that the user put this session on this step (`code/relay/policy.ts`). Not
+		// for a step or a prompt someone else wrote into the schedule: the user did not choose that run.
+		const audits =
+			step !== "session" && schedule.permissionWrittenBy === "person" && promptIsPersons(schedule);
+		// A reused session is held from here until its prompt has gone (`scheduleStepRestore.ts`).
+		let hold: SessionHold | null = null;
 		if (target.sessionMode === "existing" && existing) {
 			try {
-				({ session: existing, pending } = await holdSessionStep({
+				hold = await holdSessionStep({
 					link,
 					userId,
 					deviceId: target.deviceId,
 					scheduleId: schedule._id.toString(),
-					session: existing,
+					sessionId: existing.id,
 					step: step === "session" ? null : step,
 					modeId: target.modeId,
-				}));
+					audits,
+				});
+				existing = hold.session;
 			} catch (err) {
+				if (err instanceof SessionNotReady) return { status: "failed", detail: err.message };
 				return failedFrom(err, "reading the session's permission setting");
 			}
 		}
-
-		let session: Session;
 		try {
-			session = await createOrReuseSession(link, {
-				owner: { userId, deviceId: target.deviceId },
-				workspaceId: target.workspaceId,
-				title: sessionTitle(schedule, now),
-				backend: target.backend,
-				modeId: target.modeId,
-				modelId: target.modelId,
-				engineDefault,
-				...(target.sessionMode === "existing" && existing ? { existing } : {}),
-			});
-		} catch (err) {
-			await pending?.failed();
-			return failedFrom(err, "creating the session");
-		}
-
-		const result = {
-			type: "agent-session",
-			ids: { deviceId: target.deviceId, workspaceId: target.workspaceId, sessionId: session.id },
-			label: session.title,
-		};
-		try {
-			session = await ensureModel(link, session, target.modelId);
-		} catch (err) {
-			await pending?.failed();
-			return { ...failedFrom(err, `setting the model ${target.modelId}`), result };
-		}
-		try {
-			// "allow" with no `step` keeps meaning Auto (ADR 0109): an unattended run is still routed to
-			// the owner's reviewer or to them. Only a target that says Allow hands off.
-			if (step !== "session") {
-				await applyPermissionWord(
-					link,
-					session,
-					step,
-					step === "auto" ? await autoClassesFor(userId, target.deviceId) : undefined
-				);
+			let session: Session;
+			try {
+				session = await createOrReuseSession(link, {
+					owner: { userId, deviceId: target.deviceId },
+					workspaceId: target.workspaceId,
+					title: sessionTitle(schedule, now),
+					backend: target.backend,
+					modeId: target.modeId,
+					modelId: target.modelId,
+					engineDefault,
+					...(target.sessionMode === "existing" && existing ? { existing } : {}),
+				});
+			} catch (err) {
+				await hold?.failed();
+				return failedFrom(err, "creating the session");
 			}
-		} catch (err) {
-			await pending?.failed();
-			return { ...failedFrom(err, "setting the permission mode"), result };
-		}
-		await pending?.applied();
-		// Cerea's evidence that the user put this session on this step (`code/relay/policy.ts`). Not
-		// for a step or a prompt someone else wrote into the schedule: the user did not choose that run.
-		if (
-			step !== "session" &&
-			schedule.permissionWrittenBy === "person" &&
-			promptIsPersons(schedule)
-		) {
-			await pending?.audited();
-			await recordCodeAuditRow(userId, {
-				action: "permission.mode",
-				deviceId: target.deviceId,
-				sessionId: session.id,
-				mode: step,
-				scheduleId: schedule._id.toString(),
-				outcome: "sent",
-			});
-		}
-		try {
-			await sendPrompt(
-				link,
-				session.id,
-				// One header line, the prompt untouched, then the previous run's note: a reviewer is
-				// shown only the start of a long text, and that must be what was asked.
-				`${scheduledRunHeader({
-					name: schedule.name,
-					recurrence: schedule.recurrence,
-					timezone: schedule.timezone,
-					previousRunAt: previousRun?.firedAt,
-					now,
-					extra: trigger === "again",
-					// An older galopin has no tool for it.
-					canCheckAgain: backendOf(machine, session.backend)?.capabilities.scheduleAgain ?? false,
-				})}\n\n${schedule.prompt}${note ? `\n\n${noteLine(note, "agent")}` : ""}`,
-				{
-					userId,
-					deviceId: target.deviceId,
-					// The user's own words only when a person wrote the schedule's current prompt (ADR 0156).
-					// A note in the text is an agent's, so then the text is not the user's words either.
-					source:
-						promptIsPersons(schedule) && !note
-							? { origin: "schedule" }
-							: {
-									origin: "schedule-model",
-									writer: promptIsPersons(schedule) ? "agent" : promptWriterOf(schedule),
-								},
+
+			const result = {
+				type: "agent-session",
+				ids: { deviceId: target.deviceId, workspaceId: target.workspaceId, sessionId: session.id },
+				label: session.title,
+			};
+			try {
+				session = await ensureModel(link, session, target.modelId);
+			} catch (err) {
+				await hold?.failed();
+				return { ...failedFrom(err, `setting the model ${target.modelId}`), result };
+			}
+			try {
+				// "allow" with no `step` keeps meaning Auto (ADR 0109): an unattended run is still routed to
+				// the owner's reviewer or to them. Only a target that says Allow hands off.
+				//
+				// A change of mode can move the step (galopin lifts Plan to Ask), so it is read again.
+				const held = hold ? (await link.sessionGet({ sessionId: session.id })).session : session;
+				if (step !== "session") {
+					await applyPermissionWord(
+						link,
+						held,
+						step,
+						step === "auto" ? await autoClassesFor(userId, target.deviceId) : undefined
+					);
+				} else if (hold && stepIn(permissionOf(held)) !== stepIn(permissionOf(hold.session))) {
+					await setPermission(link, held.id, permissionOf(hold.session));
 				}
-			);
-		} catch (err) {
-			// A computer that went quiet may have taken the prompt: then the run is left to finish.
-			if (!(err instanceof OpError && err.code === "unavailable")) await pending?.failed();
-			const outcome = failedFrom(err, "sending the prompt");
-			return { ...outcome, result };
+			} catch (err) {
+				await hold?.failed();
+				return { ...failedFrom(err, "setting the permission mode"), result };
+			}
+			await hold?.applied();
+			if (audits) {
+				await hold?.audited();
+				await recordCodeAuditRow(userId, {
+					action: "permission.mode",
+					deviceId: target.deviceId,
+					sessionId: session.id,
+					mode: step,
+					scheduleId: schedule._id.toString(),
+					outcome: "sent",
+				});
+			}
+			try {
+				await sendPrompt(
+					link,
+					session.id,
+					// One header line, the prompt untouched, then the previous run's note: a reviewer is
+					// shown only the start of a long text, and that must be what was asked.
+					`${scheduledRunHeader({
+						name: schedule.name,
+						recurrence: schedule.recurrence,
+						timezone: schedule.timezone,
+						previousRunAt: previousRun?.firedAt,
+						now,
+						extra: trigger === "again",
+						// An older galopin has no tool for it.
+						canCheckAgain: backendOf(machine, session.backend)?.capabilities.scheduleAgain ?? false,
+					})}\n\n${schedule.prompt}${note ? `\n\n${noteLine(note, "agent")}` : ""}`,
+					{
+						userId,
+						deviceId: target.deviceId,
+						// The user's own words only when a person wrote the schedule's current prompt (ADR 0156).
+						// A note in the text is an agent's, so then the text is not the user's words either.
+						source:
+							promptIsPersons(schedule) && !note
+								? { origin: "schedule" }
+								: {
+										origin: "schedule-model",
+										writer: promptIsPersons(schedule) ? "agent" : promptWriterOf(schedule),
+									},
+					}
+				);
+			} catch (err) {
+				// A computer that went quiet may have taken the prompt: then the run is left to finish.
+				if (!(err instanceof OpError && err.code === "unavailable")) await hold?.failed();
+				const outcome = failedFrom(err, "sending the prompt");
+				return { ...outcome, result };
+			}
+			await hold?.sent();
+			return {
+				status: "sent",
+				result,
+				detail: `Sent to "${session.title}" with ${STEP_WORDS[step]} permissions.`,
+			};
+		} finally {
+			await hold?.release();
 		}
-		await pending?.sent();
-		return {
-			status: "sent",
-			result,
-			detail: `Sent to "${session.title}" with ${STEP_WORDS[step]} permissions.`,
-		};
 	},
 });
 

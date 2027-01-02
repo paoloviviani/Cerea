@@ -20,7 +20,7 @@ import { FakeMachine, type FakeMachineOptions } from "../../../../tests/fake-mac
 import { runNow } from "#lib/server/schedules/scheduler.ts";
 import { createSchedule } from "#lib/server/schedules/store.ts";
 import "./scheduleAgentExecutor";
-import { forgetStepRestore, restoreDueSteps, restoreScheduleStep } from "./scheduleStepRestore";
+import { restoreDueSteps, restoreScheduleStep } from "./scheduleStepRestore";
 import { setPermissionMode, setSessionMode } from "./panel/sessions";
 import { MachineLink } from "./machines";
 import { observeMachineEvent } from "#lib/server/push/watch.ts";
@@ -209,7 +209,7 @@ describe("a run on a reused session", () => {
 	});
 
 	it("touches nothing on the session's own step", async () => {
-		const result = await run({ step: "session", modeId: "build" }, "person");
+		const result = await run({ permissionMode: "ask", step: "session", modeId: "build" }, "person");
 		expect(result.detail).toContain("with the session's own permissions");
 		expect(ops("session.setPermissionMode")).toHaveLength(0);
 		expect(ops("session.setMode")).toHaveLength(0);
@@ -220,7 +220,7 @@ describe("a run on a reused session", () => {
 	it("puts an earlier run's step back before one on the session's own step", async () => {
 		await run();
 		expect(sess().autoClasses).toBeDefined();
-		await run({ step: "session" });
+		await run({ permissionMode: "ask", step: "session" });
 		expect(sess()).toMatchObject({ permissionMode: "allow", modeId: "plan" });
 		expect(sess().autoClasses).toBeUndefined();
 		expect(await rows()).toEqual([]);
@@ -243,24 +243,9 @@ describe("a run on a reused session", () => {
 		sess().permissionMode = "deny";
 		delete sess().autoClasses;
 		await end();
-		expect(sess()).toMatchObject({ permissionMode: "deny", modeId: "build" });
+		// The step is the user's now; the mode they left alone still comes back.
+		expect(sess()).toMatchObject({ permissionMode: "deny", modeId: "plan" });
 		expect(await rows()).toEqual([]);
-	});
-
-	it("lets a choice made in Cerea stand, for the step and for the mode", async () => {
-		const event = {
-			locals: person.locals,
-			request: new Request("http://x"),
-			getClientAddress: () => "127.0.0.1",
-		} as never;
-		const link = new MachineLink(deviceId);
-		await run();
-		await setPermissionMode(event, link, deviceId, "s1", { mode: "ask" });
-		expect(await rows()).toEqual([]);
-		await run();
-		await setSessionMode(event, link, deviceId, "s1", "build");
-		expect(await rows()).toEqual([]);
-		await forgetStepRestore(person.user._id, deviceId, "s1");
 	});
 
 	it("keeps the first step through two runs in a row", async () => {
@@ -313,6 +298,215 @@ describe("a run on a reused session", () => {
 		machine.model.sessions.length = 0;
 		await restoreDueSteps(later());
 		expect(await rows()).toEqual([]);
+	});
+
+	const apply = (op: string, args: Record<string, unknown>) => {
+		const session = sess();
+		if (op === "session.setMode") {
+			session.modeId = args.modeId as string;
+			return { session: { ...session } };
+		}
+		session.permissionMode = args.mode as "ask";
+		if (args.autoClasses) session.autoClasses = args.autoClasses as never;
+		else delete session.autoClasses;
+		return {};
+	};
+
+	/** Holds the next `op` of the computer until let go. */
+	function gate(op: "session.setMode" | "session.setPermissionMode") {
+		let open = () => {};
+		let reached = () => {};
+		const there = new Promise<void>((resolve) => (reached = resolve));
+		const go = new Promise<void>((resolve) => (open = resolve));
+		let first = true;
+		machine.onOp<Record<string, unknown>>(op, async (args) => {
+			if (first) {
+				first = false;
+				reached();
+				await go;
+			}
+			return apply(op, args);
+		});
+		return { there, open };
+	}
+
+	const event = () =>
+		({
+			locals: person.locals,
+			request: new Request("http://x"),
+			getClientAddress: () => "127.0.0.1",
+		}) as never;
+	const pick = (mode: "deny" | "ask" | "allow") =>
+		setPermissionMode(event(), new MachineLink(deviceId), deviceId, "s1", { mode });
+	const pickMode = (mode: string) =>
+		setSessionMode(event(), new MachineLink(deviceId), deviceId, "s1", mode);
+
+	it("still puts the step back when the user changed only the mode, in Cerea or on the computer", async () => {
+		await run();
+		await pickMode("custom");
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "allow", modeId: "custom" });
+		expect(sess().autoClasses).toBeUndefined();
+
+		sess().modeId = "plan";
+		await run();
+		sess().modeId = "other";
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "allow", modeId: "other" });
+		expect(sess().autoClasses).toBeUndefined();
+		expect(await rows()).toEqual([]);
+	});
+
+	it("still puts the mode back when the user chose only the step", async () => {
+		await run();
+		await pick("ask");
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "ask", modeId: "plan" });
+		expect(sess().autoClasses).toBeUndefined();
+		expect(await rows()).toEqual([]);
+	});
+
+	it("keeps what comes back when the user's choice is refused", async () => {
+		await run();
+		machine.onOp("session.setPermissionMode", () => {
+			throw new OpError("invalid", "no");
+		});
+		await expect(pick("allow")).rejects.toBeDefined();
+		machine.onOp<Record<string, unknown>>("session.setPermissionMode", (a) =>
+			apply("session.setPermissionMode", a)
+		);
+		await end();
+		expect(sess().permissionMode).toBe("allow");
+		expect(sess().autoClasses).toBeUndefined();
+	});
+
+	it("goes back to a stricter step the computer refused or never got", async () => {
+		await run();
+		machine.onOp("session.setPermissionMode", () => {
+			throw new OpError("unavailable", "gone");
+		});
+		await expect(pick("deny")).rejects.toBeDefined();
+		machine.onOp<Record<string, unknown>>("session.setPermissionMode", (a) =>
+			apply("session.setPermissionMode", a)
+		);
+		await end();
+		expect(sess().permissionMode).toBe("deny");
+		expect((await audited()).at(-1)).toBe("deny");
+	});
+
+	it("puts the step back although the earlier mode is gone", async () => {
+		await run();
+		machine.onOp("session.setMode", () => {
+			throw new OpError("invalid", "no such mode");
+		});
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "allow", modeId: "build" });
+		expect(sess().autoClasses).toBeUndefined();
+		expect(await rows()).toEqual([]);
+	});
+
+	it("keeps the mode to put back while the computer only cannot do it now", async () => {
+		await run();
+		machine.onOp("session.setMode", () => {
+			throw new OpError("unavailable", "later");
+		});
+		await end();
+		expect(sess().autoClasses).toBeUndefined();
+		expect((await rows())[0].mode).toBeDefined();
+	});
+
+	it("does not let a Plan run overlap a restore", async () => {
+		await run();
+		const held = gate("session.setPermissionMode");
+		const restoring = end();
+		await held.there;
+		let atPrompt: string | undefined;
+		machine.onOp("session.prompt", () => {
+			atPrompt = sess().permissionMode;
+			return {};
+		});
+		const running = run({ permissionMode: "deny" });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		held.open();
+		await Promise.all([restoring, running]);
+		expect(atPrompt).toBe("deny");
+		expect(sess().permissionMode).toBe("deny");
+	});
+
+	it("does not start a run on the session's own step while an earlier step is still on it", async () => {
+		await run();
+		machine.onOp("session.setPermissionMode", () => {
+			throw new OpError("unavailable", "later");
+		});
+		machine.opLog.length = 0;
+		const result = await run({ permissionMode: "ask", step: "session" });
+		expect(result).toMatchObject({
+			status: "failed",
+			detail: expect.stringContaining("could not be put back yet"),
+		});
+		expect(ops("session.prompt")).toHaveLength(0);
+	});
+
+	it("lets a choice the user makes while a restore is running win", async () => {
+		await run();
+		const held = gate("session.setMode");
+		const restoring = end();
+		await held.there;
+		const picking = pick("deny");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		held.open();
+		await Promise.all([restoring, picking]);
+		expect(sess().permissionMode).toBe("deny");
+	});
+
+	/** galopin's `setHeldMode`: leaving Plan lifts Deny to Ask, after the session was read. */
+	function liftsPlan() {
+		machine.onOp<{ modeId: string }>("session.setMode", ({ modeId }) => {
+			const session = sess();
+			const read = { ...session, modeId };
+			if (session.modeId === "plan" && session.permissionMode === "deny") {
+				session.permissionMode = "ask";
+			}
+			session.modeId = modeId;
+			return { session: read };
+		});
+	}
+
+	it("sets the run's step on what the session is after its mode changed", async () => {
+		Object.assign(sess(), { permissionMode: "deny", modeId: "plan" });
+		liftsPlan();
+		await run({ permissionMode: "deny" });
+		expect(sess().permissionMode).toBe("deny");
+	});
+
+	it("does not leave Plan lifted when the mode goes back", async () => {
+		Object.assign(sess(), { permissionMode: "deny", modeId: "build" });
+		liftsPlan();
+		await run({ modeId: "plan" });
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "deny", modeId: "build" });
+	});
+
+	it("leaves a new session under a reused id alone", async () => {
+		await run();
+		sess().createdAt = new Date().toISOString();
+		machine.opLog.length = 0;
+		await end();
+		expect(ops("session.setPermissionMode")).toHaveLength(0);
+		expect(ops("session.setMode")).toHaveLength(0);
+		expect(await rows()).toEqual([]);
+	});
+
+	it("records Ask afterwards when nothing was recorded before", async () => {
+		await run({}, "person");
+		await end();
+		expect(await audited()).toEqual(["auto", "ask"]);
+		// Also where the step itself did not change.
+		await collections.codeAudit.deleteMany({});
+		sess().permissionMode = "allow";
+		await run({ step: "allow" }, "person");
+		await end();
+		expect(await audited()).toEqual(["allow", "ask"]);
 	});
 
 	it("is asked when a turn ends, a scheduled run's included", async () => {

@@ -143,8 +143,9 @@ run, it starts from your **Begin in** setting under **Resources → New coding s
   nobody is watching, so choose it only for work you trust.
 
 When a run on an existing session ends, the session goes back to the permission mode and agent mode it had. If
-the computer is offline then, that happens when it is back. If you change the session's mode yourself in the
-meantime, your choice stays.
+the computer is offline then, that happens when it is back. If you change either yourself in the meantime, your
+choice stays and the other still goes back. A run on **The session's own** is marked failed while an earlier
+run's permission mode cannot be put back.
 
 On Auto, some actions always come to you (edits to `.git`, repeated actions). Without an approval model, commands,
 and anything that would send a secret off the computer, come to you too. See [Permissions](agent-permissions.md).

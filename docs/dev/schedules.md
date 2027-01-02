@@ -75,14 +75,19 @@ caller's own, paired. Things that bite:
 
 - **`step` says what `permissionMode` cannot.** A stored `permissionMode: "allow"` means Auto
   (ADR 0109) and always will. `step: "allow"` is Allow; `step: "session"` (existing session only, stored
-  beside `ask`) leaves the session's own step and writes no audit row. A field of its own, so an older
+  beside `ask`) leaves the session's own step and writes no audit row. Beside any other `permissionMode`
+  it is ignored. A field of its own, so an older
   Cerea or app still reads the row; a save without it drops it;
 - **a run on a reused session is put back** (`code/scheduleStepRestore.ts`, collection
-  `scheduleStepRestores`, TTL 90 days). The row (before, set, Cerea's recorded step) is written before
-  anything changes. It is restored when the session ends (`push/watch.ts`, scheduled runs included), at
-  once when the run fails before its prompt, and by the executor's `sweep` on the scheduler's tick. A
-  busy session waits; one the user changed, here or in Cerea, is left alone. The restore writes the earlier
-  `permission.mode` record again, so `code/relay/policy.ts` reads the user's own choice;
+  `scheduleStepRestores`, TTL 90 days). The row is written before anything changes, and holds the step and
+  the agent mode as separate halves (before, set), Cerea's recorded step and the session's `createdAt` (a
+  reused id is a new session). It is restored when the session ends (`push/watch.ts`, scheduled runs
+  included), at once when the run fails before its prompt, and by the executor's `sweep` on the scheduler's
+  tick. A busy session waits; a half the user changed, here or in Cerea, is left alone, and a stricter step
+  the user chose that did not arrive becomes the one to go back to. A run preparing the session, a restore
+  and a user's choice take one lock per session (`migrations/lock.ts`). The restore writes the earlier
+  `permission.mode` record again (`ask` when there was none), so `code/relay/policy.ts` reads it. A
+  `session` run fails while an earlier run's step cannot be put back;
 
 - a session a schedule starts is titled `<name> · YYYY-MM-DD HH:mm`; the tree
   marks it with a clock by matching that tail (`isScheduledTitle`), not by a wire
@@ -109,7 +114,7 @@ caller's own, paired. Things that bite:
   machine's `call` frames (`schedule.context|list|create|update|delete|again`) as the
   device's owner, through `createSchedule`/`updateSchedule` and this executor's
   `validateTarget`, with the agent's own refusals on top (mode no looser than the caller's, where another
-  session's own step counts as `allow`; naming a `permissionMode` drops `step`; `session: "this"` with
+  session's own step counts as `allow`, and its own session counts as what it goes back to after a run; naming a `permissionMode` drops `step`; `session: "this"` with
   `allow` stores `step: "session"`; 5 running agent-made schedules per
   machine, 10 changes per machine per hour with pause/delete exempt, this
   machine's schedules only). Its `agentMode` is the target's `modeId`

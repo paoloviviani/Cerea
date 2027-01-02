@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { error } from "@sveltejs/kit";
-import { forgetStepRestore } from "#lib/server/code/scheduleStepRestore.ts";
+import { overRestore } from "#lib/server/code/scheduleStepRestore.ts";
 import { autoClassesFor } from "#lib/server/agentReview.ts";
 import { forgetEarlierSession } from "#lib/server/code/reusedSessionId.ts";
 import { agentFeedForget, agentFeedSession } from "#lib/server/code/agentFeed.ts";
@@ -150,12 +150,14 @@ export async function setSessionMode(
 	const record = () =>
 		recordCodeAudit(event, { action: "session.mode", deviceId, sessionId, mode: modeId });
 	if (modeId === "plan") await record();
+	const apply = () =>
+		callOp(async () => {
+			const { session } = await link.sessionSetMode({ sessionId, modeId });
+			if (modeId === "plan") await holdPlan(link, session, modeId);
+		});
 	// The user's choice stands over one a scheduled run had to put back.
-	if (event.locals.user) await forgetStepRestore(event.locals.user._id, deviceId, sessionId);
-	await callOp(async () => {
-		const { session } = await link.sessionSetMode({ sessionId, modeId });
-		if (modeId === "plan") await holdPlan(link, session, modeId);
-	});
+	const user = event.locals.user;
+	await (user ? overRestore(user._id, deviceId, sessionId, { mode: modeId }, apply) : apply());
 	if (modeId !== "plan") await record();
 }
 
@@ -199,15 +201,17 @@ export async function setPermissionMode(
 	const owner = event.locals.user;
 	if (auto && !owner) error(401, "Login required");
 	const autoClasses = auto && owner ? await autoClassesFor(owner._id, link.deviceId) : undefined;
-	if (owner) await forgetStepRestore(owner._id, deviceId, sessionId);
-	try {
-		await callOp(() =>
+	const chosen = { permissionMode: input.mode, ...(autoClasses ? { autoClasses } : {}) };
+	const apply = () =>
+		callOp(() =>
 			link.sessionSetPermissionMode({
 				sessionId,
 				mode: input.mode,
 				...(autoClasses ? { autoClasses } : {}),
 			})
 		);
+	try {
+		await (owner ? overRestore(owner._id, deviceId, sessionId, { step: chosen }, apply) : apply());
 	} catch (err) {
 		await recordCodeAudit(event, { ...audit, outcome: "refused" });
 		throw err;

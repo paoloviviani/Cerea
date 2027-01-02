@@ -36,6 +36,7 @@ import { handleToolsToken } from "#lib/server/code/agentRunTools.ts";
 import { COORD_CALL_OPS, handleCoordCall } from "#lib/server/code/machineCoord.ts";
 import "#lib/server/code/scheduleAgentExecutor.ts";
 import { parseTarget, type AgentTarget } from "#lib/server/code/scheduleAgentExecutor.ts";
+import { stepToComeBack } from "#lib/server/code/scheduleStepRestore.ts";
 import {
 	claimDeviceScheduleSlot,
 	releaseDeviceScheduleClaim,
@@ -140,21 +141,26 @@ function parseArgs<T>(schema: z.ZodType<T>, args: unknown): T {
 
 /**
  * How loose a run of the target may be. Another session's own step can be anything, Allow
- * included; the caller's own is what the caller has.
+ * included. The caller's own is what the caller has, or, while a scheduled run has it on
+ * another step, the one it gets back (Auto is "ask" on the wire).
  */
-function rankFor(frame: CallFrame, target: AgentTarget): number {
+async function rankFor(ctx: CallContext, target: AgentTarget): Promise<number> {
 	if (target.step !== "session") return RANK[target.permissionMode];
-	return target.sessionId === frame.rootSessionId ? RANK.deny : RANK.allow;
+	const own = ctx.frame.rootSessionId;
+	if (target.sessionId !== own) return RANK.allow;
+	const back = await stepToComeBack(ctx.userId, ctx.deviceId, own);
+	return back ? RANK[back] : RANK.deny;
 }
 
 /** Refuse anything wider than what the calling session has itself. */
-function checkWithinCaller(frame: CallFrame, target: AgentTarget): void {
-	if (rankFor(frame, target) > RANK[frame.caller.permissionMode]) {
+async function checkWithinCaller(ctx: CallContext, target: AgentTarget): Promise<void> {
+	const { frame } = ctx;
+	if ((await rankFor(ctx, target)) > RANK[frame.caller.permissionMode]) {
 		if (target.step === "session") {
 			throw new CallError(
 				"forbidden",
-				"That schedule runs on another session's own permission setting, which may be looser " +
-					"than yours, so only a session on Allow can hand it a prompt or start it."
+				"That schedule runs on a session's own permission setting, which may be looser than " +
+					"yours, so only a session on Allow can hand it a prompt or start it."
 			);
 		}
 		throw new CallError(
@@ -433,11 +439,9 @@ async function opAgain(ctx: CallContext) {
 	if (args.note?.trim()) {
 		const next = asRun(target, await startsOnPlan(ctx, target));
 		const mine = ctx.frame.caller.permissionMode;
-		if (rankFor(ctx.frame, next) > RANK[mine]) {
+		if ((await rankFor(ctx, next)) > RANK[mine]) {
 			const on =
-				next.step === "session"
-					? "another session's own permission setting"
-					: WORD[next.permissionMode];
+				next.step === "session" ? "a session's own permission setting" : WORD[next.permissionMode];
 			throw new CallError(
 				"forbidden",
 				`The next run is on ${on} and you are on ${WORD[mine]}, so you cannot ` +
@@ -497,11 +501,12 @@ async function opCreate(ctx: CallContext) {
 		labels: { machine: "", workspace: "" },
 	};
 	if (!target.workspaceId) throw new CallError("invalid", "Say which workspace (workspaceId).");
-	checkWithinCaller(ctx.frame, target);
+	await checkWithinCaller(ctx, target);
 	// A caller on Allow keeps its own session where it is: "allow" would move it to Auto for the
 	// run. A new session each run stays on Auto: an agent cannot make a hands-off one there.
 	if (args.session === "this" && args.permissionMode === "allow" && target.modeId !== "plan") {
 		target.step = "session";
+		target.permissionMode = "ask";
 	}
 	// Made by a scheduled run: its own runs may then make no more without the user's say.
 	const byRunOf = await latestRunOf(ctx);
@@ -586,7 +591,7 @@ async function opUpdate(ctx: CallContext) {
 	// The agent mode alone is not bounded by the caller.
 	const boundChanged = args.workspaceId !== undefined || args.permissionMode !== undefined;
 	if (args.prompt !== undefined || boundChanged || paused === false) {
-		checkWithinCaller(ctx.frame, target ?? before);
+		await checkWithinCaller(ctx, target ?? before);
 	}
 	if (paused === false && !existing.enabled && existing.createdBy?.kind === "agent") {
 		if ((await activeAgentSchedules(ctx, existing._id)) >= MAX_ACTIVE_AGENT_SCHEDULES) {

@@ -66,7 +66,7 @@ const agentStep = ["allow", "session"] as const;
 const agentPermissionText =
 	"`allow` is Auto: routed by the user's approval settings. `step`, when present, says more.";
 const agentStepText =
-	"What `permissionMode` cannot say. `allow`: Allow, the agent does not ask (`permissionMode` is `allow`). `session`: with `sessionMode` `existing`, the session keeps its own step (`permissionMode` is `ask`). Absent: `permissionMode` is the step. An app that does not know this field shows `allow` or `ask`.";
+	"What `permissionMode` cannot say. `allow`: Allow, the agent does not ask (`permissionMode` is `allow`). `session`: with `sessionMode` `existing`, the session keeps its own step (`permissionMode` is `ask`). Beside any other `permissionMode` it is ignored. Absent: `permissionMode` is the step. An app that does not know this field shows `allow` or `ask`.";
 
 const target = z
 	.object({
