@@ -351,3 +351,28 @@ func TestClaudeITAgentEntersPlan(t *testing.T) {
 		t.Errorf("asked %q on the person's own Plan", asked)
 	}
 }
+
+// Plan refuses the shell, so Claude Code is given its search tools, and galopin
+// decides what they reach.
+func TestClaudeITSearchesOnPlan(t *testing.T) {
+	r := newClaudeRig(t)
+	r.write(filepath.Join(r.dir, "f.txt"), "NEEDLE")
+	r.start(false)
+	s := r.create(backend.CreateSessionOptions{ModeID: "plan"})
+	r.model.set(
+		standInCall{"Grep", map[string]any{"pattern": "NEEDLE"}},
+		standInCall{"Glob", map[string]any{"pattern": "*.txt"}},
+		standInCall{"Grep", map[string]any{"pattern": "root", "path": "/etc", "output_mode": "content"}},
+		standInCall{"Glob", map[string]any{"pattern": "/etc/host*"}},
+	)
+	r.turn(s.ID, "go")
+	got := r.toolResults()
+	if len(got) != 4 {
+		t.Fatalf("results %q", got)
+	}
+	for i, want := range []string{"f.txt", "f.txt", "refused", "refused"} {
+		if !strings.Contains(got[i], want) {
+			t.Errorf("call %d: %q, want %q", i, got[i], want)
+		}
+	}
+}

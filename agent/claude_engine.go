@@ -338,6 +338,9 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, pro
 		// a project's .mcp.json is part of its setup: its servers start without an
 		// ask, and each of their tools asks
 		"strictMcpConfig": !project,
+		// adds the search tools a native Claude Code leaves to the shell, which Plan
+		// refuses; each still asks (an ask rule beats an allow)
+		"allowedTools": []string{"Glob", "Grep"},
 		"settings": map[string]any{
 			"env":                    set,
 			"apiKeyHelper":           "",
