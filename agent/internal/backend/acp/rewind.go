@@ -225,8 +225,8 @@ func (b *Backend) learnEntryIDs(ctx context.Context, workspaceDir string, st *se
 	// No MCP endpoint: the agent ignores the servers of a session it holds. Not cancelled with
 	// the caller: a replay still arriving after this returns would be taken for new messages.
 	params := map[string]any{"sessionId": st.id, "cwd": workspaceDir, "mcpServers": []any{}}
-	if len(b.cfg.SessionMeta) > 0 {
-		params["_meta"] = b.cfg.SessionMeta
+	if meta := b.sessionMeta(workspaceDir); len(meta) > 0 {
+		params["_meta"] = meta
 	}
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
 	defer cancel()

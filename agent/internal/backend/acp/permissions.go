@@ -205,7 +205,7 @@ func (b *Backend) SetPermissionMode(_ context.Context, _, sessionID string, mode
 	if b.cfg.NoPlan && mode == permrules.Deny {
 		return backend.ErrNoPlan
 	}
-	return b.sels.update(sessionID, func(s permrules.Selector) permrules.Selector {
+	return b.chooseStep(sessionID, func(s permrules.Selector) permrules.Selector {
 		s.Mode = mode
 		s.Auto, s.AutoClasses = false, nil
 		return s
@@ -223,7 +223,7 @@ func (b *Backend) AutoClasses(sessionID string) (map[string]string, bool) {
 	return out, true
 }
 func (b *Backend) SetAuto(_ context.Context, _, sessionID string, classes map[string]string) error {
-	return b.sels.update(sessionID, func(s permrules.Selector) permrules.Selector {
+	return b.chooseStep(sessionID, func(s permrules.Selector) permrules.Selector {
 		s.Mode, s.Auto, s.AutoClasses = permrules.Ask, true, classes
 		return s
 	})
@@ -271,7 +271,13 @@ func (b *Backend) SetCoordination(_ context.Context, _, sessionID string, keys [
 // PendingAsks: an ACP agent's pending request dies with its connection, and
 // there is no listing to answer from.
 func (b *Backend) PendingAsks(context.Context) ([]backend.PermissionRequest, error) { return nil, nil }
-func (b *Backend) PlanDirs() []string                                               { return nil }
+func (b *Backend) PlanDirs() []string                                               { return b.cfg.PlanDirs }
+func (b *Backend) OwnPlan(sessionID string) string {
+	if b.cfg.PlanFile == nil {
+		return ""
+	}
+	return b.cfg.PlanFile(sessionID)
+}
 func (b *Backend) OnProcessStart(fn func()) {
 	b.sels.mu.Lock()
 	b.sels.fn = fn

@@ -34,6 +34,7 @@ import (
 
 	"galopin/internal/backend"
 	"galopin/internal/filediff"
+	"galopin/internal/permrules"
 )
 
 // Config is everything needed to spawn and speak ACP to one agent process.
@@ -60,6 +61,24 @@ type Config struct {
 	// _meta.client (a string) and files the session as a user session, which
 	// goose Desktop and the editor extensions list (ADR 0110).
 	SessionMeta map[string]any
+	// Meta, when set, is SessionMeta as it is now, for a session in that folder.
+	Meta func(workspaceDir string) map[string]any
+	// ListedOnly keeps every session on a model ModelProvider names.
+	ListedOnly bool
+	// OnceOnly answers "always" as once: the agent would keep it for itself.
+	OnceOnly bool
+	// AllowTools are the agent's tools whose asks are allowed with no card.
+	AllowTools map[string]bool
+	// HoldPlan: the agent's plan mode lets the person approve changes, so galopin
+	// holds Plan itself too (modewords.go).
+	HoldPlan bool
+	// PlanDirs are galopin-owned folders the agent's plan mode writes its plan in.
+	PlanDirs []string
+	// PlanFile is a session's own plan file in PlanDirs, less ".md", "" when
+	// it has none.
+	PlanFile func(sessionID string) string
+	// Elsewhere, when set, says whether another program holds a session.
+	Elsewhere func(sessionID string) bool
 	// HiddenModes are agent modes galopin never lets a session sit in, because
 	// they skip the ask (goose's auto and smart_approve): they are left out of
 	// Modes, SetMode refuses them, and ForceMode is set again whenever a
@@ -141,6 +160,9 @@ type Config struct {
 	// EffortsPath is the file galopin keeps each session's chosen level in, so that it
 	// survives a restart (efforts.go); "" keeps it in memory only.
 	EffortsPath string
+	// SessionModelsPath is the file galopin keeps each session's chosen model in, for
+	// an agent that opens every session on the same one; "" keeps none.
+	SessionModelsPath string
 	// PlanPath is the file galopin keeps the sessions on Plan in, so that they stay on
 	// Plan after a restart (permissions.go); "" keeps them in memory only.
 	PlanPath string
@@ -226,8 +248,10 @@ func parseAgentCapabilities(raw map[string]any) acpAgentCapabilities {
 // Backend is internal/backend.Backend over one supervised ACP agent
 // process.
 type Backend struct {
-	flaps backend.Flaps
-	cfg   Config
+	// followed is told of a step that followed the agent's plan mode (sels.mu).
+	followed func(string, permrules.Action)
+	flaps    backend.Flaps
+	cfg      Config
 
 	// att holds the images tool calls produced, in memory only: ACP has no
 	// way to ask the agent for one again (tool_images.go).
@@ -287,6 +311,9 @@ func New(cfg Config) *Backend {
 	}
 	reg := newRegistry()
 	reg.efforts = loadEfforts(cfg.EffortsPath, cfg.Logf)
+	if cfg.SessionModelsPath != "" {
+		reg.models = loadEfforts(cfg.SessionModelsPath, cfg.Logf)
+	}
 	b := &Backend{
 		cfg:   cfg,
 		att:   attach.New(0),

@@ -136,7 +136,17 @@ func (mc *machine) decideAsk(rh backend.RuleHost, dir string, req backend.Permis
 		}
 		return decide.Result{Verdict: decide.Card, Step: "gp"}
 	}
-	res := decide.Decide(mc.decidePolicy(rh), st, mc.askRequest(dir, req))
+	if x, ok := mc.backFor(req.SessionID).(interface {
+		PlanExit(backend.PermissionRequest) bool
+	}); ok && st.Mode == permrules.Deny && x.PlanExit(req) {
+		return decide.Result{Verdict: decide.Card, Step: "plan-exit"}
+	}
+	policy, ask := mc.decidePolicy(rh), mc.askRequest(dir, req)
+	if own, ok := mc.backFor(req.SessionID).(interface{ OwnPlan(string) string }); ok &&
+		slices.ContainsFunc(ask.Patterns, func(p string) bool { return strings.Contains(p, "plans") }) {
+		policy.OwnPlan = own.OwnPlan(req.SessionID)
+	}
+	res := decide.Decide(policy, st, ask)
 	if o, ok := mc.backFor(req.SessionID).(interface {
 		OwnAskUser(backend.PermissionRequest) bool
 	}); ok && o.OwnAskUser(req) && res.Step != "floor" && res.Step != "deny" && res.Step != "secret-value" {
@@ -336,6 +346,11 @@ func (mc *machine) wirePermissions(b backend.Backend) bool {
 	if ok {
 		id := b.ID()
 		rh.OnProcessStart(func() { mc.mat.WithdrawPendingOf(id) })
+	}
+	if f, ok := b.(interface {
+		OnPlanFollowed(func(string, permrules.Action))
+	}); ok {
+		f.OnPlanFollowed(func(session string, mode permrules.Action) { mc.audit.permissionMode(session, string(mode)) })
 	}
 	return ok
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"galopin/internal/backend"
+	"galopin/internal/permrules"
 )
 
 // pendingPermission is one outstanding session/request_permission the agent
@@ -20,6 +21,7 @@ type pendingPermission struct {
 	jsonrpcID json.RawMessage
 	options   []permissionOption
 	request   backend.PermissionRequest
+	planExit  bool
 }
 
 type permissionOption struct {
@@ -72,6 +74,9 @@ type sessionState struct {
 	refused     map[string]string
 	// usedShell: a shell, or a subagent that may have, ran in it.
 	usedShell bool
+	// modelHeld: modelID is the stored choice, and the agent was not put on it yet since
+	// it opened the session; what it reports meanwhile is not a choice.
+	modelHeld bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
 	// effortNow is the value the agent is on, effortValues what it offers, and effort
 	// the person's choice ("" for the model's default): see efforts.go.
@@ -137,10 +142,14 @@ type sessionState struct {
 	// closed when it is done. Permission answers wait on it.
 	reasserting chan struct{}
 	// modeGen counts mode changes, so a put-back that a newer change overtook is dropped.
-	modeGen   int
-	status    backend.SessionStatus
-	createdAt time.Time
-	updatedAt time.Time
+	modeGen int
+	// planBefore is the step the session was on when the agent entered its plan
+	// mode by itself; planApproved, that the person let it leave (planfollow.go).
+	planBefore   *permrules.Selector
+	planApproved bool
+	status       backend.SessionStatus
+	createdAt    time.Time
+	updatedAt    time.Time
 
 	messages  []backend.TranscriptEntry
 	msgIndex  map[string]int // message id -> index into messages
@@ -295,6 +304,8 @@ type registry struct {
 	gone map[string]bool
 	// efforts is the stored thinking level a new state starts with (efforts.go).
 	efforts *effortStore
+	// models is the stored model a new state starts with, kept the same way; nil for none.
+	models *effortStore
 
 	capsMu sync.Mutex
 	caps   map[string]workspaceCaps
@@ -354,6 +365,7 @@ func (r *registry) getOrCreateLocked(id, workspaceDir string) *sessionState {
 	}
 	st := newSessionState(id, workspaceDir)
 	st.effort = r.efforts.get(id)
+	st.modelID = r.models.get(id)
 	r.sessions[id] = st
 	return st
 }

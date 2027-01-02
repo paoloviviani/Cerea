@@ -37,6 +37,14 @@ describe("OpenElsewhereDialog", () => {
 		expect(second.sent).toEqual([false, true]);
 	});
 
+	it("says turns can be lost for Claude Code, which takes no lock", async () => {
+		await renderWithApp(OpenElsewhereDialog, {});
+		const t = turn(true, "Claude Code");
+		await expect.element(page.getByText(/turns can be lost/)).toBeVisible();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		expect(await t.done).toBe("not sent");
+	});
+
 	it("offers no way to force a session the engine locks", async () => {
 		await renderWithApp(OpenElsewhereDialog, {});
 		const t = turn(false, "vibe");

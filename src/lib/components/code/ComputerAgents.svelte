@@ -204,7 +204,7 @@
 		}
 	}
 
-	/** goose and Vibe cannot be held to Plan on the user's own settings. */
+	/** goose, Vibe and Claude Code cannot be held to Plan on the user's own settings. */
 	const ownMessage = (agent: InstalledAgent) =>
 		agent.engine === "opencode"
 			? m["code.agents.own_message"]({ name: agent.name })

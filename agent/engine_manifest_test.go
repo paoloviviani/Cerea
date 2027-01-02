@@ -39,22 +39,15 @@ func TestEngineManifestGoldenFiles(t *testing.T) {
 }
 
 func TestEngineManifestsLoaded(t *testing.T) {
-	for _, id := range []string{"goose", "vibe"} {
+	for _, id := range []string{"claude", "goose", "vibe"} {
 		if manifestEngine(id) == nil {
 			t.Errorf("%s manifest not loaded: %v", id, engineRejected[id])
 		}
 	}
-	// Claude Code is written but has no hash-pinned release yet: refused, not offered.
-	if manifestEngine("claude") != nil {
-		t.Fatal("claude has no verified pin and must not be offered")
-	}
-	if err := engineRefusal("claude"); err == nil || !strings.Contains(err.Error(), "hash-pinned") {
-		t.Errorf("claude refusal = %v, want the pin reason", err)
-	}
 	if err := engineRefusal("nothing"); err == nil {
 		t.Error("an engine with no manifest must be refused")
 	}
-	if got := strings.Join(manifestEngineIDs(), ","); got != "goose,vibe" {
+	if got := strings.Join(manifestEngineIDs(), ","); got != "claude,goose,vibe" {
 		t.Errorf("offered engines = %s", got)
 	}
 }

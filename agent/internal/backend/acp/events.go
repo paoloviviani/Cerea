@@ -74,7 +74,22 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	// and no title): complete it before it is classified.
 	p.ToolCall = b.enrichAsk(st, p.ToolCall)
 
-	if why := b.delegationRefusal(st, p.ToolCall); why != "" {
+	if b.internalAsk(p.ToolCall) {
+		if conn, err := b.currentConn(); err == nil {
+			_ = conn.respond(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": findOptionByKind(p.Options, "allow_once")}}, nil)
+		}
+		return
+	}
+	st.mu.Lock()
+	dir := st.workspaceDir
+	st.mu.Unlock()
+	p.ToolCall = locateSearch(dir, p.ToolCall)
+
+	why := b.delegationRefusal(st, p.ToolCall)
+	if why == "" {
+		why = b.unattendedRefusal(st, p.ToolCall)
+	}
+	if why != "" {
 		b.cfg.Logf("acp: session %s: %s", p.SessionID, why)
 		st.refuse(getStr(p.ToolCall, "toolCallId"), why)
 		if conn, err := b.currentConn(); err == nil {
@@ -106,7 +121,8 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 		st.letThrough[req.CallID] = true
 		delete(st.refused, req.CallID) // an id can come again
 	}
-	st.pending[localID] = pendingPermission{jsonrpcID: id, options: p.Options, request: req}
+	st.pending[localID] = pendingPermission{jsonrpcID: id, options: p.Options, request: req,
+		planExit: b.cfg.HoldPlan && askedTool(p.ToolCall) == "ExitPlanMode"}
 	workspaceDir := st.workspaceDir
 	st.mu.Unlock()
 
@@ -176,7 +192,14 @@ func (b *Backend) handleNotify(method string, params json.RawMessage) {
 	case "usage_update":
 		b.handleUsageUpdate(st, upd)
 	case "config_option_update":
+		st.mu.Lock()
+		prev := st.modeID
+		st.mu.Unlock()
 		b.applyConfig(st.workspaceDir, st, parseSessionConfig(upd, b.cfg.ModelProvider))
+		st.mu.Lock()
+		now := st.modeID
+		st.mu.Unlock()
+		b.followPlan(st, prev, now)
 		st.mu.Lock()
 		sess := b.toSession(st)
 		workspaceDir := st.workspaceDir
@@ -474,6 +497,10 @@ func (b *Backend) handleModeUpdate(st *sessionState, upd map[string]any) {
 	if modeID == "" {
 		return
 	}
+	st.mu.Lock()
+	prev := st.modeID
+	st.mu.Unlock()
+	b.followPlan(st, prev, modeID)
 	st.mu.Lock()
 	st.modeID = modeID
 	st.modeGen++

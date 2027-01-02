@@ -620,7 +620,7 @@ export const backendSchema = def(
 	z.object({
 		id: z.string(),
 		version: z.string(),
-		/** Which agent it is (`opencode`, `vibe`, `goose`): absent on an older galopin. Read as a
+		/** Which agent it is (`opencode`, `vibe`, `goose`, `claude`): absent on an older galopin. Read as a
 		 * string, so that an agent a newer galopin adds never drops the whole hello. */
 		engine: z.string().optional(),
 		capabilities: z.object({
@@ -1966,7 +1966,7 @@ export function decodeBinaryFrame(raw: Buffer): BinaryFrame | null {
 // -- agents.list / agents.setDefault (§6) -------------------------------------
 
 /** The agents galopin can run, by the name it files them under. */
-export const AGENT_ENGINE_NAMES = ["opencode", "vibe", "goose"] as const;
+export const AGENT_ENGINE_NAMES = ["opencode", "vibe", "goose", "claude"] as const;
 export type AgentEngineName = (typeof AGENT_ENGINE_NAMES)[number];
 
 /** One agent galopin found on the computer, running or not. */

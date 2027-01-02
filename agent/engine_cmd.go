@@ -33,7 +33,7 @@ import (
 const engineUsage = `galopin engine — the coding engine galopin keeps beside its own binary.
 
 Usage:
-  galopin engine install goose|vibe
+  galopin engine install goose|vibe|claude
 
 Installs the goose or Mistral Vibe release this galopin is tested with, in
 galopin-goose/ or galopin-vibe/ next to the galopin binary; a goose or Vibe you
@@ -43,6 +43,11 @@ already there and runs.
 goose is downloaded from its GitHub release and checked against a recorded
 sha256. Mistral Vibe needs uv (https://docs.astral.sh/uv/) and is built from a
 lock that pins every package by hash, prebuilt wheels only.
+
+For claude only the ACP adapter that drives Claude Code is installed, in
+galopin-claude/, from a lock that pins every package by hash, with a Node where
+this computer has none the adapter runs on. Claude Code itself is never
+installed: users install it and sign in to it themselves.
 `
 
 const (
@@ -68,7 +73,7 @@ func runEngine(args []string) error {
 	}
 	if len(args) != 2 || args[0] != "install" || manifestEngine(args[1]) == nil {
 		fmt.Fprint(os.Stderr, engineUsage)
-		return exitError{code: 2, err: errors.New("usage: galopin engine install goose|vibe")}
+		return exitError{code: 2, err: errors.New("usage: galopin engine install goose|vibe|claude")}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -90,6 +95,11 @@ type engineInstaller struct {
 	idle      time.Duration // no byte of a download for this long ends it
 	findUv    func() (string, error)
 	intelMac  func() bool
+	npmBase   string
+	claude    []byte // the adapter's lock
+	nodeBase  string
+	nodeSums  string
+	findNode  func(context.Context) string
 }
 
 func newEngineInstaller(dir string, out io.Writer) *engineInstaller {
@@ -102,6 +112,11 @@ func newEngineInstaller(dir string, out io.Writer) *engineInstaller {
 		idle:      downloadIdle,
 		findUv:    findUv,
 		intelMac:  intelMac,
+		npmBase:   "https://registry.npmjs.org",
+		claude:    packaging.ClaudeAdapterLock(),
+		nodeBase:  "https://nodejs.org/dist",
+		nodeSums:  packaging.ClaudeNodeSHA256(),
+		findNode:  systemNode,
 	}
 }
 
@@ -133,7 +148,7 @@ func (in *engineInstaller) logf(format string, args ...any) {
 func (in *engineInstaller) install(ctx context.Context, id string) error {
 	m := manifestEngine(id)
 	if m == nil {
-		return fmt.Errorf("unknown engine %q: goose or vibe", id)
+		return fmt.Errorf("unknown engine %q: goose, vibe or claude", id)
 	}
 	if b := os.Getenv(m.Binary.OverrideEnv); b != "" {
 		in.logf("%s is set (%s): galopin runs that %s, nothing to install.", m.Binary.OverrideEnv, b, m.DisplayName)
@@ -150,7 +165,7 @@ func (in *engineInstaller) install(ctx context.Context, id string) error {
 		}
 	}
 	// One install at a time: the desktop app's profiles share one directory.
-	unlock, err := lockCredsFile(filepath.Join(in.dir, ".engine-install"))
+	unlock, err := lockCredsFileContext(ctx, filepath.Join(in.dir, ".engine-install"))
 	if err != nil {
 		return err
 	}
@@ -164,6 +179,9 @@ func (in *engineInstaller) install(ctx context.Context, id string) error {
 
 	version := enginePins[m.Pin]()
 	bin := filepath.Join(in.dir, m.Binary.InstallDir, filepath.FromSlash(m.Binary.Path))
+	if id == engineClaude {
+		return in.installClaude(ctx, filepath.Join(in.dir, m.Binary.InstallDir))
+	}
 	if in.current(ctx, id, bin, version) {
 		in.logf("%s %s is already installed.", m.DisplayName, version)
 		return nil
@@ -198,6 +216,9 @@ func (in *engineInstaller) sweep() {
 	left, _ := filepath.Glob(filepath.Join(globEscape(in.dir), engineTmpPrefix+"*"))
 	venv := filepath.Join(in.dir, vibeInstallDirName, "venv")
 	for _, d := range left {
+		if strings.HasPrefix(filepath.Base(d), engineTmpPrefix+engineClaude+"-") {
+			restoreClaude(d, filepath.Join(in.dir, claudeInstallDirName))
+		}
 		if strings.HasPrefix(filepath.Base(d), engineTmpPrefix+"vibe-") {
 			if _, err := os.Lstat(venv); errors.Is(err, os.ErrNotExist) {
 				_ = os.Rename(filepath.Join(d, "old"), venv)
@@ -373,26 +394,34 @@ func (in *engineInstaller) installGoose(ctx context.Context, tmp, dest, version 
 
 // download writes url to file and returns the sha256 of what it wrote.
 func (in *engineInstaller) download(ctx context.Context, url, file string) (string, error) {
+	sum := sha256.New()
+	if err := in.fetch(ctx, url, file, sum); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// fetch writes url to file, and to sum.
+func (in *engineInstaller) fetch(ctx context.Context, url, file string, sum io.Writer) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	res, err := in.client.Do(req)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GET %s: %s", url, res.Status)
+		return fmt.Errorf("GET %s: %s", url, res.Status)
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer f.Close()
-	sum := sha256.New()
 	stalled := fmt.Errorf("the download stalled: nothing arrived for %s", in.idle)
 	idle := time.AfterFunc(in.idle, func() { cancel(stalled) })
 	defer idle.Stop()
@@ -405,11 +434,11 @@ func (in *engineInstaller) download(ctx context.Context, url, file string) (stri
 	})
 	if _, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(body, maxEngineArchive)); err != nil {
 		if errors.Is(context.Cause(ctx), stalled) {
-			return "", stalled
+			return stalled
 		}
-		return "", err
+		return err
 	}
-	return hex.EncodeToString(sum.Sum(nil)), f.Close()
+	return f.Close()
 }
 
 type readerFunc func([]byte) (int, error)

@@ -24,8 +24,7 @@ const MOVED_SECTIONS = {
 		setup: "agent-engines/#claude-code-with-your-own-subscription",
 		"terms-of-use": "agent-engines/#claude-code-with-your-own-subscription",
 		"the-panel": "agent-machines/#around-the-panel",
-		"through-the-gateway-instead-of-a-subscription":
-			"agent-engines/#claude-code-through-your-gateway",
+		"through-the-gateway-instead-of-a-subscription": "agent-engines/#on-cereas-settings",
 		"updating-galopin": "galopin/#updating-and-upgrading",
 		"upgrading-galopin": "galopin/#updating-and-upgrading",
 		"what-works": "agent-engines/#claude-code-with-your-own-subscription",

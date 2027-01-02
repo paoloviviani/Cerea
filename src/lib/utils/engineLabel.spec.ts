@@ -13,6 +13,13 @@ describe("engineLabel", () => {
 		expect(engineKey("acp:goose")).toBe("goose");
 	});
 
+	it("names Claude Code for its adapter's id and for galopin's names", () => {
+		for (const id of ["acp:@agentclientprotocol/claude-agent-acp", "claude", "Claude Code"]) {
+			expect(engineLabel(id)).toBe("Claude Code");
+			expect(engineKey(id)).toBe("claude");
+		}
+	});
+
 	it("shows another ACP agent by its own name, without the protocol prefix", () => {
 		expect(engineLabel("acp:pi-acp")).toBe("pi-acp");
 		expect(engineKey("acp:pi-acp")).toBe("other");

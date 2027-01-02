@@ -2,6 +2,12 @@
 
 package main
 
+import "context"
+
+func lockCredsFileContext(_ context.Context, path string) (unlock func(), err error) {
+	return lockCredsFile(path)
+}
+
 // lockCredsFile has no non-unix implementation yet: this agent currently
 // only ships for unix targets. A no-op keeps a future Windows build
 // compiling rather than failing outright; it just loses the cross-process

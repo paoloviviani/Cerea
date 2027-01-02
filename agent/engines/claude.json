@@ -1,18 +1,17 @@
 {
 	"id": "claude",
-	"display_name": "Claude Code (ACP adapter)",
+	"display_name": "Claude Code",
 	"pin": "claude-agent-acp",
+	"home_dir": "claude",
 	"binary": {
 		"install_dir": "galopin-claude",
-		"path": "node_modules/.bin/claude-agent-acp",
+		"path": "adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
 		"override_env": "GALOPIN_CLAUDE_ACP_BIN"
 	},
 	"env": {
 		"strip_prefixes": [
 			"ANTHROPIC_",
-			"CLAUDE_CODE_USE_",
-			"CLAUDE_CODE_SKIP_",
-			"CLAUDE_CODE_OAUTH_TOKEN",
+			"CLAUDE",
 			"AWS_BEARER_TOKEN_BEDROCK",
 			"OPENAI_",
 			"AZURE_OPENAI_",
@@ -28,6 +27,9 @@
 			"OLLAMA_"
 		],
 		"set": {
+			"CLAUDE_CONFIG_DIR": "{home}",
+			"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+			"CLAUDE_CODE_EXTRA_BODY": "",
 			"DISABLE_AUTOUPDATER": "1",
 			"DISABLE_TELEMETRY": "1",
 			"DISABLE_ERROR_REPORTING": "1",
@@ -52,5 +54,10 @@
 		"safe": "default",
 		"hidden": ["acceptEdits", "bypassPermissions", "dontAsk", "auto"]
 	},
-	"flags": { "compact_command": "/compact" }
+	"flags": {
+		"compact_command": "/compact",
+		"efforts": true,
+		"effort_default": "default",
+		"hidden_commands": ["login", "logout"]
+	}
 }

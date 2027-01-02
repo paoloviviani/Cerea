@@ -6,7 +6,11 @@
 package decide
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -105,6 +109,11 @@ type Policy struct {
 	SafeDirs []string
 	// PlanDirs are directories the plan agent writes its plans into.
 	PlanDirs []string
+	// OwnPlan is the asking session's plan file, less ".md", where it lies among
+	// galopin's own files: it (and its subagents' plans) is read and written
+	// despite that. Ending in a separator it is the plans folder of a session
+	// whose plan name is not known yet: only a file nobody has written.
+	OwnPlan string
 	// Protected is galopin's own paths (a fixed refusal) and the credential
 	// stores (the secrets class). The zero value protects nothing.
 	Protected Protected
@@ -300,6 +309,35 @@ func (p Policy) planPath(workspace, pat string) bool {
 	return underAny(p.PlanDirs, pat)
 }
 
+// ownPlan says r only reads or writes the asking session's own plan files.
+func (p Policy) ownPlan(r Request) bool {
+	if p.OwnPlan == "" || (r.Key != "edit" && r.Key != "read") || r.Removes {
+		return false
+	}
+	dir := filepath.Dir(p.OwnPlan)
+	base := regexp.QuoteMeta(filepath.Base(p.OwnPlan)) + `(-agent-[A-Za-z0-9-]+)?`
+	// the plan's name is not known yet: only a file nobody has written
+	unnamed := strings.HasSuffix(p.OwnPlan, string(filepath.Separator))
+	if unnamed {
+		base = `[a-z0-9-]+`
+	}
+	real, ok := resolve(dir)
+	if !ok {
+		real = filepath.Clean(dir)
+	}
+	name := regexp.MustCompile("^" + base + `\.md$`)
+	return allMatch(r.Patterns, func(pat string) bool {
+		to, ok := resolve(pat)
+		if unnamed {
+			if _, err := os.Lstat(pat); !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+		}
+		return ok && filepath.IsAbs(pat) && name.MatchString(filepath.Base(pat)) &&
+			filepath.Dir(to) == real && name.MatchString(filepath.Base(to))
+	})
+}
+
 // coveredBy reports whether one of an exception's patterns matches s.
 func coveredBy(patterns []string, s string) bool {
 	return slices.ContainsFunc(patterns, func(ep string) bool { return permrules.MatchException(s, ep) })
@@ -476,7 +514,7 @@ func Decide(p Policy, s State, r Request) Result {
 	leak := p.Protected.SecretValueLeak(r)
 	classes := p.classesOf(r, cat, sensitive, leak)
 	class := primary(classes)
-	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal {
+	if _, hit := p.Protected.OwnHit(r); cat != Internal && (hit && !p.ownPlan(r) || p.settingsWrite(r)) {
 		return Result{Verdict: Reject, Step: "floor", Category: cat, Class: class, Reason: FloorReason}
 	}
 	for _, c := range classes {
@@ -748,7 +786,7 @@ func CoordinationFor(p Policy, s State, key string, delegate bool, target permru
 // galopin's own paths never get one.
 func AskAlwaysOK(p Policy, r Request) bool {
 	cat, sensitive := Classify(p, r)
-	if _, hit := p.Protected.OwnHit(r); hit && cat != Internal {
+	if _, hit := p.Protected.OwnHit(r); cat != Internal && (hit || p.settingsWrite(r)) {
 		return false
 	}
 	leak := p.Protected.SecretValueLeak(r)

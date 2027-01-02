@@ -139,7 +139,9 @@ const agentEngineSchema = z
 		engine: z
 			.string()
 			.optional()
-			.describe("Which agent it is: `opencode`, `vibe` or `goose`. Absent on an older galopin."),
+			.describe(
+				"Which agent it is: `opencode`, `vibe`, `goose` or `claude`. Absent on an older galopin."
+			),
 		default: z.boolean().describe("A session that names no engine runs on this one."),
 	})
 	.meta({ id: "AgentEngine" });

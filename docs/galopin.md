@@ -178,7 +178,9 @@ galopin-home` forgets the pairing.
 **Pair a computer** asks what to **Install and configure**: **Automatic** (the
 [agents](agent-engines.md#choosing-an-engine) already on the computer, with
 opencode installed if there are none), opencode, Mistral Vibe, goose, or nothing
-when opencode is already on the computer. **Advanced**
+when opencode is already on the computer. A
+[Claude Code](agent-engines.md#claude-code-with-your-own-subscription) installed
+on the computer is offered beside them. **Advanced**
 holds the billing group (when you have several), **Force Pystino models**,
 **Workspace folders** and **Hide files**.
 

@@ -83,6 +83,9 @@ type agentHost struct {
 	// discovering: other agents than the paired one are looked for and started.
 	discovering bool
 	find        func(engine string) (agentFound, bool)
+	// later says an agent takes long to start the first time (a download): bootNow
+	// leaves it to what runs in the background.
+	later func(engine string) bool
 	// findOwn is the user's own install of an engine. ownAllowed says models
 	// outside Pystino are in force here, ownKnown that Cerea has said so or not.
 	// Nil where agents are not looked for: every one runs on Cerea's settings.
@@ -435,7 +438,12 @@ func (h *agentHost) offered(b backend.Backend) bool {
 // others, and leaves the rest to startRest. nil when none starts. An agent is
 // looked for only when its turn comes: the others' programs do not delay the
 // default.
-func (h *agentHost) boot(ctx context.Context) runningBackend {
+func (h *agentHost) boot(ctx context.Context) runningBackend { return h.bootFirst(ctx, false) }
+
+// bootNow is boot without what takes long to start.
+func (h *agentHost) bootNow(ctx context.Context) runningBackend { return h.bootFirst(ctx, true) }
+
+func (h *agentHost) bootFirst(ctx context.Context, now bool) runningBackend {
 	preferred := h.preferred()
 	order := slices.Clone(agentOrder)
 	slices.SortStableFunc(order, func(a, b string) int {
@@ -449,7 +457,7 @@ func (h *agentHost) boot(ctx context.Context) runningBackend {
 	})
 	for _, engine := range order {
 		f, ok := h.candidate(engine)
-		if !ok || !h.claim(f) {
+		if !ok || now && h.later != nil && h.later(engine) || !h.claim(f) {
 			continue
 		}
 		b := h.run(ctx, f)
@@ -468,6 +476,12 @@ func (h *agentHost) boot(ctx context.Context) runningBackend {
 func (h *agentHost) waitFirst(wait, run context.Context) runningBackend {
 	t := time.NewTicker(agentsLookEvery)
 	defer t.Stop()
+	// what bootNow left out is not kept waiting for the first tick
+	if h.later != nil && slices.ContainsFunc(agentOrder, h.later) {
+		if b := h.boot(run); b != nil {
+			return b
+		}
+	}
 	for {
 		select {
 		case <-wait.Done():

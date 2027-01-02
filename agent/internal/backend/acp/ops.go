@@ -156,8 +156,8 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	defer cancel()
 	servers, ep := b.mcpServers()
 	newParams := map[string]any{"cwd": workspaceDir, "mcpServers": servers}
-	if len(b.cfg.SessionMeta) > 0 {
-		newParams["_meta"] = b.cfg.SessionMeta
+	if meta := b.sessionMeta(workspaceDir); len(meta) > 0 {
+		newParams["_meta"] = meta
 	}
 	raw, err := b.callOpen(callCtx, conn, "session/new", workspaceDir, newParams)
 	if err != nil {
@@ -232,6 +232,8 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		if _, err := b.SetModel(ctx, workspaceDir, id, opts.ModelID); err != nil {
 			b.cfg.Logf("acp: session/new: setting initial model %q: %v", opts.ModelID, err)
 		}
+	} else {
+		b.keepModel(id, curModel)
 	}
 	return b.GetSession(ctx, workspaceDir, id)
 }
@@ -245,6 +247,7 @@ func (b *Backend) startClean(id string) bool {
 	b.sels.forget(id)
 	// a level chosen under this id was another session's
 	b.reg.efforts.set(id, "")
+	b.reg.models.set(id, "")
 	if st, ok := b.reg.get(id); ok { // early notifications of the new one
 		st.mu.Lock()
 		st.effort = ""
@@ -309,6 +312,7 @@ func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID str
 	}
 	b.reg.delete(sessionID)
 	b.reg.efforts.set(sessionID, "")
+	b.reg.models.set(sessionID, "")
 	for _, k := range kids { // a subagent goes with its parent
 		b.reg.delete(k)
 	}
@@ -450,6 +454,15 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 		if err := b.restoreChoices(ctx, workspaceDir, st); err != nil {
 			b.cfg.Logf("acp: session %s: %v", sessionID, err)
 			return backend.NotSentError("This session could not be put back on the mode and model it had, so nothing was sent.")
+		}
+		if b.cfg.ListedOnly {
+			if err := b.pinModel(ctx, workspaceDir, st); err != nil {
+				b.cfg.Logf("acp: session %s: %v", sessionID, err)
+				if errors.Is(err, errModelGone) {
+					return backend.NotSentError("This session's model is no longer available, so nothing was sent. Choose another model.")
+				}
+				return backend.NotSentError("This session could not be put on one of this computer's models, so nothing was sent.")
+			}
 		}
 	}
 
@@ -750,6 +763,7 @@ func (b *Backend) SetMode(ctx context.Context, workspaceDir, sessionID, modeID s
 		return backend.Session{}, err
 	}
 	st.mu.Lock()
+	st.planApproved = false
 	configID := st.modeConfigID
 	st.mu.Unlock()
 	callCtx, cancel := context.WithTimeout(ctx, rpcCallTimeout)
@@ -791,6 +805,9 @@ func isMethodNotFound(err error) bool {
 // that has neither answers a plain JSON-RPC "method not found", which this
 // wraps into a message that says so rather than a bare rpc error.
 func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID string) (backend.Session, error) {
+	if b.cfg.ListedOnly && !b.listedModel(modelID) {
+		return backend.Session{}, errNoModel
+	}
 	conn, err := b.currentConn()
 	if err != nil {
 		return backend.Session{}, err
@@ -811,6 +828,17 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 	if configID != "" {
 		set := map[string]any{"sessionId": sessionID, "configId": configID, "value": modelID}
 		raw, err := conn.call(callCtx, "session/set_config_option", set)
+		if err != nil && b.cfg.ListedOnly {
+			if err = b.reopen(ctx, workspaceDir, st); err == nil {
+				raw, err = conn.call(callCtx, "session/set_config_option", set)
+			}
+			if err != nil {
+				// a refused value can move the agent to another model
+				st.mu.Lock()
+				st.agentModel = ""
+				st.mu.Unlock()
+			}
+		}
 		if err != nil && !isMethodNotFound(err) {
 			if release := b.reloadForModel(callCtx, workspaceDir, st, modelID); release != nil {
 				raw, err = conn.call(callCtx, "session/set_config_option", set)
@@ -839,9 +867,10 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 		}
 	}
 	st.mu.Lock()
-	st.modelID, st.agentModel = modelID, modelID
+	st.modelID, st.agentModel, st.modelHeld = modelID, modelID, false
 	st.updatedAt = time.Now()
 	st.mu.Unlock()
+	b.keepModel(sessionID, modelID)
 	if modelID != prev {
 		b.dropEffort(st)
 	}
@@ -924,7 +953,10 @@ func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg session
 	}
 	if cfg.modelConfigID != "" {
 		st.modelConfigID = cfg.modelConfigID
-		st.modelID = cfg.modelID
+		if !st.modelHeld {
+			st.modelID = cfg.modelID
+			b.keepModel(st.id, cfg.modelID)
+		}
 		if b.cfg.PinProvider == "" || cfg.providerID == "" || cfg.providerID == b.cfg.PinProvider {
 			caps.models = cfg.models // another provider's are not offered
 		}
@@ -963,6 +995,12 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 	if !ok {
 		return fmt.Errorf("acp: no pending permission %q", requestID)
 	}
+	if pending.planExit && decision != backend.DecisionReject {
+		// before the answer: the agent reports the mode it left for at once
+		st.mu.Lock()
+		st.planApproved = true
+		st.mu.Unlock()
+	}
 	var optionID string
 	switch decision {
 	case backend.DecisionOnce:
@@ -978,6 +1016,9 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 		}
 	case backend.DecisionReject:
 		optionID = findOptionByKind(pending.options, "reject_once", "reject_always")
+	}
+	if b.cfg.OnceOnly && decision == backend.DecisionAlways {
+		optionID = findOptionByKind(pending.options, "allow_once")
 	}
 	if optionID == "" {
 		return fmt.Errorf("acp: no permission option matches decision %q (options: %+v)", decision, pending.options)
@@ -1212,7 +1253,11 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		ep  backend.MCPEndpoint
 	)
 	asked := time.Now()
+	kept := b.reg.models.get(sessionID)
 	st.mu.Lock()
+	if kept != "" {
+		st.modelID, st.modelHeld = kept, true
+	}
 	if method == "session/load" {
 		// The replay rebuilds the transcript, so what is held is dropped first
 		// (a re-open after an agent restart would otherwise double it).
@@ -1220,22 +1265,22 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
 		st.replaying, st.replayRole, st.replaySeq, st.replayMsgID = true, "", 0, ""
 	}
-	var kept backend.MCPEndpoint
+	var heldMCP backend.MCPEndpoint
 	if st.agentHolds {
-		kept = st.mcp
+		heldMCP = st.mcp
 	}
 	st.mu.Unlock()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	var servers []any
-	if kept != nil && b.MCPCapable() {
+	if heldMCP != nil && b.MCPCapable() {
 		// ep stays nil: the endpoint is already bound, and no failure here may revoke it
-		servers = mcpEntry(kept)
+		servers = mcpEntry(heldMCP)
 	} else {
 		servers, ep = b.mcpServers()
 	}
 	params := map[string]any{"sessionId": sessionID, "cwd": workspaceDir, "mcpServers": servers}
-	if len(b.cfg.SessionMeta) > 0 {
-		params["_meta"] = b.cfg.SessionMeta
+	if meta := b.sessionMeta(workspaceDir); len(meta) > 0 {
+		params["_meta"] = meta
 	}
 	raw, err = b.callOpen(callCtx, conn, method, workspaceDir, params)
 	cancel()
