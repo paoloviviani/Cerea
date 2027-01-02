@@ -698,19 +698,42 @@ export class Database {
 			)
 			.catch((e) => logger.error(e, "Error creating index for conversations by archivedAt"));
 		// The event stream of `/api/v3` reads the ids, titles, projects and archived dates of all of
-		// a user's conversations: this covers it, so no document, messages and all, is fetched. It
-		// replaces the one without `projectId`, dropped only once this one is built.
+		// a user's conversations: this covers it, so no document, messages and all, is fetched.
+		// `parentConversationId` is there so that the sub-chats can be left out in code: a filter on
+		// `null` would fetch the documents. This index replaces the ones without `projectId` and without
+		// `parentConversationId`, dropped only once this one is built.
 		conversations
 			.createIndex(
-				{ userId: 1, sessionId: 1, archivedAt: 1, title: 1, projectId: 1, _id: 1 },
+				{
+					userId: 1,
+					sessionId: 1,
+					archivedAt: 1,
+					title: 1,
+					projectId: 1,
+					_id: 1,
+					parentConversationId: 1,
+				},
 				{ partialFilterExpression: { userId: { $exists: true } } }
 			)
 			.then(() =>
-				conversations
-					.dropIndex("userId_1_sessionId_1_archivedAt_1_title_1__id_1")
-					.catch(() => undefined)
+				Promise.all(
+					[
+						"userId_1_sessionId_1_archivedAt_1_title_1__id_1",
+						"userId_1_sessionId_1_archivedAt_1_title_1_projectId_1__id_1",
+					].map((name) => conversations.dropIndex(name).catch(() => undefined))
+				)
 			)
 			.catch((e) => logger.error(e, "Error creating the covering index for conversation lists"));
+		// A chat's sub-chats, newest first. Only sub-chats are in it, so what counts or finds them
+		// reads nothing else.
+		conversations
+			.createIndex(
+				{ parentConversationId: 1, createdAt: -1 },
+				{ partialFilterExpression: { parentConversationId: { $exists: true } } }
+			)
+			.catch((e) =>
+				logger.error(e, "Error creating index for conversations by parentConversationId")
+			);
 		// Message-content search on /chats (`$text`). Built once at startup, in
 		// the background (MongoDB 4.2+ builds without blocking reads and writes):
 		// minutes on a large install, and until it finishes the search answers
@@ -971,12 +994,15 @@ export class Database {
 		projects
 			.createIndex({ "shares.name": 1 }, { sparse: true })
 			.catch((e) => logger.error(e, "Error creating index for projects by share group"));
-		// A project page lists its conversations newest first.
+		// A project page lists its conversations newest first. The trailing keys answer the ids of a
+		// user's past chats in a project from the index alone (`searchPastChats`). It replaces the one
+		// without them, dropped only once this one is built.
 		conversations
 			.createIndex(
-				{ projectId: 1, updatedAt: -1 },
+				{ projectId: 1, updatedAt: -1, userId: 1, _id: 1, parentConversationId: 1 },
 				{ partialFilterExpression: { projectId: { $exists: true } } }
 			)
+			.then(() => conversations.dropIndex("projectId_1_updatedAt_-1").catch(() => undefined))
 			.catch((e) => logger.error(e, "Error creating index for conversations by projectId"));
 		// Not strictly necessary, could use _id, but more convenient. Also for stats
 		// To do stats on conversation messages

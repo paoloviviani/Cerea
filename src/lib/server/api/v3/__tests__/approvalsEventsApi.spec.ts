@@ -607,7 +607,9 @@ describe("events", () => {
 		await conversationOf(owner, { projectId: new ObjectId() });
 		await vi.waitFor(async () => {
 			const names = (await collections.conversations.indexes()).map((index) => index.name);
-			expect(names).toContain("userId_1_sessionId_1_archivedAt_1_title_1_projectId_1__id_1");
+			expect(names).toContain(
+				"userId_1_sessionId_1_archivedAt_1_title_1_projectId_1__id_1_parentConversationId_1"
+			);
 		});
 		const find = vi.spyOn(collections.conversations, "find");
 		const stream = open(owner.locals);

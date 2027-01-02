@@ -150,7 +150,8 @@ const callContract = (viewImage: boolean, browser: boolean) =>
 		? "result or file: fall back to a plain fenced ```python code block with no `title=`; it runs " +
 			"automatically once complete.\n\n"
 		: "result or file: say that the code could not be run.\n\n") +
-	"Code the person wants to read or keep belongs in a code block, not here. Each call spends " +
+	"Code the person wants to read or keep belongs in a code block, not here. Never run code only to " +
+	"print a note or a plan: write it as normal text. Each call spends " +
 	"one of this turn's few execute_code calls; prefer one decisive snippet over many fragments.";
 
 const browserDescription = (viewImage = false) =>

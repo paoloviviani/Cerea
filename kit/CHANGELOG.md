@@ -11,6 +11,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **`galopin service restart`** restarts the installed service on Linux and macOS, in place of `systemctl --user restart galopin`.
 - **opencode: a turn from the terminal that starts and ends during a longer one in Cerea** now shows in Cerea without restarting galopin.
 - **API:** `GET /api/v3/agents/engines/models` takes `refresh=true`, and a computer's `capabilities.modelRefresh` says whether its galopin can do it (revision 11).
+- **The assistant is told not to run Python only to print a note.** Some models ran `print("next: ...")` between steps; notes and plans now belong in the reply.
 
 ## v0.109.0 — 2027-01-01
 

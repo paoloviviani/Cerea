@@ -15,6 +15,8 @@ import type { Filter } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { releaseOwnedSessions } from "#lib/server/code/ownedSessions.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
+import { NOT_SUB_CHAT } from "#lib/server/subChats/listed.ts";
+import { removeLateSubChats, subChatIds } from "#lib/server/subChats/remove.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MessageUpdateStatus, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
@@ -54,14 +56,16 @@ export async function removeAbandonedFirstChats(
 	const candidates = await collections.conversations
 		.find({
 			...owner,
+			...NOT_SUB_CHAT,
 			createdAt: { $gt: new Date(now.getTime() - ABANDONED_WINDOW_MS) },
 			titleSource: { $ne: "user" },
 			projectId: { $exists: false },
 			"messages.1": { $exists: true },
 			"messages.3": { $exists: false },
 		})
-		.project<Pick<Conversation, "_id" | "userId" | "messages" | "titleSource">>({
+		.project<Pick<Conversation, "_id" | "userId" | "sessionId" | "messages" | "titleSource">>({
 			userId: 1,
+			sessionId: 1,
 			messages: 1,
 			titleSource: 1,
 		})
@@ -69,10 +73,13 @@ export async function removeAbandonedFirstChats(
 	const removed: string[] = [];
 	for (const conv of candidates) {
 		if (!isAbandonedFirstChat(conv)) continue;
+		// A chat that handed work off is not a send that came to nothing.
+		if ((await subChatIds([conv])).length) continue;
 		await collections.conversations.deleteOne({ _id: conv._id });
 		// Any session it started stays, with no owner.
 		if (conv.userId) await releaseOwnedSessions(conv.userId, [conv._id]);
 		await deleteConversationStorage(conv._id);
+		await removeLateSubChats(undefined, [conv]);
 		removed.push(conv._id.toString());
 	}
 	return removed;

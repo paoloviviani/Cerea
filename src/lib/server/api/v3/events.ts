@@ -22,6 +22,7 @@ import {
 	connectorsChannel,
 	liveChannelsFor,
 } from "#lib/server/bus/channels.ts";
+import { isListedChat } from "#lib/server/subChats/listed.ts";
 import { agentFeedLeft, agentFeedOf } from "#lib/server/code/agentFeed.ts";
 import { ownedComputers } from "#lib/server/code/computers.ts";
 import { isMachineOnline } from "#lib/server/code/machines.ts";
@@ -374,12 +375,12 @@ function conversationList(locals: App.Locals) {
 			const rows = await collections.conversations
 				// Only what the index holds, so that no document is fetched.
 				.find(ownerCondition(locals), {
-					projection: { _id: 1, title: 1, archivedAt: 1, projectId: 1 },
+					projection: { _id: 1, title: 1, archivedAt: 1, projectId: 1, parentConversationId: 1 },
 				})
 				.toArray();
 			return () => {
 				const now = new Map(
-					rows.map((row) => [
+					rows.filter(isListedChat).map((row) => [
 						row._id.toString(),
 						{
 							title: row.title,

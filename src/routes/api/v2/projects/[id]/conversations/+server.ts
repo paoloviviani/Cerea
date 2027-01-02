@@ -12,6 +12,7 @@
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ownProjectChats } from "#lib/server/conversationProject.ts";
 import { collections } from "#lib/server/database.ts";
+import { countListedChats } from "#lib/server/subChats/listed.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 
 export const GET: RequestHandler = async ({ locals, params }) => {
@@ -41,7 +42,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 			.sort({ lastActivityAt: -1, updatedAt: -1 })
 			.limit(200)
 			.toArray(),
-		collections.conversations.countDocuments({ projectId: access.project._id }),
+		countListedChats({ projectId: access.project._id }),
 	]);
 
 	return json({

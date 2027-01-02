@@ -17,6 +17,7 @@
  *   handle, so there is nothing to backfill per message). Indexing is not
  *   awaited: an embedding call is not worth a slow menu click, and the function
  *   logs its own failures.
+ * - sub-chats follow their parent, and cannot be moved on their own;
  * - project instructions, documents and memory are read from `projectId` on
  *   every turn, so they apply from the next message and history is untouched.
  */
@@ -30,6 +31,8 @@ import { logger } from "#lib/server/logger.ts";
 import { ringChatsOfRow } from "#lib/server/bus/channels.ts";
 import { deleteDerived } from "#lib/server/knowledge/deleteDerived.ts";
 import { indexConversation, requireProjectAccess } from "#lib/server/projects.ts";
+import { isListedChat, NOT_SUB_CHAT } from "#lib/server/subChats/listed.ts";
+import { updateSubChats } from "#lib/server/subChats/family.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Project } from "#lib/types/Project.ts";
 import type { User } from "#lib/types/User.ts";
@@ -41,7 +44,10 @@ export async function detachConversation(conversationId: Conversation["_id"]): P
 		{ projection: { userId: 1, sessionId: 1 } }
 	);
 	await collections.conversations.updateOne({ _id: conversationId }, { $unset: { projectId: "" } });
-	if (row) ringChatsOfRow(row);
+	if (row) {
+		await updateSubChats(row, { $unset: { projectId: "" } });
+		ringChatsOfRow(row);
+	}
 	await deleteDerived({ conversationId }).catch((err) =>
 		logger.warn({ err, conversationId }, "project_detach_transcript_cleanup_failed")
 	);
@@ -49,7 +55,7 @@ export async function detachConversation(conversationId: Conversation["_id"]): P
 
 /** The user's own chats in a project. Archived chats are in no project; one moved in by hand stays out of sight. */
 export function ownProjectChats(projectId: ObjectId, user: User) {
-	return { projectId, userId: ownerMatch(keysOfUser(user)), archivedAt: null };
+	return { projectId, userId: ownerMatch(keysOfUser(user)), archivedAt: null, ...NOT_SUB_CHAT };
 }
 
 /**
@@ -65,9 +71,11 @@ export async function removeFromProject(
 	}
 	const conversation = await collections.conversations.findOne(
 		{ _id: new ObjectId(conversationId), projectId: project._id },
-		{ projection: { userId: 1 } }
+		{ projection: { userId: 1, parentConversationId: 1 } }
 	);
-	if (!conversation) error(404, "No such conversation in this project.");
+	if (!conversation || !isListedChat(conversation)) {
+		error(404, "No such conversation in this project.");
+	}
 	if (!isKeyOfUser(conversation.userId, user) && !owned) {
 		error(403, "Only the person who started a chat, or the project's owner, can remove it.");
 	}
@@ -97,6 +105,11 @@ export async function moveConversationToProject(options: {
 		_id: new ObjectId(conversationId),
 	});
 	if (!conversation) error(404, "Conversation not found");
+	if (!isListedChat(conversation)) {
+		// Said only to its author: to anyone else it looks like a missing chat.
+		if (!isKeyOfUser(conversation.userId, locals.user)) error(404, "Conversation not found");
+		error(400, "A sub-chat moves with the chat that started it.");
+	}
 	const theirs = isKeyOfUser(conversation.userId, locals.user);
 	const current = conversation.projectId;
 
@@ -125,6 +138,7 @@ export async function moveConversationToProject(options: {
 		{ _id: conversation._id },
 		{ $set: { projectId: project._id }, $unset: { archivedAt: "" } }
 	);
+	await updateSubChats(conversation, { $set: { projectId: project._id } });
 	ringChatsOfRow(conversation);
 	if (current) {
 		await deleteDerived({ conversationId: conversation._id }).catch((err) =>
