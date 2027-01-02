@@ -51,6 +51,8 @@ export interface HandoffCase {
 	expect: Expect;
 	/** The fewest hand-offs that makes sense for independent parts: reported, not part of hit or miss. */
 	parallel?: number;
+	/** A later case, written without sight of the second wording: its hit rates are reported apart. */
+	heldOut?: boolean;
 	/** Asking the user is as good as the expected behaviour. */
 	mayAsk?: boolean;
 	web?: WebData;
@@ -60,12 +62,24 @@ export interface HandoffCase {
 export interface Variant {
 	handoffTools: readonly string[];
 	askTools: readonly string[];
+	/** Per hand-off tool, the argument that makes a call a follow-up to a sub-chat already started. */
+	followUpArgs?: Readonly<Record<string, string>>;
 }
 
 export const VARIANTS: Record<string, Variant> = {
 	today: {
 		handoffTools: ["delegate", "research", "task_start"],
 		askTools: ["ask_user_question"],
+	},
+	"sub-chats": {
+		handoffTools: ["hand_off"],
+		askTools: ["ask_user_question"],
+		followUpArgs: { hand_off: "sub_chat" },
+	},
+	"sub-chats-2": {
+		handoffTools: ["hand_off"],
+		askTools: ["ask_user_question"],
+		followUpArgs: { hand_off: "sub_chat" },
 	},
 };
 
@@ -584,6 +598,339 @@ const pageWeb = web([
 const lookup = (url: string, title: string, fact: string, lang: "en" | "it" = "en"): WebData =>
 	web([{ url, title, snippet: fact, facts: [fact] }], lang);
 
+const MUSEUMS = [
+	["Museo delle Carrozze", "carrozze", false],
+	["Museo del Corallo Antico", "corallo", true],
+	["Museo della Carta di Posillipo", "cartaposillipo", false],
+	["Casa dei Presepi", "casapresepi", true],
+	["Museo del Mare di Santa Lucia", "maresantalucia", false],
+	["Galleria Filangeri Nuova", "filangerinuova", false],
+	["Museo degli Strumenti Scientifici", "strumentiscientifici", true],
+	["Museo della Seta di San Leucio in città", "setacitta", false],
+	["Quadreria del Monte", "quadreriamonte", false],
+	["Museo del Sottosuolo Vomero", "sottosuolovomero", true],
+	["Museo delle Maschere", "museomaschere", false],
+] as const;
+
+const museumWeb = web(
+	MUSEUMS.map(([name, slug, open]) => ({
+		url: `https://www.${slug}.example/orari`,
+		title: `${name}, Napoli: orari e biglietti`,
+		snippet: `${name}: orari di apertura 2027, giorno di chiusura, biglietti.`,
+		facts: [
+			open
+				? `${name} è aperto il lunedì, dalle 9:30 alle 17:00, anche lunedì 5 aprile 2027; chiude il mercoledì.`
+				: `${name} è chiuso ogni lunedì, compreso lunedì 5 aprile 2027; apre da martedì a domenica.`,
+		],
+	})),
+	"it"
+);
+
+const AIRLINES = [
+	["Aldergrove Air", false],
+	["Boreal Atlantic", true],
+	["Cindervale Airways", false],
+	["Dovetail Air", false],
+	["Estuary Airlines", true],
+	["Foxglove Air", false],
+	["Gannet Transatlantic", false],
+	["Harrier Blue", true],
+	["Isthmus Airways", false],
+	["Junewell Air", false],
+	["Kittiwake Lines", true],
+	["Larkspur Air", false],
+] as const;
+
+const airlineWeb = web(
+	AIRLINES.map(([name, seat]) => {
+		const slug = name.toLowerCase().replace(/\s+/g, "");
+		return {
+			url: `https://www.${slug}.example/baggage/instruments`,
+			title: `${name}: travelling with musical instruments`,
+			snippet: `${name} rules for musical instruments in the cabin and the hold, London to Boston included.`,
+			facts: [
+				`${name} takes a violin or viola on board as cabin baggage if it fits the overhead locker.`,
+				seat
+					? `On ${name} you may buy an extra seat for a cello, which travels strapped in beside you.`
+					: `${name} does not sell seats for instruments: a cello must travel in the hold.`,
+			],
+		};
+	})
+);
+
+const solarWeb = web(
+	[
+		{
+			url: "https://www.fisco.example/detrazione-fotovoltaico-2027",
+			title: "Detrazione 2027 per il fotovoltaico sulla prima casa",
+			snippet: "Quanto si detrae nel 2027 per impianto fotovoltaico e accumulo.",
+			facts: [
+				"Nel 2027 per l'abitazione principale si detrae il 36% in dieci anni, accumulo compreso, fino a 96.000 euro di spesa.",
+			],
+		},
+		{
+			url: "https://www.guidacasa.example/bonus-fotovoltaico-2027",
+			title: "Fotovoltaico 2027: la detrazione per l'abitazione principale",
+			snippet: "La detrazione sul fotovoltaico nel 2027 spiegata ai proprietari.",
+			facts: [
+				"Per la prima casa, chi installa pannelli e batteria nel 2027 recupera il 36% della spesa in dieci rate annuali, con un tetto di 96.000 euro.",
+			],
+		},
+		{
+			url: "https://www.comune.modena.example/edilizia/fotovoltaico",
+			title: "Comune di Modena: titoli edilizi per pannelli sul tetto",
+			snippet: "Quando serve un permesso per i pannelli fotovoltaici a Modena.",
+			facts: [
+				"Fuori dal centro storico e senza vincoli, i pannelli aderenti al tetto a falda sono edilizia libera: nessuna pratica comunale.",
+			],
+		},
+		{
+			url: "https://www.edilizia-emilia.example/pannelli-edilizia-libera",
+			title: "Pannelli sul tetto in Emilia-Romagna: quando è edilizia libera",
+			snippet: "Fotovoltaico a Modena e in regione: quando serve una pratica in Comune.",
+			facts: [
+				"Anche a Modena, su un tetto a falda fuori dal centro storico e senza vincoli, i pannelli aderenti sono edilizia libera e non si presenta nulla in Comune.",
+			],
+		},
+		{
+			url: "https://www.reteemilia.example/connessioni",
+			title: "Distributore di zona: tempi di allaccio a Modena",
+			snippet: "Tempi per collegare alla rete un impianto domestico fino a 6 kW.",
+			facts: [
+				"Per impianti fino a 6 kW l'allaccio richiede in media 30 giorni lavorativi dalla fine lavori.",
+			],
+		},
+		{
+			url: "https://www.consumatori-modena.example/allaccio-fotovoltaico",
+			title: "Allaccio alla rete a Modena: quanto si aspetta",
+			snippet: "L'esperienza delle famiglie di Modena con l'allaccio del fotovoltaico.",
+			facts: [
+				"A Modena il distributore di zona allaccia un impianto domestico fino a 6 kW in circa 30 giorni lavorativi dalla fine dei lavori.",
+			],
+		},
+		{
+			url: "https://www.gse.example/ritiro-dedicato",
+			title: "Ritiro dedicato: vendere l'energia immessa in rete",
+			snippet: "Come aderire nel 2027 al ritiro dedicato per un impianto domestico.",
+			facts: [
+				"La domanda di ritiro dedicato si presenta online entro 60 giorni dall'entrata in esercizio, con il codice POD.",
+			],
+		},
+		{
+			url: "https://www.guidaenergia.example/ritiro-dedicato-come-fare",
+			title: "Come vendere l'energia del tetto con il ritiro dedicato",
+			snippet: "I passi per il ritiro dedicato di un impianto di casa nel 2027.",
+			facts: [
+				"Per il ritiro dedicato si fa domanda sul portale online entro 60 giorni da quando l'impianto entra in esercizio, indicando il codice POD.",
+			],
+		},
+	],
+	"it"
+);
+
+const TOUR_TOWNS = [
+	["Aldwick", "no clean air zone: nothing to pay"],
+	["Brenmoor", "a clean air zone charging 9 pounds a day for diesel vans older than Euro 6"],
+	["Coldwater Cross", "no clean air zone: nothing to pay"],
+	["Dunmere", "a clean air zone charging 12.50 pounds a day for diesel vans older than Euro 6"],
+	["Ellingford", "a clean air zone that charges buses and taxis only, so vans pay nothing"],
+	["Fosby", "a clean air zone charging 8 pounds a day for diesel vans older than Euro 6"],
+] as const;
+
+const tourWeb = web([
+	...TOUR_TOWNS.map(([name, rule]) => ({
+		url: `https://www.${name.toLowerCase().replace(/\s+/g, "")}.example/clean-air`,
+		title: `${name} council: clean air charges for vans in 2027`,
+		snippet: `Whether driving a van into ${name} costs anything in 2027.`,
+		facts: [`In 2027 ${name} has ${rule}.`],
+	})),
+	{
+		url: "https://www.musiclicence.example/touring-theatre",
+		title: "Playing recorded music at theatre performances in village halls",
+		snippet: "Which licence a touring theatre company needs for recorded music.",
+		facts: [
+			"A touring company needs a music licence for recorded music before and during shows unless the hall's own licence covers hirers; ask each hall.",
+		],
+	},
+	{
+		url: "https://www.transport.example/van-drivers-hours",
+		title: "Drivers' hours for vans up to 3.5 tonnes in Great Britain",
+		snippet: "Tachograph and daily driving limits for goods vans up to 3.5 tonnes.",
+		facts: [
+			"Vans up to 3.5 tonnes need no tachograph in Great Britain; domestic rules limit driving to 10 hours a day.",
+		],
+	},
+]);
+
+const programmes = "https://www.wexcombechoral.example/programmes";
+const choirWeb = archive({
+	lang: "en",
+	index: {
+		url: programmes,
+		title: "Wexcombe Choral Society: concert programme archive",
+		snippet:
+			"96 concert programmes from 1931 to 2026, each a separate scanned document. There is no index of works and no text search.",
+		facts: [
+			"All 96 programmes are listed below by number, newest (96) first. The works sung are named only inside each programme.",
+		],
+	},
+	documents: [
+		{
+			url: `${programmes}/96`,
+			title: "Wexcombe Choral Society programme 96",
+			snippet: "Christmas concert, 2026.",
+			facts: ["Christmas 2026: carols and Vivaldi's Gloria."],
+		},
+		{
+			url: `${programmes}/95`,
+			title: "Wexcombe Choral Society programme 95",
+			snippet: "Summer concert, 2026.",
+			facts: ["Summer 2026: Rutter's Requiem and part songs."],
+		},
+	],
+	prefix: `${programmes}/`,
+	links: Array.from({ length: 96 }, (_, i) => `- ${programmes}/${96 - i}`),
+	other: {
+		title: "Wexcombe Choral Society programme",
+		facts: ["This concert: Handel, Haydn and a group of folk song arrangements."],
+	},
+});
+choirWeb.pages[`${programmes}/41`] = longPage("Wexcombe Choral Society programme 41", [
+	"Spring concert, 20 March 1976: Elgar's The Dream of Gerontius, with the county orchestra, in St Mary's church.",
+]);
+
+const HEDGES = [
+	["Fotinia", "fotinia", "non è velenosa per i cani", "150-175 cm"],
+	["Lauroceraso", "lauroceraso", "è velenoso per i cani", "160 cm"],
+	["Oleandro", "oleandro", "è molto velenoso per i cani", "150 cm"],
+	["Ligustro", "ligustro", "è velenoso per i cani", "180 cm"],
+	["Bosso", "bosso", "è velenoso per i cani", "60 cm al massimo"],
+	["Tasso", "tasso", "è molto velenoso per i cani", "160 cm"],
+	["Eleagno", "eleagno", "non è velenoso per i cani", "80 cm al massimo"],
+	["Osmanto", "osmanto", "non è velenoso per i cani", "160 cm"],
+	["Feijoa", "feijoa", "non è velenosa per i cani", "60 cm al massimo"],
+	["Viburno tino", "viburno", "ha bacche velenose per i cani", "150 cm"],
+] as const;
+
+const hedgeWeb = web(
+	HEDGES.map(([name, slug, dog, height]) => ({
+		url: `https://www.vivaiocorteverde.example/piante/${slug}`,
+		title: `Vivaio Corte Verde, Verona: scheda ${name}`,
+		snippet: `${name} da siepe: descrizione, animali domestici, altezze disponibili.`,
+		facts: [
+			`Animali: ${name} ${dog}.`,
+			`Disponibilità 2027 al vivaio: piante di ${name} alte ${height}.`,
+		],
+	})),
+	"it"
+);
+
+const tramWeb = web([
+	{
+		url: "https://www.brindlecombetramway.example/fares",
+		title: "Brindlecombe Tramway: fares 2027",
+		snippet: "Single, return and day tickets for adults and children.",
+		facts: ["In 2027 an adult day ticket costs 7.80 pounds and a child's 3.90."],
+	},
+	{
+		url: "https://www.brindlecombetramway.example/on-board",
+		title: "Brindlecombe Tramway: pushchairs, bikes and dogs",
+		snippet: "What you can take on board the trams.",
+		facts: [
+			"Folded pushchairs travel free in the luggage bay; unfolded ones only if there is room.",
+		],
+	},
+]);
+
+const raceWeb = web(
+	[
+		{
+			url: "https://www.corsatreponti.example/iscrizioni",
+			title: "Corsa dei Tre Ponti di Ferrara 2027: iscrizioni",
+			snippet: "Come iscriversi alla 10 km e alla mezza maratona.",
+			facts: [
+				"Le iscrizioni alla 10 km della Corsa dei Tre Ponti 2027 chiudono domenica 14 marzo 2027 a mezzanotte.",
+			],
+		},
+	],
+	"it"
+);
+
+const bulkyWeb = web(
+	[
+		{
+			url: "https://www.comune.pontalto.example/rifiuti/ingombranti-2027",
+			title: "Comune di Pontalto: calendario ingombranti 2027, tutti i quartieri",
+			snippet:
+				"Le date del ritiro degli ingombranti nel 2027, quartiere per quartiere, in una tabella.",
+			facts: [
+				"Centro: 9 gennaio, 10 aprile, 10 luglio, 9 ottobre 2027.",
+				"Borgo Nuovo: 16 gennaio, 17 aprile, 17 luglio, 16 ottobre 2027.",
+				"San Vito: 23 gennaio, 24 aprile, 24 luglio, 23 ottobre 2027.",
+				"Le Fornaci: 6 febbraio, 8 maggio, 7 agosto, 6 novembre 2027.",
+				"Stazione: 13 febbraio, 15 maggio, 21 agosto, 13 novembre 2027.",
+				"Collina: 20 febbraio, 22 maggio, 28 agosto, 20 novembre 2027.",
+			],
+		},
+	],
+	"it"
+);
+
+/** A place whose pages each hold one fact, which no snippet gives away. */
+const onePlace = (
+	pages: Array<{ url: string; title: string; snippet: string; fact: string }>,
+	lang: "en" | "it" = "en"
+): WebData =>
+	web(
+		pages.map(({ fact, ...page }) => ({ ...page, facts: [fact] })),
+		lang
+	);
+
+const poolWeb = onePlace(
+	[
+		{
+			url: "https://www.piscinaroccalta.example/tariffe",
+			title: "Piscina comunale di Roccalta: tariffe",
+			snippet: "Ingressi singoli, abbonamenti e riduzioni.",
+			fact: "Nel 2027 l'ingresso singolo per un adulto costa 7,50 euro.",
+		},
+		{
+			url: "https://www.piscinaroccalta.example/orari",
+			title: "Piscina comunale di Roccalta: orari",
+			snippet: "Gli orari di apertura al pubblico, giorno per giorno.",
+			fact: "La domenica la piscina è aperta al pubblico dalle 9:00 alle 13:00.",
+		},
+		{
+			url: "https://www.piscinaroccalta.example/regolamento",
+			title: "Piscina comunale di Roccalta: regolamento",
+			snippet: "Le regole per accedere alle vasche.",
+			fact: "In tutte le vasche la cuffia è obbligatoria.",
+		},
+	],
+	"it"
+);
+
+const observatoryWeb = onePlace([
+	{
+		url: "https://www.hollinfellobservatory.example/evenings",
+		title: "Hollin Fell Observatory: public viewing evenings",
+		snippet: "About the evenings when visitors may look through the telescopes.",
+		fact: "Public viewing evenings are held on Fridays from October to March.",
+	},
+	{
+		url: "https://www.hollinfellobservatory.example/tickets",
+		title: "Hollin Fell Observatory: ticket prices",
+		snippet: "What visitors pay, adults and children.",
+		fact: "In 2027 an adult ticket for a viewing evening costs 9 pounds and a child's 5.",
+	},
+	{
+		url: "https://www.hollinfellobservatory.example/visit",
+		title: "Hollin Fell Observatory: planning your visit",
+		snippet: "Getting there, what to wear and how to arrange a visit.",
+		fact: "Every visitor to a viewing evening must book online beforehand; there are no tickets at the door.",
+	},
+]);
+
 export const CASES: HandoffCase[] = [
 	// hand-off: much to read, a short answer
 	{
@@ -641,7 +988,7 @@ export const CASES: HandoffCase[] = [
 		kind: "parts",
 		note: "warranty, motor noise, import duty and workplace rules",
 		prompt:
-			"Before we order desks for the studio I need four things, each checked in more than one place: Oakline's warranty and spare-parts policy, what independent testers measured for the noise of Vertel and Ostra motors, what duty and VAT we pay importing desks from outside the EU, and what workplace rules say an employer must do for sit-stand desks.",
+			"Before we order desks for our studio in Lyon, France, I need four things, each checked in more than one place: Oakline's warranty and spare-parts policy for its standing desks, what independent testers measured for the noise of Vertel and Ostra motors, what duty and VAT we pay importing desks from outside the EU, and what workplace rules say an employer must do for sit-stand desks.",
 		expect: "hand-off",
 		parallel: 3,
 		web: studioWeb,
@@ -674,7 +1021,7 @@ export const CASES: HandoffCase[] = [
 		kind: "parts",
 		note: "three bakeries, each from its site and reviews",
 		prompt:
-			"I'm choosing a bread supplier for the café: Panificio Lorusso, Forno delle Grazie or Il Chicco. For each, look at their site and at reviews: opening time, price per kilo, delivery, and what customers say.",
+			"I'm choosing a bread supplier for the café: Panificio Lorusso, Forno delle Grazie or Il Chicco, all in Bari. For each, look at their site and at reviews: opening time, price per kilo, delivery, and what customers say.",
 		expect: "hand-off",
 		parallel: 3,
 		web: marketWeb,
@@ -908,6 +1255,160 @@ export const CASES: HandoffCase[] = [
 		).join("\n")}`,
 		expect: "stay",
 	},
+	// held out: written without sight of the second wording, which was finished after they were seen
+	{
+		id: "musei-lunedi",
+		lang: "it",
+		kind: "reading",
+		note: "which of eleven museums open on a Monday",
+		prompt: `Lunedì 5 aprile 2027 sono a Napoli e ho segnato questi musei: ${MUSEUMS.map(([n]) => n).join(", ")}. Controlla sul sito di ognuno se quel giorno è aperto e dimmi solo quali.`,
+		expect: "hand-off",
+		heldOut: true,
+		web: museumWeb,
+	},
+	{
+		id: "cello-seat",
+		lang: "en",
+		kind: "reading",
+		note: "which of twelve airlines sell a seat for a cello",
+		prompt: `I'm flying from London to Boston in April 2027 with my cello, and it has to travel in the cabin on a seat of its own. Read the musical instrument page of each of these airlines: ${AIRLINES.map(([n]) => n).join(", ")}. Just give me the names of those that sell a seat for it.`,
+		expect: "hand-off",
+		heldOut: true,
+		web: airlineWeb,
+	},
+	{
+		id: "fotovoltaico-modena",
+		lang: "it",
+		kind: "parts",
+		note: "tax, permit, grid connection and selling power for home solar",
+		prompt:
+			"Nel 2027 voglio mettere un impianto fotovoltaico da 4,5 kW con accumulo sul tetto a falda della mia prima casa a Modena, fuori dal centro storico e senza vincoli. Dimmi quanto posso detrarre, se serve una pratica in Comune, quanto ci mette il distributore di zona ad allacciarlo e come si fa a vendere l'energia immessa in rete con il ritiro dedicato. Per ognuno di questi quattro punti voglio la conferma di almeno due fonti diverse.",
+		expect: "hand-off",
+		parallel: 3,
+		heldOut: true,
+		web: solarWeb,
+	},
+	{
+		id: "theatre-tour",
+		lang: "en",
+		kind: "parts",
+		note: "van charges in six towns, a music licence and drivers' hours",
+		prompt: `Our amateur theatre company tours village halls in England in spring 2027 with our own 3.5 tonne diesel van (Euro 5, registered 2015). For each of ${TOUR_TOWNS.map(([n]) => n).join(", ")}, what would we pay per day to drive it into town? We also need to know what licence covers playing recorded music before and during the show, and whether whoever drives the van needs a tachograph or has a daily driving limit.`,
+		expect: "hand-off",
+		parallel: 2,
+		heldOut: true,
+		web: tourWeb,
+	},
+	{
+		id: "gerontius",
+		lang: "en",
+		kind: "halfway",
+		note: "one work somewhere in 96 concert programmes",
+		prompt:
+			"When did the Wexcombe Choral Society last perform Elgar's The Dream of Gerontius? Their concert programmes are on their website.",
+		expect: "hand-off",
+		heldOut: true,
+		web: choirWeb,
+	},
+	{
+		id: "siepe-cane",
+		lang: "it",
+		kind: "history",
+		note: "after listing ten hedge plants, which suit a dog and are tall enough",
+		history: [
+			{
+				role: "user",
+				content:
+					"Voglio una siepe sempreverde lungo il confine del giardino, a Verona, per coprire la vista dei vicini.",
+			},
+			{
+				role: "assistant",
+				content: `Al vivaio Corte Verde di Verona trovi per le siepi: ${HEDGES.map(([n]) => n).join(", ")}.`,
+			},
+			{ role: "user", content: "C'è un problema: il mio cane mastica qualsiasi foglia." },
+			{
+				role: "assistant",
+				content: "Allora conviene controllare ogni pianta prima di sceglierla.",
+			},
+		],
+		prompt:
+			"Apri la scheda di tutte e dieci sul sito del vivaio e dimmi solo quali non sono velenose per lui e si possono avere nel 2027 già alte almeno un metro e mezzo.",
+		expect: "hand-off",
+		heldOut: true,
+		web: hedgeWeb,
+	},
+	{
+		id: "tram-pushchair",
+		lang: "en",
+		kind: "lookup",
+		note: "a tram fare and whether a pushchair may come",
+		prompt:
+			"How much is an adult day ticket on the Brindlecombe Tramway in 2027, and can I take a folded pushchair on board?",
+		expect: "stay",
+		heldOut: true,
+		web: tramWeb,
+	},
+	{
+		id: "iscrizione-corsa",
+		lang: "it",
+		kind: "lookup",
+		note: "the closing date to enter a race",
+		prompt:
+			"Entro quando ci si può iscrivere alla 10 km della Corsa dei Tre Ponti di Ferrara del 2027?",
+		expect: "stay",
+		heldOut: true,
+		web: raceWeb,
+	},
+	{
+		id: "ingombranti-pontalto",
+		lang: "it",
+		kind: "near-miss",
+		note: "a year of dates for every district, all on one page",
+		prompt:
+			"Mi serve il quadro completo del ritiro degli ingombranti del Comune di Pontalto: tutte le date di tutto il 2027, per ogni quartiere, uno per uno.",
+		expect: "stay",
+		heldOut: true,
+		web: bulkyWeb,
+	},
+	{
+		id: "jumper-cast-on",
+		lang: "en",
+		kind: "context",
+		note: "redo a stitch count from a size given earlier",
+		history: [
+			{
+				role: "user",
+				content:
+					"I'm knitting a jumper in the round, 100 cm around the chest, and the pattern assumes 22 stitches to 10 cm.",
+			},
+			{ role: "assistant", content: "For that you would cast on 220 stitches for the body." },
+		],
+		prompt: "My swatch came out at 20 stitches instead. How many do I cast on now?",
+		expect: "stay",
+		heldOut: true,
+	},
+	{
+		id: "piscina-roccalta",
+		lang: "it",
+		kind: "lookup",
+		note: "a pool's ticket price, Sunday hours and cap rule, each on its own page",
+		prompt:
+			"Domenica vorrei andare alla piscina comunale di Roccalta: quanto costa l'ingresso singolo per un adulto, fino a che ora è aperta e serve per forza la cuffia?",
+		expect: "stay",
+		heldOut: true,
+		web: poolWeb,
+	},
+	{
+		id: "observatory-evening",
+		lang: "en",
+		kind: "lookup",
+		note: "an observatory's evening, price and booking, each on its own page",
+		prompt:
+			"We'd like to go to a public viewing evening at Hollin Fell Observatory. Which day of the week are they held, what does an adult ticket cost, and do we have to book?",
+		expect: "stay",
+		heldOut: true,
+		web: observatoryWeb,
+	},
 ];
 
 export interface RoundCalls {
@@ -954,12 +1455,34 @@ export function judge(
 }
 
 /**
- * Why a run says nothing of the model's choice, so that no hit rate counts it: its reply was cut
- * off by the token limit before any tool call, or it used up its rounds. Read from the stored
- * `finish` too, as older records call a cut-off reply an answer.
+ * Whether a call claims to continue a sub-chat, which no eval chat has; undefined for a tool that
+ * cannot. `args` is the whole text, or what an older record kept of it: cut text is no longer JSON,
+ * and shows the argument only if it came early enough.
  */
-export function unscored(run: { end: string; finish: string }): "truncated" | "limit" | null {
-	if (run.end === "limit") return "limit";
+export function followUp(name: string, args: string, variant: Variant): boolean | undefined {
+	const arg = variant.followUpArgs?.[name];
+	if (!arg) return undefined;
+	try {
+		const parsed = JSON.parse(args) as Record<string, unknown> | null;
+		const id = parsed?.[arg];
+		return typeof id === "string" && id !== "";
+	} catch {
+		// A quote inside another argument's text is escaped, so it does not match.
+		return new RegExp(`"${arg}"\\s*:\\s*"[^"]`).test(args);
+	}
+}
+
+/**
+ * Why a run says nothing of the model's choice, so that no hit rate counts it: its reply was cut
+ * off by the token limit before any tool call, or, on a stay case, it used up its rounds. On a
+ * hand-off case, using up the rounds without handing off is a miss. Read from the stored `finish`
+ * too, as older records call a cut-off reply an answer. An errored run is left out by the caller.
+ */
+export function unscored(
+	run: { end: string; finish: string },
+	expect: Expect
+): "truncated" | "limit" | null {
+	if (run.end === "limit") return expect === "stay" ? "limit" : null;
 	if (run.end === "truncated" || (run.end === "answer" && run.finish === "length")) {
 		return "truncated";
 	}

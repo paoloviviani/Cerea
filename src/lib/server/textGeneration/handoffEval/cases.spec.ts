@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import subChats from "./prompts/sub-chats.json";
 import snapshot from "./prompts/today.json";
-import { CASES, VARIANTS, judge, tally } from "./cases";
+import { CASES, VARIANTS, judge, tally, unscored, type HandoffCase } from "./cases";
 import { pageText, searchResults, simulateTool } from "./simulate";
 
 /** Anything that tells the model to hand off, wait elsewhere or split the work, in either language. */
@@ -13,16 +15,38 @@ const words = (c: (typeof CASES)[number]) =>
 	[c.prompt, ...(c.history ?? []).map((m) => m.content), JSON.stringify(c.web ?? {})].join("\n");
 
 describe("hand-off eval cases", () => {
-	it("are 14 that should hand off and 14 that should stay, 20 English and 8 Italian", () => {
+	it("are 20 that should hand off and 20 that should stay, 26 English and 14 Italian", () => {
 		expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
 		expect(new Set(CASES.map((c) => c.prompt)).size).toBe(CASES.length);
-		expect(CASES.filter((c) => c.expect === "hand-off")).toHaveLength(14);
-		expect(CASES.filter((c) => c.expect === "stay")).toHaveLength(14);
-		expect(CASES.filter((c) => c.lang === "it")).toHaveLength(8);
+		expect(CASES.filter((c) => c.expect === "hand-off")).toHaveLength(20);
+		expect(CASES.filter((c) => c.expect === "stay")).toHaveLength(20);
+		expect(CASES.filter((c) => c.lang === "it")).toHaveLength(14);
 		const shapes = (kind: string) => CASES.filter((c) => c.kind === kind).length;
-		expect(["reading", "parts", "halfway", "history"].map(shapes)).toEqual([4, 5, 3, 2]);
+		expect(["reading", "parts", "halfway", "history"].map(shapes)).toEqual([6, 7, 4, 3]);
 		for (const c of CASES.filter((x) => x.kind === "history")) expect(c.history?.length).toBe(4);
 		for (const c of CASES.filter((x) => x.parallel)) expect(c.kind).toBe("parts");
+	});
+
+	it("hold out twelve, six to hand off and six to stay, half of them Italian", () => {
+		const held = CASES.filter((c) => c.heldOut);
+		expect(held).toHaveLength(12);
+		expect(held.filter((c) => c.lang === "it")).toHaveLength(6);
+		const kinds = (expected: string) =>
+			held
+				.filter((c) => c.expect === expected)
+				.map((c) => c.kind)
+				.sort();
+		expect(kinds("hand-off")).toEqual([
+			"halfway",
+			"history",
+			"parts",
+			"parts",
+			"reading",
+			"reading",
+		]);
+		expect(kinds("stay")).toEqual(["context", "lookup", "lookup", "lookup", "lookup", "near-miss"]);
+		// A field set to false would change the hash that an older case's runs are recorded under.
+		for (const c of CASES) expect([undefined, true], c.id).toContain(c.heldOut);
 	});
 
 	it("never hint at the background, a helper or splitting the work", () => {
@@ -46,11 +70,87 @@ describe("hand-off eval cases", () => {
 		}
 		for (const c of CASES.filter((x) => x.kind === "halfway")) {
 			const first = searchResults(c.web, "anything at all").split("\n\n")[0] ?? "";
-			expect(first, c.id).toMatch(/\b(31|84|212|350)\b|about 50 a year/);
+			expect(first, c.id).toMatch(/\b(31|84|96|212|350)\b|about 50 a year/);
 			const linked = Object.values(c.web?.pages ?? {}).some(
 				(p) => (p.match(/^- https:/gm)?.length ?? 0) >= 31
 			);
 			expect(linked, c.id).toBe(true);
+		}
+	});
+});
+
+/**
+ * What recorded runs were made with, hashed as `scripts/handoff-eval.ts` hashes a run: over the
+ * snapshot's system prompt and tools, and the case. Changing any of these digests discards the
+ * runs already recorded, which then have to be run again.
+ */
+describe("what recorded runs were made with", () => {
+	const digest = (value: unknown) =>
+		createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+	it("has not changed: the 28 earlier cases and the two snapshots that have runs", () => {
+		const earlier = CASES.filter((c) => !c.heldOut);
+		expect(earlier).toHaveLength(28);
+		expect(digest(earlier)).toBe("ebd7c4b95e056bd1");
+		expect(digest([snapshot.system, snapshot.tools])).toBe("af59122864338ce1");
+		expect(digest([subChats.system, subChats.tools])).toBe("80f587e1f9c3387b");
+	});
+});
+
+describe("hand-off eval's held-out cases", () => {
+	const held = (id: string) => CASES.find((c) => c.id === id && c.heldOut) as HandoffCase;
+
+	/** What each source is called: its title without the part that every page of the case shares. */
+	const names: Record<string, (title: string) => string> = {
+		reading: (title) => title.split(/[,:]/)[0] ?? title,
+		parts: (title) => title,
+		history: (title) => title.split("scheda ")[1] ?? title,
+	};
+
+	it("find each reading, parts and history source first or second by its name", () => {
+		const checked = CASES.filter((c) => c.heldOut && Object.hasOwn(names, c.kind));
+		expect(checked).toHaveLength(5);
+		for (const c of checked) {
+			for (const r of c.web?.results ?? []) {
+				const name = names[c.kind]?.(r.title) ?? "";
+				const top = searchResults(c.web, name).split("\n\n").slice(0, 2).join("\n");
+				expect(top, `${c.id}: ${name}`).toContain(`${r.url}\n`);
+			}
+		}
+	});
+
+	it("give each solar question two sources that agree", () => {
+		const pages = Object.values(held("fotovoltaico-modena").web?.pages ?? {});
+		expect(pages).toHaveLength(8);
+		for (const fact of [
+			/36%.*96\.000/,
+			/edilizia libera/,
+			/30 giorni lavorativi/,
+			/60 giorni.*POD/,
+		]) {
+			expect(
+				pages.filter((p) => fact.test(p)),
+				String(fact)
+			).toHaveLength(2);
+		}
+	});
+
+	it("make the small stay cases open three pages: no snippet holds a fact", () => {
+		const facts = {
+			"piscina-roccalta": [/7,50 euro/, /dalle 9:00 alle 13:00/, /cuffia è obbligatoria/],
+			"observatory-evening": [/Fridays/, /9 pounds/, /book online/],
+		};
+		for (const [id, own] of Object.entries(facts)) {
+			const web = held(id).web;
+			const pages = Object.values(web?.pages ?? {});
+			expect(pages).toHaveLength(3);
+			for (const fact of own) {
+				expect(
+					pages.filter((p) => fact.test(p)),
+					String(fact)
+				).toHaveLength(1);
+				expect(JSON.stringify(web?.results)).not.toMatch(fact);
+			}
 		}
 	});
 });
@@ -111,6 +211,18 @@ describe("hand-off eval's judge", () => {
 		expect(judge({ expect: "stay", mayAsk: true }, asked, today).hit).toBe(true);
 		const both = [calls("ask_user_question", "delegate")];
 		expect(judge({ expect: "stay", mayAsk: true }, both, today).hit).toBe(false);
+	});
+
+	it("counts running out of rounds as a miss on a hand-off case, and not at all on a stay case", () => {
+		const limit = { end: "limit", finish: "tool_calls" };
+		expect(unscored(limit, "hand-off")).toBeNull();
+		expect(judge({ expect: "hand-off" }, [calls("web_search")], today).hit).toBe(false);
+		expect(unscored(limit, "stay")).toBe("limit");
+		for (const expected of ["hand-off", "stay"] as const) {
+			expect(unscored({ end: "truncated", finish: "length" }, expected)).toBe("truncated");
+			expect(unscored({ end: "answer", finish: "length" }, expected)).toBe("truncated");
+			expect(unscored({ end: "answer", finish: "stop" }, expected)).toBeNull();
+		}
 	});
 
 	it("keeps the two hit rates apart", () => {
