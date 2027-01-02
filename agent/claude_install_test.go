@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"galopin/packaging"
 )
@@ -187,5 +189,30 @@ func TestClaudeAdapterLockPinned(t *testing.T) {
 		if _, err := parseAdapterLock([]byte(bad)); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+}
+
+// A wait for another install ends with the context, not only with that install.
+func TestEngineInstallStopsWaitingWithItsContext(t *testing.T) {
+	t.Setenv("GALOPIN_CLAUDE_ACP_BIN", "")
+	dir := t.TempDir()
+	unlock, err := lockCredsFile(filepath.Join(dir, ".engine-install"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan error, 1)
+	go func() { done <- newEngineInstaller(dir, io.Discard).install(ctx, engineClaude) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("returned %v", err)
+		}
+		unlock()
+	case <-time.After(5 * time.Second):
+		t.Error("still waiting after its context ended")
+		unlock()
+		<-done
 	}
 }

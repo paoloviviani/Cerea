@@ -165,7 +165,7 @@ func (in *engineInstaller) install(ctx context.Context, id string) error {
 		}
 	}
 	// One install at a time: the desktop app's profiles share one directory.
-	unlock, err := lockCredsFile(filepath.Join(in.dir, ".engine-install"))
+	unlock, err := lockCredsFileContext(ctx, filepath.Join(in.dir, ".engine-install"))
 	if err != nil {
 		return err
 	}
