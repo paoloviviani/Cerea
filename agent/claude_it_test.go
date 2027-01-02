@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,7 +51,9 @@ type standIn struct {
 	mu     sync.Mutex
 	script []standInCall
 	status int // when not 0, every message request fails with it
-	got    []standInRequest
+	// delay is a model's thinking time
+	delay time.Duration
+	got   []standInRequest
 }
 
 func newStandIn(t *testing.T) *standIn {
@@ -87,8 +90,9 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 	_ = r.Header.Write(&headers)
 	s.mu.Lock()
 	s.got = append(s.got, standInRequest{path: r.URL.Path, model: req.Model, auth: r.Header.Get("Authorization"), headers: headers.String(), body: string(body)})
-	script, status := s.script, s.status
+	script, status, delay := s.script, s.status, s.delay
 	s.mu.Unlock()
+	time.Sleep(delay)
 
 	w.Header().Set("Content-Type", "application/json")
 	if strings.Contains(r.URL.Path, "count_tokens") {
@@ -134,6 +138,10 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 	if tool != nil {
 		stop = "tool_use"
 		in, _ := json.Marshal(tool.input)
+		// $PLAN is the plan file this request names
+		if plan := regexp.MustCompile(`[^" \\]+/plans/[a-z0-9-]+\.md`).Find(body); plan != nil {
+			in = []byte(strings.ReplaceAll(string(in), "$PLAN", string(plan)))
+		}
 		event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", n, len(s.requests())), "name": tool.name, "input": map[string]any{}}})
 		event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(in)}})
 	} else {

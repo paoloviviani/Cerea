@@ -11,6 +11,7 @@ package main
 // runs as it would in a terminal.
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -396,6 +398,43 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, pro
 	return map[string]any{"claudeCode": map[string]any{"options": options}}
 }
 
+var (
+	claudeSessionName = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	claudePlanName    = regexp.MustCompile(`^[a-z0-9-]+$`)
+)
+
+// claudePlanFile is a session's plan file, less ".md": Claude Code names it
+// after the "slug" it records in the session's transcript. The transcript is
+// written late: until the slug is there this is the plans folder, ending in a
+// separator.
+func claudePlanFile(home, sessionID string) string {
+	if !claudeSessionName.MatchString(sessionID) {
+		return ""
+	}
+	found, _ := filepath.Glob(filepath.Join(home, "projects", "*", sessionID+".jsonl"))
+	for _, path := range found {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		for lines := bufio.NewReader(f); ; {
+			line, err := lines.ReadBytes('\n')
+			var entry struct {
+				Slug string `json:"slug"`
+			}
+			if json.Unmarshal(line, &entry) == nil && claudePlanName.MatchString(entry.Slug) {
+				_ = f.Close()
+				return filepath.Join(home, "plans", entry.Slug)
+			}
+			if err != nil {
+				break
+			}
+		}
+		_ = f.Close()
+	}
+	return filepath.Join(home, "plans") + string(filepath.Separator)
+}
+
 // claudeConfig is the ACP backend's Config on Cerea's settings. bin is the
 // user's Claude Code.
 func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credentials, credsPath string, pol policy.Policy, protect func(string, string) bool, logf func(string, ...any)) (backendacp.Config, error) {
@@ -472,6 +511,7 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 		AllowTools:    map[string]bool{"ToolSearch": true},
 		HoldPlan:      true,
 		PlanDirs:      []string{filepath.Join(home, "plans")},
+		PlanFile:      func(id string) string { return claudePlanFile(home, id) },
 		Elsewhere:     claudeOpenElsewhere,
 		Logf:          func(format string, args ...any) { logf(format, args...) },
 	}, nil

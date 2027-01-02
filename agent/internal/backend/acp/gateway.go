@@ -120,10 +120,68 @@ func locateSearch(workspaceDir string, toolCall map[string]any) map[string]any {
 	for k, v := range toolCall {
 		out[k] = v
 	}
-	out["locations"] = []any{map[string]any{"path": path}}
+	locations := []any{map[string]any{"path": path}}
+	if askedTool(toolCall) == "Grep" {
+		for _, name := range globbedSecrets(getStr(raw, "glob")) {
+			locations = append(locations, map[string]any{"path": filepath.Join(path, name)})
+		}
+	}
+	out["locations"] = locations
 	return out
 }
 
 // HoldsPlan says the agent's own plan mode does not hold by itself: Plan also
 // refuses every change here.
 func (b *Backend) HoldsPlan() bool { return b.cfg.HoldPlan }
+
+// globbedSecrets are the files of secrets a search's glob names, so that the
+// search is judged as a read of them too. A glob of nothing but wildcards names
+// none: such a search is like one without a glob.
+func globbedSecrets(glob string) []string {
+	// the tool takes several globs, apart by spaces or commas outside braces
+	depth, from := 0, 0
+	var globs, out []string
+	for i, c := range glob + " " {
+		switch {
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+		case c == ' ' || c == ',' && depth <= 0:
+			globs, from = append(globs, glob[from:i]), i+1
+		}
+	}
+	for _, g := range globs {
+		if strings.HasPrefix(g, "!") {
+			continue
+		}
+		for _, alt := range braces(g[strings.LastIndex(g, "/")+1:]) {
+			bare := strings.NewReplacer("*", "", "?", "").Replace(alt)
+			if bare == "" {
+				continue
+			}
+			out = append(out, bare)
+			for _, name := range []string{".env", ".env.local", ".envrc", "secret.env"} {
+				if ok, _ := filepath.Match(alt, name); ok {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// braces expands the {a,b} of a glob.
+func braces(g string) []string {
+	open, end := strings.Index(g, "{"), strings.Index(g, "}")
+	if open < 0 || end < open {
+		return []string{g}
+	}
+	var out []string
+	for _, part := range strings.Split(g[open+1:end], ",") {
+		if out = append(out, braces(g[:open]+part+g[end+1:])...); len(out) > 64 {
+			break
+		}
+	}
+	return out
+}

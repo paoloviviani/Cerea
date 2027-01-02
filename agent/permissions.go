@@ -47,11 +47,7 @@ func (mc *machine) decidePolicy(rh backend.RuleHost) decide.Policy {
 			deny[c] = true
 		}
 	}
-	p := decide.Policy{Deny: deny, SafeDirs: l.SafeDirs, PlanDirs: rh.PlanDirs(), Protected: mc.protected}
-	if own, ok := rh.(interface{ OwnPlanDirs() []string }); ok {
-		p.OwnPlanDirs = own.OwnPlanDirs()
-	}
-	return p
+	return decide.Policy{Deny: deny, SafeDirs: l.SafeDirs, PlanDirs: rh.PlanDirs(), Protected: mc.protected}
 }
 
 // rootState is the ROOT session's selector, which every ask from the root and
@@ -145,7 +141,12 @@ func (mc *machine) decideAsk(rh backend.RuleHost, dir string, req backend.Permis
 	}); ok && st.Mode == permrules.Deny && x.PlanExit(req) {
 		return decide.Result{Verdict: decide.Card, Step: "plan-exit"}
 	}
-	res := decide.Decide(mc.decidePolicy(rh), st, mc.askRequest(dir, req))
+	policy, ask := mc.decidePolicy(rh), mc.askRequest(dir, req)
+	if own, ok := mc.backFor(req.SessionID).(interface{ OwnPlan(string) string }); ok &&
+		slices.ContainsFunc(ask.Patterns, func(p string) bool { return strings.Contains(p, "plans") }) {
+		policy.OwnPlan = own.OwnPlan(req.SessionID)
+	}
+	res := decide.Decide(policy, st, ask)
 	if o, ok := mc.backFor(req.SessionID).(interface {
 		OwnAskUser(backend.PermissionRequest) bool
 	}); ok && o.OwnAskUser(req) && res.Step != "floor" && res.Step != "deny" && res.Step != "secret-value" {

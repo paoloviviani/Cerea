@@ -85,7 +85,11 @@ func (b *Backend) handleRequest(id json.RawMessage, method string, params json.R
 	st.mu.Unlock()
 	p.ToolCall = locateSearch(dir, p.ToolCall)
 
-	if why := b.delegationRefusal(st, p.ToolCall); why != "" {
+	why := b.delegationRefusal(st, p.ToolCall)
+	if why == "" {
+		why = b.unattendedRefusal(st, p.ToolCall)
+	}
+	if why != "" {
 		b.cfg.Logf("acp: session %s: %s", p.SessionID, why)
 		st.refuse(getStr(p.ToolCall, "toolCallId"), why)
 		if conn, err := b.currentConn(); err == nil {

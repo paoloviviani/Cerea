@@ -20,54 +20,85 @@ func (b *Backend) OnPlanFollowed(fn func(sessionID string, mode permrules.Action
 }
 
 // followPlan is called for a mode the agent reports, prev being the one before.
+// The step is read and changed in one update: one the person chooses meanwhile
+// comes wholly before or after.
 func (b *Backend) followPlan(st *sessionState, prev, now string) {
 	if !b.cfg.HoldPlan || prev == now || (prev != planMode && now != planMode) {
 		return
 	}
-	sel := b.sels.get(st.id)
-	st.mu.Lock()
-	before, approved := st.planBefore, st.planApproved
-	st.planApproved = false
-	var set func(permrules.Selector) permrules.Selector
-	switch {
-	case now == planMode && sel.Effective() != permrules.Deny:
-		// a session the person put on Plan remembers nothing, and stays there
-		st.planBefore = &sel
-		set = func(s permrules.Selector) permrules.Selector {
+	changed := false
+	var step permrules.Action
+	err := b.sels.update(st.id, func(s permrules.Selector) permrules.Selector {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		before, approved := st.planBefore, st.planApproved
+		st.planApproved = false
+		switch {
+		case now == planMode && s.Effective() != permrules.Deny:
+			// a session the person put on Plan remembers nothing, and stays there
+			was := s
+			st.planBefore = &was
 			s.Mode, s.Auto, s.AutoClasses = permrules.Deny, false, nil
-			return s
-		}
-	case now != planMode && before != nil:
-		st.planBefore = nil
-		if approved && sel.Effective() == permrules.Deny {
-			set = func(s permrules.Selector) permrules.Selector {
-				s.Mode, s.Auto, s.AutoClasses = before.Mode, before.Auto, before.AutoClasses
-				return s
+			changed = true
+		case now != planMode && before != nil:
+			st.planBefore = nil
+			if approved && s.Effective() == permrules.Deny {
+				s.Mode, s.Auto, s.AutoClasses = before.Mode, before.Auto, askEvery(before.AutoClasses)
+				changed = true
 			}
 		}
-	}
-	st.mu.Unlock()
-	if set == nil {
-		return
-	}
-	if err := b.sels.update(st.id, set); err != nil {
+		step = s.Effective()
+		return s
+	})
+	if err != nil {
 		b.cfg.Logf("acp: following the agent's plan mode: %v", err)
 	}
 	b.sels.mu.Lock()
 	fn := b.followed
 	b.sels.mu.Unlock()
-	if fn != nil {
-		fn(st.id, b.sels.get(st.id).Effective())
+	if changed && fn != nil {
+		fn(st.id, step)
 	}
 }
 
-// forgetPlan drops the step to put back: the person has chosen one.
-func (b *Backend) forgetPlan(sessionID string) {
-	if st, ok := b.reg.get(sessionID); ok {
-		st.mu.Lock()
-		st.planBefore, st.planApproved = nil, false
-		st.mu.Unlock()
+// askEvery is an Auto map with every class asking. The one remembered may have
+// been tightened while it was held; Cerea sends the current one again before the
+// next message.
+func askEvery(classes map[string]string) map[string]string {
+	if classes == nil {
+		return nil
 	}
+	out := make(map[string]string, len(classes))
+	for class := range classes {
+		out[class] = "ask"
+	}
+	return out
+}
+
+// chooseStep is a change of step the person makes: it also drops the one to put back.
+func (b *Backend) chooseStep(sessionID string, f func(permrules.Selector) permrules.Selector) error {
+	return b.sels.update(sessionID, func(s permrules.Selector) permrules.Selector {
+		if st, ok := b.reg.get(sessionID); ok {
+			st.mu.Lock()
+			st.planBefore, st.planApproved = nil, false
+			st.mu.Unlock()
+		}
+		return f(s)
+	})
+}
+
+// unattendedRefusal refuses the agent's own plan mode in a session another one
+// started: nobody may be there to approve leaving it.
+func (b *Backend) unattendedRefusal(st *sessionState, toolCall map[string]any) string {
+	if !b.cfg.HoldPlan || askedTool(toolCall) != "EnterPlanMode" {
+		return ""
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.spawnedBy == nil {
+		return ""
+	}
+	return "plan mode is not available in a session another session started"
 }
 
 // PlanExit says req asks to leave a plan mode the agent entered by itself: the

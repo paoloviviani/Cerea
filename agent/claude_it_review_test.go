@@ -376,3 +376,148 @@ func TestClaudeITSearchesOnPlan(t *testing.T) {
 		}
 	}
 }
+
+func (r *claudeRig) planFile() (file string) {
+	plans := regexp.QuoteMeta(filepath.Join(r.galopinHome(), "plans")) + `/[a-z0-9-]+\.md`
+	for _, q := range r.model.requests() {
+		if m := regexp.MustCompile(plans).FindString(q.body); m != "" {
+			file = m
+		}
+	}
+	return file
+}
+
+// A session reads and writes its own plan file, and no other session's.
+func TestClaudeITPlanFileIsTheSessionsOwn(t *testing.T) {
+	r := newClaudeRig(t)
+	r.start(false)
+	r.answer = once
+	a := r.create(backend.CreateSessionOptions{ModeID: "plan"})
+	r.model.set()
+	r.turn(a.ID, "go")
+	r.turn(a.ID, "again")
+	theirs := r.planFile()
+	if theirs == "" {
+		t.Fatal("no plan file was named")
+	}
+	write := standInCall{"Write", map[string]any{"file_path": theirs, "content": "PLAN-OF-A"}}
+	r.model.set(write)
+	r.turn(a.ID, "write it")
+	if b, err := os.ReadFile(theirs); string(b) != "PLAN-OF-A" {
+		t.Fatalf("a session's own plan was not written: %q %v %q", b, err, r.toolResults())
+	}
+	b := r.create(backend.CreateSessionOptions{ModeID: "plan"})
+	r.model.set(standInCall{"Read", map[string]any{"file_path": theirs}}, standInCall{"Write", map[string]any{"file_path": strings.TrimSuffix(theirs, ".md") + "-agent-x.md", "content": "FROM-B"}})
+	// a first turn, for B's plan name to be recorded
+	r.model.set()
+	r.turn(b.ID, "hello")
+	r.model.set(standInCall{"Read", map[string]any{"file_path": theirs}}, standInCall{"Write", map[string]any{"file_path": strings.TrimSuffix(theirs, ".md") + "-agent-x.md", "content": "FROM-B"}})
+	r.turn(b.ID, "go")
+	if len(r.toolResults()) < 2 {
+		t.Fatalf("results %q", r.toolResults())
+	}
+	for _, got := range r.toolResults() {
+		if !strings.Contains(got, "refused") {
+			t.Errorf("another session reached the plan: %q", got)
+		}
+	}
+	if body, _ := os.ReadFile(theirs); string(body) != "PLAN-OF-A" {
+		t.Errorf("the plan now reads %q", body)
+	}
+}
+
+// The Auto map remembered while the agent planned may be out of date: the
+// session is back on Auto with every class asking.
+func TestClaudeITAutoAfterPlan(t *testing.T) {
+	r := newClaudeRig(t)
+	r.start(false)
+	s := r.create(backend.CreateSessionOptions{})
+	if err := r.back.SetAuto(r.ctx(), r.ws.Path, s.ID, map[string]string{"edit": "run", "command": "run"}); err != nil {
+		t.Fatal(err)
+	}
+	r.answer = once
+	r.model.set(standInCall{"EnterPlanMode", map[string]any{}})
+	r.turn(s.ID, "go")
+	write := standInCall{"Write", map[string]any{"file_path": r.planFile(), "content": "the plan"}}
+	r.model.set(standInCall{}, write, standInCall{"ExitPlanMode", map[string]any{"plan": "p"}},
+		standInCall{"Write", map[string]any{"file_path": filepath.Join(r.dir, "w"), "content": "x"}})
+	cards := r.turn(s.ID, "go")
+	classes, auto := r.back.AutoClasses(s.ID)
+	if !auto || classes["edit"] != "ask" || classes["command"] != "ask" {
+		t.Errorf("after the plan: auto %v %v, %q", auto, classes, r.toolResults())
+	}
+	if len(cards) != 2 {
+		t.Errorf("want a card to leave the plan and one for the edit: %+v", cards)
+	}
+}
+
+// On Plan, a search that names a file of secrets is judged as reading it.
+func TestClaudeITSearchNamingSecrets(t *testing.T) {
+	r := newClaudeRig(t)
+	r.write(filepath.Join(r.dir, ".env"), "API_KEY=ENVSECRET\n")
+	r.write(filepath.Join(r.dir, "a.txt"), "ENVSECRET in text\n")
+	r.start(false)
+	globs := []string{".env", "**/*.env", "*.{ts,env}", ".env*", ".*", "*.ts,.env"}
+	var calls []standInCall
+	for _, g := range append(globs, "*.txt") {
+		calls = append(calls, standInCall{"Grep", map[string]any{"pattern": "ENVSECRET", "output_mode": "content", "glob": g}})
+	}
+	r.model.set(calls...)
+	r.turn(r.create(backend.CreateSessionOptions{ModeID: "plan"}).ID, "go")
+	got := r.toolResults()
+	if len(got) != len(calls) {
+		t.Fatalf("results %q", got)
+	}
+	for i, g := range globs {
+		if !strings.Contains(got[i], "refused") {
+			t.Errorf("glob %s: %q", g, got[i])
+		}
+	}
+	if !strings.Contains(got[len(globs)], "a.txt") {
+		t.Errorf("an ordinary glob: %q", got[len(globs)])
+	}
+}
+
+// In a session another one started, nobody may be there to approve leaving a
+// plan: the agent is not let into its plan mode.
+func TestClaudeITSpawnedSessionDoesNotEnterPlan(t *testing.T) {
+	r := newClaudeRig(t)
+	r.start(false)
+	s := r.create(backend.CreateSessionOptions{SpawnedBy: &backend.SpawnedBy{SessionID: "spawner"}})
+	if err := r.back.SetPermissionMode(r.ctx(), r.ws.Path, s.ID, permrules.Allow); err != nil {
+		t.Fatal(err)
+	}
+	r.model.set(standInCall{"EnterPlanMode", map[string]any{}}, bash("touch "+filepath.Join(r.dir, "ran")))
+	r.turn(s.ID, "go")
+	if got := r.back.PermissionMode(s.ID); got != permrules.Allow {
+		t.Errorf("step %q: %q", got, r.toolResults())
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "ran")); err != nil {
+		t.Errorf("the run did not go on: %q", r.toolResults())
+	}
+}
+
+// A session started on Plan writes its plan in its very first turn: before
+// Claude Code has recorded the plan's name when the model answers at once, and
+// changes it once it has.
+func TestClaudeITPlanInTheFirstTurn(t *testing.T) {
+	r := newClaudeRig(t)
+	r.start(false)
+	r.answer = once
+	write := standInCall{"Write", map[string]any{"file_path": "$PLAN", "content": "DRAFT"}}
+	edit := standInCall{"Edit", map[string]any{"file_path": "$PLAN", "old_string": "DRAFT", "new_string": "FINAL"}}
+	for _, c := range []struct {
+		delay time.Duration
+		calls []standInCall
+		want  string
+	}{{0, []standInCall{write}, "DRAFT"}, {2 * time.Second, []standInCall{write, edit}, "FINAL"}} {
+		r.model.mu.Lock()
+		r.model.delay, r.model.got = c.delay, nil
+		r.model.mu.Unlock()
+		r.model.set(c.calls...)
+		r.turn(r.create(backend.CreateSessionOptions{ModeID: "plan"}).ID, "go")
+		if b, err := os.ReadFile(r.planFile()); string(b) != c.want {
+			t.Fatalf("after %v: %q %v %q", c.delay, b, err, r.toolResults())
+		}
+	}
+}

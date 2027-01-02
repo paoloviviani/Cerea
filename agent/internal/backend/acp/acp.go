@@ -74,6 +74,9 @@ type Config struct {
 	HoldPlan bool
 	// PlanDirs are galopin-owned folders the agent's plan mode writes its plan in.
 	PlanDirs []string
+	// PlanFile is a session's own plan file in PlanDirs, less ".md", "" when
+	// it has none.
+	PlanFile func(sessionID string) string
 	// Elsewhere, when set, says whether another program holds a session.
 	Elsewhere func(sessionID string) bool
 	// HiddenModes are agent modes galopin never lets a session sit in, because
