@@ -69,6 +69,7 @@ import {
 	holdSessionStep,
 	permissionOf,
 	restoreDueSteps,
+	SessionBusy,
 	SessionNotReady,
 	setPermission,
 	stepIn,
@@ -159,6 +160,20 @@ export function parseTarget(target: unknown): AgentTarget | null {
 		},
 	};
 }
+
+const stillRunning = (target: AgentTarget, session: Session, busy: string) => ({
+	status: "skipped-still-running" as const,
+	detail: `"${session.title}" ${busy}.`,
+	result: {
+		type: "agent-session",
+		ids: {
+			deviceId: target.deviceId,
+			workspaceId: target.workspaceId,
+			sessionId: session.id,
+		},
+		label: session.title,
+	},
+});
 
 export { runStamp };
 
@@ -413,19 +428,7 @@ registerExecutor({
 				if (target.sessionMode === "existing") existing = session;
 				const busy = busyReason(session);
 				if (busy) {
-					return {
-						status: "skipped-still-running",
-						detail: `"${session.title}" ${busy}.`,
-						result: {
-							type: "agent-session",
-							ids: {
-								deviceId: target.deviceId,
-								workspaceId: target.workspaceId,
-								sessionId: session.id,
-							},
-							label: session.title,
-						},
-					};
+					return stillRunning(target, session, busy);
 				}
 			} catch (err) {
 				const unchecked = isListingIncomplete(err);
@@ -487,13 +490,22 @@ registerExecutor({
 				});
 				existing = hold.session;
 			} catch (err) {
+				if (err instanceof SessionBusy) {
+					return stillRunning(target, err.session, err.reason);
+				}
 				if (err instanceof SessionNotReady) return { status: "failed", detail: err.message };
 				return failedFrom(err, "reading the session's permission setting");
 			}
 		}
+		/** A run the user's own choice stopped says just that. */
+		const stopped = (err: unknown, doing: string) =>
+			err instanceof SessionNotReady
+				? { status: "failed" as const, detail: err.message }
+				: failedFrom(err, doing);
 		try {
 			let session: Session;
 			try {
+				await hold?.check();
 				session = await createOrReuseSession(link, {
 					owner: { userId, deviceId: target.deviceId },
 					workspaceId: target.workspaceId,
@@ -506,7 +518,7 @@ registerExecutor({
 				});
 			} catch (err) {
 				await hold?.failed();
-				return failedFrom(err, "creating the session");
+				return stopped(err, "creating the session");
 			}
 
 			const result = {
@@ -526,6 +538,7 @@ registerExecutor({
 				//
 				// A change of mode can move the step (galopin lifts Plan to Ask), so it is read again.
 				const held = hold ? (await link.sessionGet({ sessionId: session.id })).session : session;
+				await hold?.check();
 				if (step !== "session") {
 					await applyPermissionWord(
 						link,
@@ -538,7 +551,7 @@ registerExecutor({
 				}
 			} catch (err) {
 				await hold?.failed();
-				return { ...failedFrom(err, "setting the permission mode"), result };
+				return { ...stopped(err, "setting the permission mode"), result };
 			}
 			await hold?.applied();
 			if (audits) {
@@ -553,6 +566,7 @@ registerExecutor({
 				});
 			}
 			try {
+				await hold?.check();
 				await sendPrompt(
 					link,
 					session.id,
@@ -585,7 +599,7 @@ registerExecutor({
 			} catch (err) {
 				// A computer that went quiet may have taken the prompt: then the run is left to finish.
 				if (!(err instanceof OpError && err.code === "unavailable")) await hold?.failed();
-				const outcome = failedFrom(err, "sending the prompt");
+				const outcome = stopped(err, "sending the prompt");
 				return { ...outcome, result };
 			}
 			await hold?.sent();

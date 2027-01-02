@@ -85,7 +85,9 @@ caller's own, paired. Things that bite:
   included), at once when the run fails before its prompt, and by the executor's `sweep` on the scheduler's
   tick. A busy session waits; a half the user changed, here or in Cerea, is left alone, and a stricter step
   the user chose that did not arrive becomes the one to go back to. A run preparing the session, a restore
-  and a user's choice take one lock per session (`migrations/lock.ts`). The restore writes the earlier
+  and a user's choice take one lock per session (`migrations/lock.ts`). A user who does not get
+  it writes the choice as what comes back, and the run, which checks the row's `rev` before each change
+  and the prompt, fails. A run that finds the session busy under the lock is skipped. The restore writes the earlier
   `permission.mode` record again (`ask` when there was none), so `code/relay/policy.ts` reads it. A
   `session` run fails while an earlier run's step cannot be put back;
 

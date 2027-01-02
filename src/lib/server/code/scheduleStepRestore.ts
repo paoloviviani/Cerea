@@ -3,7 +3,8 @@
  * keeps what they were and puts them back when the run ends: when the session goes idle
  * (`push/watch.ts`), at once when the run fails before its prompt went, and by a pass in the
  * scheduler's tick for what neither of those saw (an offline computer, a restart, a background
- * command). What the user changes in the meantime stands, each half on its own.
+ * command). What the user changes in the meantime stands, each half on its own; one who did not get
+ * the lock leaves the choice as what comes back, and the run that holds it stops.
  *
  * A run preparing its session, a restore and a choice of the user's take one lock per session
  * (`migrations/lock.ts`, so it holds across instances).
@@ -319,24 +320,59 @@ export async function overRestore<T>(
 		);
 	// Plan is both the mode and the step.
 	const plan = choice.mode === "plan";
+	const asked = choice.step ?? (plan ? { permissionMode: "deny" as const } : undefined);
+	const recordedAs = (state: SessionStepState) => {
+		const word = stepIn(state);
+		return word === "deny" ? ("plan" as const) : word;
+	};
+	const stricter = (half: ScheduleStepRestore["step"]) =>
+		!!half && !!asked && RANK[stepIn(asked)] < RANK[stepIn(half.before)];
+	// Any other step chosen means the Plan a run took the session off does not come back.
+	const leavesPlan = (row: ScheduleStepRestore) =>
+		choice.mode === undefined && !!asked && stepIn(asked) !== "deny" && row.mode?.before === "plan";
+	/** The row with the choice as what comes back, for a run that still has the session. */
+	const towards = (row: ScheduleStepRestore): ScheduleStepRestore => {
+		const next = { ...row };
+		if (next.step && asked) {
+			next.step = { ...next.step, before: asked, recorded: recordedAs(asked) };
+		}
+		if (next.mode && choice.mode !== undefined) {
+			next.mode = { ...next.mode, before: choice.mode };
+		} else if (next.mode && leavesPlan(row)) {
+			next.mode = { ...next.mode, before: next.mode.set };
+		}
+		return next;
+	};
+	// Without the lock, said before the call: a run that fails meanwhile restores towards it.
+	let previous: ScheduleStepRestore | null = null;
 	const settle = async (took: boolean) => {
 		const row = await noted();
 		if (!row) return;
-		const next = { ...row };
-		if (took) {
-			if (choice.step || plan) delete next.step;
-			if (choice.mode !== undefined) delete next.mode;
+		let next = { ...row };
+		if (took && unlock) {
+			if (asked) delete next.step;
+			if (choice.mode !== undefined || leavesPlan(row)) delete next.mode;
+		} else if (took) {
+			next = towards(row);
+			if (previous && leavesPlan(previous)) delete next.mode;
 		} else {
-			const asked = choice.step ?? (plan ? { permissionMode: "deny" as const } : undefined);
-			if (next.step && asked && RANK[stepIn(asked)] < RANK[stepIn(next.step.before)]) {
-				const word = stepIn(asked);
-				next.step = { ...next.step, before: asked, recorded: word === "deny" ? "plan" : word };
+			const was = previous ?? row;
+			if (next.step && was.step) {
+				next.step =
+					asked && stricter(was.step)
+						? { ...next.step, before: asked, recorded: recordedAs(asked) }
+						: { ...next.step, before: was.step.before, recorded: was.step.recorded };
 			}
+			if (next.mode && was.mode) next.mode = { ...next.mode, before: was.mode.before };
 		}
 		await quietly(() => keep(next));
 	};
 	try {
-		await noted();
+		const row = await noted();
+		if (row && !unlock) {
+			previous = row;
+			await quietly(() => keep(towards(row)));
+		}
 		const result = await apply().catch(async (err) => {
 			await settle(false);
 			throw err;
@@ -352,6 +388,8 @@ export async function overRestore<T>(
 export interface SessionHold {
 	/** The session, read with the lock held. */
 	session: Session;
+	/** Throws when the user chose something since: called right before each change and the prompt. */
+	check(): Promise<void>;
 	/** The session as the run left it: what "untouched" means afterwards. */
 	applied(): Promise<void>;
 	/** The run wrote its own `permission.mode` audit row. */
@@ -365,6 +403,18 @@ export interface SessionHold {
 
 /** A run that may not touch the session now, with the reason in words for its history. */
 export class SessionNotReady extends Error {}
+
+/** The session turned out busy once the lock was held. */
+export class SessionBusy extends Error {
+	constructor(
+		readonly session: Session,
+		readonly reason: string
+	) {
+		super(`"${session.title}" ${reason}.`);
+	}
+}
+
+const CHANGED = "This session's permission setting or mode was changed while the run was starting.";
 
 /**
  * Called before a run changes a reused session, which must not be busy. `step` and `modeId` are
@@ -389,7 +439,14 @@ export async function holdSessionStep(input: {
 	try {
 		const filter = await sessionFilter(userId, deviceId, sessionId);
 		const read = async () => (await link.sessionGet({ sessionId })).session;
-		let session = await read();
+		// Another run may have taken the session while this one waited for the lock.
+		const idle = async () => {
+			const session = await read();
+			const busy = busyReason(session);
+			if (busy) throw new SessionBusy(session, busy);
+			return session;
+		};
+		let session = await idle();
 		let row = await collections.scheduleStepRestores.findOne(filter);
 		if (row) row = await reconcile(row, session);
 		// "The session's own" step is the one from before an earlier run, not the one it left.
@@ -403,7 +460,7 @@ export async function holdSessionStep(input: {
 					"The permission setting an earlier run left on this session could not be put back yet."
 				);
 			}
-			session = await read();
+			session = await idle();
 		}
 
 		const had = permissionOf(session);
@@ -432,23 +489,32 @@ export async function holdSessionStep(input: {
 				? { before: modeBefore, set: wantedMode }
 				: undefined;
 
+		// Written also with neither half: a choice of the user's has a `rev` to bump.
 		const _id = row?._id ?? new ObjectId();
-		if (stepHalf || modeHalf) {
-			await collections.scheduleStepRestores.replaceOne(
-				{ _id },
-				{
-					userId: await writeOwnerKey(userId),
-					deviceId,
-					sessionId,
-					scheduleId,
-					born: session.createdAt,
-					...(stepHalf ? { step: stepHalf } : {}),
-					...(modeHalf ? { mode: modeHalf } : {}),
-					rev: randomUUID(),
-					updatedAt: new Date(),
-				},
-				{ upsert: true }
-			);
+		const rev = randomUUID();
+		const written: ScheduleStepRestore = {
+			_id,
+			userId: await writeOwnerKey(userId),
+			deviceId,
+			sessionId,
+			scheduleId,
+			born: session.createdAt,
+			...(stepHalf ? { step: stepHalf } : {}),
+			...(modeHalf ? { mode: modeHalf } : {}),
+			rev,
+			updatedAt: new Date(),
+		};
+		await collections.scheduleStepRestores.replaceOne({ _id }, written, { upsert: true });
+		// A choice that landed before the row existed left no `rev` behind.
+		const again = await read();
+		const stepMoved = JSON.stringify(permissionOf(again)) !== JSON.stringify(had);
+		const modeMoved = again.modeId !== session.modeId;
+		if (stepMoved || modeMoved) {
+			const next = { ...written };
+			if (stepMoved) delete next.step;
+			if (modeMoved) delete next.mode;
+			await keep(next);
+			throw new SessionNotReady(CHANGED);
 		}
 		// A half the user has since given up is not brought back by these.
 		const write = async (where: object, fields: object) => {
@@ -456,6 +522,13 @@ export async function holdSessionStep(input: {
 		};
 		return {
 			session,
+			async check() {
+				const same = await collections.scheduleStepRestores.countDocuments(
+					{ _id, rev },
+					{ limit: 1 }
+				);
+				if (!same) throw new SessionNotReady(CHANGED);
+			},
 			async applied() {
 				try {
 					const after = await read();
@@ -477,7 +550,17 @@ export async function holdSessionStep(input: {
 					logger.warn({ err: String(err), deviceId }, "schedule: could not restore a failed run");
 				}
 			},
-			release: unlock,
+			async release() {
+				try {
+					await collections.scheduleStepRestores.deleteOne({
+						_id,
+						step: { $exists: false },
+						mode: { $exists: false },
+					});
+				} finally {
+					await unlock();
+				}
+			},
 		};
 	} catch (err) {
 		await unlock();

@@ -20,7 +20,7 @@ import { FakeMachine, type FakeMachineOptions } from "../../../../tests/fake-mac
 import { runNow } from "#lib/server/schedules/scheduler.ts";
 import { createSchedule } from "#lib/server/schedules/store.ts";
 import "./scheduleAgentExecutor";
-import { restoreDueSteps, restoreScheduleStep } from "./scheduleStepRestore";
+import { restoreDueSteps, restoreScheduleStep, restoreTiming } from "./scheduleStepRestore";
 import { setPermissionMode, setSessionMode } from "./panel/sessions";
 import { MachineLink } from "./machines";
 import { observeMachineEvent } from "#lib/server/push/watch.ts";
@@ -358,12 +358,70 @@ describe("a run on a reused session", () => {
 	});
 
 	it("still puts the mode back when the user chose only the step", async () => {
+		sess().modeId = "custom";
 		await run();
 		await pick("ask");
 		await end();
-		expect(sess()).toMatchObject({ permissionMode: "ask", modeId: "plan" });
+		expect(sess()).toMatchObject({ permissionMode: "ask", modeId: "custom" });
 		expect(sess().autoClasses).toBeUndefined();
 		expect(await rows()).toEqual([]);
+	});
+
+	it("does not bring Plan back over a step the user chose", async () => {
+		await run();
+		await pick("ask");
+		await end();
+		expect(sess()).toMatchObject({ permissionMode: "ask", modeId: "build" });
+		expect(await rows()).toEqual([]);
+	});
+
+	it("skips the second of two runs that found the session idle together", async () => {
+		machine.onOp("session.prompt", () => {
+			sess().status = "busy";
+			return {};
+		});
+		const both = await Promise.all([run(), run({ permissionMode: "deny" })]);
+		expect(both.map((r) => r.status).sort()).toEqual(["sent", "skipped-still-running"]);
+		expect(ops("session.prompt")).toHaveLength(1);
+		expect(ops("session.setPermissionMode")).toHaveLength(1);
+	});
+
+	it.each(["session.setMode", "session.setPermissionMode"] as const)(
+		"stops a run the user chose over without getting the lock (during %s)",
+		async (op) => {
+			restoreTiming.userWaitMs = 50;
+			try {
+				const held = gate(op);
+				const running = run();
+				await held.there;
+				await pick("deny");
+				held.open();
+				expect(await running).toMatchObject({
+					status: "failed",
+					detail: expect.stringContaining("changed while the run was starting"),
+				});
+				expect(ops("session.prompt")).toHaveLength(0);
+				expect(sess().permissionMode).toBe("deny");
+				expect(sess().autoClasses).toBeUndefined();
+				expect(await rows()).toEqual([]);
+			} finally {
+				restoreTiming.userWaitMs = 3_000;
+			}
+		}
+	);
+
+	it("stops a run when the choice landed before its row was written", async () => {
+		let chosen = false;
+		machine.onOp("session.get", async () => {
+			if (!chosen && (await rows()).length) {
+				chosen = true;
+				sess().permissionMode = "deny";
+			}
+			return { session: { ...sess() } };
+		});
+		expect((await run()).status).toBe("failed");
+		expect(ops("session.setPermissionMode")).toHaveLength(0);
+		expect(sess().permissionMode).toBe("deny");
 	});
 
 	it("keeps what comes back when the user's choice is refused", async () => {
