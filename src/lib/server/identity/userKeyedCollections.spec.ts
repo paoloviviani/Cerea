@@ -80,6 +80,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	agentScopeMissing: true, // ADR 0150 item 3: the clock of the 7-day sweep of agent sessions gone from their computer; owner-keyed, dropped on merge, erased with the account
 	transferTickets: true, // ADR 0152: short-lived transfer tickets and staged-upload state; owner-keyed, deleted on merge, erased with the account
 	transferChunks: true, // ADR 0152: staged bytes of an open upload; owner-keyed, deleted on merge, erased with the account
+	subChatRuns: true, // work handed to sub-chats (ADR 0174); owner-keyed, merged and erased with the account
 	backgroundTasks: true, // a chat's background sub-agents and their threads (ADR 0143); owner-keyed, merged and erased with the account
 	chatWakes: true, // the queue of chat pick-ups after an agent session ends; owner-keyed, merged and erased with the account
 	scheduleGrants: true, // a person's background OIDC grant for scheduled chats; owner-keyed, dropped on merge, revoked and erased with the account

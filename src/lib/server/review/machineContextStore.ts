@@ -109,7 +109,11 @@ export const realContextStore: ContextStore = {
 				_id: chat.conversationId,
 				userId: await ownerFilterValue(userId),
 				messages: {
-					$elemMatch: { from: "user", origin: { $ne: "wake" }, id: { $nin: chat.userIds } },
+					$elemMatch: {
+						from: "user",
+						origin: { $nin: ["wake", "chat"] },
+						id: { $nin: chat.userIds },
+					},
 				},
 			},
 			{ projection: { _id: 1 } }

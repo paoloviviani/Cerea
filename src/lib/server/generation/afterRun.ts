@@ -4,7 +4,8 @@ import { deliver, type WaitingSender } from "#lib/server/generation/waitingMessa
 
 /**
  * A run of this chat ended. What the user sent meanwhile goes first; then the chat is picked up if
- * that was waiting for the reply to end (`code/chatWake.ts`). Never throws.
+ * that was waiting for the reply to end (`code/chatWake.ts`); then, for a sub-chat, its work is
+ * ended if nothing is left (`subChats/settle.ts`). Never throws.
  */
 export async function afterRun(
 	conversationId: ObjectId,
@@ -18,5 +19,11 @@ export async function afterRun(
 		await wakeAfterReply(conversationId, replyId);
 	} catch (err) {
 		logger.warn({ err: String(err) }, "chat_wake_after_reply_failed");
+	}
+	try {
+		const { settleSubChat } = await import("#lib/server/subChats/settle.ts");
+		await settleSubChat(conversationId);
+	} catch (err) {
+		logger.warn({ err: String(err) }, "sub_chat_settle_failed");
 	}
 }

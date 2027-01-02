@@ -120,6 +120,7 @@ export const PERSON_KEY_PLAN: Record<string, RekeyTarget[] | string> = {
 	chatWakes: [target("chatWakes", "userId")],
 	waitingMessages: [target("waitingMessages", "userId")],
 	backgroundTasks: [target("backgroundTasks", "userId")],
+	subChatRuns: [target("subChatRuns", "userId")],
 	projects: [target("projects", "userId")],
 	knowledgeDocuments: [
 		target("knowledgeDocuments", "projectFile.addedByUserId"),

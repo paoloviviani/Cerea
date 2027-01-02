@@ -1,7 +1,8 @@
 # Sub-chats
 
 A sub-chat is a chat with a parent, `Conversation.parentConversationId`: the chat that started it
-(ADR 0174). Nothing in the app creates one yet; there is no UI, tool or route for them.
+(ADR 0174). Nothing in the app creates one or queues work for one yet; there is no UI, tool or
+route for them.
 
 ## Rules
 
@@ -15,6 +16,44 @@ A sub-chat is a chat with a parent, `Conversation.parentConversationId`: the cha
 - `createSubChat`, `listSubChats` and `keepAsOwnChat` are in `server/subChats/index.ts`.
   `keepAsOwnChat` removes the parent and copies the parent's `approvedTools`; an archived sub-chat
   leaves its project then, as an archived chat is in none.
+
+## The queue that runs them
+
+One row of `subChatRuns` (`types/SubChatRun.ts`) for each task or follow-up: the parent's reply and
+call (`toolUuid` is unique), the sub-chat, the identity, the task, and the ids of the two messages,
+made with the row. Owner-keyed, deleted with either chat, in the data export.
+
+| State     | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| `queued`  | Waits for a place, a turn slot, its sub-chat to be idle, or `retryAt`       |
+| `running` | Being started or answered, or parked, or something under the sub-chat works |
+| `ended`   | `outcome`: `finished`, `failed` (with `error`), `stopped`, `interrupted`    |
+
+- `queueRun`, the runner (`subChats/runner.ts`, started in `hooks/init.ts`), `settleSubChat`,
+  `runResult` and `stopRuns` are in `server/subChats/`.
+- **Limits.** Six places for each user (`maxRunningSubChatsPerUser`), held by a row being started or
+  run and by a sub-chat with a reply being written. A parked one holds none, so a reply that resumes
+  can make it seven: the limit is on starts. The process's turn slots (`takeTurnSlot`) count too.
+  One running row for each sub-chat (a unique index), so a follow-up waits in the queue.
+- **Identity** is rebuilt as a parked turn's is (`rebuildIdentity`); no background grant is needed.
+  No token for now, or the user's messages a minute used up: the row is put back. Sign-in gone or
+  any other refusal: `failed`.
+- **The turn** is `driveTurn` under the row's ids. The message has `origin: "chat"`, which is never
+  the user's words (reviewer, fetchable addresses, link check). It parks approvals like a woken
+  chat, or follows `unattended` without parking.
+- **After a restart** a task whose message is stored is never sent again.
+- **Ended** means: no reply running or parked, no question open, no message of the user's waiting
+  or being sent there, no wake queued or running, no agent session or background task of it at
+  work (a session waiting for the user does not count). `afterRun` asks at once, the runner's tick
+  catches the rest. The outcome is the last reply's on the branch from the row's message, up to the
+  next follow-up.
+- **The result** is that reply's text without thinking, cut to `SUB_CHAT_RESULT_CHARS`, and the
+  names and ids of the files made.
+
+Not wired yet: nothing calls `queueRun`, `stopRuns` or `runResult`; Stop does not reach sub-chats;
+no result is delivered (`deliveredAt`); the parent does not wait; a sub-chat's files and the
+addresses the parent may fetch are not shared with it; the reviewer is not shown the task as the
+parent's.
 
 ## Leaving sub-chats out
 
@@ -86,7 +125,8 @@ again and follows it. Deleting removes the sub-chats, then the parent, then look
 
 The other places (about 180) read or write one chat, or a given set, by id: the chat page's
 routes, the generation pipeline, `/api/v3` for one conversation, files and editors, wake-ups and
-session bookkeeping. They are unchanged: a sub-chat is a full chat.
+session bookkeeping, and the queue above (the sub-chat of a row, its parent's one reply). They are
+unchanged: a sub-chat is a full chat.
 
 ## Open
 

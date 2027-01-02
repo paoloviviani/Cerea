@@ -1,6 +1,6 @@
 /**
  * Sub-chats (ADR 0174): full chats with a parent, the chat that started them. One level only.
- * Nothing creates one yet.
+ * Nothing creates one yet. Their replies run from a queue (`runner.ts`).
  */
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";

@@ -1009,7 +1009,8 @@ export async function buildMachineContext(
 		// The chat: written outside the branch read, with no record of who wrote it, or a chat that
 		// prompted the session and was not read.
 		!!chat?.unread ||
-		!!chat?.some((m) => !m.origin) ||
+		// A chat holding another chat's task is not where the user said what they want.
+		!!chat?.some((m) => !m.origin || m.origin === "chat") ||
 		!!split?.chats.some((id) => id !== chatId) ||
 		(chatId !== undefined && chat?.length === 0) ||
 		// The session: not vouched for, sent and not there, with a file or a question's answer that

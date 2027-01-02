@@ -60,7 +60,7 @@ export const messageSchema = z
 			.int()
 			.optional()
 			.describe("On an unfinished reply: follow its events with `after` set to this."),
-		origin: openEnum(["typed", "schedule", "wake"]).optional(),
+		origin: openEnum(["typed", "schedule", "wake", "chat"]).optional(),
 		dictated: z.boolean().optional(),
 		unseenLinks: z
 			.array(z.string())

@@ -53,8 +53,9 @@ declare global {
 				 * What kind of headless turn this is, set by the caller of `driveTurn` and stamped on the user
 				 * message as its `origin` (ADR 0156). `schedule` only when a person wrote the schedule's
 				 * prompt; absent when nothing vouches for the text, which leaves the message unlabelled.
+				 * `chat`: a sub-chat's task, written by its parent's model.
 				 */
-				turnKind?: "schedule" | "wake";
+				turnKind?: "schedule" | "wake" | "chat";
 				/**
 				 * Set by the schedule executor when a schedule's prompt was written by the chat assistant or by
 				 * a coding agent, not a person (ADR 0156 part 2): the reviewer then reads the turn's prompt

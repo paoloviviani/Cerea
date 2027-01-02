@@ -3,6 +3,7 @@
  * tick, and the text of a tick's preview.
  */
 
+import { notTheUsers } from "#lib/utils/messageOrigin.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
 
@@ -13,9 +14,9 @@ export const RAIL_MIN_TICKS = 3;
 const EXCERPT_CHARS = 1000;
 const LABEL_CHARS = 80;
 
-/** Every message the user wrote, of the whole path. `wake` is Cerea's own writing. */
+/** Every message the user wrote, of the whole path. `wake` and `chat` are not their writing. */
 export function railTickMessages(messages: Message[]): Message[] {
-	return messages.filter((message) => message.from === "user" && message.origin !== "wake");
+	return messages.filter((message) => message.from === "user" && !notTheUsers(message.origin));
 }
 
 /** The start of the text without its think blocks, reading no further than needed. */

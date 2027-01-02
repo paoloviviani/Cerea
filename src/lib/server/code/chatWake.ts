@@ -441,7 +441,7 @@ export async function forgetSession(
  * ends are grouped less) or whose end is about to be told. One that waits for the user may do so for hours,
  * and one whose computer is offline cannot be heard: neither counts.
  */
-async function othersAtWork(
+export async function othersAtWork(
 	userId: OwnerKey,
 	conversationId: ObjectId,
 	sessions: WakeSession[],

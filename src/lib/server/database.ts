@@ -88,6 +88,7 @@ import type {
 	TransferTicket,
 } from "#lib/types/FileRegistry.ts";
 import type { BackgroundTask } from "#lib/types/BackgroundTask.ts";
+import type { SubChatRun } from "#lib/types/SubChatRun.ts";
 import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
@@ -361,6 +362,8 @@ export class Database {
 		const transferChunks = db.collection<TransferChunk>("transferChunks");
 		// Sub-agents of a chat that run past its turns (ADR 0143), with their threads.
 		const backgroundTasks = db.collection<BackgroundTask>("backgroundTasks");
+		// Work chats handed to their sub-chats, and its queue (ADR 0174).
+		const subChatRuns = db.collection<SubChatRun>("subChatRuns");
 		const mcpConnectors = db.collection<McpConnector>("mcpConnectors");
 		// How the deployment offers its own connectors (`.env` servers and the administrator's):
 		// off, on or locked, and whether it is always loaded (ADR 0104). A missing row means on.
@@ -479,6 +482,7 @@ export class Database {
 			transferTickets,
 			transferChunks,
 			backgroundTasks,
+			subChatRuns,
 			vectorStores,
 			knowledgeDocuments,
 			knowledgeConfig,
@@ -575,6 +579,7 @@ export class Database {
 			transferTickets,
 			transferChunks,
 			backgroundTasks,
+			subChatRuns,
 			mcpConnectors,
 			connectorModes,
 			connectorSwitches,
@@ -976,6 +981,20 @@ export class Database {
 		backgroundTasks
 			.createIndex({ userId: 1, state: 1 })
 			.catch((e) => logger.error(e, "Error creating index for backgroundTasks by user"));
+		// The queue, oldest first; a user's running ones (the limit); a parent's and a sub-chat's rows.
+		// At most one row of a sub-chat runs, and one call makes one row.
+		for (const [keys, options] of [
+			[{ state: 1, createdAt: 1 }, {}],
+			[{ userId: 1, state: 1 }, {}],
+			[{ parentConversationId: 1, createdAt: 1 }, {}],
+			[{ subChatId: 1, createdAt: 1 }, {}],
+			[{ subChatId: 1 }, { unique: true, partialFilterExpression: { state: "running" } }],
+			[{ toolUuid: 1 }, { unique: true, partialFilterExpression: { toolUuid: { $exists: true } } }],
+		] as const) {
+			subChatRuns
+				.createIndex(keys, options)
+				.catch((e) => logger.error(e, "Error creating index for subChatRuns"));
+		}
 		// Deployment-scope names are unique across the deployment: two
 		// administrators must not publish two different procedures under one
 		// `@name`. Partial, so the per-owner user rows above are untouched.

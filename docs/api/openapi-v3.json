@@ -50938,9 +50938,10 @@
 						"x-extensible-enum": [
 							"typed",
 							"schedule",
-							"wake"
+							"wake",
+							"chat"
 						],
-						"description": "Known values: typed, schedule, wake. More may be added."
+						"description": "Known values: typed, schedule, wake, chat. More may be added."
 					},
 					"dictated": {
 						"type": "boolean"

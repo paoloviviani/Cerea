@@ -32,6 +32,9 @@ export interface TurnKey {
 	sessionId?: string;
 }
 
+/** What a turn closed by a Stop says, where nothing was running to end it itself. */
+export const TURN_STOPPED_ERROR = "The turn was stopped.";
+
 function buildUpdate(
 	state: TurnStatus,
 	extras: { until?: Date; reason?: string; error?: string } = {}

@@ -436,7 +436,7 @@ describe("waking on an end", () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].conversationId.toString()).toBe(a.toString());
 		expect(calls[0].conversationId.toString()).not.toBe(other.toString());
-		expect(calls[0].user._id.equals(person.user._id)).toBe(true);
+		expect(calls[0].user?._id.equals(person.user._id)).toBe(true);
 		expect(calls[0].token).toBe("at-1");
 		expect(calls[0].scheduledRun).toEqual({
 			permissionMode: "allow",

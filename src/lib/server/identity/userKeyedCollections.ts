@@ -655,6 +655,17 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		count: (userId) => countByOwnerKeys(collections.chatWakes, "userId", userId),
 	},
 	{
+		name: "subChatRuns",
+		owner: "userId",
+		// Work handed to sub-chats (ADR 0174), with the task's text; both chats move with the account.
+		mergeRule: "reassign",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: (stray, target) => reassignSimpleOwned(collections.subChatRuns, "userId", stray, target),
+		erase: (userId) => eraseByOwnerKeys(collections.subChatRuns, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.subChatRuns, "userId", userId),
+	},
+	{
 		name: "backgroundTasks",
 		owner: "userId",
 		// A chat's sub-agents with their threads (ADR 0143); the chat moves with the account.
