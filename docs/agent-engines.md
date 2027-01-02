@@ -432,15 +432,30 @@ are shared with your terminal.
 - Every tool call is decided by the session's [permission step](agent-permissions.md),
   and **Always allow** stays a galopin rule. Claude Code's modes that skip asking
   are not offered. In its plan mode, galopin also refuses every change.
+- The same holds when Claude Code enters plan mode by itself: your step comes back
+  when you approve leaving it. A session you put on Plan stays there until you
+  change it. Claude Code has its search tools, so it can search on Plan, where
+  galopin refuses shell commands.
 - A project's `CLAUDE.md`, agents, skills, commands and `.mcp.json` servers are
   loaded. The servers **start with the session, without asking**, and each use of
   their tools asks. The project's **hooks do not run**, nor do shell lines inside
   its skills and commands.
+- Variables that a project's Claude Code settings set (`env` in
+  `.claude/settings.json` or `settings.local.json`, also in a folder further up)
+  have **no effect**: each keeps galopin's own value, or is empty, as they can
+  change what runs behind an approval card. A variable your tests need must come
+  from galopin's environment. The files are read when a session starts or is
+  opened again: a name added to them while it runs can still take effect.
+- Where a project's setup is off, or one of those settings files cannot be read,
+  none of the project's settings, agents, skills or `CLAUDE.md` load.
 - A project cannot choose the model or the address requests go to. Subagents and
   Claude Code's background calls run on the first of your gateway's models,
   whatever model the session is on.
 - If the gateway refuses or cannot be reached, the turn fails. Your own sign-in
   is never used instead.
+- Claude Code does not delete old sessions, keeps no memory of a project
+  (its auto-memory, yours included, is not read), and does not ask Anthropic
+  about an address before fetching it.
 
 Rules an administrator of the computer sets for Claude Code (its managed
 settings) still apply.
