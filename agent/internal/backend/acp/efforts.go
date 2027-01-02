@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -140,7 +141,7 @@ func loadEfforts(path string, logf func(string, ...any)) *effortStore {
 	}
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			logf("acp: reading the chosen thinking levels: %v", err)
+			logf("acp: reading %s: %v", filepath.Base(path), err)
 		}
 		s.levels = map[string]string{}
 	}
@@ -183,7 +184,7 @@ func (s *effortStore) set(id, level string) {
 		err = fsutil.WriteFileAtomic(s.path, body, 0o600)
 	}
 	if err != nil {
-		s.logf("acp: keeping the chosen thinking level: %v", err)
+		s.logf("acp: writing %s: %v", filepath.Base(s.path), err)
 	}
 }
 

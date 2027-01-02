@@ -245,6 +245,7 @@ func (b *Backend) startClean(id string) bool {
 	b.sels.forget(id)
 	// a level chosen under this id was another session's
 	b.reg.efforts.set(id, "")
+	b.reg.models.set(id, "")
 	if st, ok := b.reg.get(id); ok { // early notifications of the new one
 		st.mu.Lock()
 		st.effort = ""
@@ -309,6 +310,7 @@ func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID str
 	}
 	b.reg.delete(sessionID)
 	b.reg.efforts.set(sessionID, "")
+	b.reg.models.set(sessionID, "")
 	for _, k := range kids { // a subagent goes with its parent
 		b.reg.delete(k)
 	}
@@ -860,9 +862,10 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 		}
 	}
 	st.mu.Lock()
-	st.modelID, st.agentModel = modelID, modelID
+	st.modelID, st.agentModel, st.modelHeld = modelID, modelID, false
 	st.updatedAt = time.Now()
 	st.mu.Unlock()
+	b.reg.models.set(sessionID, modelID)
 	if modelID != prev {
 		b.dropEffort(st)
 	}
@@ -945,7 +948,9 @@ func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg session
 	}
 	if cfg.modelConfigID != "" {
 		st.modelConfigID = cfg.modelConfigID
-		st.modelID = cfg.modelID
+		if !st.modelHeld {
+			st.modelID = cfg.modelID
+		}
 		if b.cfg.PinProvider == "" || cfg.providerID == "" || cfg.providerID == b.cfg.PinProvider {
 			caps.models = cfg.models // another provider's are not offered
 		}
@@ -1242,7 +1247,11 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		ep  backend.MCPEndpoint
 	)
 	asked := time.Now()
+	kept := b.reg.models.get(sessionID)
 	st.mu.Lock()
+	if kept != "" {
+		st.modelID, st.modelHeld = kept, true
+	}
 	if method == "session/load" {
 		// The replay rebuilds the transcript, so what is held is dropped first
 		// (a re-open after an agent restart would otherwise double it).
@@ -1250,16 +1259,16 @@ func (b *Backend) openSessionLocked(ctx context.Context, workspaceDir string, st
 		st.msgIndex, st.partIndex, st.partOwner = map[string]int{}, map[string]int{}, map[string]int{}
 		st.replaying, st.replayRole, st.replaySeq, st.replayMsgID = true, "", 0, ""
 	}
-	var kept backend.MCPEndpoint
+	var heldMCP backend.MCPEndpoint
 	if st.agentHolds {
-		kept = st.mcp
+		heldMCP = st.mcp
 	}
 	st.mu.Unlock()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	var servers []any
-	if kept != nil && b.MCPCapable() {
+	if heldMCP != nil && b.MCPCapable() {
 		// ep stays nil: the endpoint is already bound, and no failure here may revoke it
-		servers = mcpEntry(kept)
+		servers = mcpEntry(heldMCP)
 	} else {
 		servers, ep = b.mcpServers()
 	}

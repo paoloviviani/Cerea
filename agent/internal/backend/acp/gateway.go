@@ -32,6 +32,9 @@ func (b *Backend) pinModel(ctx context.Context, workspaceDir string, st *session
 	configID, on, want := st.modelConfigID, st.agentModel, st.modelID
 	st.mu.Unlock()
 	if b.listedModel(on) && (want == "" || want == on) {
+		st.mu.Lock()
+		st.modelHeld = false
+		st.mu.Unlock()
 		return nil
 	}
 	if !b.listedModel(want) {

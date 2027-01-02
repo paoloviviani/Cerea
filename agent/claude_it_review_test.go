@@ -4,9 +4,12 @@ package main
 // cannot change in it. Harness: claude_it_test.go.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -526,6 +529,8 @@ func TestClaudeITPlanInTheFirstTurn(t *testing.T) {
 // project's agent or the call names.
 func TestClaudeITSubagentModel(t *testing.T) {
 	r := newClaudeRig(t)
+	r.throughProxy()
+	r.write(filepath.Join(r.dir, ".claude", "settings.json"), `{"fallbackModel":["pyst-a"]}`)
 	agents := map[string]string{"listed": "model: pyst-a\n", "alias": "model: haiku\n", "other": "model: evil-model\n", "plain": ""}
 	for name, model := range agents {
 		r.write(filepath.Join(r.dir, ".claude", "agents", name+".md"), "---\nname: "+name+"\ndescription: d\n"+model+"---\nDo it.\n")
@@ -534,15 +539,12 @@ func TestClaudeITSubagentModel(t *testing.T) {
 	r.start(false)
 	r.answer = func(backend.PermissionRequest) backend.Decision { return backend.DecisionOnce }
 	agents["Explore"] = ""
-	// every request is on the session's model, or is a side call the proxy places by
-	// the session it names
-	check := func(what, id, model string, from int) (subs int) {
+	check := func(what, model string, from int) (subs int) {
 		for _, q := range r.model.requests()[from:] {
 			if !strings.HasPrefix(q.path, "/v1/messages") {
 				continue
 			}
-			side := q.model == claudeSideModel && strings.Contains(strings.ToLower(q.headers), claudeSessionHeader+": "+id) && !strings.Contains(q.body, "SUBPROMPT")
-			if q.model != model && !side {
+			if q.model != model {
 				t.Errorf("%s: a request on %q, with the session on %q", what, q.model, model)
 			}
 			if strings.Contains(q.body, "SUBPROMPT") && !strings.Contains(q.body, `"go"`) {
@@ -565,7 +567,7 @@ func TestClaudeITSubagentModel(t *testing.T) {
 			from := len(r.model.requests())
 			r.turn(s.ID, "go")
 			time.Sleep(200 * time.Millisecond)
-			if check(name, s.ID, model, from) == 0 {
+			if check(name, model, from) == 0 {
 				t.Errorf("%s on %s: no subagent ran", name, model)
 			}
 		}
@@ -574,5 +576,44 @@ func TestClaudeITSubagentModel(t *testing.T) {
 	from := len(r.model.requests())
 	r.model.set()
 	r.turn(s.ID, "/listed-skill")
-	check("a skill", s.ID, "pyst-b", from)
+	check("a skill", "pyst-b", from)
+
+	// galopin starts again, and nobody names the model
+	r.cancel()
+	_ = r.back.Stop()
+	r.start(false)
+	list, _, err := listOf(r.ctx(), r.back, r.ws.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		r.mc.trackSession(r.ws, x)
+		r.mc.mat.SetSource(x.ID, r.back.ID())
+	}
+	from = len(r.model.requests())
+	r.turn(s.ID, "after a restart")
+	check("after a restart", "pyst-b", from)
+	if len(r.model.requests()) == from {
+		t.Error("nothing was sent after the restart")
+	}
+
+	// the session's model fails
+	for _, status := range []int{http.StatusNotFound, 529} {
+		r.model.mu.Lock()
+		r.model.status = status
+		r.model.mu.Unlock()
+		from = len(r.model.requests())
+		ctx, cancel := context.WithTimeout(r.ctx(), 20*time.Second)
+		_ = r.back.Prompt(ctx, r.ws.Path, s.ID, backend.Prompt{Text: "go"})
+		select {
+		case <-r.idle:
+		case <-ctx.Done():
+		}
+		cancel()
+		check(fmt.Sprintf("the model answering %d", status), "pyst-b", from)
+		if len(r.model.requests()) == from {
+			t.Errorf("%d: nothing was sent", status)
+		}
+		_ = r.back.Cancel(r.ctx(), r.ws.Path, s.ID)
+	}
 }

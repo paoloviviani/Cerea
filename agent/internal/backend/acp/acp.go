@@ -160,6 +160,9 @@ type Config struct {
 	// EffortsPath is the file galopin keeps each session's chosen level in, so that it
 	// survives a restart (efforts.go); "" keeps it in memory only.
 	EffortsPath string
+	// SessionModelsPath is the file galopin keeps each session's chosen model in, for
+	// an agent that opens every session on the same one; "" keeps none.
+	SessionModelsPath string
 	// PlanPath is the file galopin keeps the sessions on Plan in, so that they stay on
 	// Plan after a restart (permissions.go); "" keeps them in memory only.
 	PlanPath string
@@ -308,6 +311,9 @@ func New(cfg Config) *Backend {
 	}
 	reg := newRegistry()
 	reg.efforts = loadEfforts(cfg.EffortsPath, cfg.Logf)
+	if cfg.SessionModelsPath != "" {
+		reg.models = loadEfforts(cfg.SessionModelsPath, cfg.Logf)
+	}
 	b := &Backend{
 		cfg:   cfg,
 		att:   attach.New(0),

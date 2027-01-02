@@ -46,10 +46,25 @@ func TestShimPutsSideCallsOnTheSessionsModel(t *testing.T) {
 	if code := send(side, "unknown"); code != http.StatusBadRequest || hits != n {
 		t.Errorf("a side call of an unknown session: %d, forwarded %v", code, hits != n)
 	}
+	// too large to rewrite
+	if code := send(`{"model":"`+claudeSideModel+`","x":"`+strings.Repeat("a", maxUsageRequestBody)+`"}`, "s1"); code != http.StatusRequestEntityTooLarge || hits != n {
+		t.Errorf("a side call over the limit: %d, forwarded %v", code, hits != n)
+	}
 	// every other body is left alone
 	for _, body := range []string{`{"model": "cheap",  "x":1}`, `not json`, ``} {
 		if code := send(body, "s1"); code != 200 || got != body {
 			t.Errorf("%q: %d, sent %q", body, code, got)
 		}
+	}
+}
+
+func TestShimTagsAClaudeRequestByItsSessionHeader(t *testing.T) {
+	s, seen := tagShim(t)
+	s.setSessionTag(func(id string) string { return "root-of-" + id })
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"m"}`))
+	req.Header.Set("X-Claude-Code-Session-Id", "c1")
+	s.handler(httptest.NewRecorder(), req)
+	if got := seen.Get("x-pystino-tag"); got != "root-of-c1" {
+		t.Errorf("x-pystino-tag = %q", got)
 	}
 }

@@ -372,9 +372,11 @@ func claudeSessionMeta(env []string, vars [][2]string, models []engineModel, pro
 		// refuses; each still asks (an ask rule beats an allow)
 		"allowedTools": []string{"Glob", "Grep"},
 		"settings": map[string]any{
-			"env":                    set,
-			"apiKeyHelper":           "",
-			"model":                  ids[0],
+			"env":          set,
+			"apiKeyHelper": "",
+			"model":        ids[0],
+			// a project's would take over when the session's model fails
+			"fallbackModel":          []string{},
 			"availableModels":        ids,
 			"enforceAvailableModels": true,
 			"modelOverrides":         overrides,
@@ -468,21 +470,22 @@ func claudeConfig(m *engineManifest, cmd []string, bin string, creds *credential
 	env = append(env, "CLAUDE_CODE_EXECUTABLE="+bin)
 	base := slices.Clone(env)
 	return backendacp.Config{
-		Command:        cmd,
-		Env:            env,
-		Dir:            home,
-		StartupTimeout: 90 * time.Second,
-		Tools:          pol.AgentToolsAllowed(),
-		Protect:        protect,
-		CompactCommand: m.Flags.CompactCommand,
-		Efforts:        m.Flags.Efforts,
-		EffortDefault:  m.Flags.EffortDefault,
-		ModelEfforts:   func() map[string][]string { return claudeModelEfforts(home) },
-		Name:           m.DisplayName,
-		HiddenCommands: m.Flags.HiddenCommands,
-		HiddenModes:    m.Modes.Hidden,
-		ForceMode:      m.Modes.Safe,
-		PlanPath:       filepath.Join(home, planSessionsFile),
+		Command:           cmd,
+		Env:               env,
+		Dir:               home,
+		StartupTimeout:    90 * time.Second,
+		Tools:             pol.AgentToolsAllowed(),
+		Protect:           protect,
+		CompactCommand:    m.Flags.CompactCommand,
+		Efforts:           m.Flags.Efforts,
+		EffortDefault:     m.Flags.EffortDefault,
+		ModelEfforts:      func() map[string][]string { return claudeModelEfforts(home) },
+		Name:              m.DisplayName,
+		HiddenCommands:    m.Flags.HiddenCommands,
+		HiddenModes:       m.Modes.Hidden,
+		ForceMode:         m.Modes.Safe,
+		PlanPath:          filepath.Join(home, planSessionsFile),
+		SessionModelsPath: filepath.Join(home, "galopin-session-models.json"),
 		Meta: func(workspaceDir string) map[string]any {
 			now := readClaudeModels(home)
 			if len(now) == 0 {

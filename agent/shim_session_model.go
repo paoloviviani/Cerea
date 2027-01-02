@@ -40,8 +40,10 @@ func (s *shim) withSessionModel(w http.ResponseWriter, r *http.Request) (body io
 		return nil, 0, false
 	}
 	if len(raw) > maxUsageRequestBody {
-		// a side call is never this large; one that is goes out under a name the
-		// gateway does not know
+		if bytes.Contains(raw, []byte(claudeSideModel)) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "the request is too large", "invalid_request_error", "too_large")
+			return nil, 0, false
+		}
 		return io.MultiReader(bytes.NewReader(raw), r.Body), -1, true
 	}
 	var m map[string]json.RawMessage

@@ -337,7 +337,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		shimServer = &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := shimServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				logf("shim server error: %v", err)
+				logf("shim server error: %v (if another galopin process holds the port, Claude Code's session titles and page summaries fail)", err)
 			}
 		}()
 		logf("shim listening on http://%s", addr)

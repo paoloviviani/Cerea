@@ -254,6 +254,17 @@ func newClaudeRig(t *testing.T) *claudeRig {
 	return r
 }
 
+// throughProxy puts galopin's own proxy between Claude Code and the stand-in.
+func (r *claudeRig) throughProxy() {
+	path := filepath.Join(r.t.TempDir(), "proxy.json")
+	sh := newShim(&credentials{Gateway: r.model.srv.URL + "/v1", AccessToken: "standin", ExpiresIn: 36000, ObtainedAt: time.Now().Unix()}, path, statusPathFor(path), 1)
+	sh.setSessionModel(func(id string) string { return r.mc.sessionModelOf(id) })
+	srv := httptest.NewServer(http.HandlerFunc(sh.handler))
+	r.t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	fmt.Sscan(u.Port(), &r.creds.ShimPort)
+}
+
 func (r *claudeRig) credsPath() string   { return filepath.Join(r.state, "credentials.json") }
 func (r *claudeRig) galopinHome() string { return claudeHomeFor(r.credsPath()) }
 

@@ -76,6 +76,9 @@ type sessionState struct {
 	usedShell bool
 	// effortConfigID is the thinking-level option's id ("" when the agent has none);
 	// effortNow is the value the agent is on, effortValues what it offers, and effort
+	// modelHeld: modelID is the stored choice, and the agent was not put on it yet since
+	// it opened the session; what it reports meanwhile is not a choice.
+	modelHeld bool
 	// the person's choice ("" for the model's default): see efforts.go.
 	// userMsgID is the running turn's user message (galopin's own id); entryIDs maps such
 	// ids to the agent's own entry id for that message (rewind and fork name it).
@@ -301,6 +304,8 @@ type registry struct {
 	gone map[string]bool
 	// efforts is the stored thinking level a new state starts with (efforts.go).
 	efforts *effortStore
+	// models is the stored model a new state starts with, kept the same way; nil for none.
+	models *effortStore
 
 	capsMu sync.Mutex
 	caps   map[string]workspaceCaps
@@ -360,6 +365,7 @@ func (r *registry) getOrCreateLocked(id, workspaceDir string) *sessionState {
 	}
 	st := newSessionState(id, workspaceDir)
 	st.effort = r.efforts.get(id)
+	st.modelID = r.models.get(id)
 	r.sessions[id] = st
 	return st
 }
