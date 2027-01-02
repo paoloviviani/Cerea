@@ -685,6 +685,27 @@ func TestClaudeITModelsAsksAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before0 := len(r.model.requests())
+	for len(r.idle) > 0 {
+		<-r.idle
+	}
+	if err := r.back.Compact(r.ctx(), r.ws.Path, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.idle:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the compaction did not end")
+	}
+	if len(r.model.requests()) == before0 {
+		t.Error("compacting asked the gateway nothing")
+	}
+	for _, q := range r.model.requests()[before0:] {
+		if !strings.HasPrefix(q.model, "pyst-") {
+			t.Errorf("compacting ran on %q", q.model)
+		}
+	}
+
 	// the transcript is in the user's own folder, and a new galopin resumes it
 	found, _ := filepath.Glob(filepath.Join(r.home, ".claude", "projects", "*", s.ID+".jsonl"))
 	if len(found) != 1 {

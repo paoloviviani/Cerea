@@ -502,3 +502,18 @@ func TestNoSkillOnTheUsersOwnSetupButOpencodes(t *testing.T) {
 		}
 	}
 }
+
+// An agent that has to be downloaded first does not hold the computer offline:
+// bootNow leaves it, and waiting for a first agent starts it at once.
+func TestAgentBootNowLeavesADownloadForLater(t *testing.T) {
+	h, backs := fakeHost(t, engineOpencode, []string{engineClaude}, nil)
+	h.later = func(engine string) bool { return engine == engineClaude }
+	if b := h.bootNow(context.Background()); b != nil || len(backs) != 0 {
+		t.Fatalf("bootNow started %v", b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if b := h.waitFirst(ctx, context.Background()); b == nil || b.ID() != engineClaude {
+		t.Fatalf("waitFirst = %v", b)
+	}
+}
