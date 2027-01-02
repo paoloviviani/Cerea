@@ -395,7 +395,7 @@ export async function senderIdentity(
 	const { locals, unavailable } = await rebuildIdentity({
 		userId: row.userId,
 		sessionId: row.sessionId,
-	} as Parameters<typeof rebuildIdentity>[0]);
+	});
 	if (unavailable === "later") return "later";
 	if (unavailable || (appConfig.USE_USER_TOKEN && account && !locals.token)) return "none";
 	if (signIn) {

@@ -419,7 +419,7 @@ describe("a run in the same chat", () => {
 			permissionMode: "ask",
 			turnKind: "schedule",
 		});
-		expect(data.user._id.equals(person.user._id)).toBe(true);
+		expect(data.user?._id.equals(person.user._id)).toBe(true);
 		expect(data.parentMessageId).toBe("a1");
 		expect(data.text).toMatch(/^\[Scheduled run of "Weekly news", every Monday at 08:00/);
 		expect(data.text).toContain("no Python sandbox");

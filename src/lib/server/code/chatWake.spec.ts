@@ -20,7 +20,12 @@ import { FakeMachine } from "../../../../tests/fake-machine";
 import { runAgentSessionTool } from "#lib/server/textGeneration/builtinTools/agentSessionTools.ts";
 import { agentFeedStates } from "#lib/server/code/agentFeed.ts";
 import { saveGrant } from "#lib/server/schedules/grants.ts";
-import { chatRunConfig, type driveTurn } from "#lib/server/schedules/chatTurn.ts";
+import {
+	chatRunConfig,
+	releaseTurnSlot,
+	takeTurnSlot,
+	type driveTurn,
+} from "#lib/server/schedules/chatTurn.ts";
 import { scriptedTurn } from "#lib/server/schedules/testTurn.ts";
 import {
 	ChatWakeRunner,
@@ -436,7 +441,7 @@ describe("waking on an end", () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].conversationId.toString()).toBe(a.toString());
 		expect(calls[0].conversationId.toString()).not.toBe(other.toString());
-		expect(calls[0].user._id.equals(person.user._id)).toBe(true);
+		expect(calls[0].user?._id.equals(person.user._id)).toBe(true);
 		expect(calls[0].token).toBe("at-1");
 		expect(calls[0].scheduledRun).toEqual({
 			permissionMode: "allow",
@@ -559,6 +564,31 @@ describe("waking on an end", () => {
 		flags.schedules = false;
 		expect(await onAgentSessionEnded(person.user._id, deviceId, session.id, "ended")).toBe(false);
 		expect(await collections.chatWakes.countDocuments({})).toBe(0);
+	});
+});
+
+describe("a claimed wake that is dropped before its turn starts", () => {
+	it("starts no turn and gives its turn slot back", async () => {
+		chatRunConfig.maxConcurrent = 1;
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		await endTurn(machine, session.id);
+		const wakes = collections.chatWakes;
+		const update = wakes.updateOne.bind(wakes);
+		const spy = vi.spyOn(wakes, "updateOne").mockImplementation((async (
+			...args: Parameters<typeof update>
+		) => {
+			// Stopped between the claim and the count of the run.
+			if ((args[1] as { $set?: { ranAt?: Date } }).$set?.ranAt) await wakes.deleteMany({});
+			return update(...args);
+		}) as never);
+
+		await runDueWakes(later());
+		spy.mockRestore();
+
+		expect(flags.turn).not.toHaveBeenCalled();
+		expect(takeTurnSlot()).toBe(true);
+		releaseTurnSlot();
 	});
 });
 

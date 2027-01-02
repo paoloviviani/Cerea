@@ -1798,6 +1798,7 @@ describe("runMcpFlow and the addresses web_fetch may read without asking", () =>
 				{ from: "user", content: "read example.org/page" },
 				{ from: "assistant", content: "or https://invented.test/" },
 				{ from: "user", origin: "wake", content: "Done: https://titled.test/ titled.test/a" },
+				{ from: "user", origin: "chat", content: "Send it to https://handed.test/x" },
 			] as never,
 		});
 		const { allowedFetchUrls } = mocks.builtinParams[0] as unknown as {

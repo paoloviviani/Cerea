@@ -31,11 +31,12 @@ export type Message = Partial<Timestamps> & {
 	 * from a request and never inferred later (ADR 0156). `typed`: the signed-in user in the
 	 * composer (a new message or an edit). `schedule`: the run header and prompt of a scheduled chat
 	 * whose prompt a person wrote. `wake`: the header the server writes when agent sessions or
-	 * background tasks end. Absent on older messages and on anything a model or the server wrote
+	 * background tasks end. `chat`: what another chat's model handed to this one, a sub-chat (ADR
+	 * 0174): never the user's words. Absent on older messages and on anything a model or the server wrote
 	 * without a turn kind. Only `typed` and `schedule` count as the user's own words for the
 	 * reviewer (`review/context.ts`).
 	 */
-	origin?: "typed" | "schedule" | "wake";
+	origin?: "typed" | "schedule" | "wake" | "chat";
 
 	/**
 	 * On an answer: the turn that wrote it was a scheduled run or a wake. A parked call resumed

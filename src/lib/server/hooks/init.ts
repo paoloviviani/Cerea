@@ -13,6 +13,7 @@ import { startAutoMapSync } from "#lib/server/review/resend.ts";
 import { ScheduleRunner } from "#lib/server/schedules/scheduler.ts";
 import { BackgroundTaskRunner } from "#lib/server/backgroundTasks/runner.ts";
 import { ChatWakeRunner } from "#lib/server/code/chatWake.ts";
+import { SubChatRunner } from "#lib/server/subChats/runner.ts";
 import { startCloudRemovals } from "#lib/server/code/cloud/removals.ts";
 import { startSessionRemovals } from "#lib/server/code/sessionRemovals.ts";
 import { initExitHandler } from "#lib/server/exitHandler.ts";
@@ -133,6 +134,8 @@ export async function initServer(): Promise<void> {
 	ScheduleRunner.getInstance();
 	// A chat picks up when an agent session it started ends (ADR 0106 amendment).
 	ChatWakeRunner.getInstance();
+	// The queue of work handed to sub-chats (ADR 0174).
+	SubChatRunner.getInstance();
 	// Cloud machines of erased or merged accounts that the manager has not removed yet.
 	startCloudRemovals();
 	// Sessions of deleted chats still to be deleted on their computers.

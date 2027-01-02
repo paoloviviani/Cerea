@@ -65,6 +65,7 @@ import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
 import {
+	TURN_STOPPED_ERROR,
 	turnAbandoned,
 	turnAwaitingInput,
 	turnEnded,
@@ -296,7 +297,10 @@ export async function abandon(
 }
 
 /** `text` in the saved language of whoever the parked turn belongs to. */
-async function inOwnersLocale(park: ParkedCall, text: () => string): Promise<string> {
+export async function inOwnersLocale(
+	park: Pick<ParkedCall, "userId" | "sessionId">,
+	text: () => string
+): Promise<string> {
 	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
 	const locale = resolveLocale({
 		saved: await savedLocaleFor({
@@ -323,7 +327,7 @@ async function inOwnersLocale(park: ParkedCall, text: () => string): Promise<str
  * Elsewhere an expired token is not a reason to drop the turn: the model is told, in the
  * tool result, so it can say so rather than failing opaquely on the first call.
  */
-export async function rebuildIdentity(park: ParkedCall) {
+export async function rebuildIdentity(park: Pick<ParkedCall, "userId" | "sessionId">) {
 	// The row holds the owner's key; everything below acts as the account behind it.
 	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
 	const account = accountId ? await collections.users.findOne({ _id: accountId }) : null;
@@ -1037,15 +1041,10 @@ export async function endRoundOnStop(
 		// A producer that was aborted ends its turn with a CAS on `running`, which a park
 		// (`awaiting_input`) already moved past; with nothing parked any more, close the turn
 		// as stopped here. A state a live run still holds as `running` is left to that run.
-		let stopped = await turnOrphaned(
-			conversationId,
-			ended,
-			"awaiting_input",
-			"The turn was stopped."
-		);
-		stopped ??= await turnOrphaned(conversationId, ended, "waiting", "The turn was stopped.");
+		let stopped = await turnOrphaned(conversationId, ended, "awaiting_input", TURN_STOPPED_ERROR);
+		stopped ??= await turnOrphaned(conversationId, ended, "waiting", TURN_STOPPED_ERROR);
 		if ((await liveProducerCount(conversationId, ended)) === 0) {
-			stopped ??= await turnOrphaned(conversationId, ended, "running", "The turn was stopped.");
+			stopped ??= await turnOrphaned(conversationId, ended, "running", TURN_STOPPED_ERROR);
 		}
 		if (stopped) {
 			await collections.conversations

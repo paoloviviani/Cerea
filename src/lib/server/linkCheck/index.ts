@@ -3,6 +3,7 @@
  * connector, not an earlier answer, not the prompt or a file. Decided from what is stored, with no
  * model call and no request. When it cannot tell, a link is not marked. See docs/dev/link-check.md.
  */
+import { notTheUsers } from "#lib/utils/messageOrigin.ts";
 import type { ObjectId } from "mongodb";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { ASK_USER_QUESTION_TOOL_NAME } from "#lib/server/askUserQuestion.ts";
@@ -376,9 +377,9 @@ async function check(
 	);
 	if (remaining.none) return [];
 
-	// `wake` messages are written by the server from what models wrote.
+	// `wake` and `chat` messages are written from what models wrote.
 	for (const message of branch) {
-		if (message.from === "user" && message.origin !== "wake") {
+		if (message.from === "user" && !notTheUsers(message.origin)) {
 			await remaining.text(message.content);
 		}
 		if (message.from === "system") await remaining.text(message.content);

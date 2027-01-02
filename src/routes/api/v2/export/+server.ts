@@ -183,6 +183,25 @@ export const GET: RequestHandler = async ({ locals }) => {
 			})
 			// An extra: never let it fail the rest of the export.
 			.catch((err) => logger.warn({ err }, "export_background_tasks_failed")),
+		// The work chats handed to sub-chats (ADR 0174).
+		collections.subChatRuns
+			.find({ userId: await ownerFilterValue(locals.user._id) })
+			.toArray()
+			.then((rows) => {
+				zipfile.addBuffer(
+					Buffer.from(
+						JSON.stringify(
+							rows.map(
+								({ userId: _owner, sessionId: _session, leaseOwner: _holder, ...row }) => row
+							),
+							null,
+							2
+						)
+					),
+					"sub-chat-runs.json"
+				);
+			})
+			.catch((err) => logger.warn({ err }, "export_sub_chat_runs_failed")),
 		// The public artifact links (ADR 0120): what each shows and who may open it. The
 		// token is never stored, so it cannot be exported; the frozen content stays with
 		// the conversation's own artifact.

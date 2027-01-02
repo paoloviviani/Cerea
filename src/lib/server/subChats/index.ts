@@ -1,6 +1,6 @@
 /**
  * Sub-chats (ADR 0174): full chats with a parent, the chat that started them. One level only.
- * Nothing creates one yet.
+ * Nothing creates one yet. Their replies run from a queue (`runner.ts`).
  */
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
@@ -16,6 +16,7 @@ import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { subChatsOf, type ParentChat } from "./family.ts";
+import { releaseRuns } from "./stop.ts";
 
 const PARENT_FIELDS = {
 	userId: 1,
@@ -146,6 +147,7 @@ export async function keepAsOwnChat(locals: App.Locals, id: ObjectId): Promise<v
 		{ projection: { approvedTools: 1 } }
 	);
 	const approved = parent?.approvedTools ?? [];
+	await releaseRuns(id);
 	const kept = await collections.conversations.updateOne(
 		{ _id: id, ...ownerCondition(locals), parentConversationId: parentId },
 		{

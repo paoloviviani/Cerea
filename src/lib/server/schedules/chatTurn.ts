@@ -14,6 +14,8 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { withTurnSignIn, type TurnSignIn } from "#lib/server/code/stepUp.ts";
+import type { Refuse } from "#lib/server/generation/startTurn.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { APP_SIGNED_OUT, runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { reapAfterMs } from "#lib/server/generation/reaper.ts";
@@ -137,8 +139,21 @@ export function noteTurnEvent(report: TurnReport, event: MessageUpdate): void {
  * starts. Once it has started, `ended` says how it went and never rejects.
  */
 export async function driveTurn(input: {
-	user: User;
+	/** Absent only where the deployment has no accounts: the session is then the owner. */
+	user: User | undefined;
 	token: string | undefined;
+	/** What the turn takes from its identity beyond these, as a parked turn does. */
+	locals?: App.Locals;
+	/** The sign-in the whole turn is held to (`code/stepUp.ts`). */
+	signIn?: TurnSignIn;
+	/** The per-address rate bucket; by default its own for each background identity. */
+	ip?: string;
+	/** The ids of the two messages, where they were chosen before the turn. */
+	userMessageId?: string;
+	assistantMessageId?: string;
+	refuse?: Refuse;
+	/** Once the run is registered, before the model is asked. */
+	begun?: () => Promise<void>;
 	/** The identity the turn runs under: `schedule:<id>`, `wake:<conversation>` or an app's sign-in. */
 	sessionId: string;
 	conversationId: ObjectId;
@@ -147,12 +162,20 @@ export async function driveTurn(input: {
 	timezone: string;
 	scheduledRun: NonNullable<App.Locals["scheduledRun"]>;
 }): Promise<{ ended: Promise<TurnReport> }> {
+	return withTurnSignIn(input.signIn, () => driveHeldTurn(input));
+}
+
+async function driveHeldTurn(
+	input: Parameters<typeof driveTurn>[0]
+): Promise<{ ended: Promise<TurnReport> }> {
 	// Loaded here: the pipeline's own tools import this module.
 	const { httpRefusal, openTurnConversation, prepareTurn, refuseTooLong, storeTurn } =
 		await import("#lib/server/generation/startTurn.ts");
 	const { createTurnRun } = await import("#lib/server/generation/runTurn.ts");
 	const promptedAt = new Date();
+	const refuse = input.refuse ?? httpRefusal;
 	const locals: App.Locals = {
+		...input.locals,
 		sessionId: input.sessionId,
 		user: input.user,
 		isAdmin: false,
@@ -161,7 +184,7 @@ export async function driveTurn(input: {
 		scheduledRun: input.scheduledRun,
 	};
 	// Its own bucket: the per-address limit must not be shared with every other background turn.
-	const ip = `${input.sessionId.split(":")[0]}:${input.user._id.toString()}`;
+	const ip = input.ip ?? `${input.sessionId.split(":")[0]}:${input.user?._id.toString()}`;
 
 	const conv = await openTurnConversation(locals, input.conversationId);
 	const parentId = z
@@ -177,14 +200,20 @@ export async function driveTurn(input: {
 		ip,
 		conv,
 		// No client abilities: there is no page to run Python in.
-		input: { parentId, prompt, timezone: input.timezone },
+		input: {
+			parentId,
+			prompt,
+			timezone: input.timezone,
+			userMessageId: input.userMessageId,
+			assistantMessageId: input.assistantMessageId,
+		},
 		attachments: async () => {
-			refuseTooLong(prompt, httpRefusal);
+			refuseTooLong(prompt, refuse);
 			return [];
 		},
-		refuse: httpRefusal,
+		refuse,
 	});
-	await storeTurn(turn, storedCount, httpRefusal);
+	await storeTurn(turn, storedCount, refuse);
 
 	const report: TurnReport = { finished: false };
 	const run = createTurnRun(turn, {
@@ -196,6 +225,8 @@ export async function driveTurn(input: {
 	const ended = (async () => {
 		try {
 			await run.begin();
+			// A hook that fails must not leave a registered run that is never run.
+			await input.begun?.().catch((err) => logger.warn({ err }, "turn_begun_hook_failed"));
 			await run.run();
 			if (turn.message.madeWay) report.madeWay = true;
 		} catch (err) {

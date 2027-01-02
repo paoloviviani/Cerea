@@ -398,6 +398,11 @@ describe("what accounts for a link", () => {
 		expect(await unseen(answerWith(linked), [user(bare, { origin: "wake" })])).toEqual([LINK]);
 	});
 
+	it("not a task another chat's model wrote", async () => {
+		const bare = "look at docs.site.org/guide/transfers.";
+		expect(await unseen(answerWith(linked), [user(bare, { origin: "chat" })])).toEqual([LINK]);
+	});
+
 	it("what searches returned and pages read", async () => {
 		await collections.conversations.insertOne({
 			_id: conversationId,

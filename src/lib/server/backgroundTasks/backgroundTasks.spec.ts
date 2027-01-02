@@ -1083,7 +1083,7 @@ describe("with the re-key on, on rows keyed by the person (ADR 0161)", () => {
 		expect(await runDueWakes(new Date(Date.now() + 120_000))).toBe(1);
 		expect(flags.turn).toHaveBeenCalledTimes(1);
 		const turn = flags.turn.mock.calls[0][0] as Parameters<typeof driveTurn>[0];
-		expect(turn.user._id).toStrictEqual(person.user._id);
+		expect(turn.user?._id).toStrictEqual(person.user._id);
 		expect((await collections.chatWakes.findOne({ conversationId }))?.result).toBe("turn");
 	});
 });

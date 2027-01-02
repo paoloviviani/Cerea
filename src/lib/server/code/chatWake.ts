@@ -1138,10 +1138,15 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		return requeue({ ...row, sessions, tasks }, new Date(now.getTime() + wakeConfig.busyRetryMs));
 	}
 	// Counted from here: a crash mid-turn still used one of the hour's wakes.
-	await collections.chatWakes.updateOne(
-		{ _id: row._id },
+	const counted = await collections.chatWakes.updateOne(
+		{ _id: row._id, state: "running", leaseOwner: owner },
 		{ $set: { ranAt: now, sessions, tasks } }
 	);
+	// Dropped since the claim (a sub-chat's Stop), or taken over: this holder starts nothing.
+	if (!counted.matchedCount) {
+		releaseTurnSlot();
+		return;
+	}
 	await markAnswered(row, sessions, now);
 	// The lease is kept while the turn runs.
 	const stopBeating = keepAlive(Math.floor(wakeConfig.leaseMs / 3), () =>

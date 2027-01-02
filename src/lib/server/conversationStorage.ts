@@ -93,6 +93,17 @@ async function deleteConversationSubAgentRuns(
 	await collections.subAgentRuns.deleteMany({ conversationId: { $in: ids } });
 }
 
+/** Work handed off by a chat or to it (ADR 0174): the task's text goes with either. */
+async function deleteConversationSubChatRuns(
+	conversationId: Conversation["_id"] | Conversation["_id"][]
+): Promise<void> {
+	const ids = Array.isArray(conversationId) ? conversationId : [conversationId];
+	if (ids.length === 0) return;
+	await collections.subChatRuns.deleteMany({
+		$or: [{ parentConversationId: { $in: ids } }, { subChatId: { $in: ids } }],
+	});
+}
+
 /** What each sub-agent did (its transcript): conversation content, deleted with it. */
 async function deleteConversationSubAgentTranscripts(
 	conversationId: Conversation["_id"] | Conversation["_id"][]
@@ -118,6 +129,7 @@ export async function deleteConversationStorage(
 		deleteConversationTasks(conversationId),
 		deleteConversationSubAgentRuns(conversationId),
 		deleteConversationSubAgentTranscripts(conversationId),
+		deleteConversationSubChatRuns(conversationId),
 	]);
 	// The first two log their own failures. These do not, and they are the
 	// privacy ones; the daily orphan sweep retries what they leave.
@@ -162,6 +174,10 @@ export async function deleteConversationStorage(
 	const transcripts = results[11];
 	if (transcripts.status === "rejected") {
 		logger.error({ err: transcripts.reason }, "conversation_sub_agent_transcripts_delete_failed");
+	}
+	const subChatRuns = results[12];
+	if (subChatRuns.status === "rejected") {
+		logger.error({ err: subChatRuns.reason }, "conversation_sub_chat_runs_delete_failed");
 	}
 	if (derived.status === "rejected") {
 		logger.error(

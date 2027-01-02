@@ -23,6 +23,7 @@ describe("railTickMessages", () => {
 			msg("c", "user", "scheduled", { origin: "schedule" }),
 			msg("d", "user", "Cerea's", { origin: "wake" }),
 			msg("e", "user", "old"),
+			msg("f", "user", "another chat's", { origin: "chat" }),
 		];
 		expect(railTickMessages(messages).map((m) => m.id)).toEqual(["a", "c", "e"]);
 	});

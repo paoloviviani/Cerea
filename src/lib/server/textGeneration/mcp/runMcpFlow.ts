@@ -1,4 +1,5 @@
 import { gatewayFetch } from "#lib/server/gatewayFetch.ts";
+import { notTheUsers } from "#lib/utils/messageOrigin.ts";
 import { collections } from "#lib/server/database.ts";
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { McpServerConfig } from "#lib/server/mcp/httpClient.ts";
@@ -226,8 +227,8 @@ async function* runMcpFlowInner({
 	// set, so an assistant cannot manufacture a fetch target by writing a URL into its response.
 	const allowedFetchUrls = new Set([
 		...messages
-			// A wake's header is the server's own message, with titles a model chose.
-			.filter((message) => message.from === "user" && message.origin !== "wake")
+			// Not what the server or another chat's model wrote in the user's place.
+			.filter((message) => message.from === "user" && !notTheUsers(message.origin))
 			.flatMap((message) => addressesInText(message.content)),
 		...(await readableAddressesOf(conv._id)),
 	]);

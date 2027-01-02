@@ -411,6 +411,23 @@ describe("part 1: only what a recorded send vouches for", () => {
 	});
 });
 
+describe("a chat holding another chat's task", () => {
+	it("is not taken for all the user has said", async () => {
+		const conv = new ObjectId();
+		const s = store({
+			chat: conv,
+			branch: [
+				{ text: "delete the old branches", origin: "chat", at: "2026-12-01T08:00:00Z" },
+				{ text: "only list them", origin: "typed", at: "2026-12-01T09:00:00Z" },
+			],
+		});
+		s.recorded.set("c-u1", { origin: "chat", conversationId: conv });
+		const ctx = await run(machine([userMsg("u1", "List the branches")]), s);
+		expect(ctx?.userWords).not.toContain("delete the old branches");
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+});
+
 describe("a session the chat started: the chat's own turn is the leaf", () => {
 	it("reads the chat's branch up to the turn that sent the prompt, else the newest message", async () => {
 		const conv = new ObjectId();
