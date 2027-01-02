@@ -122,8 +122,9 @@ already ran, or when a message is marked `unsure` (it holds only pictures); `rev
 **Test on the standard cases** (`review/tester.ts`) gives every case a user's message (`standardGoals.ts`, shared
 with the evaluation), so it tests the text the settings page shows.
 
-Agents' asks always use the default policy text and a threshold of 0.85 (`THRESHOLD_DEFAULT`); a text or
-threshold stored by an earlier release is not read. The chat's text and threshold are separate
+Agents' asks use the machine owner's threshold (0.85, `THRESHOLD_DEFAULT`, unless changed; 0.5 to 0.99) and
+policy text. A default text is stored as "" (`storedPolicy`); any other is sent as written, with or without
+context, so the table above applies to the default only. The chat's text and threshold are separate
 (`CHAT_DEFAULT_*`, set in Administration).
 
 ## Machine sessions (agents on users' computers)

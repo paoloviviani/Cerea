@@ -109,8 +109,9 @@ you a file and starting a subagent need no approval: the subagent's own actions 
 
 ## Auto
 
-Auto is one fixed policy. There is nothing to set for each kind of action: the only choice is which
-approval model you use, if any, under **Resources → Approval model**.
+Auto is one fixed policy. There is nothing to set for each kind of action: you choose which
+approval model you use, if any, under **Resources → Approval model**, and for that model how sure it
+has to be and what it judges by.
 
 | Kind of action            | With an approval model | Without one                   |
 | ------------------------- | ---------------------- | ----------------------------- |
@@ -182,10 +183,18 @@ The approval model is a decision model that you choose under **Resources → App
 **None** turns it off. It needs your administrator to switch approval models on, and it works only where
 the chat is connected to a gateway.
 
-The approval model says how sure it is that an action is safe; at 85% or more it runs, otherwise it
-comes to you. It judges under [the default policy](#the-default-policy), which you can read on the same
-page. **Test on the standard cases** runs your chosen model on sample actions: the key cases are those a
-good model should get right, and the examples show what yours decides.
+The approval model says how sure it is that an action is safe; at **Allow at or above** or more it
+runs, otherwise it comes to you. That is 85% unless you change it, from 50% to 99%. A lower value lets
+more actions run.
+
+It judges under **Policy**, which starts as [the default policy](#the-default-policy). While you are on
+the default, it follows later updates of the default. You can write your own, up to 4,000 characters:
+it is then sent as you wrote it, and **Reset to default** goes back. Press **Save** to keep a change to
+either.
+
+**Test on the standard cases** runs your chosen model on sample actions with the values on the screen,
+saved or not. The key cases should come out the same under any sensible policy; the examples show what
+yours decides.
 
 It judges one action at a time and allows it once. It judges at most 4 of your actions at once, and 8
 for everyone; a further one waits a few seconds for a free place and then comes to you. It sees the kind of action, the command or path
@@ -211,6 +220,9 @@ never the value on its own. The command itself is sent as written. For a connect
 it sees the call's name, not its arguments.
 
 #### The default policy
+
+This section is about the default policy. A policy of your own replaces all of it, including what it
+says about your requests and what it refuses.
 
 With the default policy, what you ask for in your own messages comes first, but only when Cerea could
 read all of them. When you asked for an

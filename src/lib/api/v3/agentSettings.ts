@@ -1,6 +1,11 @@
 /** Settings of the user's agents (`/api/v3/agents`): connectors, auto-approval, profiles. */
 import { z } from "zod";
-import type { ReviewAnswerer } from "#lib/types/AgentReview.ts";
+import {
+	INSTRUCTIONS_MAX,
+	THRESHOLD_MAX,
+	THRESHOLD_MIN,
+	type ReviewAnswerer,
+} from "#lib/types/AgentReview.ts";
 import {
 	MAX_DELEGATE_PROFILES,
 	PERMISSION_CLASSES,
@@ -113,8 +118,8 @@ export const autoApprovalSchema = z
 		settings: z.object({
 			enabled: z.boolean().describe("The approval model is on: a model is chosen."),
 			decisionModelId: z.string().nullable(),
-			threshold: z.number().describe("Fixed."),
-			instructions: z.string().describe("Always empty: the policy text is the default one."),
+			threshold: z.number().describe("The probability at or above which an action is allowed."),
+			instructions: z.string().describe("The user's own policy text; empty means the default one."),
 			perClass,
 			sessionStartStep: openEnum(
 				PERMISSION_STEPS as ["deny", "ask", "auto", "allow"],
@@ -160,6 +165,12 @@ export const updateAutoApprovalEndpoint = defineEndpoint({
 	body: z.object({
 		enabled: z.boolean().optional().describe("`false` clears the model."),
 		decisionModelId: z.string().trim().max(200).nullable().optional(),
+		threshold: z.number().optional().describe(`${THRESHOLD_MIN} to ${THRESHOLD_MAX}.`),
+		instructions: z
+			.string()
+			.max(INSTRUCTIONS_MAX + 200)
+			.optional()
+			.describe(`At most ${INSTRUCTIONS_MAX} characters; empty is the default policy.`),
 		sessionStartStep: z.enum(PERMISSION_STEPS as [string, ...string[]]).optional(),
 		sessionStartModel: z.string().trim().min(1).max(200).nullable().optional(),
 	}),
@@ -196,8 +207,12 @@ export const testAutoApprovalEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/agents/auto-approval/test",
 	summary:
-		"Try a model on the standard cases, with the fixed threshold and policy text. It uses the model as the user, records nothing and saves nothing.",
-	body: z.object({ decisionModelId: z.string().trim().min(1).max(200) }),
+		"Try a model, threshold and instructions on the standard cases; what is not sent is the user's saved value. It uses the model as the user, records nothing and saves nothing.",
+	body: z.object({
+		decisionModelId: z.string().trim().min(1).max(200),
+		threshold: z.number().min(THRESHOLD_MIN).max(THRESHOLD_MAX).optional(),
+		instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
+	}),
 	errors: ["unavailable"],
 	response: z.object({
 		passed: z.boolean().describe("Every key case went as expected."),

@@ -180,8 +180,7 @@ test.describe("Auto with a reviewer", () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		// The administrator's one switch, and the user's approval model. The stored threshold of an
-		// earlier release is not read: it acts at 85%.
+		// The administrator's one switch, and the user's approval model with their own threshold.
 		await db
 			.collection("agentReviewConfig")
 			.updateOne({}, { $set: { enabled: true } }, { upsert: true });
@@ -343,7 +342,7 @@ test.describe("Auto with a reviewer", () => {
 		// The card carries the reviewer's words once the view reads the ask again.
 		await page.reload();
 		await expect(page.getByTestId("review-note").first()).toHaveText(
-			"The approval model wasn't sure enough (51%; it allows at 85%)"
+			"The approval model wasn't sure enough (51%; it allows at 90%)"
 		);
 		await page.getByLabel("Chat messages").getByRole("button", { name: "Allow once" }).click();
 		await expect

@@ -313,8 +313,8 @@ box on a desktop, never on a phone. Environment default: `STARTER_SUGGESTIONS`.
 
 There are two switches: **Let users use an approval model for Auto** and **Allow models outside Pystino**.
 For the first, each user chooses their own model, or none,
-in **Resources**, under **For your agents** ([Permissions](agent-permissions.md)). What Auto does with it is
-fixed: there is no threshold, policy text or per-action choice to set.
+in **Resources**, under **For your agents** ([Permissions](agent-permissions.md)). There they also set
+how sure it has to be and its policy text. Which kinds of action go to it is fixed.
 
 ### Agent auto-approval
 
