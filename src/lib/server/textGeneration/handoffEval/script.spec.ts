@@ -130,6 +130,68 @@ describe("scripts/handoff-eval.ts", () => {
 		expect(md).toContain("Stay cases, kept in the chat: 0/2 (0%)");
 	});
 
+	it("says how many runs are missing and which cases have none, and nothing when complete", async () => {
+		await run({ CASE: "febbraio-2028", REPEAT: "2" });
+		await run({ CASE: "python-none" });
+		const md = published();
+		const total = CASES.length * 2;
+		expect(md.split("\n").slice(0, 6).join("\n")).toContain(
+			`${total - 3} of ${total} runs (${CASES.length} cases x 2) are missing. Cases with none: `
+		);
+		const none = /Cases with none: (.*)\./.exec(md)?.[1]?.split(", ") ?? [];
+		expect(none).toHaveLength(CASES.length - 2);
+		expect(none).not.toContain("python-none");
+
+		const whole = records()[0];
+		const all = CASES.map((c) => ({ ...whole, case: c.id, repeat: 1 }));
+		// The hash is per case, so one run of each gives the script's own.
+		await run();
+		const hashes = new Map(records().map((r) => [r.case, r.hash]));
+		writeFileSync(
+			join(dir, "today-fake_model.jsonl"),
+			all.map((r) => JSON.stringify({ ...r, hash: hashes.get(r.case) })).join("\n") + "\n"
+		);
+		await run({}, ["--summary"]);
+		expect(published()).toContain(`${CASES.length} runs judged`);
+		expect(published()).not.toContain("are missing");
+	});
+
+	it("counts a follow-up as a hand-off and marks it, from the arguments before they are cut", async () => {
+		const handed = (args: unknown) => (_: Seen, res: ServerResponse) =>
+			completion(res, { tool_calls: [call("hand_off", args, "a")] });
+		const env = { VARIANT: "sub-chats", CASE: "vendors-sso" };
+		const file = join(dir, "sub-chats-fake_model.jsonl");
+		const read = () => JSON.parse(readFileSync(file, "utf8").trim());
+		const md = () => readFileSync(join(dir, "sub-chats-fake_model.md"), "utf8");
+		const count = (n: number) => `had none (counted as hand-offs): ${n}`;
+
+		reply = handed({ task: "x".repeat(900), title: "t", sub_chat: "s1" });
+		await run(env);
+		const record = read();
+		expect(record.end).toBe("hand-off");
+		expect(record.rounds[0].calls[0]).toMatchObject({ followUp: true });
+		expect(record.rounds[0].calls[0].args).not.toContain("sub_chat");
+		expect(md()).toContain("Hand-off cases, handed off: 1/1 (100%)");
+		expect(md()).toContain(count(1));
+
+		// As an older script wrote it: no mark, and only the start of the arguments.
+		const old = async (args: string) => {
+			record.rounds[0].calls = [{ name: "hand_off", args }];
+			writeFileSync(file, `${JSON.stringify(record)}\n`);
+			await run(env, ["--summary"]);
+			return md();
+		};
+		expect(await old('{"sub_chat":"s1","task":"xxx')).toContain(count(1));
+		expect(await old('{"task":"say \\"sub_chat\\": \\"s1\\"","title":"t"}')).toContain(count(0));
+		expect(await old('{"task":"xxx')).toContain(count(0));
+
+		rmSync(file);
+		reply = handed({ task: "y", title: "t" });
+		await run(env);
+		expect(read().rounds[0].calls[0].followUp).toBe(false);
+		expect(md()).toContain(count(0));
+	});
+
 	it("runs the simulated tools round by round, echoing reasoning, up to eight rounds", async () => {
 		reply = (_, res) =>
 			completion(res, {

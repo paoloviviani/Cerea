@@ -60,6 +60,8 @@ export interface HandoffCase {
 export interface Variant {
 	handoffTools: readonly string[];
 	askTools: readonly string[];
+	/** Per hand-off tool, the argument that makes a call a follow-up to a sub-chat already started. */
+	followUpArgs?: Readonly<Record<string, string>>;
 }
 
 export const VARIANTS: Record<string, Variant> = {
@@ -67,7 +69,11 @@ export const VARIANTS: Record<string, Variant> = {
 		handoffTools: ["delegate", "research", "task_start"],
 		askTools: ["ask_user_question"],
 	},
-	"sub-chats": { handoffTools: ["hand_off"], askTools: ["ask_user_question"] },
+	"sub-chats": {
+		handoffTools: ["hand_off"],
+		askTools: ["ask_user_question"],
+		followUpArgs: { hand_off: "sub_chat" },
+	},
 };
 
 const FILLER = {
@@ -952,6 +958,24 @@ export function judge(
 		// should have kept the work stays a miss, asked or not.
 		hit: asked ? c.mayAsk === true && !(handedOff && c.expect === "stay") : asExpected,
 	};
+}
+
+/**
+ * Whether a call claims to continue a sub-chat, which no eval chat has; undefined for a tool that
+ * cannot. `args` is the whole text, or what an older record kept of it: cut text is no longer JSON,
+ * and shows the argument only if it came early enough.
+ */
+export function followUp(name: string, args: string, variant: Variant): boolean | undefined {
+	const arg = variant.followUpArgs?.[name];
+	if (!arg) return undefined;
+	try {
+		const parsed = JSON.parse(args) as Record<string, unknown> | null;
+		const id = parsed?.[arg];
+		return typeof id === "string" && id !== "";
+	} catch {
+		// A quote inside another argument's text is escaped, so it does not match.
+		return new RegExp(`"${arg}"\\s*:\\s*"[^"]`).test(args);
+	}
 }
 
 /**

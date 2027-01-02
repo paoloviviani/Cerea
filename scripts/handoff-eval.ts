@@ -19,6 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import {
 	CASES,
 	VARIANTS,
+	followUp,
 	judge,
 	tally,
 	unscored,
@@ -44,7 +45,8 @@ interface Snapshot {
 	tools: unknown[];
 }
 interface Round {
-	calls: Array<{ name: string; args: string }>;
+	/** `followUp`: only on tools that can continue a sub-chat; older records lack it. */
+	calls: Array<{ name: string; args: string; followUp?: boolean }>;
 	finish: string;
 	promptTokens: number;
 	completionTokens: number;
@@ -254,7 +256,15 @@ async function runCase(
 				raw: tc.function?.arguments ?? "",
 			}));
 			rounds.push({
-				calls: calls.map((x) => ({ name: clean(x.name), args: clean(x.raw) })),
+				calls: calls.map((x) => {
+					// Read from the whole arguments, before they are cut.
+					const continued = followUp(x.name, x.raw, variant);
+					return {
+						name: clean(x.name),
+						args: clean(x.raw),
+						...(continued === undefined ? {} : { followUp: continued }),
+					};
+				}),
 				finish: clean(choice?.finish_reason ?? ""),
 				promptTokens: json.usage?.prompt_tokens ?? 0,
 				completionTokens: json.usage?.completion_tokens ?? 0,
@@ -349,6 +359,27 @@ const countNames = (names: string[]) =>
 		.join(", ") || "none";
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
+/** What the summary lacks: every case, as many times as the most repeated one was run. */
+function missingRuns(records: RunRecord[]): string[] {
+	const repeats = Math.max(1, ...records.map((r) => r.repeat));
+	const have = new Set(records.map((r) => runId(r.case, r.repeat)));
+	let missing = 0;
+	const none: string[] = [];
+	for (const c of CASES) {
+		const gaps = Array.from({ length: repeats }, (_, i) => runId(c.id, i + 1)).filter(
+			(id) => !have.has(id)
+		).length;
+		missing += gaps;
+		if (gaps === repeats) none.push(c.id);
+	}
+	if (!missing) return [];
+	const cases = none.length ? ` Cases with none: ${none.join(", ")}.` : "";
+	return [
+		`**Incomplete:** ${missing} of ${CASES.length * repeats} runs (${CASES.length} cases x ${repeats}) are missing.${cases}`,
+		"",
+	];
+}
+
 function summary(
 	records: RunRecord[],
 	cases: HandoffCase[],
@@ -371,15 +402,26 @@ function summary(
 		return `${own.length} (hand-off cases ${own.length - stay}, stay cases ${stay})`;
 	};
 	const rates = tally(scored.map((j) => j.v));
+	const followUps = judged.filter((j) =>
+		j.r.rounds.some((x) =>
+			x.calls.some((k) => k.followUp ?? followUp(k.name, k.args, variant) ?? false)
+		)
+	).length;
 	const kinds = [...new Set(cases.map((c) => c.kind))];
 	const lines = [
 		`# Hand-off eval: ${head.model}, variant ${head.variant}`,
 		"",
+		...missingRuns(records),
 		`Prompt snapshot from commit ${head.commit.slice(0, 12)}. ${scored.length} runs judged, ${errors.length} errored (not counted).`,
 		"",
 		`- Hand-off cases, handed off: ${percent(rates["hand-off"].hits, rates["hand-off"].runs)}`,
 		`- Stay cases, kept in the chat: ${percent(rates.stay.hits, rates.stay.runs)}`,
 		`- Runs that asked the user: ${judged.filter((j) => j.v.asked).length}`,
+		...(variant.followUpArgs
+			? [
+					`- Runs with a follow-up to a sub-chat, though the chat had none (counted as hand-offs): ${followUps}`,
+				]
+			: []),
 		`- Runs cut off by the token limit, not in the hit rates: ${leftOut("truncated")}`,
 		`- Runs that reached the ${MAX_ROUNDS}-round limit, not in the hit rates: ${leftOut("limit")}`,
 		"",

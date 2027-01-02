@@ -61,6 +61,24 @@ describe("hand-off eval, sub-chats variant", () => {
 		}
 	});
 
+	it("throws when the text it replaces holds another paragraph, or not those four", () => {
+		const put = (before: string, text: string) => ({
+			...today,
+			system: today.system.replace(before, () => `${text}${before}`),
+		});
+		for (const before of ["DELEGATION: ", "RESEARCH: ", "PARALLEL TOOL CALLS:"]) {
+			const inserted = put(before, "NEW RULES: keep this one. ");
+			if (before === "DELEGATION: ") {
+				// Ahead of the replaced run, so it stays.
+				expect(subChatsSnapshot(inserted).system).toContain("NEW RULES: keep this one. ");
+			} else {
+				expect(() => subChatsSnapshot(inserted)).toThrow("NEW RULES");
+			}
+		}
+		const gone = { ...today, system: today.system.replace("HELPERS: ", "") };
+		expect(() => subChatsSnapshot(gone)).toThrow("must hold the headings");
+	});
+
 	it("simulates sub_chats in a chat that has none", () => {
 		expect(simulateTool({}, "sub_chats", { action: "list" })).toBe(
 			"This conversation has no sub-chats."

@@ -30,6 +30,10 @@ const TOOL_LIST = "You have access to these tools: ";
 /** The run of paragraphs that is replaced: DELEGATION, RESEARCH, BACKGROUND TASKS, HELPERS. */
 const GUIDANCE_START = "DELEGATION: ";
 const GUIDANCE_END = "PARALLEL TOOL CALLS:";
+/** What that run must hold and nothing else, so that a paragraph added later cannot drop out unseen. */
+const REPLACED_HEADINGS = ["DELEGATION", "RESEARCH", "BACKGROUND TASKS", "HELPERS"];
+/** An all-capitals "WORDS: " heading. */
+const HEADING = /(?<![\w-])[A-Z][A-Z0-9&'/ -]*[A-Z](?=:\s)/g;
 
 const GUIDANCE =
 	"HANDING OFF WORK: before you start, look at how much the request needs. Give work to a sub-chat with hand_off when there is a lot to read or search for a short answer, or when a piece of work stands on its own. When there are independent parts, call hand_off once for each part, all in the same step, so that they run side by side. Do it yourself when it is quick (one search, one page), when it needs this conversation or the user's answers, or when the result is as long as the material. If work turns out long halfway, hand off the rest. Do not ask the user whether to hand off: do it, and say so in one sentence. The results come back to you in this same reply, so do not promise to return later. Check them before you rely on them. To ask more about something a sub-chat did, or to correct it, call hand_off again with its id: it still has its earlier work. ";
@@ -124,6 +128,12 @@ export function subChatsSnapshot(today: Snapshot): Snapshot {
 	const start = only(listed, GUIDANCE_START);
 	const end = only(listed, GUIDANCE_END);
 	if (end < start) throw new Error(`"${GUIDANCE_END}" comes before "${GUIDANCE_START}"`);
+	const headings = listed.slice(start, end).match(HEADING) ?? [];
+	if (headings.join() !== REPLACED_HEADINGS.join()) {
+		throw new Error(
+			`the replaced text must hold the headings ${REPLACED_HEADINGS.join(", ")}; it holds ${headings.join(", ")}`
+		);
+	}
 	return {
 		variant: "sub-chats",
 		commit: today.commit,
