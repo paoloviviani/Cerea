@@ -6,7 +6,7 @@
  *
  * **Target** (stored, validated by `validateTarget`):
  * `{ deviceId, workspaceId, sessionMode: "new" | "existing", sessionId?,
- *    backend?, modeId?, modelId?, permissionMode, labels }`. `backend` is the agent of each
+ *    backend?, modeId?, modelId?, permissionMode, step?, labels }`. `backend` is the agent of each
  * new session; a fixed session keeps its own. It is always stored: a target saved without one gets
  * the computer's default of that moment, so a later change of default moves no schedule. Only a row
  * from before may have none (`machines.ts` fills it in when the default changes): on a computer
@@ -31,11 +31,14 @@
  * `canMessage` / `canSpawn` of an older schedule are read and ignored, and
  * nothing calls `session.grantCoordination`.
  *
- * **Permissions.** The word is applied to the run's session and the machine's
- * ceiling still caps it (galopin composes the ceiling last, PROTOCOL.md
- * §6). Unattended on Ask, a run stalls on its first approval card, which
- * surfaces in the Needs-you inbox. For an existing session the word is
- * **set on that session** and stays after the run: it is the same session.
+ * **Permissions.** The stored `permissionMode` "allow" means Auto. `step` says
+ * what that word cannot: "allow" is Allow, "session" (an existing session only)
+ * leaves the session on its own step. It is a field of its own so that an older
+ * Cerea or app still reads the row. The word is applied to the run's session and
+ * the machine's ceiling still caps it (galopin composes the ceiling last,
+ * PROTOCOL.md §6). Unattended on Ask, a run stalls on its first approval card,
+ * which surfaces in the Needs-you inbox. On an existing session what the run
+ * changes is put back when it ends (`scheduleStepRestore.ts`).
  *
  * **Billing.** The machine pays with its own credential; Cerea only sends the
  * prompt.
@@ -62,13 +65,23 @@ import { promptIsPersons, promptWriterOf } from "#lib/server/schedules/promptAut
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { noteLine, runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts";
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
-import { agentsListResultSchema, OpError, type Session } from "#lib/types/machineProtocol.ts";
+import {
+	holdSessionStep,
+	restoreDueSteps,
+	type PendingStep,
+} from "#lib/server/code/scheduleStepRestore.ts";
+import {
+	agentsListResultSchema,
+	OpError,
+	type PermissionStep,
+	type Session,
+} from "#lib/types/machineProtocol.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { isListingIncomplete } from "#lib/server/code/sessionRemoval.ts";
 import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
-import { hasCustomAgents } from "#lib/utils/engineModes.ts";
+import { hasCustomAgents, isStepMode } from "#lib/utils/engineModes.ts";
 import { backendOf, engineOf } from "#lib/utils/computerAgents.ts";
 import { engineLabel } from "#lib/utils/engineLabel.ts";
 
@@ -88,6 +101,7 @@ const targetSchema = z
 		modeId: z.string().min(1).max(64).optional(),
 		modelId: z.string().min(1).max(256).optional(),
 		permissionMode: z.enum(["deny", "ask", "allow"]),
+		step: z.enum(["allow", "session"]).optional(),
 		canMessage: z.boolean().optional(),
 		canSpawn: z.boolean().optional(),
 		labels: z
@@ -107,6 +121,7 @@ export type AgentTarget = {
 	modeId?: string;
 	modelId?: string;
 	permissionMode: "deny" | "ask" | "allow";
+	step?: "allow" | "session";
 	labels: { machine: string; workspace: string; session?: string };
 };
 
@@ -114,16 +129,28 @@ export function parseTarget(target: unknown): AgentTarget | null {
 	const parsed = targetSchema.safeParse(target);
 	if (!parsed.success) return null;
 	const t = parsed.data;
+	let step = t.step === "session" && t.sessionMode !== "existing" ? undefined : t.step;
+	// On the session's own step it keeps its own mode too; a user's own agent mode stays.
+	const modeId = step === "session" && t.modeId && isStepMode(t.modeId) ? undefined : t.modeId;
+	// Plan only reads: one choice, though old rows and older apps may store another step.
+	const plan = modeId === "plan";
+	if (plan && step === "allow") step = undefined;
 	return {
 		deviceId: t.deviceId,
 		workspaceId: t.workspaceId,
 		sessionMode: t.sessionMode,
 		...(t.sessionId ? { sessionId: t.sessionId } : {}),
 		...(t.backend && t.sessionMode === "new" ? { backend: t.backend } : {}),
-		...(t.modeId ? { modeId: t.modeId } : {}),
+		...(modeId ? { modeId } : {}),
 		...(t.modelId ? { modelId: t.modelId } : {}),
-		// Plan only reads: one choice, though old rows and older apps may store another step.
-		permissionMode: t.modeId === "plan" ? "deny" : t.permissionMode,
+		permissionMode: plan
+			? "deny"
+			: step === "allow"
+				? "allow"
+				: step === "session"
+					? "ask"
+					: t.permissionMode,
+		...(step ? { step } : {}),
 		labels: {
 			machine: t.labels?.machine ?? "",
 			workspace: t.labels?.workspace ?? "",
@@ -196,9 +223,18 @@ function failedFrom(err: unknown, what: string): ExecutorOutcome {
 	};
 }
 
+const STEP_WORDS = {
+	deny: "Plan",
+	ask: "Ask",
+	auto: "Auto",
+	allow: "Allow",
+	session: "the session's own",
+} as const;
+
 registerExecutor({
 	kind: "agent",
 	available: () => codeAgentsEnabled(),
+	sweep: (now) => restoreDueSteps(now),
 
 	async validateTarget(input, { userId, current }) {
 		const target = parseTarget(input);
@@ -208,6 +244,12 @@ registerExecutor({
 				error:
 					"Choose a machine and workspace, a session (or a new one each run) and a permission mode.",
 			};
+		}
+		if (
+			(input as { step?: unknown } | null)?.step === "session" &&
+			target.sessionMode !== "existing"
+		) {
+			return { ok: false, error: "Only a chosen session has a permission setting of its own." };
 		}
 		// An offline machine can be chosen: it cannot be asked, so its names are
 		// taken as given and a model it cannot confirm now is kept (the run checks
@@ -414,6 +456,31 @@ registerExecutor({
 		// runs on its step: the editor offered no mode and said nothing about reading only.
 		const agent = backendOf(machine, existing?.backend ?? target.backend);
 		const engineDefault = !hasCustomAgents(agent?.id);
+		// A new opencode session with no stored mode starts on Plan; a reused one keeps its own.
+		const asked = target.modeId ?? (existing || engineDefault ? undefined : "plan");
+		// "session": the run neither sets a step nor records one.
+		const step: PermissionStep | "session" =
+			asked === "plan" || unpinned
+				? "deny"
+				: (target.step ?? (target.permissionMode === "allow" ? "auto" : target.permissionMode));
+
+		let pending: PendingStep | null = null;
+		if (target.sessionMode === "existing" && existing) {
+			try {
+				({ session: existing, pending } = await holdSessionStep({
+					link,
+					userId,
+					deviceId: target.deviceId,
+					scheduleId: schedule._id.toString(),
+					session: existing,
+					step: step === "session" ? null : step,
+					modeId: target.modeId,
+				}));
+			} catch (err) {
+				return failedFrom(err, "reading the session's permission setting");
+			}
+		}
+
 		let session: Session;
 		try {
 			session = await createOrReuseSession(link, {
@@ -427,6 +494,7 @@ registerExecutor({
 				...(target.sessionMode === "existing" && existing ? { existing } : {}),
 			});
 		} catch (err) {
+			await pending?.failed();
 			return failedFrom(err, "creating the session");
 		}
 
@@ -438,31 +506,38 @@ registerExecutor({
 		try {
 			session = await ensureModel(link, session, target.modelId);
 		} catch (err) {
+			await pending?.failed();
 			return { ...failedFrom(err, `setting the model ${target.modelId}`), result };
 		}
-		// A new opencode session with no stored mode starts on Plan; a reused one keeps its own.
-		const asked = target.modeId ?? (existing || engineDefault ? undefined : "plan");
-		const permissionMode = asked === "plan" || unpinned ? "deny" : target.permissionMode;
 		try {
-			// A schedule's "allow" keeps meaning Auto (ADR 0109): an unattended run is still routed to
-			// the owner's reviewer or to them, never silently hands off.
-			await applyPermissionWord(
-				link,
-				session,
-				permissionMode === "allow" ? "auto" : permissionMode,
-				permissionMode === "allow" ? await autoClassesFor(userId, target.deviceId) : undefined
-			);
+			// "allow" with no `step` keeps meaning Auto (ADR 0109): an unattended run is still routed to
+			// the owner's reviewer or to them. Only a target that says Allow hands off.
+			if (step !== "session") {
+				await applyPermissionWord(
+					link,
+					session,
+					step,
+					step === "auto" ? await autoClassesFor(userId, target.deviceId) : undefined
+				);
+			}
 		} catch (err) {
+			await pending?.failed();
 			return { ...failedFrom(err, "setting the permission mode"), result };
 		}
+		await pending?.applied();
 		// Cerea's evidence that the user put this session on this step (`code/relay/policy.ts`). Not
 		// for a step or a prompt someone else wrote into the schedule: the user did not choose that run.
-		if (schedule.permissionWrittenBy === "person" && promptIsPersons(schedule)) {
+		if (
+			step !== "session" &&
+			schedule.permissionWrittenBy === "person" &&
+			promptIsPersons(schedule)
+		) {
+			await pending?.audited();
 			await recordCodeAuditRow(userId, {
 				action: "permission.mode",
 				deviceId: target.deviceId,
 				sessionId: session.id,
-				mode: permissionMode === "allow" ? "auto" : permissionMode,
+				mode: step,
 				scheduleId: schedule._id.toString(),
 				outcome: "sent",
 			});
@@ -498,14 +573,16 @@ registerExecutor({
 				}
 			);
 		} catch (err) {
+			// A computer that went quiet may have taken the prompt: then the run is left to finish.
+			if (!(err instanceof OpError && err.code === "unavailable")) await pending?.failed();
 			const outcome = failedFrom(err, "sending the prompt");
 			return { ...outcome, result };
 		}
-		const word = permissionMode === "ask" ? "Ask" : permissionMode === "allow" ? "Allow" : "Plan";
+		await pending?.sent();
 		return {
 			status: "sent",
 			result,
-			detail: `Sent to "${session.title}" with ${word} permissions.`,
+			detail: `Sent to "${session.title}" with ${STEP_WORDS[step]} permissions.`,
 		};
 	},
 });

@@ -167,6 +167,7 @@ export const PERSON_KEY_PLAN: Record<string, RekeyTarget[] | string> = {
 	agentReviewLog: [target("agentReviewLog", "userId")],
 	agentReviewUserSettings: [target("agentReviewUserSettings", "userId", "keep-target")],
 	scheduleRuns: [target("scheduleRuns", "userId")],
+	scheduleStepRestores: [target("scheduleStepRestores", "userId", "keep-target")],
 	codeExecutionOutputs: [target("codeExecutionOutputs", "userId")],
 	sharedArtifacts: [target("sharedArtifacts", "ownerId")],
 	settings: [target("settings", "userId", "keep-target")],

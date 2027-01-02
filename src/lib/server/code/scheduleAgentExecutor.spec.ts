@@ -1085,7 +1085,7 @@ describe("coordination", () => {
 		expect(run.status).toBe("sent");
 		expect(grants()).toHaveLength(0);
 		expect(run.detail).toBe(
-			'Sent to "' + machine.model.sessions[0].title + '" with Allow permissions.'
+			'Sent to "' + machine.model.sessions[0].title + '" with Auto permissions.'
 		);
 		machine.model.sessions.push(sessionRow("s1", "ws1", "Long-running"));
 		const pinned = await make({ name: "Pinned" }, { sessionMode: "existing", sessionId: "s1" });

@@ -97,6 +97,8 @@ export interface ScheduleExecutor {
 	run(context: ExecutorRunContext): Promise<ExecutorOutcome>;
 	/** A reason the person cannot have a schedule of this kind running yet, in words they read; null when they can. */
 	precondition?(userId: ObjectId): Promise<string | null>;
+	/** Upkeep of the kind's own, called on every tick of the scheduler's loop. */
+	sweep?(now: Date): Promise<void>;
 	/**
 	 * A warning for an enabled schedule that cannot run right now for want of what `precondition` asks
 	 * (chat: the background grant expired); null when fine. Derived on every read, never stored, so it
@@ -119,6 +121,11 @@ export function getExecutor(kind: string): ScheduleExecutor | null {
 /** The kinds the scheduler may fire right now. */
 export function availableKinds(): ScheduleKind[] {
 	return [...executors.values()].filter((e) => !e.available || e.available()).map((e) => e.kind);
+}
+
+/** Every executor's own upkeep. */
+export async function sweepExecutors(now = new Date()): Promise<void> {
+	for (const executor of executors.values()) await executor.sweep?.(now);
 }
 
 /** For tests: forget every registration. */

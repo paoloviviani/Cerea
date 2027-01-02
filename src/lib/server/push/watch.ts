@@ -81,6 +81,8 @@ interface Deps {
 		sessionId: string,
 		outcome: "ended" | "failed"
 	) => Promise<boolean>;
+	/** A root session ended: a step a scheduled run changed on it is put back. Absent in specs. */
+	stepRestore?: (userId: ObjectId, deviceId: string, sessionId: string) => void;
 }
 
 const realDeps: Deps = {
@@ -104,6 +106,10 @@ const realDeps: Deps = {
 	// Loaded when used: the wake reaches the machine link, which reaches this module.
 	sessionEnded: async (u, d, s, o) =>
 		(await import("#lib/server/code/chatWake.ts")).onAgentSessionEnded(u, d, s, o),
+	stepRestore: (u, d, s) =>
+		void import("#lib/server/code/scheduleStepRestore.ts")
+			.then((m) => m.restoreScheduleStep(u, d, s))
+			.catch((err) => logger.warn({ err: String(err) }, "schedule: could not restore a step")),
 };
 
 const MAX_TRACKED = 2000;
@@ -579,6 +585,8 @@ function deliverEnd(
 ): void {
 	const { sessionId } = envelope;
 	const rk = key(deviceId, sessionId);
+	// Before a scheduled run's own notification, which returns early.
+	deps.stepRestore?.(userId, deviceId, envelope.rootSessionId || sessionId);
 	const scheduled = scheduledSessions.get(rk);
 	if (scheduled) {
 		scheduledSessions.delete(key(deviceId, sessionId));

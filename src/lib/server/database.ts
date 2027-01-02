@@ -95,6 +95,7 @@ import type { CodePairingCode } from "#lib/server/code/pairingCodes.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
 import type { MessageSendClaim } from "#lib/types/MessageSendClaim.ts";
 import type { WaitingMessage } from "#lib/types/WaitingMessage.ts";
+import type { ScheduleStepRestore } from "#lib/types/ScheduleStepRestore.ts";
 import type { CloudEnvironment, CloudEnvToken, CloudRemoval } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -421,6 +422,8 @@ export class Database {
 		// one row per occurrence considered — fired or not — which is the record.
 		const schedules = db.collection<Schedule>("schedules");
 		const scheduleRuns = db.collection<ScheduleRun>("scheduleRuns");
+		// What a scheduled run changed on a reused session, to put back (`code/scheduleStepRestore.ts`).
+		const scheduleStepRestores = db.collection<ScheduleStepRestore>("scheduleStepRestores");
 		// One `{ _id: userId, count }` row per user: the atomic count behind the per-user cap.
 		const scheduleCounts = db.collection<ScheduleCount>("scheduleCounts");
 		// Each person's background grant for scheduled chats (`schedules/grants.ts`).
@@ -517,6 +520,7 @@ export class Database {
 			codeApprovals,
 			schedules,
 			scheduleRuns,
+			scheduleStepRestores,
 			scheduleCounts,
 			scheduleGrants,
 			pushSubscriptions,
@@ -603,6 +607,7 @@ export class Database {
 			agentReviewUserSettings,
 			schedules,
 			scheduleRuns,
+			scheduleStepRestores,
 			scheduleGrants,
 			pushSubscriptions,
 			conversationStats,
@@ -1610,6 +1615,12 @@ export class Database {
 		scheduleRuns
 			.createIndex({ userId: 1 })
 			.catch((e) => logger.error(e, "Error creating index for scheduleRuns by userId"));
+		scheduleStepRestores
+			.createIndex({ userId: 1, deviceId: 1, sessionId: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for scheduleStepRestores"));
+		scheduleStepRestores
+			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for scheduleStepRestores"));
 		scheduleGrants
 			.createIndex({ userId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating unique index for scheduleGrants by userId"));

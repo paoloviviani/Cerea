@@ -129,6 +129,8 @@ function extras(collection: string, tag: string): Document {
 				bytes: 0,
 				updatedAt: new Date(),
 			};
+		case "scheduleStepRestores":
+			return { deviceId: "dev", sessionId: `sess-${tag}` };
 		case "agentScopeMissing":
 			return {
 				scope: { kind: "agentSession", deviceId: "dev", sessionId: `sess-${tag}` },

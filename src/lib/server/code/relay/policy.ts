@@ -40,7 +40,7 @@ const MAX_ROWS = 50;
  * session existed are an earlier session's under the same id (goose reuses ids): the computer's
  * creation time bounds them, and so does Cerea's own creation record where it has one.
  */
-async function recordedStep(
+export async function recordedStep(
 	userId: ObjectId,
 	deviceId: string,
 	session: Session
