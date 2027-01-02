@@ -143,8 +143,8 @@ function parseArgs<T>(schema: z.ZodType<T>, args: unknown): T {
  * included; the caller's own is what the caller has.
  */
 function rankFor(frame: CallFrame, target: AgentTarget): number {
-	if (target.step === "session" && target.sessionId !== frame.rootSessionId) return RANK.allow;
-	return RANK[target.permissionMode];
+	if (target.step !== "session") return RANK[target.permissionMode];
+	return target.sessionId === frame.rootSessionId ? RANK.deny : RANK.allow;
 }
 
 /** Refuse anything wider than what the calling session has itself. */

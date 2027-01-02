@@ -343,6 +343,27 @@ describe("a new session each run", () => {
 		expect(await rows()).toEqual([]);
 	});
 
+	it("sets Allow, with no map, only where the target says so", async () => {
+		const row = await make({}, { step: "allow" });
+		expect(row.target).toMatchObject({ permissionMode: "allow", step: "allow" });
+		await runNow(person.user._id, row._id.toString());
+		expect(machine.model.sessions[0].permissionMode).toBe("allow");
+		expect(machine.model.sessions[0].autoClasses).toBeUndefined();
+	});
+
+	it("never loosens on a save without step, and refuses the session's own for new sessions", async () => {
+		const row = await make({}, { step: "allow" });
+		const saved = await updateSchedule(person.user._id, row._id.toString(), { target: target() });
+		expect(saved.target).not.toHaveProperty("step");
+		await expect(make({}, { step: "session" })).rejects.toMatchObject({
+			message: "Only a chosen session has a permission setting of its own.",
+		});
+		// Plan is one choice, whatever was stored beside it.
+		const plan = await make({ name: "Plan" }, { modeId: "plan", step: "allow" });
+		expect(plan.target).toMatchObject({ permissionMode: "deny" });
+		expect(plan.target).not.toHaveProperty("step");
+	});
+
 	it("applies Deny and Ask as chosen, and leaves a new session's Ask alone", async () => {
 		const deny = await make({}, { permissionMode: "deny" });
 		await runNow(person.user._id, deny._id.toString());

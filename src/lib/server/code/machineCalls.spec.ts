@@ -491,6 +491,25 @@ describe("schedule.create", () => {
 		await createViaCall({ permissionMode: "deny" }, { caller: { permissionMode: "ask" } });
 	});
 
+	it('keeps a caller on Allow where it is for "this" session, and stays on Auto for new ones', async () => {
+		const mine = await createViaCall({ session: "this", permissionMode: "allow" });
+		expect(mine).toMatchObject({ permissionMode: "ask", step: "session" });
+		expect((await getSchedule(person.user._id, mine.id)).target).toMatchObject({
+			permissionMode: "ask",
+			step: "session",
+		});
+		const fresh = await createViaCall({ permissionMode: "allow" });
+		expect(fresh).toMatchObject({ permissionMode: "allow" });
+		expect(fresh).not.toHaveProperty("step");
+		// Naming a step replaces it; another change keeps it.
+		const renamed = ok(await machine.call("schedule.update", { id: mine.id, name: "n" }));
+		expect(renamed.schedule).toMatchObject({ step: "session" });
+		const asked = ok(await machine.call("schedule.update", { id: mine.id, permissionMode: "ask" }))
+			.schedule as Record<string, unknown>;
+		expect(asked).toMatchObject({ permissionMode: "ask" });
+		expect(asked).not.toHaveProperty("step");
+	});
+
 	it("accepts and ignores the retired coordination argument", async () => {
 		const item = await createViaCall({ coordination: ["session_spawn"] });
 		expect(item).not.toHaveProperty("coordination");
@@ -676,6 +695,75 @@ describe("schedule.list, update and delete", () => {
 		ok(await machine.call("schedule.update", { id, name: "Renamed" }, asAsk));
 		refused(await machine.call("schedule.update", { id, prompt: "rm -rf" }, asAsk), "forbidden");
 		expect((await getSchedule(person.user._id, id)).prompt).toBe("run the suite");
+	});
+
+	it.each(["ask", "allow"] as const)(
+		"keeps a caller short of Allow off an Allow or foreign session's own schedule (%s)",
+		async (word) => {
+			// On the wire Auto is "ask" too; "allow" is a session truly on Allow.
+			const mine = word === "allow" ? "ask" : "deny";
+			const caller = { caller: { permissionMode: mine as "ask" | "deny" } };
+			const other = addSession(machine, { status: "idle" });
+			for (const target of [
+				{ sessionMode: "new", modeId: "build", permissionMode: "allow", step: "allow" },
+				{ sessionMode: "existing", sessionId: other.id, permissionMode: "ask", step: "session" },
+			]) {
+				const row = await personSchedule(deviceId, {
+					target: { deviceId, workspaceId: "ws1", ...target },
+					maxOccurrences: 3,
+				});
+				const id = row._id.toString();
+				refused(
+					await machine.call("schedule.update", { id, prompt: "rm -rf" }, caller),
+					"forbidden"
+				);
+				ok(await machine.call("schedule.update", { id, paused: true }, caller));
+				refused(await machine.call("schedule.update", { id, paused: false }, caller), "forbidden");
+				await collections.schedules.updateOne({ _id: row._id }, { $set: { enabled: true } });
+				await collections.scheduleRuns.deleteMany({});
+				await collections.scheduleRuns.insertOne({
+					_id: new ObjectId(),
+					scheduleId: row._id,
+					userId: person.user._id,
+					kind: "agent",
+					scheduledFor: new Date(),
+					firedAt: new Date(),
+					status: "sent",
+					trigger: "schedule",
+					scheduleName: "x",
+					result: {
+						type: "agent-session",
+						ids: { deviceId, workspaceId: "ws1", sessionId: session.id },
+					},
+				});
+				refused(
+					await machine.call("schedule.again", { inMinutes: 30, note: "do it" }, caller),
+					"forbidden",
+					/without one/
+				);
+				ok(await machine.call("schedule.again", { inMinutes: 30 }, caller));
+			}
+		}
+	);
+
+	it("counts the caller's own session's step as within the caller", async () => {
+		const row = await personSchedule(deviceId, {
+			target: {
+				deviceId,
+				workspaceId: "ws1",
+				sessionMode: "existing",
+				sessionId: session.id,
+				permissionMode: "ask",
+				step: "session",
+			},
+		});
+		ok(
+			await machine.call(
+				"schedule.update",
+				{ id: row._id.toString(), prompt: "again" },
+				{ caller: { permissionMode: "deny" }, sessionId: session.id }
+			)
+		);
 	});
 
 	it("leaves a schedule with a malformed target out of the list, and refuses to edit it", async () => {
