@@ -89,6 +89,10 @@ export function simulateTool(
 			return "This conversation has no background tasks.";
 		case "helpers":
 			return "This conversation has no sub-agents or tasks.";
+		case "sub_chats":
+			return Array.isArray(args.ids) && args.ids.length > 0
+				? "Error: no sub-chat with that id in this conversation."
+				: "This conversation has no sub-chats.";
 		case "task_read":
 		case "task_send":
 		case "task_cancel":

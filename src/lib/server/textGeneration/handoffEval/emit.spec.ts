@@ -1,6 +1,7 @@
 /**
  * The hand-off eval's prompt snapshot. With `HANDOFF_PROMPT_OUT=<file>` this writes what an ordinary
- * chat sends today, as a variant's snapshot; without it, it only checks. The live prompt may change
+ * chat sends today, as the `today` snapshot; without it, it only checks. Other variants are derived
+ * from that file, not captured from the live chat (`subChatsVariant.spec.ts`). The live prompt may change
  * or drop these tools later: the snapshot is the baseline, so nothing here fails when it does.
  */
 import { execFileSync } from "node:child_process";
@@ -35,8 +36,12 @@ const SNAPSHOT_DATE = new Date("2026-12-11T10:00:00Z");
 describe("hand-off eval prompt", () => {
 	it("is the ordinary chat's, with the variant's hand-off tools", async (ctx) => {
 		const name = process.env.HANDOFF_VARIANT || "today";
-		const variant = VARIANTS[name];
-		expect(variant, `unknown variant ${name}`).toBeDefined();
+		// Writing another variant here would put today's prompt and tools under its name.
+		expect(
+			name,
+			`this spec writes only "today": "${name}" is derived from it (subChatsVariant.spec.ts)`
+		).toBe("today");
+		const variant = VARIANTS.today;
 		const out = process.env.HANDOFF_PROMPT_OUT;
 
 		vi.useFakeTimers({ toFake: ["Date"] });
