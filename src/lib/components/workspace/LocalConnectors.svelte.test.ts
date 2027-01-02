@@ -16,13 +16,19 @@ import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
+/**
+ * One date for every computer: the page sorts by it, newest first, so two that were
+ * made a millisecond apart would change places.
+ */
+const ADDED_AT = new Date().toISOString();
+
 function machine(overrides: Partial<LocalMachineView> & { id: string }): LocalMachineView {
 	return {
 		name: "laptop",
 		status: "paired",
 		mode: "connectors",
 		online: true,
-		createdAt: new Date().toISOString(),
+		createdAt: ADDED_AT,
 		servers: [],
 		...overrides,
 	};

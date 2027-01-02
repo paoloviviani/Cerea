@@ -198,7 +198,7 @@ describe("Administration, in the pseudo-locale", () => {
 		stub({
 			"/admin/storage": {
 				retentionDays: 30,
-				defaultDays: 30,
+				defaultDays: 90,
 				maxDays: 3650,
 				configurable: false,
 				files: 3,

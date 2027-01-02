@@ -108,7 +108,7 @@
 		days.reset();
 		if (!on) {
 			ending = true;
-			days.value = data?.defaultDays ?? 30;
+			days.value = data?.defaultDays ?? 90;
 		} else if (ending) ending = false;
 		else void keep(0);
 	}

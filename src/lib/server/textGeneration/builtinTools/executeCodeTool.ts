@@ -58,7 +58,7 @@ import type { ParkedCall } from "#lib/types/ParkedCall.ts";
  * page load) — but a run's own output files ARE its deliverables, so
  * `CodeExecutionCard` additionally uploads their bytes to the per-user output
  * store (`#lib/server/execution/deliverables.ts`, GridFS behind
- * `authCondition`, 30-day TTL) once the run settles, and the resolved update
+ * `authCondition`, kept for the retention period) once the run settles, and the resolved update
  * carries the persisted references so a download card survives a reload and
  * works from another device (ADR 0073's amendment). Nothing else that runs
  * through the same RunOutput/FileCard components (a fence, an artifact cell)

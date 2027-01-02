@@ -22,7 +22,7 @@ import { MAX_CODE_RUN_FILES_PER_CONVERSATION } from "#lib/server/execution/runFi
  * code belongs to — a chat code block (auto-run or Run) or an artifact cell.
  *
  * The files themselves were already uploaded through `../output` (the same
- * store, caps and 30-day TTL an `execute_code` run uses); this only records
+ * store, caps and retention period an `execute_code` run uses); this only records
  * which message they belong to, in `codeRunFiles`. The conversation loader
  * serves that as a `CodeExecution/Outputs` update on the message, so the file
  * artifacts, the sidebar and a replayed block all find the files after a

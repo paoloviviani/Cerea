@@ -24,7 +24,7 @@ const KEEPALIVE_SAFE_BYTES = 60_000;
 
 /**
  * Upload a settled run's output files to the conversation's deliverable store
- * (per-user, 30-day TTL, content-addressed — `#lib/server/execution/deliverables.ts`).
+ * (per-user, kept for the retention period, content-addressed — `#lib/server/execution/deliverables.ts`).
  *
  * One upload for every path that runs code — the `execute_code` card, a chat
  * code block, an artifact cell — so a produced file is kept the same way
