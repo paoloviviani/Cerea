@@ -27,6 +27,7 @@ import { usageLimits } from "#lib/server/usageLimits.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import { removeAbandonedFirstChats } from "#lib/server/abandonedFirstChats.ts";
 import { ringChats } from "#lib/server/bus/channels.ts";
+import { countListedChats } from "#lib/server/subChats/listed.ts";
 
 export interface NewConversation {
 	/** A catalogue id or one of this user's own custom models. */
@@ -34,6 +35,46 @@ export interface NewConversation {
 	projectId?: string;
 	knowledgeBaseIds?: unknown[];
 	toolApprovalOverride?: "always-allow" | "manual";
+}
+
+/** The model a user may start a chat on, resolved to what runs it. */
+export async function selectNewChatModel(locals: App.Locals, id: string) {
+	// A custom model starts the conversation on itself (`conversation.model`
+	// keeps the custom id) while the checks below and the preprompt default look at
+	// its base.
+	const owner = await conversationOwnerFilter({
+		userId: locals.user?._id,
+		sessionId: locals.sessionId,
+	});
+	if (
+		!(await isSelectableModel(id, owner, (i) =>
+			isSelectableCatalogueId(locals, i, (j) => validateModel(models).safeParse(j).success)
+		))
+	) {
+		error(400, "Invalid request");
+	}
+	const model = (await resolveConversationModel(id, owner, await modelsFor(locals, id)))?.model;
+
+	if (!model) {
+		error(400, "Invalid model");
+	}
+	if (isUnlistedForUsers(model, defaultModel?.id)) {
+		error(400, "This model is not available for new chats.");
+	}
+	return model;
+}
+
+/** The root message every chat starts with. */
+export function systemMessage(content: string): Message {
+	return {
+		id: v4(),
+		from: "system",
+		content,
+		createdAt: new Date(),
+		updatedAt: new Date(),
+		children: [],
+		ancestors: [],
+	};
 }
 
 export async function createConversation(
@@ -45,58 +86,21 @@ export async function createConversation(
 	const { userAgent } = options;
 	const title = "";
 
-	const convCount = await collections.conversations.countDocuments(ownerCondition(locals));
+	// Sub-chats do not count towards the limit.
+	const convCount = await countListedChats(ownerCondition(locals));
 
 	if (usageLimits?.conversations && convCount > usageLimits?.conversations) {
 		error(429, "You have reached the maximum number of chats. Delete some to continue.");
 	}
 
-	// A custom model starts the conversation on itself (`conversation.model`
-	// keeps the custom id) while the checks below and the preprompt default look at
-	// its base.
-	const owner = await conversationOwnerFilter({
-		userId: locals.user?._id,
-		sessionId: locals.sessionId,
-	});
-	if (
-		!(await isSelectableModel(values.model, owner, (id) =>
-			isSelectableCatalogueId(locals, id, (i) => validateModel(models).safeParse(i).success)
-		))
-	) {
-		error(400, "Invalid request");
-	}
-	const model = (
-		await resolveConversationModel(values.model, owner, await modelsFor(locals, values.model))
-	)?.model;
-
-	if (!model) {
-		error(400, "Invalid model");
-	}
-
-	const messages: Message[] = [
-		{
-			id: v4(),
-			from: "system",
-			content: "",
-			createdAt: new Date(),
-			updatedAt: new Date(),
-			children: [],
-			ancestors: [],
-		},
-	];
-
-	const rootMessageId: Message["id"] = messages[0].id;
-
-	if (model && isUnlistedForUsers(model, defaultModel?.id)) {
-		error(400, "This model is not available for new chats.");
-	}
+	const model = await selectNewChatModel(locals, values.model);
 
 	// The model's own preprompt, never the body's.
-	values.preprompt = model?.preprompt ?? "";
+	values.preprompt = model.preprompt ?? "";
 
-	if (messages && messages.length > 0 && messages[0].from === "system") {
-		messages[0].content = values.preprompt;
-	}
+	const messages: Message[] = [systemMessage(values.preprompt)];
+
+	const rootMessageId: Message["id"] = messages[0].id;
 
 	// The project, if one was named and this person may use it. Checked here
 	// rather than trusted from the body: the id arrives from the browser, and a

@@ -183,6 +183,27 @@ describe("deleting a chat", () => {
 		]);
 	});
 
+	it("treats the sessions of its sub-chats as its own", async () => {
+		const { m, sessionId, id } = await owning();
+		m.model.sessions.push(fakeSession("subs"));
+		const deviceId = (await db().agentSessionChats.findOne({ sessionId }))?.deviceId as string;
+		const sub = await chat({ parentConversationId: id });
+		await prompted(deviceId, "subs", sub);
+
+		// Offered with the parent, in whose name the dialog asks.
+		const started = await call(startedRoute.GET, owner, { query: `conversationIds=${id}` });
+		expect(
+			started.body.items
+				.map((i: { agentId: string; conversationId: string }) => [i.agentId, i.conversationId])
+				.sort()
+		).toEqual(["child", sessionId, "subs"].sort().map((agent) => [agent, String(id)]));
+
+		expect((await deleteChat(id, "delete")).status).toBe(204);
+		expect(await chatExists(sub)).toBe(false);
+		expect(deletes(m).sort()).toEqual(["child", "subs", sessionId].sort());
+		expect(ids(m)).toEqual(["mine"]);
+	});
+
 	it.each([[undefined], ["keep" as const]])(
 		"keeps the sessions as their own with agents=%s",
 		async (agents) => {

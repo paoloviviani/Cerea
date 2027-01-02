@@ -1,8 +1,7 @@
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
-import { deletingChats } from "#lib/server/code/sessionRemovals.ts";
-import { ringChats } from "#lib/server/bus/channels.ts";
+import { deleteConversation } from "#lib/server/conversation/manage.ts";
 import { validModelIdSchema } from "#lib/server/models.ts";
 import { isSelectableCatalogueId } from "#lib/server/visibleModels.ts";
 import { conversationOwnerFilter, isSelectableModel } from "#lib/server/customModels.ts";
@@ -22,7 +21,6 @@ import {
 	attachmentsTotalFit,
 	MAX_MESSAGE_ATTACHMENTS_BYTES,
 } from "#lib/constants/mime.ts";
-import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
 import { isMessageId } from "#lib/utils/tree/isMessageId.ts";
 import { parseAttachedKnowledgeBaseIds } from "#lib/server/projects.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -273,23 +271,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 }
 
 export async function DELETE({ locals, params }) {
-	const convId = new ObjectId(params.id);
-
-	const conv = await collections.conversations.findOne({
-		_id: convId,
-		...ownerCondition(locals),
-	});
-
-	if (!conv) {
+	if (!(await deleteConversation(locals, new ObjectId(params.id)))) {
 		error(404, "Conversation not found");
 	}
-
-	await deletingChats(locals, [conv._id], {}, () =>
-		collections.conversations.deleteOne({ _id: conv._id })
-	);
-	await deleteConversationStorage(conv._id);
-	ringChats(locals);
-
 	return new Response();
 }
 
