@@ -507,7 +507,7 @@ export async function holdSessionStep(input: {
 		await collections.scheduleStepRestores.replaceOne({ _id }, written, { upsert: true });
 		// A choice that landed before the row existed left no `rev` behind.
 		const again = await read();
-		const stepMoved = JSON.stringify(permissionOf(again)) !== JSON.stringify(had);
+		const stepMoved = stepIn(permissionOf(again)) !== stepIn(had);
 		const modeMoved = again.modeId !== session.modeId;
 		if (stepMoved || modeMoved) {
 			const next = { ...written };
