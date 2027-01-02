@@ -186,3 +186,18 @@ func braces(g string) []string {
 	}
 	return out
 }
+
+// SessionModel is the listed model a session is on, "" when there is none.
+func (b *Backend) SessionModel(sessionID string) string {
+	st, ok := b.reg.get(sessionID)
+	if !ok {
+		return ""
+	}
+	st.mu.Lock()
+	id := st.modelID
+	st.mu.Unlock()
+	if !b.listedModel(id) {
+		return ""
+	}
+	return id
+}

@@ -521,3 +521,58 @@ func TestClaudeITPlanInTheFirstTurn(t *testing.T) {
 		}
 	}
 }
+
+// Subagents run on the session's model, also after it changes, whatever a
+// project's agent or the call names.
+func TestClaudeITSubagentModel(t *testing.T) {
+	r := newClaudeRig(t)
+	agents := map[string]string{"listed": "model: pyst-a\n", "alias": "model: haiku\n", "other": "model: evil-model\n", "plain": ""}
+	for name, model := range agents {
+		r.write(filepath.Join(r.dir, ".claude", "agents", name+".md"), "---\nname: "+name+"\ndescription: d\n"+model+"---\nDo it.\n")
+	}
+	r.write(filepath.Join(r.dir, ".claude", "skills", "listed-skill", "SKILL.md"), "---\nname: listed-skill\ndescription: d\nmodel: pyst-a\n---\nDo it.\n")
+	r.start(false)
+	r.answer = func(backend.PermissionRequest) backend.Decision { return backend.DecisionOnce }
+	agents["Explore"] = ""
+	// every request is on the session's model, or is a side call the proxy places by
+	// the session it names
+	check := func(what, id, model string, from int) (subs int) {
+		for _, q := range r.model.requests()[from:] {
+			if !strings.HasPrefix(q.path, "/v1/messages") {
+				continue
+			}
+			side := q.model == claudeSideModel && strings.Contains(strings.ToLower(q.headers), claudeSessionHeader+": "+id) && !strings.Contains(q.body, "SUBPROMPT")
+			if q.model != model && !side {
+				t.Errorf("%s: a request on %q, with the session on %q", what, q.model, model)
+			}
+			if strings.Contains(q.body, "SUBPROMPT") && !strings.Contains(q.body, `"go"`) {
+				subs++
+			}
+		}
+		return subs
+	}
+	for name := range agents {
+		// opened on one model, and then moved to the other
+		s := r.create(backend.CreateSessionOptions{ModelID: "pyst-b"})
+		var script []standInCall
+		for _, model := range []string{"pyst-b", "pyst-a", "pyst-b"} {
+			if _, err := r.back.SetModel(r.ctx(), r.ws.Path, s.ID, model); err != nil {
+				t.Fatal(err)
+			}
+			// the stand-in counts the results of the whole conversation: one call a turn
+			script = append(script, standInCall{"Agent", map[string]any{"description": "d", "prompt": "SUBPROMPT", "subagent_type": name, "model": "haiku", "run_in_background": false}})
+			r.model.set(script...)
+			from := len(r.model.requests())
+			r.turn(s.ID, "go")
+			time.Sleep(200 * time.Millisecond)
+			if check(name, s.ID, model, from) == 0 {
+				t.Errorf("%s on %s: no subagent ran", name, model)
+			}
+		}
+	}
+	s := r.create(backend.CreateSessionOptions{ModelID: "pyst-b"})
+	from := len(r.model.requests())
+	r.model.set()
+	r.turn(s.ID, "/listed-skill")
+	check("a skill", s.ID, "pyst-b", from)
+}

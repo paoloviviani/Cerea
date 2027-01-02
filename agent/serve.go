@@ -73,6 +73,9 @@ type shim struct {
 	// usageSink, if set, receives each chat-completion's token usage (see
 	// setUsageSink in shimusage.go). Guarded by s.mu.
 	usageSink func(sessionID string, u usageSample)
+	// sessionModel, if set, says the model a session is on (see setSessionModel).
+	// Guarded by s.mu.
+	sessionModel func(sessionID string) string
 	// rotated gets a signal each time the access token changes (see Rotated).
 	// One pending signal is enough; guarded by s.mu only for the send.
 	rotated chan struct{}
@@ -91,7 +94,7 @@ const tagHeader = "x-pystino-tag"
 
 // setSessionTag installs the resolver `run` builds once the backend exists:
 // given the session id an engine put on its request (opencode sends
-// x-session-id, Vibe x-affinity; an engine that sends none passes ""), it returns the id of the
+// x-session-id, Vibe x-affinity, Claude Code its own; an engine that sends none passes ""), it returns the id of the
 // top-level session to tag the request with, or "" for none. Until it is set,
 // requests are forwarded untagged.
 func (s *shim) setSessionTag(fn func(engineSessionID string) string) {
@@ -114,6 +117,9 @@ func (s *shim) tagFor(h http.Header) string {
 		// Mistral Vibe names its session in x-affinity, a cache-routing hint it sends
 		// on every model call; it is the session's id (a forked one carries its root's).
 		id = strings.TrimSpace(h.Get("x-affinity"))
+	}
+	if id == "" {
+		id = strings.TrimSpace(h.Get(claudeSessionHeader))
 	}
 	return fn(id)
 }
@@ -623,15 +629,18 @@ func (s *shim) handler(w http.ResponseWriter, r *http.Request) {
 	// (bounded) so a streamed call can ask the gateway for its usage.
 	sink := s.usageSinkFn()
 	var ur *usageRequest
-	var reqBody io.Reader = r.Body
+	reqBody, size, ok := s.withSessionModel(w, r)
+	if !ok {
+		return
+	}
 	if sink != nil && r.Method == http.MethodPost && isChatCompletions(r.URL.Path) {
-		raw, rerr := io.ReadAll(io.LimitReader(r.Body, maxUsageRequestBody+1))
+		raw, rerr := io.ReadAll(io.LimitReader(reqBody, maxUsageRequestBody+1))
 		if rerr != nil {
 			http.Error(w, "reading the request: "+rerr.Error(), http.StatusBadRequest)
 			return
 		}
 		if len(raw) > maxUsageRequestBody {
-			reqBody = io.MultiReader(bytes.NewReader(raw), r.Body)
+			reqBody, size = io.MultiReader(bytes.NewReader(raw), reqBody), -1
 		} else {
 			p := prepareUsageRequest(raw)
 			ur = &p
@@ -645,6 +654,8 @@ func (s *shim) handler(w http.ResponseWriter, r *http.Request) {
 	}
 	if ur != nil {
 		outbound.ContentLength = int64(len(ur.body))
+	} else if size >= 0 {
+		outbound.ContentLength = size
 	}
 	for name, values := range r.Header {
 		canonical := http.CanonicalHeaderKey(name)

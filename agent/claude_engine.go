@@ -225,7 +225,7 @@ func (s *agentStarter) writeClaudeModels(ctx context.Context, asked bool) error 
 func claudeHeldEnv(creds *credentials, home string, ids []string) [][2]string {
 	shim := fmt.Sprintf("127.0.0.1:%d", creds.ShimPort)
 	var out [][2]string
-	for _, kv := range claudeLaunchSettings(shim, creds.ShimSecret, ids[0], ids[0]) {
+	for _, kv := range claudeLaunchSettings(shim, creds.ShimSecret, ids[0], claudeSideModel) {
 		if kv[0] != "NO_PROXY" && kv[0] != "no_proxy" {
 			out = append(out, kv)
 		}
@@ -233,8 +233,10 @@ func claudeHeldEnv(creds *credentials, home string, ids []string) [][2]string {
 	return append(out, [][2]string{
 		{"ANTHROPIC_DEFAULT_FABLE_MODEL", ids[0]},
 		{"ANTHROPIC_DEFAULT_MODEL", ids[0]},
-		{"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", ids[0]},
-		// over what a project's agent names for itself
+		// subagents run on the session's model as it is then, over what a project's
+		// agent or the call names
+		{"CLAUDE_CODE_SUBAGENT_MODEL", "inherit"},
+		{"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "inherit"},
 		{"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1"},
 		{"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1"},
 		// a project's would be merged over the request, model included

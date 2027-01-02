@@ -449,9 +449,10 @@ are shared with your terminal.
 - Where a project's setup is off, or one of those settings files cannot be read,
   none of the project's settings, agents, skills or `CLAUDE.md` load. This counts a settings file
   in a folder further up too; only galopin's log says so.
-- A project cannot choose the model or the address requests go to. Subagents and
-  Claude Code's background calls run on the first of your gateway's models,
-  whatever model the session is on.
+- A project cannot choose the model or the address requests go to. Subagents, and
+  Claude Code's own side calls (a session's title, the summary of a fetched page),
+  run on the model the session is on, also after you change it. A subagent at work
+  when you change it can finish on the one before.
 - If the gateway refuses or cannot be reached, the turn fails. Your own sign-in
   is never used instead.
 - Claude Code does not delete old sessions, keeps no memory of a project

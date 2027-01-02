@@ -419,7 +419,7 @@ func (r *claudeRig) onlyTheStandIn() {
 		if q.auth != "Bearer standin" {
 			r.t.Errorf("authorization %q", q.auth)
 		}
-		if q.model != "pyst-a" && q.model != "pyst-b" {
+		if q.model != "pyst-a" && q.model != "pyst-b" && q.model != claudeSideModel {
 			r.t.Errorf("a request on model %q", q.model)
 		}
 	}
@@ -780,7 +780,7 @@ func TestClaudeITModelsAsksAndResume(t *testing.T) {
 		t.Error("compacting asked the gateway nothing")
 	}
 	for _, q := range r.model.requests()[before0:] {
-		if !strings.HasPrefix(q.model, "pyst-") {
+		if !strings.HasPrefix(q.model, "pyst-") && q.model != claudeSideModel {
 			t.Errorf("compacting ran on %q", q.model)
 		}
 	}
@@ -814,7 +814,7 @@ func TestClaudeITModelsAsksAndResume(t *testing.T) {
 		t.Error("the resumed session lost its history")
 	}
 	for _, q := range r.model.requests()[before:] {
-		if !strings.HasPrefix(q.model, "pyst-") {
+		if !strings.HasPrefix(q.model, "pyst-") && q.model != claudeSideModel {
 			t.Errorf("after a resume, model %q", q.model)
 		}
 	}

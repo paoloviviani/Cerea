@@ -486,6 +486,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		}
 	}
 	mc.wireUsage(back)
+	sh.setSessionModel(mc.sessionModelOf)
 	mc.gateway = sh
 	mc.upgradeSelf = selfUpgrade(credsPath)
 	mc.credsPath = credsPath
