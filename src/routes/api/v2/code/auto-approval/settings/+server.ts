@@ -8,12 +8,17 @@ import { requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { changeReviewSettings, reviewSettingsView } from "#lib/server/code/panel/autoApproval.ts";
 import { PERMISSION_STEPS } from "#lib/types/machineProtocol.ts";
 import type { PermissionStep } from "#lib/types/machineProtocol.ts";
+import { INSTRUCTIONS_MAX } from "#lib/types/AgentReview.ts";
 
-/** What an older page or client also sends (a threshold, a policy text, choices per kind) is not
- * read, whatever it holds. */
+/** What an older page or client also sends (choices per kind) is not read, whatever it holds. */
 const body = z.object({
 	enabled: z.boolean().optional(),
 	decisionModelId: z.string().trim().max(200).nullable().optional(),
+	threshold: z.number().optional(),
+	instructions: z
+		.string()
+		.max(INSTRUCTIONS_MAX + 200)
+		.optional(),
 	sessionStartStep: z.enum(PERMISSION_STEPS as [string, ...string[]]).nullish(),
 	/** A model id from the user's catalogue; null is the computer's default; absent keeps the stored one. */
 	sessionStartModel: z.string().trim().min(1).max(200).nullish(),

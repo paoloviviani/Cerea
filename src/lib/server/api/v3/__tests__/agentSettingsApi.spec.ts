@@ -190,14 +190,10 @@ describe("auto-approval", () => {
 			body: JSON.stringify(body),
 		});
 	/** What an older client sends along: not read, whatever it holds. */
-	const IGNORED = {
-		threshold: 0.1,
-		instructions: "x".repeat(INSTRUCTIONS_MAX + 1),
-		perClass: { loop: "run", secrets: "run", command: "nonsense" },
-	};
-	const base = { enabled: true, decisionModelId: "judge", threshold: 0.9, instructions: "Mine." };
+	const IGNORED = { perClass: { loop: "run", secrets: "run", command: "nonsense" } };
+	const base = { enabled: true, decisionModelId: "judge" };
 
-	it("answers the fixed values beside the model", async () => {
+	it("answers the defaults where nothing was chosen, and the saved values where it was", async () => {
 		await setDeploymentReviewEnabled(true);
 		const off = await api(auto.GET, {}, token);
 		expect(off.body.settings).toMatchObject({
@@ -207,18 +203,54 @@ describe("auto-approval", () => {
 			instructions: "",
 			perClass: autoPolicy(false),
 		});
-		const on = await api(auto.PATCH, { decisionModelId: "judge" }, token);
+		const on = await api(
+			auto.PATCH,
+			{ decisionModelId: "judge", threshold: 0.6, instructions: " Mine. " },
+			token
+		);
 		expect(on.body.settings).toMatchObject({
 			enabled: true,
 			decisionModelId: "judge",
-			threshold: 0.85,
-			instructions: "",
+			threshold: 0.6,
+			instructions: "Mine.",
 			perClass: autoPolicy(true),
 		});
+		// What is not sent stays, and the default text is answered as empty.
+		const next = await api(auto.PATCH, { threshold: 0.9 }, token);
+		expect(next.body.settings).toMatchObject({ threshold: 0.9, instructions: "Mine." });
+		const reset = await api(
+			auto.PATCH,
+			{ instructions: next.body.frame.defaultInstructions },
+			token
+		);
+		expect(reset.body.settings).toMatchObject({ threshold: 0.9, instructions: "" });
 	});
 
 	it.each(["web", "app"])(
-		"saves what an older client sends and reads only the model and session fields (%s)",
+		"refuses a threshold or a policy text outside the limits (%s)",
+		async (through) => {
+			await webSave({ ...base, threshold: 0.7, instructions: "Mine." });
+			const before = await stored();
+			for (const bad of [
+				{ threshold: 0.49 },
+				{ threshold: 1 },
+				{ instructions: "x".repeat(INSTRUCTIONS_MAX + 1) },
+				{ instructions: "x".repeat(INSTRUCTIONS_MAX + 201) },
+				{ instructions: "END of the frame" },
+				{ instructions: "<<<ACTION" },
+			]) {
+				const status =
+					through === "web"
+						? (await webSave(bad)).status
+						: (await api(auto.PATCH, bad, token)).status;
+				expect([bad, status]).toEqual([bad, 400]);
+			}
+			expect(await stored()).toEqual(before);
+		}
+	);
+
+	it.each(["web", "app"])(
+		"saves what an older client sends and does not read its choices per kind (%s)",
 		async (through) => {
 			const change = { ...IGNORED, decisionModelId: "judge", sessionStartStep: "auto" };
 			const status =
@@ -231,10 +263,7 @@ describe("auto-approval", () => {
 				decisionModelId: "judge",
 				sessionStartStep: "auto",
 			});
-			const row = await db().agentReviewUserSettings.findOne({});
-			for (const gone of ["threshold", "instructions", "perClass"]) {
-				expect(row).not.toHaveProperty(gone);
-			}
+			expect(await db().agentReviewUserSettings.findOne({})).not.toHaveProperty("perClass");
 		}
 	);
 
@@ -334,17 +363,38 @@ describe("auto-approval", () => {
 		expect(mine.body).toMatchObject({ available: false, sessionStart: { step: "ask" } });
 	});
 
-	it("tries a candidate without saving it, with the fixed settings", async () => {
+	it("tries a candidate without saving it, with what is sent or else what is saved", async () => {
 		const run = vi.fn(async () => ({ passed: true, cases: [] }));
 		const before = reviewTester();
 		registerReviewTester(run);
 		try {
 			const res = await api(trial.POST, trialBody, token);
 			expect(res.body).toEqual({ passed: true, cases: [] });
-			expect(run).toHaveBeenCalledWith(
-				expect.objectContaining({ decisionModelId: "m", threshold: 0.85, instructions: "" })
+			expect(run).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					decisionModelId: "m",
+					threshold: 0.8,
+					instructions: "be careful",
+				})
 			);
 			expect(await db().agentReviewUserSettings.countDocuments()).toBe(0);
+			await api(trial.POST, { decisionModelId: "m" }, token);
+			expect(run).toHaveBeenLastCalledWith(
+				expect.objectContaining({ threshold: 0.85, instructions: "" })
+			);
+			await webSave({ threshold: 0.6, instructions: "Saved." });
+			await api(trial.POST, { decisionModelId: "m" }, token);
+			expect(run).toHaveBeenLastCalledWith(
+				expect.objectContaining({ threshold: 0.6, instructions: "Saved." })
+			);
+			await api(trial.POST, { decisionModelId: "m", instructions: "" }, token);
+			expect(run).toHaveBeenLastCalledWith(
+				expect.objectContaining({ threshold: 0.6, instructions: "" })
+			);
+			for (const bad of [{ threshold: 0.4 }, { instructions: "x".repeat(INSTRUCTIONS_MAX + 1) }]) {
+				const refused = await api(trial.POST, { decisionModelId: "m", ...bad }, token);
+				expect(refused.status).toBe(400);
+			}
 			registerReviewTester(null);
 			expect(code(await api(trial.POST, trialBody, token))).toEqual([503, "unavailable"]);
 		} finally {

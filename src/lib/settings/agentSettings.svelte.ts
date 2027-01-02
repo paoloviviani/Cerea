@@ -15,6 +15,9 @@ export interface AgentReviewValues {
 	/** A model is chosen. */
 	enabled: boolean;
 	decisionModelId: string | null;
+	threshold: number;
+	/** "" is the default policy, which follows its updates. */
+	instructions: string;
 	sessionStartStep?: PermissionStep | null;
 	/** Null is the computer's default. */
 	sessionStartModel?: string | null;

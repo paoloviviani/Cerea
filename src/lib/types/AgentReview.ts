@@ -1,7 +1,7 @@
 /**
  * Agent auto-approval (ADR 0107, reshaped by ADR 0109): who answers a machine's permission asks
- * while a session is on Auto, what each user still chooses (the reviewer's model and how new
- * sessions begin) and the log of what the reviewer did. The administrator only switches the
+ * while a session is on Auto, what each user still chooses (the reviewer's model, threshold and
+ * policy text, and how new sessions begin) and the log of what the reviewer did. The administrator only switches the
  * reviewer on for the deployment.
  */
 import type { PermissionClass, PermissionStep } from "#lib/types/machineProtocol.ts";
@@ -55,6 +55,10 @@ export interface AgentReviewSettings {
 	enabled: boolean;
 	/** A gateway model of `kind: decision`; null while none is chosen. */
 	decisionModelId: string | null;
+	/** The model's probability at or above which an action runs (`THRESHOLD_MIN` to `THRESHOLD_MAX`). */
+	threshold: number;
+	/** The user's own policy text; "" is the default one, which follows its updates. */
+	instructions: string;
 	maxPerHourPerMachine: number;
 	/** "Begin in" for every new coding session (ADR 0106, 2026-12-14): from the Agents panel, a chat
 	 * or a woken chat turn. The model never chooses it. Plan ("deny"), Ask, Auto or Allow; anything

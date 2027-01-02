@@ -111,7 +111,8 @@ Made in Tools → Schedules, from a chat's menu (Schedule…), or by asking.
 computers where coding agents run under `galopin`, with their sessions; a chat
 can also start and steer an agent session. The composer offers Plan, Ask and
 Auto: in Auto, routine actions run, and commands, access outside the project and
-secrets go to the approval model the user chose in Resources → Approval model, or, without one, commands
+secrets go to the approval model the user chose in Resources → Approval model (where they can also set its
+threshold, 85% by default, and its policy text), or, without one, commands
 reach the user's Needs-you inbox and file access outside the project runs unless a secret would leave the
 computer (administrators only switch approval models on for the deployment); Allow is hands off; on Ask,
 actions reach the user's Needs-you inbox, where "Always allow"

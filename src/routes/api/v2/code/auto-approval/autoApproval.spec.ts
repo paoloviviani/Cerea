@@ -270,19 +270,23 @@ describe("/api/v2/code/auto-approval/settings", () => {
 		expect(view.frame.exampleWithContext.input).toContain("<<<ACTION");
 	});
 
-	it("ignores a threshold, a policy text and choices an older page sends, and keeps none", async () => {
-		const older = { threshold: 0.49, instructions: "Mine.", perClass: { secrets: "run" } };
-		expect(
-			await status(() => PUT_SETTINGS(as(alice, { ...mine, ...older })) as Promise<Response>)
-		).toBe(200);
+	it("keeps the threshold and policy text a save does not send, and no choices per kind", async () => {
+		await PUT_SETTINGS(as(alice, mine));
+		await PUT_SETTINGS(as(alice, { decisionModelId: "judge", perClass: { secrets: "run" } }));
 		const view = (await (await GET_SETTINGS(as(alice))).json()) as {
 			settings: { instructions: string; threshold: number };
 		};
-		expect(view.settings).toMatchObject({ instructions: "", threshold: 0.85 });
-		const row = await collections.agentReviewUserSettings.findOne({});
-		for (const gone of ["threshold", "instructions", "perClass"]) {
-			expect(row).not.toHaveProperty(gone);
+		expect(view.settings).toMatchObject({ instructions: "Routine dev work.", threshold: 0.9 });
+		expect(await collections.agentReviewUserSettings.findOne({})).not.toHaveProperty("perClass");
+	});
+
+	it("refuses a threshold outside the limits and a fence marker", async () => {
+		for (const bad of [{ threshold: 0.49 }, { threshold: 1 }, { instructions: "a ``` b" }]) {
+			expect(
+				await status(() => PUT_SETTINGS(as(alice, { ...mine, ...bad })) as Promise<Response>)
+			).toBe(400);
 		}
+		expect(await collections.agentReviewUserSettings.countDocuments({})).toBe(0);
 	});
 
 	it("refuses a model the user may not use", async () => {
