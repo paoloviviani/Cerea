@@ -16,6 +16,7 @@ import { keysOfUser } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
+import { countListedChats, NOT_SUB_CHAT } from "#lib/server/subChats/listed.ts";
 import { titleSearchPattern } from "#lib/server/titleSearch.ts";
 import {
 	hasWholeWord,
@@ -127,11 +128,12 @@ export async function listConversations(
 	const { q, archived, skip: start, limit: pageSize, projectId, after } = options;
 	const pattern = titleSearchPattern(q);
 	// Archived chats only (newest archived first), or none of them.
-	const auth = {
+	const owned = {
 		...ownerCondition(locals),
 		archivedAt: archived ? { $type: "date" as const } : null,
 		...(projectId ? { projectId } : {}),
 	};
+	const auth = { ...owned, ...NOT_SUB_CHAT };
 	const titleFilter: Filter<Conversation> = pattern
 		? { ...auth, title: { $regex: pattern } }
 		: after
@@ -144,7 +146,7 @@ export async function listConversations(
 	let titleTotal: number | null = null;
 	let titleRows: ConversationRow[] = [];
 	if (withContent) {
-		titleTotal = await collections.conversations.countDocuments(titleFilter);
+		titleTotal = await countListedChats({ ...owned, title: { $regex: pattern as string } });
 	}
 	if (titleTotal === null || start < titleTotal) {
 		titleRows = await collections.conversations
@@ -178,6 +180,7 @@ export async function listConversations(
 								$match: {
 									userId,
 									archivedAt: auth.archivedAt,
+									...NOT_SUB_CHAT,
 									...(projectId ? { projectId } : {}),
 									$text: { $search: textSearchString(q) },
 									title: { $not: { $regex: pattern as string } },

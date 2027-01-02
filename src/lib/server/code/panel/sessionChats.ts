@@ -81,9 +81,28 @@ async function withLiveChat(
 			...(includeArchived ? {} : { archivedAt: null }),
 			...ownerCondition(locals),
 		})
-		.project<{ _id: ObjectId; archivedAt?: Date | null }>({ _id: 1, archivedAt: 1 })
+		.project<{ _id: ObjectId; archivedAt?: Date | null; parentConversationId?: ObjectId }>({
+			_id: 1,
+			archivedAt: 1,
+			parentConversationId: 1,
+		})
 		.toArray();
-	const live = new Map(chats.map((c) => [String(c._id), c]));
+	// A sub-chat of an archived chat is put away with it, whatever its own `archivedAt` says.
+	const parentIds = chats.flatMap((c) => (c.parentConversationId ? [c.parentConversationId] : []));
+	const putAway = parentIds.length
+		? await collections.conversations
+				.find({ _id: { $in: parentIds }, archivedAt: { $type: "date" }, ...ownerCondition(locals) })
+				.project<{ _id: ObjectId }>({ _id: 1 })
+				.toArray()
+		: [];
+	const archivedParents = new Set(putAway.map((c) => String(c._id)));
+	const live = new Map(
+		chats.flatMap((c) => {
+			const under = archivedParents.has(String(c.parentConversationId));
+			if (under && !includeArchived) return [];
+			return [[String(c._id), { archived: under || Boolean(c.archivedAt) }] as const];
+		})
+	);
 	return rows.flatMap((r): SessionChatLink[] => {
 		const at = { deviceId: r.deviceId, sessionId: r.sessionId };
 		if (r.detached) return [{ ...at, conversationId: "", detached: true }];
@@ -93,7 +112,7 @@ async function withLiveChat(
 					{
 						...at,
 						conversationId: String(r.startedIn),
-						...(chat.archivedAt ? { archived: true as const } : {}),
+						...(chat.archived ? { archived: true as const } : {}),
 					},
 				]
 			: [];

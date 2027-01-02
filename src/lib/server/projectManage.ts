@@ -7,6 +7,7 @@ import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { ringChats, ringChatsOfRow } from "#lib/server/bus/channels.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
+import { removeLateSubChats } from "#lib/server/subChats/remove.ts";
 import { collections } from "#lib/server/database.ts";
 import { deletingChats, type DeletingChats } from "#lib/server/code/sessionRemovals.ts";
 import { hasOwnerKey, ownerKeysFor, writeOwnerKey } from "#lib/server/identity/personKey.ts";
@@ -122,11 +123,22 @@ export async function deleteProject(
 			() => collections.conversations.deleteMany({ _id: { $in: ownedIds } })
 		);
 		await deleteConversationStorage(ownedIds);
+		// Those of the sub-chats that were already there are among `ownedIds`.
+		await removeLateSubChats(
+			locals,
+			rows.filter((row) => owned.has(String(row._id))),
+			sessions
+		);
 		ringChats(locals);
 	}
 	if (detachIds.length > 0) {
 		await collections.conversations.updateMany(
 			{ _id: { $in: detachIds } },
+			{ $unset: { projectId: "" } }
+		);
+		// A sub-chat started since the read above leaves with its parent.
+		await collections.conversations.updateMany(
+			{ parentConversationId: { $in: detachIds } },
 			{ $unset: { projectId: "" } }
 		);
 		for (const row of rows) if (!owned.has(String(row._id))) ringChatsOfRow(row);

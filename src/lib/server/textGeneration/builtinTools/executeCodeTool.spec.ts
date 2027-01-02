@@ -132,6 +132,14 @@ describe("the execute_code tool", () => {
 		);
 	});
 
+	it("tells the model to write notes and plans as text, not to print them from code", () => {
+		for (const kind of ["browser", "server"]) {
+			expect(executeCodeDescription(kind)).toMatch(
+				/never run code only to print a note or a plan/i
+			);
+		}
+	});
+
 	it("says what the model sees and how a missing runner is handled, and leaves the sandbox facts to the system prompt", () => {
 		for (const kind of ["browser", "server"]) {
 			const d = executeCodeDescription(kind);

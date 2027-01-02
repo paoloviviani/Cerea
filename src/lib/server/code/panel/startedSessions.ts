@@ -65,16 +65,22 @@ export async function startedSessions(
 	userId: ObjectId,
 	scope: StartedScope
 ): Promise<StartedSession[]> {
+	// This is what deleting these chats would delete, so their sub-chats' sessions are among them.
+	const named =
+		"conversationIds" in scope ? scope.conversationIds.map((id) => new ObjectId(id)) : [];
 	const chats = await collections.conversations
 		.find({
 			...("projectIds" in scope
 				? { projectId: { $in: scope.projectIds.map((id) => new ObjectId(id)) } }
 				: "conversationIds" in scope
-					? { _id: { $in: scope.conversationIds.map((id) => new ObjectId(id)) } }
+					? { $or: [{ _id: { $in: named } }, { parentConversationId: { $in: named } }] }
 					: {}),
 			...ownerCondition(locals),
 		})
-		.project<{ _id: ObjectId; projectId?: ObjectId | null }>({ projectId: 1 })
+		.project<{ _id: ObjectId; projectId?: ObjectId | null; parentConversationId?: ObjectId }>({
+			projectId: 1,
+			parentConversationId: 1,
+		})
 		.toArray();
 	if (!chats.length) return [];
 	const asked = new Set(chats.map((chat) => String(chat._id)));
@@ -128,7 +134,16 @@ export async function startedSessions(
 			chat.projectId ? [[String(chat._id), String(chat.projectId)] as const] : []
 		)
 	);
+	const parents = new Map(
+		chats.flatMap((chat) =>
+			chat.parentConversationId
+				? [[String(chat._id), String(chat.parentConversationId)] as const]
+				: []
+		)
+	);
 	for (const item of found) {
+		// The user knows the parent: a sub-chat's session is shown as that chat's.
+		item.conversationId = parents.get(item.conversationId) ?? item.conversationId;
 		const projectId = projects.get(item.conversationId);
 		if (projectId) item.projectId = projectId;
 	}

@@ -305,7 +305,7 @@ Never write a conversation's `messages` array back from an earlier read: see
 
 ### Database Collections
 
-- `conversations` - Chat sessions with nested messages
+- `conversations` - Chat sessions with nested messages; one with a `parentConversationId` is a sub-chat, in no list of chats ([docs/dev/sub-chats.md](docs/dev/sub-chats.md))
 - `projects` - Groups of conversations sharing standing context
 - `users` - User accounts (OIDC-backed)
 - `agentSessionChats` - Which chat owns or last prompted each coding-agent session. A row with an owner (`startedIn`) lives as long as the chat; only a row without one expires (`expiresAt`) ([docs/dev/sidebar.md](docs/dev/sidebar.md))
@@ -397,6 +397,14 @@ so a message's component may not exist. Don't depend on it for anything that mus
 happen unseen.
 
 Full reference: [docs/dev/long-chats.md](docs/dev/long-chats.md).
+
+### Sub-chats (ADR 0174)
+
+A chat with a parent is in no list, search or count of chats, and is moved and deleted with its
+parent; it is archived on its own. Nothing creates one yet. A new read of `conversations` that lists or counts must leave
+sub-chats out (`server/subChats/listed.ts`); in a read an index answers alone, filter in code.
+
+Full reference: [docs/dev/sub-chats.md](docs/dev/sub-chats.md).
 
 ### Sidebar and signing out
 

@@ -9,6 +9,8 @@
  *   project" does (`detachConversation`: `projectId` cleared, the transcript
  *   dropped from the project's memory). Unarchiving does not put it back: it
  *   returns as a normal chat.
+ * - A sub-chat is archived on its own and stays in its parent's project. Archiving or unarchiving
+ *   its parent leaves its `archivedAt` alone: it shows only under the parent.
  * - Sending a message in an archived chat unarchives it (the send route).
  * - Schedules that target an archived chat keep running; nothing here touches them.
  */
@@ -18,6 +20,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { detachConversation } from "#lib/server/conversationProject.ts";
+import { isListedChat } from "#lib/server/subChats/listed.ts";
 import { ringChats } from "#lib/server/bus/channels.ts";
 
 export interface ArchiveResult {
@@ -37,7 +40,9 @@ export async function setConversationArchived(options: {
 	const _id = new ObjectId(conversationId);
 	const conversation = await collections.conversations.findOne(
 		{ _id, ...ownerCondition(locals) },
-		{ projection: { projectId: 1, archivedAt: 1 } }
+		{
+			projection: { projectId: 1, archivedAt: 1, parentConversationId: 1 },
+		}
 	);
 	if (!conversation) error(404, "Conversation not found");
 
@@ -49,7 +54,8 @@ export async function setConversationArchived(options: {
 
 	const archivedAt = conversation.archivedAt ?? new Date();
 	await collections.conversations.updateOne({ _id }, { $set: { archivedAt } });
-	const leftProject = !!conversation.projectId;
+	// A sub-chat stays where its parent is.
+	const leftProject = !!conversation.projectId && isListedChat(conversation);
 	if (leftProject) await detachConversation(_id);
 	ringChats(locals);
 	return { archivedAt, leftProject };

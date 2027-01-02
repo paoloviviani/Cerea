@@ -3,6 +3,7 @@ import { listProjectConversationsEndpoint } from "#lib/api/v3/projectContent.ts"
 import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ownProjectChats } from "#lib/server/conversationProject.ts";
 import { collections } from "#lib/server/database.ts";
+import { countListedChats } from "#lib/server/subChats/listed.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
@@ -28,8 +29,8 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 		.toArray();
 	// As the project's `othersCount`: the user's archived ones are not another's.
 	const [total, mine] = await Promise.all([
-		collections.conversations.countDocuments({ projectId: project._id }),
-		collections.conversations.countDocuments({
+		countListedChats({ projectId: project._id }),
+		countListedChats({
 			projectId: project._id,
 			userId: await ownerFilterValue(user._id),
 		}),
