@@ -416,7 +416,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 		agents.start, agents.models = starter.start, starter.refreshModels
 		// An agent that has to be downloaded first does not hold the computer
 		// offline: it is started once the link is up.
-		agents.later = func(engine string) bool { return engine == engineClaude && claudeNeedsInstall(agentCtx) }
+		agents.later = func(engine string) bool { return engine == engineClaude && claudeStartsLater(agentCtx) }
 		if back = agents.bootNow(agentCtx); back == nil {
 			// Connectors and the browser are served meanwhile, and the agents
 			// looked for, so one installed later is picked up as it stands.

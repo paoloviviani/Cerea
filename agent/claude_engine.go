@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,31 @@ func claudeNeedsInstall(ctx context.Context) bool {
 	return err == nil && (!claudeAdapterCurrent(dir, packaging.ClaudeAdapterLock()) || claudeNode(ctx, dir, systemNode) == "")
 }
 
+// claudeStartsLater says Claude Code is not to be waited for at galopin's start:
+// something has to be downloaded, or `node --version` does not answer soon.
+func claudeStartsLater(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, claudeStartWait)
+	defer cancel()
+	return claudeNeedsInstall(ctx)
+}
+
+var claudeStartWait = 2 * time.Second
+
+// claudeSetupDetail is what the user is told when the install failed with err.
+func claudeSetupDetail(err error, beside string) string {
+	var network net.Error
+	cause := "`galopin engine install claude` there shows the error."
+	switch {
+	case errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS):
+		cause = "galopin cannot write in its own folder (" + beside + "): give it the right to, or move galopin to a folder that has it."
+	case errors.Is(err, syscall.ENOSPC):
+		cause = "The disk with galopin's folder (" + beside + ") is full."
+	case errors.As(err, &network):
+		cause = "The download failed: check this computer's network."
+	}
+	return "Claude Code could not be set up: galopin could not install what drives it. " + cause + " galopin tries again."
+}
+
 type logWriter struct{}
 
 func (logWriter) Write(p []byte) (int, error) {
@@ -83,9 +109,9 @@ func (logWriter) Write(p []byte) (int, error) {
 // it is not there.
 func claudeAdapter(ctx context.Context) ([]string, error) {
 	m := manifestEngine(engineClaude)
+	var beside string
 	failed := func(err error) ([]string, error) {
-		return nil, &setupFailure{err: err, detail: "Claude Code could not be set up: galopin could not install what drives it. " +
-			"Check this computer's network; `galopin engine install claude` there shows the error. galopin tries again."}
+		return nil, &setupFailure{err: err, detail: claudeSetupDetail(err, beside)}
 	}
 	if entry := os.Getenv(m.Binary.OverrideEnv); entry != "" {
 		logf("%s", m.overrideWarning())

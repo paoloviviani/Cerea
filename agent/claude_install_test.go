@@ -9,12 +9,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -214,5 +218,57 @@ func TestEngineInstallStopsWaitingWithItsContext(t *testing.T) {
 		t.Error("still waiting after its context ended")
 		unlock()
 		<-done
+	}
+}
+
+// The user is told what stopped the install.
+func TestClaudeSetupNamesItsCause(t *testing.T) {
+	for want, err := range map[string]error{
+		"cannot write in its own folder (/opt/g)": fmt.Errorf("creating a build directory beside galopin: %w", &fs.PathError{Op: "mkdir", Path: "/opt/g/x", Err: syscall.EACCES}),
+		"cannot write in its own folder":          &fs.PathError{Op: "open", Path: "/opt/g/x", Err: syscall.EROFS},
+		"is full":                                 &fs.PathError{Op: "write", Path: "/opt/g/x", Err: syscall.ENOSPC},
+		"check this computer's network":           fmt.Errorf("could not download Node: %w", &url.Error{Op: "Get", URL: "https://example.invalid", Err: errors.New("no route")}),
+		"shows the error":                         errors.New("sha512 mismatch"),
+	} {
+		got := claudeSetupDetail(err, "/opt/g")
+		if !strings.Contains(got, want) {
+			t.Errorf("%v: %q", err, got)
+		}
+		if !strings.Contains(want, "network") && strings.Contains(got, "network") {
+			t.Errorf("%v blamed the network: %q", err, got)
+		}
+	}
+}
+
+// A `node` that takes long to say its version does not hold galopin's start.
+func TestClaudeSlowNodeStartsLater(t *testing.T) {
+	t.Setenv("GALOPIN_CLAUDE_ACP_BIN", "")
+	dir, _, err := claudeInstallPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Skip("an adapter is installed beside the test")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	stamp := filepath.Join(dir, "adapter", claudeLockStamp)
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stamp, []byte(sumOf(packaging.ClaudeAdapterLock())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
+	was := claudeStartWait
+	claudeStartWait = time.Second
+	t.Cleanup(func() { claudeStartWait = was })
+	began := time.Now()
+	if !claudeStartsLater(context.Background()) || time.Since(began) > 20*time.Second {
+		t.Errorf("held the start for %s", time.Since(began))
 	}
 }
