@@ -268,6 +268,10 @@ describe("what the reviewer's chat read leaves out", () => {
 		} as never);
 		expect(await newer()).toBe(false);
 		await collections.conversations.updateOne({ _id: id }, {
+			$push: { messages: { id: "c", from: "user", content: "a task", origin: "chat" } },
+		} as never);
+		expect(await newer()).toBe(false);
+		await collections.conversations.updateOne({ _id: id }, {
 			$push: { messages: { id: "u2", from: "user", content: "stop", origin: "typed" } },
 		} as never);
 		expect(await newer()).toBe(true);

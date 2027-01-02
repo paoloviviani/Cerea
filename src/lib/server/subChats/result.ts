@@ -7,7 +7,7 @@ import { MessageUpdateType, MessageCodeExecutionUpdateType } from "#lib/types/Me
 import type { Message } from "#lib/types/Message.ts";
 import type { SubChatRun, SubChatRunOutcome } from "#lib/types/SubChatRun.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
-import { streamErrorOf } from "#lib/utils/generationState.ts";
+import { streamErrorOf, turnStateOf } from "#lib/utils/generationState.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
 
 /** What `task_read` gives of a background sub-agent's result. */
@@ -30,6 +30,26 @@ export function branchOf(messages: Message[], messageId: string): Message[] {
 	return branch;
 }
 
+export async function replyOf(
+	conversationId: ObjectId,
+	messageId: string
+): Promise<Message | undefined> {
+	const conv = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { messages: { $elemMatch: { id: messageId } } } }
+	);
+	return conv?.messages?.[0];
+}
+
+/** From the row's message to the reply it was judged by, whatever the chat has grown since. */
+function judgedPath(messages: Message[], messageId: string, replyId?: string): Message[] {
+	const byId = new Map(messages.map((message) => [message.id, message]));
+	const reply = replyId ? byId.get(replyId) : undefined;
+	const ids = reply ? [...(reply.ancestors ?? []), reply.id] : [];
+	const from = ids.indexOf(messageId);
+	return from < 0 ? [] : ids.slice(from).flatMap((id) => byId.get(id) ?? []);
+}
+
 /** How a reply that nothing is writing any more ended. */
 export async function outcomeOf(
 	conversationId: ObjectId,
@@ -43,15 +63,18 @@ export async function outcomeOf(
 		),
 		latestTurnGeneration(conversationId, reply.id),
 	]);
-	if (state?.error === TURN_STOPPED_ERROR || generation?.stop) return { outcome: "stopped" };
+	// Both records expire; the message keeps the turn's own last word.
+	const own = state || generation ? undefined : turnStateOf(reply);
+	const turn = state ?? (own && { status: own.state, error: own.error });
+	if (turn?.error === TURN_STOPPED_ERROR || generation?.stop) return { outcome: "stopped" };
 	// A run that honoured a Stop ended its turn; one that died with its process did not.
-	if (reply.interrupted) return { outcome: state?.status === "done" ? "stopped" : "interrupted" };
+	if (reply.interrupted) return { outcome: turn?.status === "done" ? "stopped" : "interrupted" };
 	const streamError = streamErrorOf(reply);
-	if (generation?.status === "error" || state?.status === "failed" || streamError) {
-		return { outcome: "failed", error: streamError ?? state?.error ?? "The reply failed." };
+	if (generation?.status === "error" || turn?.status === "failed" || streamError) {
+		return { outcome: "failed", error: streamError ?? turn?.error ?? "The reply failed." };
 	}
 	// Never ran, or died before it could say how it ended.
-	if ((!generation && !state) || (state && state.status !== "done")) {
+	if ((!generation && !turn) || (turn && turn.status !== "done")) {
 		return { outcome: "interrupted" };
 	}
 	return { outcome: "finished" };
@@ -89,15 +112,22 @@ export async function runResult(row: SubChatRun): Promise<SubChatResult> {
 		{ _id: row.subChatId },
 		{ projection: { messages: 1 } }
 	);
-	const replies = branchOf(conv?.messages ?? [], row.messageId).filter(
-		(message) => message.from === "assistant"
-	);
+	const messages = conv?.messages ?? [];
+	const path =
+		row.state === "ended"
+			? judgedPath(messages, row.messageId, row.resultMessageId)
+			: branchOf(messages, row.messageId);
+	const replies = path.filter((message) => message.from === "assistant");
 	const full = stripThink(replies.at(-1)?.content ?? "");
+	const cut =
+		full.length > SUB_CHAT_RESULT_CHARS ? `${safeSlice(full, 0, SUB_CHAT_RESULT_CHARS)}…` : full;
+	const unread = row.sessionsUnread
+		? "[The outcome of an agent session was not read: its computer could not be reached.]"
+		: "";
 	return {
 		state: row.outcome ?? (row.state === "queued" ? "queued" : "running"),
 		...(row.error ? { error: row.error } : {}),
-		text:
-			full.length > SUB_CHAT_RESULT_CHARS ? `${safeSlice(full, 0, SUB_CHAT_RESULT_CHARS)}…` : full,
+		text: [cut, unread].filter(Boolean).join("\n\n"),
 		files: filesOf(replies),
 	};
 }

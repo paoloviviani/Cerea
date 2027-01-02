@@ -30,25 +30,39 @@ made with the row. Owner-keyed, deleted with either chat, in the data export.
 | `ended`   | `outcome`: `finished`, `failed` (with `error`), `stopped`, `interrupted`    |
 
 - `queueRun`, the runner (`subChats/runner.ts`, started in `hooks/init.ts`), `settleSubChat`,
-  `runResult` and `stopRuns` are in `server/subChats/`.
+  `runResult`, `stopRuns` and `releaseRuns` are in `server/subChats/`.
 - **Limits.** Six places for each user (`maxRunningSubChatsPerUser`), held by a row being started or
   run and by a sub-chat with a reply being written. A parked one holds none, so a reply that resumes
   can make it seven: the limit is on starts. The process's turn slots (`takeTurnSlot`) count too.
   One running row for each sub-chat (a unique index), so a follow-up waits in the queue.
 - **Identity** is rebuilt as a parked turn's is (`rebuildIdentity`); no background grant is needed.
-  No token for now, or the user's messages a minute used up: the row is put back. Sign-in gone or
-  any other refusal: `failed`.
+- **Put back, not failed:** no token for now or the model not checkable (`tokenWaits`, as a parked
+  turn's, then `failed`), the user's messages a minute used up, the reply the task would follow gone
+  (`parent_gone`), and a sub-chat found busy again just before the send. Sign-in gone or any other
+  refusal: `failed`, worded in the owner's language.
 - **The turn** is `driveTurn` under the row's ids. The message has `origin: "chat"`, which is never
   the user's words (reviewer, fetchable addresses, link check). It parks approvals like a woken
   chat, or follows `unattended` without parking.
 - **After a restart** a task whose message is stored is never sent again.
-- **Ended** means: no reply running or parked, no question open, no message of the user's waiting
-  or being sent there, no wake queued or running, no agent session or background task of it at
-  work (a session waiting for the user does not count). `afterRun` asks at once, the runner's tick
-  catches the rest. The outcome is the last reply's on the branch from the row's message, up to the
-  next follow-up.
-- **The result** is that reply's text without thinking, cut to `SUB_CHAT_RESULT_CHARS`, and the
-  names and ids of the files made.
+- **Ended** means nothing under the sub-chat is at work (`atWork.ts`), read in the order work moves:
+  replies running or parked, agent sessions, background tasks, wakes (queued ones only while
+  schedules are on), messages of the user's waiting, then the chat and its replies again.
+  `afterRun` asks at once, the runner's tick catches the rest.
+- **Agent sessions** are read from `agentSessionChats`, unlike the wake's delay, which only knows
+  what this process hears. One that is not `stopped` counts while its computer says it runs or
+  waits for the user, and until its end was told (`answered`). A computer that says idle is believed
+  after 30 seconds. One that cannot be heard is waited for `wakeConfig.maxWaitMs` (six hours, since
+  first missed), then the row ends and its result says the outcome was not read. Without coding
+  agents or schedules, sessions are not waited for. The same holds for a queued follow-up.
+- **The result** is judged by one reply (`resultMessageId`): its text without thinking, cut to
+  `SUB_CHAT_RESULT_CHARS`, and the names and ids of the files made up to it. What the chat grows
+  later does not change it.
+- **Stop** (`stopRuns`) ends the rows, and for one that was running holds the sub-chat's waiting
+  messages, forgets its agent sessions (one may go on working on its computer, but no longer wakes
+  the chat), cancels its background tasks, drops its wakes and stops its replies. Only where the
+  chat still has that parent.
+- **Keep as own chat** ends the rows first (`releaseRuns`); a reply being written goes on.
+- **Deleted chats** take their rows with them; a row left behind is deleted, not ended.
 
 Not wired yet: nothing calls `queueRun`, `stopRuns` or `runResult`; Stop does not reach sub-chats;
 no result is delivered (`deliveredAt`); the parent does not wait; a sub-chat's files and the

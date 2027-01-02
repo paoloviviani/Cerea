@@ -3,9 +3,12 @@
  * hand-off, claimed by a lease, started as a chat turn (`schedules/chatTurn.ts`) under the ids the
  * row was made with, and ended by `settle.ts`. Nothing queues a row yet. See docs/dev/sub-chats.md.
  */
+import { error } from "@sveltejs/kit";
 import { ObjectId, type Filter } from "mongodb";
 import { m } from "#lib/paraglide/messages.js";
 import { collections } from "#lib/server/database.ts";
+import { conversationOwnerFilter } from "#lib/server/customModels.ts";
+import { turnModelFor, UNREACHABLE } from "#lib/server/turnModel.ts";
 import { logger } from "#lib/server/logger.ts";
 import { onExit } from "#lib/server/exitHandler.ts";
 import { every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
@@ -26,8 +29,9 @@ import {
 } from "#lib/server/schedules/chatTurn.ts";
 import type { SubChatRun } from "#lib/types/SubChatRun.ts";
 import { randomUUID } from "#lib/utils/randomUuid.ts";
-import { endRun, settleSubChat, subChatAtWork } from "./settle.ts";
-import { stopSubChatReplies } from "./stop.ts";
+import { subChatAtWork } from "./atWork.ts";
+import { deleteOrphan, endRun, settleSubChat } from "./settle.ts";
+import { stillHandedOff, stopSubChatReplies } from "./stop.ts";
 
 export const subChatRunConfig = {
 	tickMs: 10_000,
@@ -80,6 +84,12 @@ export async function queueRun(input: NewSubChatRun): Promise<SubChatRun> {
 		const made = await collections.subChatRuns.findOne({ toolUuid: input.toolUuid });
 		if (made) return made;
 		throw err;
+	}
+	// Looked at after the insert: a deletion running beside it takes the row, or is seen here.
+	const parent = { _id: row.parentConversationId };
+	if (!(await collections.conversations.countDocuments(parent, { limit: 1 }))) {
+		await collections.subChatRuns.deleteOne({ _id: row._id });
+		error(404, "The chat that handed off the work is gone.");
 	}
 	kick();
 	return row;
@@ -171,11 +181,154 @@ async function putBack(
 	if (delayMs) kick(delayMs);
 }
 
+/** A turn under way. Wrapped, so that awaiting the start does not await the turn. */
+type Started = { ended: Promise<void> };
+
+/** Why a task was not sent, in the owner's words. */
+function refusalText(reason: Parameters<Refuse>[0]): string {
+	if (reason === "model_gone") return m["chat.errors.resume_model_gone"]();
+	if (reason === "too_many_messages") return m["chat.errors.resume_chat_full"]();
+	if (reason === "message_too_long") return m["chat.errors.resume_task_too_long"]();
+	return m["chat.errors.resume_failed"]();
+}
+
 /**
- * Sends a claimed row's task to its sub-chat. Resolves once the task is stored, or not going to be;
- * `ended` then resolves when the turn has ended or parked.
+ * Sends a claimed row's task to its sub-chat. Resolves once the task is stored, or not going to be:
+ * `ended` then resolves when the turn has ended or parked. Null when no turn was started.
  */
-async function start(row: SubChatRun, holder: string): Promise<{ ended: Promise<void> }> {
+async function send(row: SubChatRun, holder: string): Promise<Started | null> {
+	const who = { userId: row.userId, sessionId: row.sessionId };
+	const end = async (text: () => string) => {
+		await endRun(row._id, "failed", await inOwnersLocale(who, text), {
+			state: "running",
+			leaseOwner: holder,
+		});
+		return null;
+	};
+	const back = async (delayMs: number, count?: "tokenWaits" | "deferrals") => {
+		await putBack(row, holder, delayMs, count);
+		return null;
+	};
+	const later = () => back(deferDelayMs(row.deferrals ?? 0), "deferrals");
+	/** The turn is over for this holder: the lease goes, and the row ends if nothing is left. */
+	const handOver = async () => {
+		await lease.release(collections.subChatRuns, LEASE, { _id: row._id }, { owner: holder });
+		await settleSubChat(row.subChatId);
+	};
+
+	if (await deleteOrphan(row)) return null;
+	const conv = await collections.conversations.findOne(
+		{ _id: row.subChatId, parentConversationId: row.parentConversationId },
+		{ projection: { "messages.id": 1, model: 1, userId: 1, sessionId: 1 } }
+	);
+	// Kept by the user as their own chat.
+	if (!conv) {
+		await endRun(row._id, "stopped", undefined, { state: "running", leaseOwner: holder });
+		return null;
+	}
+	if (await isStored(row)) {
+		await collections.subChatRuns.updateOne(
+			{ _id: row._id, leaseOwner: holder },
+			{ $set: { storedAt: new Date() } }
+		);
+		await handOver();
+		return null;
+	}
+	const { locals, unavailable } = await rebuildIdentity(who);
+	const tokenWaits = row.tokenWaits ?? 0;
+	const waitForToken = () => back(deferDelayMs(tokenWaits), "tokenWaits");
+	if (unavailable === "later" && tokenWaits < MAX_TOKEN_WAITS) return waitForToken();
+	if (unavailable) {
+		return end(() =>
+			unavailable === "sign_in"
+				? m["chat.errors.resume_sign_in"]()
+				: m["chat.errors.resume_provider_unreachable"]()
+		);
+	}
+	const ip = `subchat:${(row.userId ?? row.sessionId ?? "").toString()}`;
+	// Asked first: a refused send is still counted against the user's messages a minute.
+	if ((await turnLimitReached(locals, ip, conv, 1))?.reason === "rate_limited") return later();
+	const unchecked = () =>
+		tokenWaits < MAX_TOKEN_WAITS
+			? waitForToken()
+			: end(() => m["chat.errors.resume_model_check_failed"]());
+	// After the identity: a user's own model is listed only for their token.
+	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
+	if (model === UNREACHABLE) return unchecked();
+	const parent = await collections.conversations.findOne(
+		{ _id: row.parentConversationId },
+		{ projection: { messages: { $elemMatch: { id: row.parentMessageId } } } }
+	);
+	// Looked at again: something may have started since the row was picked.
+	const work = await subChatAtWork(row.subChatId, row, new Date());
+	if (work.atWork) return back(0);
+
+	let why: Parameters<Refuse>[0] | undefined;
+	let turn: Awaited<ReturnType<typeof driveTurn>>;
+	try {
+		turn = await driveTurn({
+			user: locals.user,
+			token: locals.token,
+			locals,
+			ip,
+			sessionId: locals.sessionId || `subchat:${row.subChatId.toString()}`,
+			conversationId: row.subChatId,
+			parentMessageId: work.messages?.at(-1)?.id,
+			userMessageId: row.messageId,
+			assistantMessageId: row.replyId,
+			text: row.task,
+			timezone: parent?.messages?.[0]?.timezone ?? "UTC",
+			signIn:
+				row.heldToSignIn && (row.sessionId || row.authTime)
+					? { sessionId: row.sessionId, authTime: row.authTime }
+					: undefined,
+			scheduledRun: row.unattended
+				? { permissionMode: row.unattended.permissionMode, turnKind: "chat" }
+				: { permissionMode: "allow", parkApprovals: true, turnKind: "chat" },
+			refuse: (reason, status, message) => {
+				why = reason;
+				return httpRefusal(reason, status, message);
+			},
+			begun: async () => {
+				const mine = await collections.subChatRuns.findOne(
+					{ _id: row._id },
+					{ projection: { state: 1, released: 1 } }
+				);
+				if (mine?.state === "running" || mine?.released) return;
+				// Stopped while the task was being stored.
+				if (await stillHandedOff(row)) await stopSubChatReplies(row.subChatId);
+			},
+		});
+	} catch (err) {
+		const { status, message } = httpMessage(err);
+		if (await isStored(row)) await handOver();
+		else if (why === "model_unreachable") return unchecked();
+		// `parent_gone`: the chat moved on between the look and the send.
+		else if (why === "parent_gone" || (status === 429 && why !== "too_many_messages")) {
+			return later();
+		}
+		// A refusal without a reason of the pipeline's keeps its own words.
+		else if (status !== undefined) {
+			const reason = why;
+			return end(reason ? () => refusalText(reason) : () => message);
+		}
+		// Anything else is tried again once the lease runs out.
+		else throw err;
+		return null;
+	}
+	// Outside the refusals' catch: the turn is running, whatever becomes of this note.
+	await collections.subChatRuns
+		.updateOne({ _id: row._id }, { $set: { storedAt: new Date() } })
+		.catch((err) => logger.error({ err }, "[sub-chats] could not note a task as sent"));
+	return {
+		ended: turn.ended
+			.then(handOver)
+			.catch((err) => logger.error({ err }, "[sub-chats] could not end a turn")),
+	};
+}
+
+/** `send` under a lease that is renewed until the turn it started is over. */
+async function start(row: SubChatRun, holder: string): Promise<Started | null> {
 	const stopBeating = keepAlive(Math.floor(subChatRunConfig.leaseMs / 3), () =>
 		lease.renew(
 			collections.subChatRuns,
@@ -184,125 +337,13 @@ async function start(row: SubChatRun, holder: string): Promise<{ ended: Promise<
 			{ owner: holder, ttlMs: subChatRunConfig.leaseMs }
 		)
 	);
-	const done = () => {
-		stopBeating();
-		releaseTurnSlot();
-	};
-	const end = (error: string) =>
-		endRun(row._id, "failed", error, { state: "running", leaseOwner: holder });
-	/** The turn is over for this holder: the lease goes, and the row ends if nothing is left. */
-	const handOver = async () => {
-		await lease.release(collections.subChatRuns, LEASE, { _id: row._id }, { owner: holder });
-		await settleSubChat(row.subChatId);
-	};
-	const nothing = { ended: Promise.resolve() };
-	let why: Parameters<Refuse>[0] | undefined;
+	let turn: Started | null = null;
 	try {
-		const conv = await collections.conversations.findOne(
-			{ _id: row.subChatId, parentConversationId: row.parentConversationId },
-			{ projection: { messages: 1 } }
-		);
-		if (!conv) {
-			await end("The sub-chat is gone.");
-			done();
-			return nothing;
-		}
-		if (await isStored(row)) {
-			await collections.subChatRuns.updateOne(
-				{ _id: row._id, leaseOwner: holder },
-				{ $set: { storedAt: new Date() } }
-			);
-			await handOver();
-			done();
-			return nothing;
-		}
-		const who = { userId: row.userId, sessionId: row.sessionId };
-		const { locals, unavailable } = await rebuildIdentity(who);
-		if (unavailable === "later" && (row.tokenWaits ?? 0) < MAX_TOKEN_WAITS) {
-			await putBack(row, holder, deferDelayMs(row.tokenWaits ?? 0), "tokenWaits");
-			done();
-			return nothing;
-		}
-		if (unavailable) {
-			await end(
-				await inOwnersLocale(who, () =>
-					unavailable === "sign_in"
-						? m["chat.errors.resume_sign_in"]()
-						: m["chat.errors.resume_provider_unreachable"]()
-				)
-			);
-			done();
-			return nothing;
-		}
-		const ip = `subchat:${(row.userId ?? row.sessionId ?? "").toString()}`;
-		const later = () => putBack(row, holder, deferDelayMs(row.deferrals ?? 0), "deferrals");
-		// Asked first: a refused send is still counted against the user's messages a minute.
-		if ((await turnLimitReached(locals, ip, conv, 1))?.reason === "rate_limited") {
-			await later();
-			done();
-			return nothing;
-		}
-		const parent = await collections.conversations.findOne(
-			{ _id: row.parentConversationId },
-			{ projection: { messages: { $elemMatch: { id: row.parentMessageId } } } }
-		);
-		try {
-			const turn = await driveTurn({
-				user: locals.user,
-				token: locals.token,
-				locals,
-				ip,
-				sessionId: locals.sessionId || `subchat:${row.subChatId.toString()}`,
-				conversationId: row.subChatId,
-				parentMessageId: conv.messages.at(-1)?.id,
-				userMessageId: row.messageId,
-				assistantMessageId: row.replyId,
-				text: row.task,
-				timezone: parent?.messages?.[0]?.timezone ?? "UTC",
-				signIn:
-					row.heldToSignIn && (row.sessionId || row.authTime)
-						? { sessionId: row.sessionId, authTime: row.authTime }
-						: undefined,
-				scheduledRun: row.unattended
-					? { permissionMode: row.unattended.permissionMode, turnKind: "chat" }
-					: { permissionMode: "allow", parkApprovals: true, turnKind: "chat" },
-				refuse: (reason, status, message) => {
-					why = reason;
-					return httpRefusal(reason, status, message);
-				},
-				begun: async () => {
-					const mine = await collections.subChatRuns.countDocuments({
-						_id: row._id,
-						state: "running",
-					});
-					// Stopped while the task was being stored.
-					if (!mine) await stopSubChatReplies(row.subChatId);
-				},
-			});
-			await collections.subChatRuns.updateOne({ _id: row._id }, { $set: { storedAt: new Date() } });
-			return {
-				ended: turn.ended
-					.then(handOver)
-					.catch((err) => logger.error({ err }, "[sub-chats] could not end a turn"))
-					.finally(() => {
-						done();
-						kick();
-					}),
-			};
-		} catch (err) {
-			const { status, message } = httpMessage(err);
-			if (await isStored(row)) await handOver();
-			else if (status === 429 && why !== "too_many_messages") await later();
-			else if (status !== undefined) await end(message);
-			// Anything else is tried again once the lease runs out.
-			else throw err;
-			done();
-			return nothing;
-		}
-	} catch (err) {
-		done();
-		throw err;
+		turn = await send(row, holder);
+	} finally {
+		if (!turn) stopBeating();
 	}
+	return turn && { ended: turn.ended.finally(stopBeating) };
 }
 
 /** Queued rows, oldest first, for as long as their owners, sub-chats and the process have room. */
@@ -335,56 +376,65 @@ async function startQueued(now: Date): Promise<Promise<void>[]> {
 			full(row);
 			continue;
 		}
-		const conv = await collections.conversations.findOne(
-			{ _id: row.subChatId },
-			{ projection: { messages: 1 } }
-		);
 		if (
 			(await collections.subChatRuns.countDocuments(
 				{ subChatId: row.subChatId, state: "running" },
 				{ limit: 1 }
 			)) ||
-			(conv && (await subChatAtWork(conv, row.userId, now)))
+			(await subChatAtWork(row.subChatId, row, now)).atWork
 		) {
 			busy.push(row.subChatId);
 			continue;
 		}
 		if (!takeTurnSlot()) return turns;
-		const holder = new ObjectId().toHexString();
-		let claimed: SubChatRun | null = null;
+		let turn: Started | null = null;
+		// Whatever is thrown from here, the slot goes back unless a turn holds it.
 		try {
-			claimed = await collections.subChatRuns.findOneAndUpdate(
-				{ _id: row._id, state: "queued" },
-				lease.take(LEASE, holder, now, subChatRunConfig.leaseMs, {
-					set: { state: "running", startedAt: now, updatedAt: now },
-					inc: { attempts: 1 },
-				}),
-				{ returnDocument: "after" }
-			);
-		} catch (err) {
-			// Another process is running this sub-chat's other row.
-			if ((err as { code?: number }).code !== 11000) {
+			const holder = new ObjectId().toHexString();
+			let claimed: SubChatRun | null = null;
+			try {
+				claimed = await collections.subChatRuns.findOneAndUpdate(
+					{ _id: row._id, state: "queued" },
+					lease.take(LEASE, holder, now, subChatRunConfig.leaseMs, {
+						set: { state: "running", startedAt: now, updatedAt: now },
+						inc: { attempts: 1 },
+					}),
+					{ returnDocument: "after" }
+				);
+			} catch (err) {
+				// Another process is running this sub-chat's other row.
+				if ((err as { code?: number }).code !== 11000) throw err;
+			}
+			if (!claimed) {
+				busy.push(row.subChatId);
+				continue;
+			}
+			// Counted again with the claim made, as a task's start is: of two processes racing for the
+			// last place, the later sees both and gives its row back.
+			if ((await placesTaken(row, now)) > maxRunningSubChatsPerUser()) {
+				await putBack(claimed, holder, 0);
+				full(row);
+				continue;
+			}
+			try {
+				turn = await start(claimed, holder);
+			} catch (err) {
+				logger.error({ err, runId: row._id.toString() }, "[sub-chats] could not start a run");
+			}
+		} finally {
+			if (!turn) {
 				releaseTurnSlot();
-				throw err;
+				// Not picked again in this pass, whatever put it back.
+				busy.push(row.subChatId);
 			}
 		}
-		if (!claimed) {
-			releaseTurnSlot();
-			busy.push(row.subChatId);
-			continue;
-		}
-		// Counted again with the claim made, as a task's start is: of two processes racing for the
-		// last place, the later sees both and gives its row back.
-		if ((await placesTaken(row, now)) > maxRunningSubChatsPerUser()) {
-			await putBack(claimed, holder, 0);
-			releaseTurnSlot();
-			full(row);
-			continue;
-		}
-		try {
-			turns.push((await start(claimed, holder)).ended);
-		} catch (err) {
-			logger.error({ err, runId: row._id.toString() }, "[sub-chats] could not start a run");
+		if (turn) {
+			turns.push(
+				turn.ended.finally(() => {
+					releaseTurnSlot();
+					kick();
+				})
+			);
 		}
 	}
 }

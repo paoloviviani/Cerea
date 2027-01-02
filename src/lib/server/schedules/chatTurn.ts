@@ -225,7 +225,8 @@ async function driveHeldTurn(
 	const ended = (async () => {
 		try {
 			await run.begin();
-			await input.begun?.();
+			// A hook that fails must not leave a registered run that is never run.
+			await input.begun?.().catch((err) => logger.warn({ err }, "turn_begun_hook_failed"));
 			await run.run();
 			if (turn.message.madeWay) report.madeWay = true;
 		} catch (err) {

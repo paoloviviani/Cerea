@@ -48,5 +48,13 @@ export interface SubChatRun extends Timestamps {
 	outcome?: SubChatRunOutcome;
 	error?: string;
 	/** When the parent was given the result. Not used yet. */
+	/** The reply the row was judged by: its result is read up to there. */
+	resultMessageId?: string;
+	/** Since when each agent session's computer has not been heard, by `agentSessionChats` id. */
+	unheard?: Record<string, Date>;
+	/** Ended without an agent session's outcome, its computer being away too long. */
+	sessionsUnread?: boolean;
+	/** Ended because the user kept the sub-chat as their own: its reply is not to be stopped. */
+	released?: boolean;
 	deliveredAt?: Date;
 }
