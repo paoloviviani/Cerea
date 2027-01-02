@@ -115,7 +115,8 @@ An agent schedule sends a prompt to a session on one of your computers. Choose t
 existing session. A new session runs the [agent](agent-engines.md) the schedule stores: where the computer has
 several, **Agent** starts on its default. An existing session keeps its own. Then the model, permission mode and prompt; **Plan** only reads, and a computer with
 opencode agents of your own also offers those as the agent mode. With an existing session, each
-run sets that session's agent, model and permission, and they stay set afterwards. If the agent does not take the model,
+run sets that session's model and, unless you keep the session's own, its permission mode and agent mode. The
+permission mode and agent mode come back when the run ends; the model stays. If the agent does not take the model,
 the prompt is not sent and the run is marked failed.
 
 Changing the computer's default agent moves no schedule; one made before schedules stored an agent keeps the
@@ -128,13 +129,24 @@ Nothing runs in the chat.
 
 ### Permission mode
 
+For an existing session the first choice is **The session's own**: each run uses the setting the session is on
+at that moment, and changes nothing. A new schedule on an existing session starts there. With a new session each
+run, it starts from your **Begin in** setting under **Resources → New coding sessions**.
+
 - **Plan:** reads only.
 - **Ask:** stops at the first approval and **waits**, with a card in **Needs you**. Nobody is watching,
   so use this only if you will answer.
 - **Auto:** routine actions run, and your approval model, if you have one, decides commands, outside access and
   secrets ([what Auto does](agent-permissions.md#auto)). Use this for work that must finish on its own.
+- **Allow:** the agent never asks. Only what the computer always refuses is
+  [refused](agent-permissions.md#limits-that-always-hold). It can read secrets and send them anywhere, and
+  nobody is watching, so choose it only for work you trust.
 
-Some actions always come to you (edits to `.git`, repeated actions). Without an approval model, commands,
+When a run on an existing session ends, the session goes back to the permission mode and agent mode it had. If
+the computer is offline then, that happens when it is back. If you change the session's mode yourself in the
+meantime, your choice stays.
+
+On Auto, some actions always come to you (edits to `.git`, repeated actions). Without an approval model, commands,
 and anything that would send a secret off the computer, come to you too. See [Permissions](agent-permissions.md).
 
 ### When a run does not happen
@@ -173,7 +185,9 @@ up to refuse agent actions refuses all changes.
 - **10** changes an hour per computer. Past that, only pausing, deleting and planning another check
   still work.
 - **5** changes in ten minutes per session, pausing and deleting included.
-- A schedule is never looser than the session that makes or changes it, and only runs on that computer.
+- A schedule is never looser than the session that makes or changes it, and only runs on that computer. An
+  agent cannot set **Allow** for new sessions. A schedule that uses another session's own setting can be
+  given a prompt, or started, only by a session on Allow.
 - They count towards your own limit below.
 
 ## History
