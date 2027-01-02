@@ -52,6 +52,7 @@ func (b *Backend) followPlan(st *sessionState, prev, now string) {
 	})
 	if err != nil {
 		b.cfg.Logf("acp: following the agent's plan mode: %v", err)
+		return
 	}
 	b.sels.mu.Lock()
 	fn := b.followed

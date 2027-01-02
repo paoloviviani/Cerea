@@ -155,7 +155,8 @@ func globbedSecrets(glob string) []string {
 		if strings.HasPrefix(g, "!") {
 			continue
 		}
-		for _, alt := range braces(g[strings.LastIndex(g, "/")+1:]) {
+		for _, alt := range braces(g) {
+			alt = alt[strings.LastIndex(alt, "/")+1:]
 			bare := strings.NewReplacer("*", "", "?", "").Replace(alt)
 			if bare == "" {
 				continue

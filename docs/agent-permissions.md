@@ -441,6 +441,8 @@ Start a new session.
 - **Programs that do the reading themselves.** A script, `python -c`, `node -e`, `npm publish` or
   `docker build` of a folder holding a `.env`, a `git push` of a repository that committed one, or a
   tool that uploads its own configuration.
+- **A command that names only a folder.** Copying a file into `~/.claude`, or searching or packing that
+  folder, reaches the Claude Code settings and sign-in files that galopin refuses by name.
 - **A quoted command.** What `sh -c '…'` or `bash -c '…'` runs, on this computer or in a virtual machine
   or container, is not read for the files it sends.
 - **Built or split values.** A value in a variable such as `$API_KEY`, assembled from pieces, or written

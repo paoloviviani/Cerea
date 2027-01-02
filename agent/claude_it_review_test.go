@@ -457,7 +457,7 @@ func TestClaudeITSearchNamingSecrets(t *testing.T) {
 	r.write(filepath.Join(r.dir, ".env"), "API_KEY=ENVSECRET\n")
 	r.write(filepath.Join(r.dir, "a.txt"), "ENVSECRET in text\n")
 	r.start(false)
-	globs := []string{".env", "**/*.env", "*.{ts,env}", ".env*", ".*", "*.ts,.env"}
+	globs := []string{".env", "**/*.env", "*.{ts,env}", ".env*", ".*", "*.ts,.env", "{src/.env,src/x}"}
 	var calls []standInCall
 	for _, g := range append(globs, "*.txt") {
 		calls = append(calls, standInCall{"Grep", map[string]any{"pattern": "ENVSECRET", "output_mode": "content", "glob": g}})
